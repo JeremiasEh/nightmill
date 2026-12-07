@@ -1,0 +1,21 @@
+{
+  "name": "@nightmill/core",
+  "version": "0.0.0",
+  "description": "Domain model and orchestrator: tickets, stages, gates, runs.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "private": true,
+  "exports": {
+    ".": {
+      "source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc --build"
+  }
+}
