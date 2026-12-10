@@ -22,6 +22,7 @@ and, eventually, to production. Humans step in exactly where you decide: per pro
 | Package           | Purpose                                                    |
 | ----------------- | ---------------------------------------------------------- |
 | `packages/core`   | Domain model and orchestrator                              |
+| `packages/db`     | Postgres schema, migrations and database access            |
 | `packages/server` | HTTP API, webhooks and job workers                         |
 | `packages/runner` | Executes runs in isolated sandboxes                        |
 | `packages/sdk`    | Plugin interfaces (agent runtimes, trackers, SCM, runners) |
@@ -29,15 +30,16 @@ and, eventually, to production. Humans step in exactly where you decide: per pro
 
 ## Development
 
-Requires Node.js 24 and pnpm (version pinned in `package.json`).
+Requires Node.js 24, pnpm (version pinned in `package.json`) and, for the database tests,
+Postgres (`pnpm db:up` starts one in Docker). See [CONTRIBUTING.md](CONTRIBUTING.md) for details.
 
 ```sh
 pnpm install
-pnpm lint        # Biome: lint + format check
-pnpm typecheck
-pnpm build
-pnpm test
+cp .env.example .env && pnpm db:up
+pnpm lint && pnpm typecheck && pnpm build && pnpm test
 ```
+
+The data model is described in [docs/data-model.md](docs/data-model.md).
 
 ## Contributing
 
