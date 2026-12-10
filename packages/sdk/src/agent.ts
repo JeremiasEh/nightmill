@@ -1,0 +1,75 @@
+/**
+ * Agent runtimes: adapters for coding CLIs such as Claude Code or OpenCode.
+ *
+ * An adapter does not run anything itself. It describes how to start the CLI
+ * headless inside a sandbox, and it reads the CLI's output stream. The runner
+ * executes the invocation; the control plane collects the events for audit,
+ * cost tracking and replay.
+ */
+import type { ReviewComment } from "./scm.js";
+
+/** A file the runner writes into the sandbox before the run starts. */
+export interface SandboxFile {
+  /** Absolute path inside the sandbox. */
+  path: string;
+  content: string;
+}
+
+/** An MCP server, always reached through the factory's MCP proxy. */
+export interface McpServerRef {
+  name: string;
+  url: string;
+}
+
+/** Everything an agent needs for one run of a stage. */
+export interface AgentTask {
+  runId: string;
+  stage: string;
+  /** `<provider>/<model>`, as resolved from `factory.yaml`. */
+  model: string;
+  /** Base URL of the model endpoint, which is the egress proxy, never the provider. */
+  modelEndpoint: string;
+  /** Instructions for the run, assembled from the stage prompt and the ticket. */
+  prompt: string;
+  /** Principles as paths inside the workspace. */
+  principles: string[];
+  /** Review comments to address, when the stage runs again after "changes requested". */
+  feedback: ReviewComment[];
+  mcpServers: McpServerRef[];
+  /** Absolute path of the git working copy inside the sandbox. */
+  workspace: string;
+}
+
+export interface AgentInvocation {
+  /** Container image with the CLI, pinned by digest. */
+  image: string;
+  command: string[];
+  /** Environment for the CLI. Never credentials: see `checkRunSpec`. */
+  env: Record<string, string>;
+  files: SandboxFile[];
+  /** Hosts the CLI itself needs besides the model endpoint. Usually none. */
+  egress: string[];
+}
+
+export type AgentEvent =
+  | { type: "message"; text: string }
+  | { type: "tool"; name: string; input: unknown }
+  | {
+      type: "usage";
+      model: string;
+      inputTokens: number;
+      outputTokens: number;
+      /** When the CLI reports cost itself. */
+      costMicroUsd?: number;
+    }
+  | { type: "result"; outcome: "succeeded" | "failed"; summary: string }
+  | { type: "log"; text: string };
+
+export interface AgentRuntime {
+  invocation(task: AgentTask): AgentInvocation;
+  /**
+   * Reads one line of the CLI's standard output. Returns no event for lines
+   * that carry nothing of interest.
+   */
+  parseLine(line: string): AgentEvent | undefined;
+}
