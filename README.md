@@ -39,7 +39,11 @@ cp .env.example .env && pnpm db:up
 pnpm lint && pnpm typecheck && pnpm build && pnpm test
 ```
 
-The data model is described in [docs/data-model.md](docs/data-model.md).
+## Documentation
+
+- [factory.yaml](docs/factory-yaml.md) — the pipeline definition, with an
+  [example](examples/factory.yaml) and a [JSON Schema](schemas/factory.schema.json) for editors
+- [Data model](docs/data-model.md) — how run state is stored in Postgres
 
 ## Contributing
 
