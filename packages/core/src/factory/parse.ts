@@ -1,0 +1,120 @@
+import { isMap, isNode, isScalar, isSeq, LineCounter, type Node, parseDocument } from "yaml";
+import type { z } from "zod";
+import { type FactoryConfig, normalizeFactory } from "./config.js";
+import { FactoryInput } from "./schema.js";
+
+export interface FactoryError {
+  /** Dotted path of the offending field, e.g. `stages.architecture.gate`. Empty for the whole file. */
+  path: string;
+  message: string;
+  /** 1-based position in the file, where it could be determined. */
+  line?: number;
+  column?: number;
+}
+
+export type FactoryResult =
+  | { ok: true; config: FactoryConfig }
+  | { ok: false; errors: FactoryError[] };
+
+/** Formats an error as `file:line:column path: message`, like compilers do. */
+export function formatFactoryError(error: FactoryError, file = "factory.yaml"): string {
+  const position = error.line === undefined ? file : `${file}:${error.line}:${error.column ?? 1}`;
+  return error.path
+    ? `${position} ${error.path}: ${error.message}`
+    : `${position} ${error.message}`;
+}
+
+/**
+ * Parses and validates the text of a `factory.yaml`. Never throws for invalid input.
+ *
+ * Validation runs in two passes: first the structure (types, known fields,
+ * allowed values), then the rules across fields (model aliases, gates,
+ * approvers). The second pass only runs once the structure is valid, so a
+ * file with typos may show more errors after those are fixed.
+ */
+export function parseFactoryYaml(text: string): FactoryResult {
+  const lineCounter = new LineCounter();
+  const doc = parseDocument(text, { lineCounter, prettyErrors: false, uniqueKeys: true });
+  const at = (offset: number | undefined) => {
+    if (offset === undefined) return {};
+    const { line, col } = lineCounter.linePos(offset);
+    return { line, column: col };
+  };
+
+  if (doc.errors.length > 0) {
+    return {
+      ok: false,
+      errors: doc.errors.map((e) => ({
+        path: "",
+        message: e.message.split("\n")[0] ?? e.message,
+        ...at(e.pos[0]),
+      })),
+    };
+  }
+
+  const result = FactoryInput.safeParse(doc.toJS() ?? {});
+  if (result.success) return { ok: true, config: normalizeFactory(result.data) };
+
+  const errors = result.error.issues.flatMap((issue) => toErrors(issue, doc.contents, at));
+  return { ok: false, errors: errors.sort((a, b) => (a.line ?? 0) - (b.line ?? 0)) };
+}
+
+type Position = (offset: number | undefined) => { line?: number; column?: number };
+type PathKey = string | number;
+
+function toErrors(issue: z.core.$ZodIssue, root: Node | null, at: Position): FactoryError[] {
+  const path = issue.path.filter((p): p is PathKey => typeof p !== "symbol");
+  // One error per unknown key, pointing at the key itself.
+  if (issue.code === "unrecognized_keys") {
+    return issue.keys.map((key) => ({
+      path: [...path, key].join("."),
+      message: "unknown field",
+      ...at(locate(root, [...path, key], "key")),
+    }));
+  }
+  // An invalid key in a record (e.g. a stage name): point at the key and say why.
+  if (issue.code === "invalid_key") {
+    const reason = issue.issues[0]?.message ?? issue.message;
+    return [
+      {
+        path: path.join("."),
+        message: `invalid name \`${String(path.at(-1))}\`: ${reason}`,
+        ...at(locate(root, path, "key")),
+      },
+    ];
+  }
+  return [{ path: path.join("."), message: issue.message, ...at(locate(root, path, "value")) }];
+}
+
+/**
+ * Finds the offset of the node at `path`. If the path does not exist (a
+ * missing field), falls back to the closest existing parent.
+ */
+function locate(root: Node | null, path: PathKey[], target: "key" | "value"): number | undefined {
+  let node: unknown = root;
+  let offset = root?.range?.[0];
+  for (const [i, segment] of path.entries()) {
+    let key: unknown = null;
+    let value: unknown;
+    if (isMap(node)) {
+      const pair = node.items.find(
+        (item) => isScalar(item.key) && String(item.key.value) === String(segment),
+      );
+      if (!pair) break;
+      key = pair.key;
+      value = pair.value;
+    } else if (isSeq(node)) {
+      value = node.items[Number(segment)];
+      if (value === undefined) break;
+    } else {
+      break;
+    }
+    const keyOffset = isScalar(key) ? key.range?.[0] : undefined;
+    const valueOffset = isNode(value) ? value.range?.[0] : undefined;
+    const isLast = i === path.length - 1;
+    offset =
+      isLast && target === "key" ? (keyOffset ?? offset) : (valueOffset ?? keyOffset ?? offset);
+    node = value;
+  }
+  return offset;
+}

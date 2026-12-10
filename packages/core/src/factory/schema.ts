@@ -1,0 +1,208 @@
+/**
+ * The schema of `factory.yaml`, the pipeline definition of a project.
+ *
+ * This Zod schema is the single source of truth: it validates files, provides
+ * the input types, and generates the published JSON Schema for editors. Rules
+ * that span several fields (for example "a model alias must be defined under
+ * `models`") are checks in `superRefine`; JSON Schema cannot express them, so
+ * editors only show them once nightmill validates the file.
+ */
+import { z } from "zod";
+import { GATE_MODES } from "../domain.js";
+
+export const FACTORY_SCHEMA_ID =
+  "https://raw.githubusercontent.com/JeremiasEh/nightmill/main/schemas/factory.schema.json";
+
+const NAME_PATTERN = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
+const MODEL_PATTERN = /^[a-z][a-z0-9]*(-[a-z0-9]+)*\/\S+$/;
+
+/** Lower-case name with dashes, used for stages, environments, agents, model aliases, tools. */
+const Name = z
+  .string()
+  .regex(NAME_PATTERN, "must be lower case letters, digits and single dashes, e.g. `code-review`");
+
+/** A concrete model: `<provider>/<model>`, e.g. `anthropic/claude-sonnet` or `ollama/qwen-coder`. */
+const ModelId = z
+  .string()
+  .regex(MODEL_PATTERN, "must be `<provider>/<model>`, e.g. `anthropic/claude-sonnet`")
+  .meta({ description: "A concrete model as `<provider>/<model>`." });
+
+const ModelRef = z
+  .union([Name, ModelId])
+  .meta({ description: "An alias from `models` or a concrete model as `<provider>/<model>`." });
+
+const GateModeSchema = z.enum(GATE_MODES).meta({
+  description:
+    "What happens after the stage. `auto`: continue when all checks pass. " +
+    "`review`: wait for approval by an approver. `manual`: a human does the stage; " +
+    "nightmill only records it. Default: `review`.",
+});
+
+const Principal = z
+  .string()
+  .regex(/^(role|group|user):\S+$/, "must be `role:<name>`, `group:<name>` or `user:<name>`")
+  .meta({ description: "Who may approve: `role:<name>`, `group:<name>` or `user:<name>`." });
+
+const Approvers = z
+  .array(Principal)
+  .min(1)
+  .meta({ description: "Who may decide the gate. Only for `review` and `manual` gates." });
+
+const NetworkProfiles = z.union([Name, z.array(Name).min(1)]).meta({
+  description:
+    "Network profiles the stage may use. Without this, the sandbox has no network access.",
+});
+
+const Environment = z
+  .object({
+    gate: GateModeSchema.optional(),
+    approvers: Approvers.optional(),
+  })
+  .strict();
+
+export const StageInput = z
+  .object({
+    description: z.string().optional(),
+    agent: Name.optional().meta({
+      description: "The agent role that does this stage, e.g. `developer` or `architect`.",
+    }),
+    model: ModelRef.optional().meta({
+      description: "Model for the agent. Default: `models.default`.",
+    }),
+    prompt: z
+      .string()
+      .regex(/^repo:\/\/\S+$/, "must be `repo://<path>`")
+      .optional()
+      .meta({ description: "Prompt for the agent, as `repo://<path>` in the repository." }),
+    gate: GateModeSchema.optional(),
+    approvers: Approvers.optional(),
+    mcp: z.array(Name).min(1).optional().meta({ description: "MCP servers the agent may use." }),
+    network: NetworkProfiles.optional(),
+    suites: z
+      .array(Name)
+      .min(1)
+      .optional()
+      .meta({ description: "Test suites to run, e.g. `unit`, `integration`, `e2e`." }),
+    environments: z
+      .record(Name, Environment)
+      .optional()
+      .meta({ description: "Deployment environments in rollout order, each with its own gate." }),
+    with: z
+      .record(z.string(), z.unknown())
+      .optional()
+      .meta({ description: "Settings for the plugin that runs this stage." }),
+  })
+  .strict()
+  .meta({
+    description:
+      "A pipeline stage. Exactly one of `agent`, `suites` or `environments` defines what it does; " +
+      "a `manual` stage has none of them.",
+  });
+
+export const FactoryInput = z
+  .object({
+    $schema: z.string().optional(),
+    version: z.literal(1).meta({ description: "Version of the factory.yaml format." }),
+    extends: z
+      .string()
+      .regex(/^org:\/\/[a-z0-9]+(-[a-z0-9]+)*$/, "must be `org://<name>`")
+      .optional()
+      .meta({ description: "Organization defaults to inherit, e.g. `org://defaults`." }),
+    models: z
+      .record(Name, ModelId)
+      .optional()
+      .meta({ description: "Model aliases. `default` is used by agent stages without `model`." }),
+    stages: z.record(Name, StageInput).meta({
+      description: "The pipeline. Stages run in the order they are listed.",
+    }),
+    principles: z
+      .array(
+        z
+          .string()
+          .regex(/^(repo|org):\/\/\S+$/, "must be `repo://<path or glob>` or `org://<name>`"),
+      )
+      .optional()
+      .meta({
+        description: "Guidelines given to every agent, e.g. `repo://docs/principles/*.md`.",
+      }),
+  })
+  .strict()
+  .superRefine((config, ctx) => {
+    const stages = Object.entries(config.stages);
+    if (stages.length === 0) {
+      ctx.addIssue({ code: "custom", path: ["stages"], message: "needs at least one stage" });
+    }
+    for (const [name, stage] of stages) {
+      checkStage(config, name, stage, ctx);
+    }
+  })
+  .meta({ title: "nightmill factory.yaml" });
+
+export type FactoryInput = z.input<typeof FactoryInput>;
+export type StageInput = z.input<typeof StageInput>;
+
+function checkStage(
+  config: z.output<typeof FactoryInput>,
+  name: string,
+  stage: z.output<typeof StageInput>,
+  ctx: z.RefinementCtx,
+): void {
+  const issue = (field: string, message: string) =>
+    ctx.addIssue({ code: "custom", path: ["stages", name, field], message });
+
+  const kinds = (["agent", "suites", "environments"] as const).filter(
+    (k) => stage[k] !== undefined,
+  );
+  if (kinds.length > 1) {
+    issue(
+      kinds[1] ?? "agent",
+      `a stage has only one of agent, suites or environments, not ${kinds.join(" and ")}`,
+    );
+  }
+  const isManual = stage.gate === "manual";
+  if (kinds.length === 0 && !isManual) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["stages", name],
+      message: "needs `agent`, `suites` or `environments`, or `gate: manual` if a human does it",
+    });
+  }
+  if (isManual && stage.agent !== undefined) {
+    issue("agent", "a `manual` stage is done by a human, so it has no agent");
+  }
+
+  if (stage.agent === undefined) {
+    for (const field of ["model", "prompt", "mcp"] as const) {
+      if (stage[field] !== undefined) issue(field, `\`${field}\` needs an \`agent\``);
+    }
+  } else if (stage.model === undefined) {
+    if (config.models?.default === undefined) {
+      issue("agent", "has no `model` and there is no `models.default`");
+    }
+  } else if (NAME_PATTERN.test(stage.model) && config.models?.[stage.model] === undefined) {
+    issue("model", `model alias \`${stage.model}\` is not defined under \`models\``);
+  }
+
+  if (stage.environments !== undefined) {
+    if (stage.gate !== undefined) {
+      issue("gate", "a deploy stage has one gate per environment, set it there");
+    }
+    if (stage.approvers !== undefined) {
+      issue("approvers", "a deploy stage has approvers per environment, set them there");
+    }
+    if (Object.keys(stage.environments).length === 0) {
+      issue("environments", "needs at least one environment");
+    }
+    for (const [env, settings] of Object.entries(stage.environments)) {
+      if (settings.approvers !== undefined && (settings.gate ?? "review") === "auto") {
+        ctx.addIssue({
+          code: "custom",
+          path: ["stages", name, "environments", env, "approvers"],
+          message: "an `auto` gate has no approvers",
+        });
+      }
+    }
+  } else if (stage.approvers !== undefined && (stage.gate ?? "review") === "auto") {
+    issue("approvers", "an `auto` gate has no approvers");
+  }
+}

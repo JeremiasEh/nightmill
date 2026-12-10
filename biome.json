@@ -7,7 +7,7 @@
   },
   "files": {
     "ignoreUnknown": true,
-    "includes": ["**", "!packages/db/migrations"]
+    "includes": ["**", "!packages/db/migrations", "!schemas"]
   },
   "formatter": {
     "enabled": true,
