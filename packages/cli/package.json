@@ -1,0 +1,24 @@
+{
+  "name": "@nightmill/cli",
+  "version": "0.0.0",
+  "description": "Command-line interface for nightmill.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "private": true,
+  "exports": {
+    ".": {
+      "source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@nightmill/core": "workspace:*"
+  },
+  "scripts": {
+    "build": "tsc --build"
+  }
+}
