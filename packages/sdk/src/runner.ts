@@ -1,0 +1,80 @@
+/**
+ * Runners: where runs execute. Docker with gVisor, Kubernetes Agent Sandbox,
+ * microVMs, ...
+ *
+ * A run gets a copy of the repository, never a mount of the host directory,
+ * and no credentials. Its only way out is the egress proxy, which allows the
+ * hosts in `egress`. After the run the sandbox is thrown away; only the result
+ * bundle and the logs remain.
+ */
+import type { SandboxFile } from "./agent.js";
+
+/**
+ * - `gvisor`, `microvm`: a separate kernel boundary. Production-ready.
+ * - `container-insecure`: a plain container sharing the host kernel. Only for
+ *   development, and only when explicitly allowed.
+ */
+export const ISOLATIONS = ["gvisor", "microvm", "container-insecure"] as const;
+export type Isolation = (typeof ISOLATIONS)[number];
+
+export interface RunLimits {
+  cpus: number;
+  memoryMb: number;
+  /** Maximum number of processes. */
+  pids: number;
+  timeoutSeconds: number;
+}
+
+export interface RunSpec {
+  runId: string;
+  /** Image reference pinned by digest (`name@sha256:...`) or an image id (`sha256:...`). */
+  image: string;
+  command: string[];
+  env: Record<string, string>;
+  files: SandboxFile[];
+  workspace: {
+    /** Location of a git bundle the runner unpacks into the sandbox. */
+    bundle: string;
+    /** Branch to check out; the run commits to it. */
+    branch: string;
+    /** Absolute path of the working copy inside the sandbox. */
+    path: string;
+  };
+  /** Hostnames the run may reach through the egress proxy; `*.example.com` matches one subdomain level. */
+  egress: string[];
+  isolation: Isolation;
+  limits: RunLimits;
+}
+
+export const RUN_END_REASONS = [
+  "exited",
+  "timeout",
+  "cancelled",
+  "out-of-memory",
+  "error",
+] as const;
+export type RunEndReason = (typeof RUN_END_REASONS)[number];
+
+export type RunnerEvent =
+  | { type: "output"; stream: "stdout" | "stderr"; line: string }
+  | {
+      type: "end";
+      reason: RunEndReason;
+      exitCode?: number;
+      /** Location of a git bundle with the branch as the run left it. */
+      resultBundle?: string;
+    };
+
+export interface RunHandle {
+  readonly runId: string;
+  /** Output as it happens, ending with exactly one `end` event. */
+  events(): AsyncIterable<RunnerEvent>;
+  cancel(): Promise<void>;
+}
+
+export interface Runner {
+  /** Which isolations this runner can provide. */
+  readonly isolations: readonly Isolation[];
+  /** Implementations must reject a spec that fails `checkRunSpec`. */
+  start(spec: RunSpec): Promise<RunHandle>;
+}

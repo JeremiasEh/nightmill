@@ -1,0 +1,98 @@
+/**
+ * Source code hosting: GitHub, GitLab, Gitea/Forgejo, Bitbucket, ...
+ *
+ * The contract is host-agnostic. A pull request (GitHub) or merge request
+ * (GitLab) is a "change request". An ScmHost runs in the control plane only;
+ * its credentials never enter a run sandbox.
+ */
+import type { Secret } from "./secret.js";
+
+/**
+ * A repository on a host. `path` is everything after the host, without `.git`:
+ * `acme/shop` on GitHub, `acme/team/sub/shop` on GitLab with subgroups.
+ */
+export interface RepoRef {
+  host: string;
+  path: string;
+}
+
+/**
+ * How the control plane talks git to a repository: an HTTPS URL and
+ * short-lived headers (for example `Authorization`) to send with every request.
+ * Fetch again after `expiresAt`.
+ */
+export interface GitRemote {
+  url: string;
+  headers: Record<string, Secret>;
+  expiresAt?: Date;
+}
+
+export const CHANGE_REQUEST_STATES = ["open", "merged", "closed"] as const;
+export type ChangeRequestState = (typeof CHANGE_REQUEST_STATES)[number];
+
+export interface ChangeRequest {
+  /** Host-specific identifier, opaque to nightmill. */
+  id: string;
+  /** The number humans see, such as `#42` or `!42`. */
+  number: number;
+  url: string;
+  state: ChangeRequestState;
+  title: string;
+  /** Source branch. */
+  head: string;
+  /** Target branch. */
+  base: string;
+  /** Commit the change request currently points to. */
+  headSha: string;
+}
+
+export interface ChangeRequestInput {
+  head: string;
+  base: string;
+  title: string;
+  body: string;
+  draft?: boolean;
+}
+
+/** `changes_requested` starts a rework round; `commented` alone does not. */
+export const REVIEW_VERDICTS = ["approved", "changes_requested", "commented"] as const;
+export type ReviewVerdict = (typeof REVIEW_VERDICTS)[number];
+
+/** A comment from a review; `path` and `line` are set when it refers to code. */
+export interface ReviewComment {
+  author: string;
+  body: string;
+  path?: string;
+  line?: number;
+  url?: string;
+}
+
+export interface Review {
+  id: string;
+  author: string;
+  verdict: ReviewVerdict;
+  /** The review's summary text; may be empty. */
+  body: string;
+  /** Commit the review was made on. */
+  commitSha: string;
+  submittedAt: Date;
+  comments: ReviewComment[];
+}
+
+export interface ScmHost {
+  /** Short-lived git access for the control plane. */
+  remote(repo: RepoRef): Promise<GitRemote>;
+  defaultBranch(repo: RepoRef): Promise<string>;
+  /** The open change request from `head`, if any. */
+  findChangeRequest(repo: RepoRef, head: string): Promise<ChangeRequest | undefined>;
+  openChangeRequest(repo: RepoRef, input: ChangeRequestInput): Promise<ChangeRequest>;
+  getChangeRequest(repo: RepoRef, id: string): Promise<ChangeRequest>;
+  updateChangeRequest(
+    repo: RepoRef,
+    id: string,
+    update: { title?: string; body?: string },
+  ): Promise<ChangeRequest>;
+  /** Submitted reviews, oldest first. */
+  listReviews(repo: RepoRef, id: string): Promise<Review[]>;
+  comment(repo: RepoRef, id: string, body: string): Promise<void>;
+}
