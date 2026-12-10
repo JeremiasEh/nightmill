@@ -67,6 +67,30 @@ describe("checkRunSpec", () => {
     ]);
   });
 
+  it("accepts only plain branch names", () => {
+    const branch = (name: string) =>
+      fields(with_({ workspace: { ...valid.workspace, branch: name } }));
+    expect(branch("nightmill/ticket-12")).toEqual([]);
+    expect(branch("feature/a.b_c")).toEqual([]);
+    for (const name of [
+      "-x",
+      "a//b",
+      "a/",
+      "/a",
+      "a..b",
+      "a.lock",
+      "a b",
+      "a~1",
+      "a:b",
+      "a\\b",
+      "a.",
+      ".a",
+      "a/.b",
+    ]) {
+      expect(branch(name), name).toEqual(["workspace.branch"]);
+    }
+  });
+
   it("accepts only bare hostnames as egress", () => {
     const egress = [
       "api.github.com",

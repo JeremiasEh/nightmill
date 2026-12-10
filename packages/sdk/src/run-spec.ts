@@ -51,6 +51,23 @@ function isAbsoluteSandboxPath(path: string): boolean {
   return path.startsWith("/") && !path.split("/").includes("..");
 }
 
+/** A conservative subset of what git accepts as a branch name. */
+function isBranchName(name: string): boolean {
+  return (
+    name.length > 0 &&
+    name.length <= 200 &&
+    name
+      .split("/")
+      .every(
+        (part) =>
+          /^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(part) &&
+          !part.endsWith(".lock") &&
+          !part.endsWith("."),
+      ) &&
+    !name.includes("..")
+  );
+}
+
 function isPositive(value: number, integer: boolean): boolean {
   return Number.isFinite(value) && value > 0 && (!integer || Number.isInteger(value));
 }
@@ -92,8 +109,11 @@ export function checkRunSpec(spec: RunSpec, options: CheckRunSpecOptions = {}): 
   if (!isAbsoluteSandboxPath(spec.workspace.path)) {
     problem("workspace.path", "must be an absolute path without `..`");
   }
-  if (spec.workspace.branch.length === 0) {
-    problem("workspace.branch", "must not be empty");
+  if (!isBranchName(spec.workspace.branch)) {
+    problem(
+      "workspace.branch",
+      "use letters, digits, `.`, `_`, `-` and `/` between path segments, as in `nightmill/ticket-12`",
+    );
   }
 
   spec.egress.forEach((host, index) => {
