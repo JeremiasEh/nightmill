@@ -32,6 +32,19 @@ pnpm test
 Without `DATABASE_URL` (in `.env` or the environment), the database tests are skipped locally.
 In CI they always run.
 
+### Runner
+
+The runner tests need Docker with gVisor ([docs/runner.md](docs/runner.md#installing-gvisor)) and
+the git helper image:
+
+```sh
+export NIGHTMILL_TEST_RUNTIME=runsc
+export NIGHTMILL_TEST_HELPER_IMAGE=$(docker build --quiet images/git-helper)
+pnpm test
+```
+
+Without these variables the runner tests are skipped locally. In CI they always run.
+
 ### Changing the factory.yaml schema
 
 The schema is defined with Zod in `packages/core/src/factory/schema.ts`. The JSON Schema for
