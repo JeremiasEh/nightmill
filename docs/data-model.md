@@ -1,0 +1,58 @@
+# Data model
+
+nightmill keeps its run state in Postgres. Everything a human reviews (specs, ADRs, architecture
+model, `factory.yaml`) lives in Git instead; the database only points to it.
+
+## Vocabulary
+
+Seven terms carry the system. Each has exactly one meaning, in code, UI and docs. The closed sets
+(statuses, gate modes, ...) are defined once in `@nightmill/core` and reused by the schema.
+
+| Term         | Meaning                                                                 | Table                      |
+| ------------ | ----------------------------------------------------------------------- | -------------------------- |
+| Organization | Tenant with its own users, roles, principles and model access           | `organizations`            |
+| Project      | One or more repositories with a `factory.yaml`                          | `projects`, `repositories` |
+| Ticket       | A unit of work, mirrored from a tracker                                 | `tickets`                  |
+| Stage        | A pipeline step from `factory.yaml` (agent, prompt, model, tools, gate) | — (stage name)             |
+| Gate         | The checkpoint after a stage: `auto`, `review` or `manual`              | `gate_decisions`           |
+| Run          | One execution of a stage for a ticket, with usage and cost              | `runs`                     |
+| Artifact     | A result of a stage, stored in the repo or in object storage            | `artifacts`                |
+
+Stages are not stored as rows: they are defined in `factory.yaml` and referenced by name.
+
+## Tables
+
+```
+organizations ─┬─ memberships ── users
+               └─ projects ─┬─ repositories
+                            └─ tickets ─┬─ runs ─┐
+                                        ├─ ticket_events   (may reference a run)
+                                        ├─ gate_decisions  (may reference a run)
+                                        └─ artifacts       (may reference a run)
+```
+
+- **`tickets`** — `status` is the overall state (`open`, `running`, `waiting`, `done`,
+  `cancelled`); `current_stage` is the stage name. A tracker ticket is imported once per project.
+- **`runs`** — a retry or replay is a new run with the next `attempt`. Token usage and cost
+  (`cost_microusd`, millionths of a US dollar) are recorded per run.
+- **`ticket_events`** — the append-only history of a ticket. Audit, crash recovery and reporting
+  read from here. Event types are dotted names such as `ticket.imported` or `gate.decided`.
+- **`gate_decisions`** — `approved` or `rejected`, with an optional comment. `auto` gates are
+  decided by nightmill (no user); `review` and `manual` gates always name the deciding user.
+
+## Rules the database enforces
+
+- **Tenant isolation.** Every tenant-owned row carries `org_id`, and child rows reference their
+  parent through a foreign key that includes `org_id`. A row can never point into another
+  organization, and an event, gate decision or artifact can only reference a run of its own ticket.
+- **Append-only history.** A trigger rejects `UPDATE`, `DELETE` and `TRUNCATE` on `ticket_events`.
+- **Nothing cascades.** Tickets are closed, not deleted.
+- **Consistency checks** on slugs, event type format, non-negative usage, run timestamps and
+  content hashes.
+
+## Migrations
+
+The schema is defined with Drizzle in `packages/db/src/schema.ts`; SQL migrations are generated
+into `packages/db/migrations` and committed. `runMigrations()` applies pending migrations in one
+transaction and holds an advisory lock, so several instances can start at the same time. See
+[CONTRIBUTING.md](../CONTRIBUTING.md#changing-the-database-schema) for the workflow.

@@ -15,7 +15,12 @@
     "format": "biome check --write .",
     "test": "vitest run",
     "test:watch": "vitest",
-    "clean": "tsc --build --clean"
+    "clean": "tsc --build --clean",
+    "db:up": "docker compose -f compose.dev.yaml up -d --wait",
+    "db:down": "docker compose -f compose.dev.yaml down",
+    "db:generate": "pnpm --filter @nightmill/db db:generate",
+    "db:generate:custom": "pnpm --filter @nightmill/db db:generate:custom",
+    "db:check": "scripts/check-migrations.sh"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.10",

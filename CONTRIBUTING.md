@@ -16,7 +16,37 @@ pnpm build
 pnpm test        # Vitest
 ```
 
-CI runs the same commands on every pull request.
+CI runs the same commands on every pull request, plus `pnpm db:check`.
+
+### Database
+
+The database tests need a Postgres server. `DATABASE_URL` must point to a role that may create
+databases, because every test file creates (and drops) its own database.
+
+```sh
+cp .env.example .env   # DATABASE_URL for the dev database; the tests read it from here
+pnpm db:up             # Postgres 18 in Docker (compose.dev.yaml)
+pnpm test
+```
+
+Without `DATABASE_URL` (in `.env` or the environment), the database tests are skipped locally.
+In CI they always run.
+
+### Changing the database schema
+
+The schema lives in `packages/db/src/schema.ts`; migrations are generated from it and committed.
+
+```sh
+pnpm build                                 # drizzle-kit reads @nightmill/core from dist
+pnpm db:generate --name add_ticket_labels  # writes packages/db/migrations/NNNN_add_ticket_labels.sql
+pnpm db:check                              # fails if the schema has changes without a migration
+```
+
+Things Drizzle cannot express (triggers, functions) go into a hand-written migration:
+`pnpm db:generate:custom --name <change>` creates an empty file to fill in.
+
+Migrations are never edited once merged, and must work with the previous release still running
+(rolling updates): add first, remove in a later release.
 
 ## Pull requests
 
