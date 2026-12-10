@@ -1,0 +1,33 @@
+# yaml-language-server: $schema=../schemas/factory.schema.json
+#
+# Example pipeline: everything runs automatically up to the human PR review;
+# architecture changes need an architect, production deployments are done by hand.
+version: 1
+extends: org://defaults # principles and mandatory gates of the organization
+
+models:
+  default: anthropic/claude-sonnet
+  planner: anthropic/claude-opus
+  cheap: ollama/qwen-coder
+
+stages:
+  requirements: { agent: analyst, model: planner, gate: auto }
+  story: { agent: po, gate: auto }
+  architecture: { agent: architect, model: planner, gate: review, approvers: [role:architect] }
+  planning: { agent: planner, gate: auto }
+  implementation:
+    agent: developer
+    mcp: [github, postgres-readonly]
+    network: vpn-internal
+    gate: review # pull request review by humans
+  tests:
+    suites: [unit, integration, visual, e2e]
+    gate: auto
+  verification: { agent: qa, gate: review }
+  deploy:
+    environments:
+      staging: { gate: auto }
+      production: { gate: manual }
+
+principles:
+  - repo://docs/principles/*.md

@@ -1,0 +1,184 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/JeremiasEh/nightmill/main/schemas/factory.schema.json",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "version": {
+      "type": "number",
+      "const": 1,
+      "description": "Version of the factory.yaml format."
+    },
+    "extends": {
+      "description": "Organization defaults to inherit, e.g. `org://defaults`.",
+      "type": "string",
+      "pattern": "^org:\\/\\/[a-z0-9]+(-[a-z0-9]+)*$"
+    },
+    "models": {
+      "description": "Model aliases. `default` is used by agent stages without `model`.",
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*\\/\\S+$",
+        "description": "A concrete model as `<provider>/<model>`."
+      }
+    },
+    "stages": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "agent": {
+            "description": "The agent role that does this stage, e.g. `developer` or `architect`.",
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+          },
+          "model": {
+            "description": "Model for the agent. Default: `models.default`.",
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+              },
+              {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*\\/\\S+$",
+                "description": "A concrete model as `<provider>/<model>`."
+              }
+            ]
+          },
+          "prompt": {
+            "description": "Prompt for the agent, as `repo://<path>` in the repository.",
+            "type": "string",
+            "pattern": "^repo:\\/\\/\\S+$"
+          },
+          "gate": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "review",
+              "manual"
+            ],
+            "description": "What happens after the stage. `auto`: continue when all checks pass. `review`: wait for approval by an approver. `manual`: a human does the stage; nightmill only records it. Default: `review`."
+          },
+          "approvers": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^(role|group|user):\\S+$",
+              "description": "Who may approve: `role:<name>`, `group:<name>` or `user:<name>`."
+            },
+            "description": "Who may decide the gate. Only for `review` and `manual` gates."
+          },
+          "mcp": {
+            "description": "MCP servers the agent may use.",
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+            }
+          },
+          "network": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+              },
+              {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+                }
+              }
+            ],
+            "description": "Network profiles the stage may use. Without this, the sandbox has no network access."
+          },
+          "suites": {
+            "description": "Test suites to run, e.g. `unit`, `integration`, `e2e`.",
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+            }
+          },
+          "environments": {
+            "description": "Deployment environments in rollout order, each with its own gate.",
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+            },
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "gate": {
+                  "type": "string",
+                  "enum": [
+                    "auto",
+                    "review",
+                    "manual"
+                  ],
+                  "description": "What happens after the stage. `auto`: continue when all checks pass. `review`: wait for approval by an approver. `manual`: a human does the stage; nightmill only records it. Default: `review`."
+                },
+                "approvers": {
+                  "minItems": 1,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^(role|group|user):\\S+$",
+                    "description": "Who may approve: `role:<name>`, `group:<name>` or `user:<name>`."
+                  },
+                  "description": "Who may decide the gate. Only for `review` and `manual` gates."
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "with": {
+            "description": "Settings for the plugin that runs this stage.",
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {}
+          }
+        },
+        "additionalProperties": false,
+        "description": "A pipeline stage. Exactly one of `agent`, `suites` or `environments` defines what it does; a `manual` stage has none of them."
+      },
+      "description": "The pipeline. Stages run in the order they are listed."
+    },
+    "principles": {
+      "description": "Guidelines given to every agent, e.g. `repo://docs/principles/*.md`.",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^(repo|org):\\/\\/\\S+$"
+      }
+    }
+  },
+  "required": [
+    "version",
+    "stages"
+  ],
+  "additionalProperties": false,
+  "title": "nightmill factory.yaml"
+}

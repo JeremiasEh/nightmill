@@ -20,7 +20,8 @@
     "db:down": "docker compose -f compose.dev.yaml down",
     "db:generate": "pnpm --filter @nightmill/db db:generate",
     "db:generate:custom": "pnpm --filter @nightmill/db db:generate:custom",
-    "db:check": "scripts/check-migrations.sh"
+    "db:check": "scripts/check-migrations.sh",
+    "schema:update": "vitest run --project core --update src/factory"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.10",

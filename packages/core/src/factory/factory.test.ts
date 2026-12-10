@@ -1,0 +1,251 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { Ajv2020 } from "ajv/dist/2020.js";
+import { describe, expect, it } from "vitest";
+import { parse as parseYaml } from "yaml";
+import type { AgentStage, DeployStage, FactoryConfig, Stage } from "./config.js";
+import { factoryJsonSchema } from "./json-schema.js";
+import { type FactoryError, formatFactoryError, parseFactoryYaml } from "./parse.js";
+
+const repoRoot = path.resolve(import.meta.dirname, "../../../..");
+const exampleText = readFileSync(path.join(repoRoot, "examples/factory.yaml"), "utf8");
+
+function valid(text: string): FactoryConfig {
+  const result = parseFactoryYaml(text);
+  if (!result.ok) throw new Error(result.errors.map((e) => formatFactoryError(e)).join("\n"));
+  return result.config;
+}
+
+function invalid(text: string): FactoryError[] {
+  const result = parseFactoryYaml(text);
+  if (result.ok) throw new Error("expected the file to be invalid");
+  return result.errors;
+}
+
+function stage<K extends Stage["kind"]>(config: FactoryConfig, name: string, kind: K) {
+  const found = config.stages.find((s) => s.name === name);
+  expect(found?.kind).toBe(kind);
+  return found as Extract<Stage, { kind: K }>;
+}
+
+/** Minimal valid file plus the given stages block. */
+const withStages = (stages: string, header = "models:\n  default: anthropic/claude-sonnet\n") =>
+  `version: 1\n${header}stages:\n${stages}`;
+
+describe("the example from examples/factory.yaml", () => {
+  const config = valid(exampleText);
+
+  it("keeps the stages in the order they are listed", () => {
+    expect(config.stages.map((s) => s.name)).toEqual([
+      "requirements",
+      "story",
+      "architecture",
+      "planning",
+      "implementation",
+      "tests",
+      "verification",
+      "deploy",
+    ]);
+  });
+
+  it("resolves model aliases, falling back to models.default", () => {
+    expect(stage(config, "requirements", "agent").model).toBe("anthropic/claude-opus");
+    expect(stage(config, "story", "agent").model).toBe("anthropic/claude-sonnet");
+  });
+
+  it("reads gates, approvers, tools and network", () => {
+    const architecture: AgentStage = stage(config, "architecture", "agent");
+    expect(architecture.gate).toEqual({ mode: "review", approvers: ["role:architect"] });
+    const implementation = stage(config, "implementation", "agent");
+    expect(implementation.mcp).toEqual(["github", "postgres-readonly"]);
+    expect(implementation.network).toEqual(["vpn-internal"]);
+    expect(stage(config, "tests", "tests").suites).toEqual([
+      "unit",
+      "integration",
+      "visual",
+      "e2e",
+    ]);
+  });
+
+  it("gives each deploy environment its own gate, in rollout order", () => {
+    const deploy: DeployStage = stage(config, "deploy", "deploy");
+    expect(deploy.environments).toEqual([
+      { name: "staging", gate: { mode: "auto", approvers: [] } },
+      { name: "production", gate: { mode: "manual", approvers: [] } },
+    ]);
+  });
+
+  it("keeps extends and principles", () => {
+    expect(config.extends).toBe("org://defaults");
+    expect(config.principles).toEqual(["repo://docs/principles/*.md"]);
+  });
+});
+
+describe("defaults", () => {
+  it("uses a review gate when none is set, for stages and environments", () => {
+    const config = valid(
+      withStages("  build: { agent: developer }\n  deploy:\n    environments: { prod: {} }\n"),
+    );
+    expect(stage(config, "build", "agent").gate).toEqual({ mode: "review", approvers: [] });
+    expect(stage(config, "deploy", "deploy").environments[0]?.gate.mode).toBe("review");
+  });
+
+  it("accepts a manual stage without agent, and passes plugin settings through", () => {
+    const config = valid(
+      withStages("  sign-off:\n    gate: manual\n    with: { checklist: release.md }\n", ""),
+    );
+    const signOff = stage(config, "sign-off", "manual");
+    expect(signOff.settings).toEqual({ checklist: "release.md" });
+    expect(config.models).toEqual({});
+  });
+
+  it("accepts a concrete model without any aliases", () => {
+    const config = valid(
+      withStages("  build: { agent: developer, model: ollama/qwen-coder }\n", ""),
+    );
+    expect(stage(config, "build", "agent").model).toBe("ollama/qwen-coder");
+  });
+});
+
+describe("errors", () => {
+  it.each([
+    [
+      "an unknown gate",
+      withStages("  build: { agent: developer, gate: automatic }\n"),
+      { path: "stages.build.gate", message: "expected one of", line: 5 },
+    ],
+    [
+      "a misspelled field",
+      withStages("  build:\n    agent: developer\n    aprovers: [role:dev]\n"),
+      { path: "stages.build.aprovers", message: "unknown field", line: 7 },
+    ],
+    [
+      "an invalid stage name",
+      withStages("  Build: { agent: developer }\n"),
+      { path: "stages.Build", message: "invalid name `Build`", line: 5 },
+    ],
+    [
+      "a missing version",
+      "stages:\n  build: { gate: manual }\n",
+      { path: "version", message: "expected 1", line: 1 },
+    ],
+    [
+      "an undefined model alias",
+      withStages("  build: { agent: developer, model: plannr }\n"),
+      { path: "stages.build.model", message: "`plannr` is not defined", line: 5 },
+    ],
+    [
+      "an agent without any model",
+      withStages("  build: { agent: developer }\n", ""),
+      { path: "stages.build.agent", message: "no `models.default`", line: 3 },
+    ],
+    [
+      "a stage that does nothing",
+      withStages("  build: { gate: auto }\n"),
+      { path: "stages.build", message: "needs `agent`, `suites` or `environments`", line: 5 },
+    ],
+    [
+      "a stage with two kinds",
+      withStages("  build: { agent: developer, suites: [unit] }\n"),
+      { path: "stages.build.suites", message: "only one of", line: 5 },
+    ],
+    [
+      "an agent on a manual stage",
+      withStages("  build: { agent: developer, gate: manual }\n"),
+      { path: "stages.build.agent", message: "done by a human", line: 5 },
+    ],
+    [
+      "agent settings without an agent",
+      withStages("  tests: { suites: [unit], mcp: [github] }\n"),
+      { path: "stages.tests.mcp", message: "needs an `agent`", line: 5 },
+    ],
+    [
+      "approvers on an auto gate",
+      withStages("  build: { agent: developer, gate: auto, approvers: [role:dev] }\n"),
+      { path: "stages.build.approvers", message: "`auto` gate has no approvers", line: 5 },
+    ],
+    [
+      "a gate on a deploy stage",
+      withStages("  deploy:\n    gate: auto\n    environments: { prod: { gate: manual } }\n"),
+      { path: "stages.deploy.gate", message: "one gate per environment", line: 6 },
+    ],
+    [
+      "approvers on an auto environment",
+      withStages(
+        "  deploy:\n    environments:\n      prod: { gate: auto, approvers: [role:ops] }\n",
+      ),
+      {
+        path: "stages.deploy.environments.prod.approvers",
+        message: "`auto` gate has no approvers",
+        line: 7,
+      },
+    ],
+    [
+      "an invalid approver",
+      withStages("  build: { agent: developer, approvers: [architect] }\n"),
+      { path: "stages.build.approvers.0", message: "must be `role:<name>`", line: 5 },
+    ],
+    [
+      "no stages",
+      "version: 1\nstages: {}\n",
+      { path: "stages", message: "at least one stage", line: 2 },
+    ],
+  ])("reports %s with its position", (_name, text, expected) => {
+    const errors = invalid(text);
+    expect(errors).toContainEqual(
+      expect.objectContaining({
+        path: expected.path,
+        message: expect.stringContaining(expected.message),
+        line: expected.line,
+      }),
+    );
+  });
+
+  it("reports YAML syntax errors and duplicate keys with their position", () => {
+    expect(invalid("version: 1\nstages:\n  a: {agent: x\n")[0]).toMatchObject({
+      path: "",
+      line: 4,
+    });
+    expect(invalid("version: 1\nversion: 1\nstages: {}\n")[0]).toMatchObject({
+      message: expect.stringContaining("unique"),
+      line: 2,
+    });
+  });
+
+  it("rejects an empty file and a file that is not a mapping", () => {
+    expect(invalid("").map((e) => e.path)).toContain("version");
+    expect(invalid("- just\n- a list\n")[0]?.message).toContain("expected object");
+  });
+
+  it("formats errors like a compiler", () => {
+    const error: FactoryError = { path: "stages.a.gate", message: "bad", line: 3, column: 9 };
+    expect(formatFactoryError(error, "factory.yaml")).toBe("factory.yaml:3:9 stages.a.gate: bad");
+    expect(formatFactoryError({ path: "", message: "bad" })).toBe("factory.yaml bad");
+  });
+});
+
+describe("JSON Schema for editors", () => {
+  const schema = factoryJsonSchema();
+
+  it("is committed as schemas/factory.schema.json (run `pnpm schema:update` after changes)", async () => {
+    await expect(`${JSON.stringify(schema, null, 2)}\n`).toMatchFileSnapshot(
+      path.join(repoRoot, "schemas/factory.schema.json"),
+    );
+  });
+
+  const validate = new Ajv2020({ strict: true, allErrors: true }).compile(schema);
+
+  it("accepts the example", () => {
+    expect(validate(parseYaml(exampleText)), JSON.stringify(validate.errors)).toBe(true);
+  });
+
+  it.each([
+    ["an unknown gate", withStages("  build: { agent: developer, gate: automatic }\n")],
+    ["a misspelled field", withStages("  build: { agent: developer, aprovers: [role:dev] }\n")],
+    ["an invalid stage name", withStages("  Build: { agent: developer }\n")],
+    ["a wrong version", "version: 2\nstages:\n  build: { gate: manual }\n"],
+  ])("rejects %s, like nightmill does", (_name, text) => {
+    expect(parseFactoryYaml(text).ok).toBe(false);
+    expect(validate(parseYaml(text))).toBe(false);
+  });
+});

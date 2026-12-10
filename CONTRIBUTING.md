@@ -32,6 +32,16 @@ pnpm test
 Without `DATABASE_URL` (in `.env` or the environment), the database tests are skipped locally.
 In CI they always run.
 
+### Changing the factory.yaml schema
+
+The schema is defined with Zod in `packages/core/src/factory/schema.ts`. The JSON Schema for
+editors, `schemas/factory.schema.json`, is generated from it; a test fails if the file is out of
+date. After changing the schema, regenerate it and commit the result:
+
+```sh
+pnpm schema:update
+```
+
 ### Changing the database schema
 
 The schema lives in `packages/db/src/schema.ts`; migrations are generated from it and committed.
