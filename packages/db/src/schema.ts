@@ -1,0 +1,331 @@
+/**
+ * Postgres schema for nightmill's run state.
+ *
+ * Conventions:
+ * - Every tenant-owned row carries `org_id`. Child rows reference their parent
+ *   through a composite foreign key that includes `org_id`, so the database
+ *   itself guarantees that rows never point across organizations.
+ * - Closed sets from `@nightmill/core` are Postgres enums; open sets that
+ *   plugins extend (stage names, trackers, artifact kinds) are text.
+ * - Nothing cascades on delete. Tickets are closed, not deleted, and the
+ *   event log is append-only (enforced by a trigger, see migrations).
+ */
+import {
+  ACTOR_TYPES,
+  ARTIFACT_STORAGES,
+  GATE_DECISIONS,
+  GATE_MODES,
+  RUN_STATUSES,
+  TICKET_STATUSES,
+} from "@nightmill/core";
+import { sql } from "drizzle-orm";
+import {
+  bigint,
+  check,
+  foreignKey,
+  index,
+  integer,
+  jsonb,
+  pgEnum,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  unique,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
+
+export const gateMode = pgEnum("gate_mode", GATE_MODES);
+export const gateDecision = pgEnum("gate_decision", GATE_DECISIONS);
+export const ticketStatus = pgEnum("ticket_status", TICKET_STATUSES);
+export const runStatus = pgEnum("run_status", RUN_STATUSES);
+export const actorType = pgEnum("actor_type", ACTOR_TYPES);
+export const artifactStorage = pgEnum("artifact_storage", ARTIFACT_STORAGES);
+
+const id = () => uuid("id").primaryKey().defaultRandom();
+const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
+const updatedAt = () =>
+  timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow()
+    .$onUpdate(() => new Date());
+/** URL-safe identifier, e.g. `acme` or `checkout-service`. */
+const slugCheck = (column: string) => sql.raw(`${column} ~ '^[a-z0-9]+(-[a-z0-9]+)*$'`);
+
+export const organizations = pgTable(
+  "organizations",
+  {
+    id: id(),
+    slug: text("slug").notNull().unique(),
+    name: text("name").notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  () => [check("organizations_slug_format", slugCheck("slug"))],
+);
+
+export const users = pgTable(
+  "users",
+  {
+    id: id(),
+    email: text("email").notNull(),
+    displayName: text("display_name").notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex("users_email_lower_key").on(sql`lower(${t.email})`)],
+);
+
+/**
+ * A user's roles in an organization. Role names are open (custom roles are
+ * allowed); what a role may do is decided by policies, not by this table.
+ */
+export const memberships = pgTable(
+  "memberships",
+  {
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id),
+    role: text("role").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.orgId, t.userId, t.role] }),
+    index("memberships_user_id_idx").on(t.userId),
+  ],
+);
+
+export const projects = pgTable(
+  "projects",
+  {
+    id: id(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    slug: text("slug").notNull(),
+    name: text("name").notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique("projects_org_id_slug_key").on(t.orgId, t.slug),
+    unique("projects_id_org_id_key").on(t.id, t.orgId),
+    check("projects_slug_format", slugCheck("slug")),
+  ],
+);
+
+/** A Git repository that belongs to a project. One of them holds the `factory.yaml`. */
+export const repositories = pgTable(
+  "repositories",
+  {
+    id: id(),
+    orgId: uuid("org_id").notNull(),
+    projectId: uuid("project_id").notNull(),
+    /** SCM plugin, e.g. `github` or `gitlab`. */
+    provider: text("provider").notNull(),
+    url: text("url").notNull(),
+    defaultBranch: text("default_branch").notNull().default("main"),
+    /** Path of the pipeline definition inside the repository; null if this repository has none. */
+    factoryPath: text("factory_path"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    foreignKey({
+      name: "repositories_project_fk",
+      columns: [t.projectId, t.orgId],
+      foreignColumns: [projects.id, projects.orgId],
+    }),
+    unique("repositories_project_id_url_key").on(t.projectId, t.url),
+    uniqueIndex("repositories_one_factory_per_project_key")
+      .on(t.projectId)
+      .where(sql`${t.factoryPath} is not null`),
+  ],
+);
+
+export const tickets = pgTable(
+  "tickets",
+  {
+    id: id(),
+    orgId: uuid("org_id").notNull(),
+    projectId: uuid("project_id").notNull(),
+    /** Tracker plugin the ticket is mirrored from, e.g. `git`, `github`, `jira`. */
+    tracker: text("tracker").notNull(),
+    /** The ticket's id in its tracker, e.g. `42` or `PROJ-123`. */
+    externalId: text("external_id").notNull(),
+    externalUrl: text("external_url"),
+    title: text("title").notNull(),
+    status: ticketStatus("status").notNull().default("open"),
+    /** Name of the stage from `factory.yaml` the ticket is in; null before the first stage. */
+    currentStage: text("current_stage"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    foreignKey({
+      name: "tickets_project_fk",
+      columns: [t.projectId, t.orgId],
+      foreignColumns: [projects.id, projects.orgId],
+    }),
+    unique("tickets_project_id_tracker_external_id_key").on(t.projectId, t.tracker, t.externalId),
+    unique("tickets_id_org_id_key").on(t.id, t.orgId),
+    index("tickets_org_id_status_idx").on(t.orgId, t.status),
+  ],
+);
+
+/** One execution of a stage for a ticket. A retry or replay is a new run with the next attempt number. */
+export const runs = pgTable(
+  "runs",
+  {
+    id: id(),
+    orgId: uuid("org_id").notNull(),
+    ticketId: uuid("ticket_id").notNull(),
+    stage: text("stage").notNull(),
+    attempt: integer("attempt").notNull(),
+    status: runStatus("status").notNull().default("queued"),
+    /** Agent runtime plugin, e.g. `claude-code` or `opencode`. Null for stages without an agent. */
+    agentRuntime: text("agent_runtime"),
+    model: text("model"),
+    inputTokens: bigint("input_tokens", { mode: "number" }).notNull().default(0),
+    outputTokens: bigint("output_tokens", { mode: "number" }).notNull().default(0),
+    /** Cost in millionths of a US dollar, to stay exact without floating point. */
+    costMicrousd: bigint("cost_microusd", { mode: "number" }).notNull().default(0),
+    /** Object storage location of the full run log. */
+    logUri: text("log_uri"),
+    error: text("error"),
+    createdAt: createdAt(),
+    startedAt: timestamp("started_at", { withTimezone: true }),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+  },
+  (t) => [
+    foreignKey({
+      name: "runs_ticket_fk",
+      columns: [t.ticketId, t.orgId],
+      foreignColumns: [tickets.id, tickets.orgId],
+    }),
+    unique("runs_ticket_id_stage_attempt_key").on(t.ticketId, t.stage, t.attempt),
+    unique("runs_id_ticket_id_org_id_key").on(t.id, t.ticketId, t.orgId),
+    index("runs_org_id_status_idx").on(t.orgId, t.status),
+    check("runs_attempt_positive", sql`${t.attempt} >= 1`),
+    check(
+      "runs_usage_non_negative",
+      sql`${t.inputTokens} >= 0 and ${t.outputTokens} >= 0 and ${t.costMicrousd} >= 0`,
+    ),
+    check(
+      "runs_finished_after_started",
+      sql`${t.finishedAt} is null or ${t.startedAt} is null or ${t.finishedAt} >= ${t.startedAt}`,
+    ),
+  ],
+);
+
+/**
+ * Append-only history of a ticket: every state change, run, gate decision and
+ * comment. Audit, crash recovery and reporting all read from here. Rows cannot
+ * be updated or deleted.
+ */
+export const ticketEvents = pgTable(
+  "ticket_events",
+  {
+    /** Monotonic, so events of a ticket can be read in order. */
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    orgId: uuid("org_id").notNull(),
+    ticketId: uuid("ticket_id").notNull(),
+    /** Dotted event name, e.g. `ticket.imported`, `run.finished`, `gate.decided`. */
+    type: text("type").notNull(),
+    stage: text("stage"),
+    runId: uuid("run_id"),
+    actorType: actorType("actor_type").notNull(),
+    /** User id for `user`, run id for `agent`, component name for `system`. */
+    actorId: text("actor_id"),
+    payload: jsonb("payload").notNull().default({}),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    foreignKey({
+      name: "ticket_events_ticket_fk",
+      columns: [t.ticketId, t.orgId],
+      foreignColumns: [tickets.id, tickets.orgId],
+    }),
+    foreignKey({
+      name: "ticket_events_run_fk",
+      columns: [t.runId, t.ticketId, t.orgId],
+      foreignColumns: [runs.id, runs.ticketId, runs.orgId],
+    }),
+    index("ticket_events_ticket_id_id_idx").on(t.ticketId, t.id),
+    check("ticket_events_type_format", sql`${t.type} ~ '^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$'`),
+  ],
+);
+
+export const gateDecisions = pgTable(
+  "gate_decisions",
+  {
+    id: id(),
+    orgId: uuid("org_id").notNull(),
+    ticketId: uuid("ticket_id").notNull(),
+    /** The run whose result was decided on; null for `manual` stages, which have no run. */
+    runId: uuid("run_id"),
+    stage: text("stage").notNull(),
+    mode: gateMode("mode").notNull(),
+    decision: gateDecision("decision").notNull(),
+    /** Null exactly when the gate is `auto` and nightmill decided. */
+    decidedByUserId: uuid("decided_by_user_id").references(() => users.id),
+    comment: text("comment"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    foreignKey({
+      name: "gate_decisions_ticket_fk",
+      columns: [t.ticketId, t.orgId],
+      foreignColumns: [tickets.id, tickets.orgId],
+    }),
+    foreignKey({
+      name: "gate_decisions_run_fk",
+      columns: [t.runId, t.ticketId, t.orgId],
+      foreignColumns: [runs.id, runs.ticketId, runs.orgId],
+    }),
+    index("gate_decisions_ticket_id_idx").on(t.ticketId),
+    check(
+      "gate_decisions_decider_matches_mode",
+      sql`(${t.mode} = 'auto') = (${t.decidedByUserId} is null)`,
+    ),
+  ],
+);
+
+export const artifacts = pgTable(
+  "artifacts",
+  {
+    id: id(),
+    orgId: uuid("org_id").notNull(),
+    ticketId: uuid("ticket_id").notNull(),
+    runId: uuid("run_id"),
+    /** See `ARTIFACT_KINDS` in `@nightmill/core`; plugins may add kinds. */
+    kind: text("kind").notNull(),
+    storage: artifactStorage("storage").notNull(),
+    /** `repo`: path and commit, e.g. `docs/adr/0007.md@<sha>`. `object`: object key. */
+    location: text("location").notNull(),
+    /** Hex SHA-256 of the content, to detect changes and verify downloads. */
+    contentSha256: text("content_sha256"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    foreignKey({
+      name: "artifacts_ticket_fk",
+      columns: [t.ticketId, t.orgId],
+      foreignColumns: [tickets.id, tickets.orgId],
+    }),
+    foreignKey({
+      name: "artifacts_run_fk",
+      columns: [t.runId, t.ticketId, t.orgId],
+      foreignColumns: [runs.id, runs.ticketId, runs.orgId],
+    }),
+    index("artifacts_ticket_id_idx").on(t.ticketId),
+    check(
+      "artifacts_content_sha256_format",
+      sql`${t.contentSha256} is null or ${t.contentSha256} ~ '^[0-9a-f]{64}$'`,
+    ),
+  ],
+);

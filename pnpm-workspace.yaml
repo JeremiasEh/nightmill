@@ -1,2 +1,6 @@
 packages:
   - packages/*
+
+# Dependencies allowed to run install scripts. Everything else is blocked.
+allowBuilds:
+  esbuild: true
