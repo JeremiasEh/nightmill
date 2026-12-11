@@ -1,0 +1,295 @@
+import { type FactoryConfig, parseFactoryYaml, replay, type TicketEvent } from "@nightmill/core";
+import { runMigrations } from "@nightmill/db";
+import { createTestDatabase, databaseUrl, type TestDatabase } from "@nightmill/db/testing";
+import type { Logger } from "@nightmill/sdk";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { type CommandHandlers, Engine } from "./engine.js";
+
+function factory(yaml: string): FactoryConfig {
+  const result = parseFactoryYaml(
+    `version: 1\nmodels: { default: anthropic/claude-opus-5-5 }\n${yaml}`,
+  );
+  if (!result.ok) throw new Error(JSON.stringify(result.errors));
+  return result.config;
+}
+
+const phase1 = factory("stages:\n  implement: { agent: developer, gate: review }\n");
+
+const silent: Logger = { debug() {}, info() {}, warn() {}, error() {} };
+
+async function until<T>(
+  read: () => Promise<T>,
+  done: (value: T) => boolean,
+  ms = 15_000,
+): Promise<T> {
+  const started = Date.now();
+  for (;;) {
+    const value = await read();
+    if (done(value)) return value;
+    if (Date.now() - started > ms)
+      throw new Error(`timed out; last value: ${JSON.stringify(value)}`);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+
+describe.skipIf(!databaseUrl)("Engine", () => {
+  let db: TestDatabase;
+  let orgId: string;
+  let projectId: string;
+  let engine: Engine | undefined;
+  let counter = 0;
+  const reports: { ticketId: string; status: string }[] = [];
+
+  /** Handlers that act like a run that succeeds and a publication that works. */
+  function happyHandlers(overrides: Partial<CommandHandlers> = {}): CommandHandlers {
+    return {
+      "start-run": async (command, context) => {
+        await context.submit(
+          { type: "run.succeeded", stage: command.stage, attempt: command.attempt },
+          { type: "agent" },
+        );
+      },
+      "cancel-run": async () => {},
+      publish: async (command, context) => {
+        await context.submit(
+          { type: "change.published", stage: command.stage, attempt: command.attempt },
+          { type: "system", id: "scm" },
+        );
+      },
+      report: async (command, context) => {
+        reports.push({ ticketId: context.ticketId, status: command.status });
+      },
+      ...overrides,
+    };
+  }
+
+  function newEngine(handlers: CommandHandlers, config = phase1) {
+    return new Engine({
+      pool: db.pool,
+      configFor: async () => config,
+      handlers,
+      logger: silent,
+      pollIntervalMs: 100,
+      maxAttempts: { "start-run": 2, publish: 1 },
+    });
+  }
+
+  async function importTicket(e: Engine) {
+    const externalId = `T-${++counter}`;
+    return e.store.importTicket({
+      orgId,
+      projectId,
+      tracker: "git",
+      ticket: { externalId, title: `Ticket ${externalId}`, body: "", labels: [] },
+    });
+  }
+
+  beforeAll(async () => {
+    db = await createTestDatabase();
+    await runMigrations(db.pool);
+    const org = await db.pool.query<{ id: string }>(
+      "insert into organizations (slug, name) values ('acme', 'Acme') returning id",
+    );
+    orgId = org.rows[0]?.id as string;
+    const project = await db.pool.query<{ id: string }>(
+      "insert into projects (org_id, slug, name) values ($1, 'shop', 'Shop') returning id",
+      [orgId],
+    );
+    projectId = project.rows[0]?.id as string;
+  }, 60_000);
+
+  afterEach(async () => {
+    await engine?.stop();
+    engine = undefined;
+  });
+
+  afterAll(async () => {
+    await db?.drop();
+  });
+
+  beforeEach(() => {
+    reports.length = 0;
+  });
+
+  it("takes a ticket to its review gate, and to done when approved", async () => {
+    engine = newEngine(happyHandlers());
+    await engine.start({ recover: false });
+    const { ticketId, created } = await importTicket(engine);
+    expect(created).toBe(true);
+
+    const waiting = await until(
+      () => engine?.store.state(ticketId) as Promise<{ phase?: string }>,
+      (state) => state.phase === "gate",
+    );
+    expect(waiting).toMatchObject({ status: "waiting", stage: "implement" });
+    const row = await db.pool.query("select status, current_stage from tickets where id = $1", [
+      ticketId,
+    ]);
+    expect(row.rows[0]).toEqual({ status: "waiting", current_stage: "implement" });
+
+    await engine.store.submit(
+      ticketId,
+      { type: "gate.decided", stage: "implement", decision: "approved", feedback: [] },
+      { type: "user", id: "alice" },
+    );
+    const history = await engine.store.history(ticketId);
+    expect(history.map((event) => event.type)).toEqual([
+      "ticket.imported",
+      "run.succeeded",
+      "change.published",
+      "gate.decided",
+    ]);
+    expect(history.at(-1)?.state.status).toBe("done");
+    expect(history.map((event) => event.actorType)).toEqual(["system", "agent", "system", "user"]);
+    // The recorded history replays to the same state.
+    expect(
+      replay(
+        phase1,
+        history.map((event) => event.event),
+      ),
+    ).toEqual(history.at(-1)?.state);
+    await until(
+      async () => reports.filter((report) => report.ticketId === ticketId).at(-1)?.status,
+      (status) => status === "done",
+    );
+  });
+
+  it("imports a ticket once; later imports only update it", async () => {
+    engine = newEngine(happyHandlers());
+    const first = await importTicket(engine);
+    const again = await engine.store.importTicket({
+      orgId,
+      projectId,
+      tracker: "git",
+      ticket: { externalId: `T-${counter}`, title: "Renamed", body: "", labels: [] },
+    });
+    expect(again).toEqual({ ticketId: first.ticketId, created: false });
+    expect((await engine.store.history(first.ticketId)).map((event) => event.type)).toEqual([
+      "ticket.imported",
+    ]);
+  });
+
+  it("reworks with the review comments, through the queue", async () => {
+    // Jobs of other tests' tickets may run here too: keep this ticket's only.
+    const feedback = new Map<string, unknown[]>();
+    engine = newEngine(
+      happyHandlers({
+        "start-run": async (command, context) => {
+          feedback.set(context.ticketId, [
+            ...(feedback.get(context.ticketId) ?? []),
+            command.feedback,
+          ]);
+          await context.submit(
+            { type: "run.succeeded", stage: command.stage, attempt: command.attempt },
+            { type: "agent" },
+          );
+        },
+      }),
+    );
+    await engine.start({ recover: false });
+    const { ticketId } = await importTicket(engine);
+    await until(
+      () => engine?.store.state(ticketId) as Promise<{ phase?: string }>,
+      (s) => s.phase === "gate",
+    );
+    const comments = [{ author: "alice", body: "Use 204.", path: "src/a.ts", line: 3 }];
+    await engine.store.submit(
+      ticketId,
+      { type: "gate.decided", stage: "implement", decision: "rejected", feedback: comments },
+      { type: "user", id: "alice" },
+    );
+    const state = await until(
+      () => engine?.store.state(ticketId) as Promise<{ phase?: string; rework: number }>,
+      (s) => s.phase === "gate" && s.rework === 1,
+    );
+    expect(state.rework).toBe(1);
+    expect(feedback.get(ticketId)).toEqual([[], comments]);
+  });
+
+  it("turns a command that keeps failing into an event, so the ticket does not hang", async () => {
+    engine = newEngine(
+      happyHandlers({
+        "start-run": async () => {
+          throw new Error("runner unreachable");
+        },
+      }),
+    );
+    await engine.start({ recover: false });
+    const { ticketId } = await importTicket(engine);
+    // Two tries of the job per run; the orchestrator runs the stage twice. Backoff makes this slow.
+    const state = await until(
+      () => engine?.store.state(ticketId) as Promise<{ phase?: string; reason?: string }>,
+      (s) => s.phase === "running" || s.phase === "blocked",
+      20_000,
+    );
+    expect(["running", "blocked"]).toContain(state.phase);
+    const failed = await until(
+      () => engine?.store.history(ticketId) as Promise<{ type: string; event: TicketEvent }[]>,
+      (events) => events.some((event) => event.type === "run.failed"),
+      30_000,
+    );
+    const event = failed.find((e) => e.type === "run.failed")?.event;
+    expect(event).toMatchObject({ reason: "could not run: runner unreachable" });
+  }, 60_000);
+
+  it("runs jobs that a crashed process had taken, when started with recovery", async () => {
+    const started: string[] = [];
+    const handlers = happyHandlers({
+      "start-run": async (_command, context) => {
+        started.push(context.ticketId);
+      },
+    });
+    engine = newEngine(handlers);
+    await engine.migrate();
+    const { ticketId } = await importTicket(engine);
+    // A process took the job and died.
+    await db.pool.query(
+      "update graphile_worker._private_jobs set locked_at = now(), locked_by = 'dead-worker' where key = $1",
+      [`${ticketId}:start-run:implement:1`],
+    );
+    await engine.start({ recover: false });
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(started).not.toContain(ticketId);
+    await engine.stop();
+
+    engine = newEngine(handlers);
+    await engine.start({ recover: true });
+    await until(
+      async () => started,
+      (list) => list.includes(ticketId),
+    );
+  });
+
+  it("writes nothing when an event cannot be stored completely", async () => {
+    engine = newEngine(happyHandlers(), phase1);
+    const { ticketId } = await importTicket(engine);
+    const broken = new Engine({
+      pool: db.pool,
+      configFor: async () => {
+        throw new Error("factory.yaml unreadable");
+      },
+      handlers: happyHandlers(),
+      logger: silent,
+    });
+    await expect(
+      broken.store.submit(ticketId, { type: "ticket.cancelled" }, { type: "user", id: "bob" }),
+    ).rejects.toThrow(/unreadable/);
+    expect((await engine.store.history(ticketId)).map((event) => event.type)).toEqual([
+      "ticket.imported",
+    ]);
+  });
+
+  it("records events that do not apply, without changing anything", async () => {
+    engine = newEngine(happyHandlers());
+    const { ticketId } = await importTicket(engine);
+    const transition = await engine.store.submit(
+      ticketId,
+      { type: "run.succeeded", stage: "implement", attempt: 7 },
+      { type: "agent" },
+    );
+    expect(transition.ignored).toBe("not the current run");
+    const history = await engine.store.history(ticketId);
+    expect(history.at(-1)).toMatchObject({ type: "run.succeeded", ignored: "not the current run" });
+    expect(history.at(-1)?.state).toEqual(history.at(-2)?.state);
+  });
+});

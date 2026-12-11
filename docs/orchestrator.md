@@ -61,3 +61,28 @@ events (`replay`) after a crash.
 | `cancel-run` | Stops the active run                                         |
 | `publish`    | Pushes the run's branch, opens or updates the change request |
 | `report`     | Tells the tracker the ticket's status and stage              |
+
+## Persistence and the job queue
+
+The engine (`@nightmill/server`) stores tickets in Postgres and carries out
+commands with [Graphile Worker](https://worker.graphile.org), a job queue in
+the same database.
+
+- **One transaction per event.** The event goes into the ticket's history
+  (`ticket_events`), together with the state after it; the ticket's status and
+  stage are updated; and a job is queued for every command. After a crash,
+  either all of it happened or none of it.
+- **The state comes from the history.** The current state is the one stored
+  with the ticket's last event, so a later change to `factory.yaml` does not
+  rewrite how earlier events were read. `replay` rebuilds it from the events
+  as a check.
+- **Events are serialized per ticket** by a row lock on the ticket.
+- **Events that do not apply** are recorded too, with the reason, and change
+  nothing.
+- **Jobs are tried again** with backoff when a handler fails (`start-run` 3
+  times, the others 5). A run or publication that fails for good becomes
+  `run.failed` or `change.publish_failed`, so the ticket never hangs. A newer
+  `report` replaces one that was not sent yet.
+- **Crash recovery:** started with `recover`, the engine releases the jobs that
+  a stopped process had taken, so they run again at once instead of after the
+  queue's lock timeout. Use it with a single control plane only.
