@@ -1,0 +1,163 @@
+import { createHash, timingSafeEqual } from "node:crypto";
+import { chmod, lstat, unlink } from "node:fs/promises";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import type { Logger, Secret } from "@nightmill/sdk";
+import { RegistrationError, type Registry } from "../registry.js";
+import { ADMIN_PREFIX, type AdminHealth, RunRegistrationSchema } from "./protocol.js";
+
+const RUN_ID = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
+const MAX_BODY = 64 * 1024;
+
+class HttpError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+const silent: Logger = { debug() {}, info() {}, warn() {}, error() {} };
+
+/** Lets the runner register and unregister runs. See `protocol.ts`. */
+export class AdminServer {
+  readonly #registry: Registry;
+  readonly #providers: readonly string[];
+  readonly #token: Buffer;
+  readonly #logger: Logger;
+  readonly #server: Server;
+
+  constructor(options: {
+    registry: Registry;
+    providers: readonly string[];
+    token: Secret;
+    logger?: Logger;
+  }) {
+    const token = options.token.reveal();
+    if (token.length < 32) throw new Error("the admin token must have at least 32 characters");
+    this.#registry = options.registry;
+    this.#providers = options.providers;
+    this.#token = digest(token);
+    this.#logger = options.logger ?? silent;
+    this.#server = createServer((request, response) => {
+      void this.#handle(request, response);
+    });
+  }
+
+  /** Listens on a unix socket that only the owner and the group can use. */
+  async listen(socketPath: string): Promise<void> {
+    try {
+      const stat = await lstat(socketPath);
+      if (!stat.isSocket()) throw new Error(`${socketPath} exists and is not a socket`);
+      await unlink(socketPath);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
+    await new Promise<void>((resolve, reject) => {
+      this.#server.once("error", reject);
+      this.#server.listen(socketPath, () => {
+        this.#server.off("error", reject);
+        resolve();
+      });
+    });
+    await chmod(socketPath, 0o660);
+  }
+
+  async close(): Promise<void> {
+    const closed = new Promise<void>((resolve) => this.#server.close(() => resolve()));
+    this.#server.closeAllConnections();
+    await closed;
+  }
+
+  async #handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
+    try {
+      const header = request.headers.authorization ?? "";
+      if (
+        !header.startsWith("Bearer ") ||
+        !timingSafeEqual(digest(header.slice("Bearer ".length)), this.#token)
+      ) {
+        throw new HttpError(401, "missing or wrong token");
+      }
+      await this.#route(request, response);
+    } catch (error) {
+      if (error instanceof HttpError) {
+        send(response, error.status, { error: error.message });
+      } else {
+        this.#logger.error("admin request failed", { error: String(error) });
+        send(response, 500, { error: "internal error" });
+      }
+    }
+  }
+
+  async #route(request: IncomingMessage, response: ServerResponse): Promise<void> {
+    const path = new URL(request.url ?? "/", "http://egress").pathname;
+    const method = request.method ?? "GET";
+    if (path === `${ADMIN_PREFIX}/health`) {
+      if (method !== "GET") throw new HttpError(405, "use GET");
+      const health: AdminHealth = { providers: [...this.#providers] };
+      return send(response, 200, health);
+    }
+    const match = new RegExp(`^${ADMIN_PREFIX}/runs/([^/]+)$`).exec(path);
+    const runId = match ? decodeURIComponent(match[1] as string) : undefined;
+    if (runId === undefined || !RUN_ID.test(runId)) throw new HttpError(404, "not found");
+
+    if (method === "PUT") {
+      const parsed = RunRegistrationSchema.safeParse(await readJson(request));
+      if (!parsed.success) {
+        const problems = parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`);
+        throw new HttpError(400, `invalid registration: ${problems.join("; ")}`);
+      }
+      const unknown = parsed.data.models.filter((name) => !this.#providers.includes(name));
+      if (unknown.length > 0) {
+        throw new HttpError(400, `no credentials for the model provider(s) ${unknown.join(", ")}`);
+      }
+      try {
+        this.#registry.register({ runId, ...parsed.data });
+      } catch (error) {
+        if (error instanceof RegistrationError) throw new HttpError(409, error.message);
+        throw error;
+      }
+      this.#logger.info("run registered", { runId, ...parsed.data });
+      response.writeHead(204).end();
+      return;
+    }
+    if (method === "DELETE") {
+      const summary = this.#registry.unregister(runId);
+      if (summary === undefined) throw new HttpError(404, "unknown run");
+      this.#logger.info("run unregistered", { runId, ...summary });
+      return send(response, 200, summary);
+    }
+    throw new HttpError(405, "use PUT or DELETE");
+  }
+}
+
+function digest(value: string): Buffer {
+  return createHash("sha256").update(value).digest();
+}
+
+function send(response: ServerResponse, status: number, body: unknown): void {
+  const text = JSON.stringify(body);
+  response.writeHead(status, {
+    "content-type": "application/json",
+    "content-length": Buffer.byteLength(text),
+  });
+  response.end(text);
+}
+
+async function readJson(request: IncomingMessage): Promise<unknown> {
+  if (!(request.headers["content-type"] ?? "").startsWith("application/json")) {
+    throw new HttpError(415, "send application/json");
+  }
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of request) {
+    size += (chunk as Buffer).length;
+    if (size > MAX_BODY) throw new HttpError(413, "request too large");
+    chunks.push(chunk as Buffer);
+  }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  } catch {
+    throw new HttpError(400, "invalid JSON");
+  }
+}

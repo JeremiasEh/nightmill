@@ -1,0 +1,20 @@
+/**
+ * How a run reaches the egress proxy. Runs have no DNS; the runner adds this
+ * name to the run's `/etc/hosts`, pointing at the proxy's address on the
+ * run's network.
+ */
+export const EGRESS_HOSTNAME = "nightmill-egress";
+export const EGRESS_PORT = 3128;
+export const EGRESS_URL = `http://${EGRESS_HOSTNAME}:${EGRESS_PORT}`;
+
+/**
+ * Base URL of a model provider's API for a run, such as
+ * `http://nightmill-egress:3128/model/anthropic`. The proxy forwards to the
+ * provider and adds the credential.
+ */
+export function modelEndpoint(provider: string): string {
+  return `${EGRESS_URL}/model/${provider}`;
+}
+
+/** A provider name as used in `factory.yaml` model ids and in `RunSpec.models`. */
+export const PROVIDER_NAME = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;

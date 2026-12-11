@@ -45,6 +45,9 @@ pnpm test
 
 Without these variables the runner tests are skipped locally. In CI they always run.
 
+The egress tests start the built proxy (`pnpm build` first) in a Node container
+and need internet access to `github.com`.
+
 ### Changing the factory.yaml schema
 
 The schema is defined with Zod in `packages/core/src/factory/schema.ts`. The JSON Schema for

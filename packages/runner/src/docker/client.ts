@@ -105,6 +105,27 @@ export class DockerClient {
     await this.#json("DELETE", `/networks/${encodeURIComponent(id)}`, { accept: [404] });
   }
 
+  /** Connects a container to a network; returns its IPv4 address there. */
+  async connectNetwork(network: string, container: string): Promise<string> {
+    await this.#json("POST", `/networks/${encodeURIComponent(network)}/connect`, {
+      body: { Container: container },
+    });
+    const details = await this.#json<{
+      NetworkSettings: { Networks: Record<string, { IPAddress: string }> };
+    }>("GET", `/containers/${encodeURIComponent(container)}/json`);
+    const address = details.NetworkSettings.Networks[network]?.IPAddress;
+    if (!address) throw new DockerError(500, `${container} has no address on ${network}`);
+    return address;
+  }
+
+  /** Does nothing if the network or the container is gone, or they are not connected. */
+  async disconnectNetwork(network: string, container: string): Promise<void> {
+    await this.#json("POST", `/networks/${encodeURIComponent(network)}/disconnect`, {
+      body: { Container: container, Force: true },
+      accept: [403, 404],
+    });
+  }
+
   async listNetworks(label: string): Promise<{ Id: string; Labels: Record<string, string> }[]> {
     return this.#json("GET", "/networks", {
       query: { filters: JSON.stringify({ label: [label] }) },

@@ -26,6 +26,7 @@ const spec: RunSpec = {
   files: [{ path: "/home/nightmill/.claude/settings.json", content: "{}" }],
   workspace: { bundle: "file:runs/run-1/input.bundle", branch: "nightmill/t-1", path: "/work" },
   egress: [],
+  models: [],
   isolation: "gvisor",
   limits: { cpus: 2, memoryMb: 1024, pids: 256, timeoutSeconds: 60 },
 };
@@ -42,7 +43,10 @@ const settings: ContainerSettings = {
 describe("containers", () => {
   const containers = {
     prepare: prepareContainer(spec, settings),
-    agent: agentContainer(spec, settings, { HTTPS_PROXY: "http://egress:3128" }),
+    agent: agentContainer(spec, settings, {
+      env: { HTTPS_PROXY: "http://nightmill-egress:3128" },
+      hosts: { "nightmill-egress": "172.30.0.2" },
+    }),
     collect: collectContainer(spec, settings),
   };
 
@@ -93,9 +97,11 @@ describe("containers", () => {
   it("gives the agent its workspace, home and proxy settings", () => {
     expect(containers.agent.Env).toEqual([
       "MODE=test",
-      "HTTPS_PROXY=http://egress:3128",
+      "HTTPS_PROXY=http://nightmill-egress:3128",
       "HOME=/home/nightmill",
     ]);
+    // Runs have no DNS: the proxy's name comes from /etc/hosts.
+    expect(containers.agent.HostConfig.ExtraHosts).toEqual(["nightmill-egress:172.30.0.2"]);
     expect(containers.agent.WorkingDir).toBe("/work");
     expect(containers.agent.HostConfig.Mounts.map((mount) => mount.Target)).toEqual([
       "/work",
@@ -151,12 +157,14 @@ describe("DockerRunner checks", () => {
       workspace: { ...spec.workspace, path: "/home/nightmill/work" },
       files: [{ path: "/etc/passwd", content: "" }],
       egress: ["example.com"],
+      models: ["anthropic"],
     };
     expect(runner.check(bad)).toEqual([
       "isolation: `microvm` is not offered by this runner",
       "env.https_proxy: set by the runner",
       "env.HOME: set by the runner",
       "egress: this runner has no egress proxy configured",
+      "models: this runner has no egress proxy configured",
       "workspace.path: must not overlap the home directory /home/nightmill",
       "files[0].path: must be inside /home/nightmill",
     ]);
@@ -170,9 +178,14 @@ describe("DockerRunner checks", () => {
   });
 
   it("lets runs ask for egress when a gateway is configured", () => {
-    const gateway: EgressGateway = { attach: async () => ({ env: {} }), detach: async () => {} };
+    const gateway: EgressGateway = {
+      attach: async () => ({ env: {}, hosts: {} }),
+      detach: async () => {},
+    };
     const withEgress = new DockerRunner({ helperImage: digest }, { bundles, egress: gateway });
-    expect(withEgress.check({ ...spec, egress: ["example.com"] })).toEqual([]);
+    expect(withEgress.check({ ...spec, egress: ["example.com"], models: ["anthropic"] })).toEqual(
+      [],
+    );
   });
 });
 

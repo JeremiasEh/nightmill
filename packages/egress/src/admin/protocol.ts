@@ -1,0 +1,36 @@
+/**
+ * The egress proxy's admin API, on a unix socket shared with the runner only.
+ *
+ * | Method | Path             | Does                                         |
+ * |--------|------------------|----------------------------------------------|
+ * | GET    | /v1/health       | Model providers the proxy has credentials for |
+ * | PUT    | /v1/runs/:runId  | Registers a run (body: `RunRegistration`)    |
+ * | DELETE | /v1/runs/:runId  | Unregisters it, closes its connections       |
+ *
+ * Every request carries `Authorization: Bearer <token>`.
+ */
+import { isIP } from "node:net";
+import { isEgressHost, PROVIDER_NAME } from "@nightmill/sdk";
+import { z } from "zod";
+
+export const ADMIN_PREFIX = "/v1";
+
+export const RunRegistrationSchema = z.strictObject({
+  /** The proxy's address on the run's network. */
+  address: z.string().refine((value) => isIP(value) !== 0, "must be an IP address"),
+  hosts: z.array(z.string().refine(isEgressHost, "must be a hostname or `*.` and a hostname")),
+  models: z.array(z.string().regex(PROVIDER_NAME)),
+});
+export type RunRegistration = z.infer<typeof RunRegistrationSchema>;
+
+export const RunSummarySchema = z.strictObject({
+  requests: z.number(),
+  denied: z.number(),
+  bytesSent: z.number(),
+  bytesReceived: z.number(),
+});
+
+export const AdminHealthSchema = z.strictObject({ providers: z.array(z.string()) });
+export type AdminHealth = z.infer<typeof AdminHealthSchema>;
+
+export const AdminErrorSchema = z.object({ error: z.string() });

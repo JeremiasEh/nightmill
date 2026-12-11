@@ -8,15 +8,17 @@
  * Skipped when they are not set, except in CI.
  */
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { release, tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { type RunnerEvent, RunRejectedError, type RunSpec, Secret } from "@nightmill/sdk";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { DirectoryBundleStore } from "./bundle-store.js";
 import { LABEL_RUN } from "./containers.js";
 import { DockerClient } from "./docker/client.js";
 import { DockerRunner } from "./docker-runner.js";
+import { ProxyEgressGateway } from "./egress-proxy.js";
 import { RemoteRunner } from "./service/client.js";
 import { RunnerService } from "./service/server.js";
 
@@ -29,6 +31,10 @@ if (!enabled && process.env.CI) {
 }
 
 const BRANCH = "nightmill/ticket-1";
+/** Runs the built egress proxy in the tests. */
+const NODE_IMAGE = "node@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8";
+const REPOSITORY = fileURLToPath(new URL("../../..", import.meta.url));
+const EGRESS_TOKEN = new Secret("g".repeat(40));
 const git = (cwd: string, ...args: string[]) =>
   execFileSync("git", ["-c", "commit.gpgsign=false", ...args], {
     cwd,
@@ -93,6 +99,7 @@ describe.skipIf(!enabled)(
         files: [],
         workspace: { bundle: "file:input/repo.bundle", branch: BRANCH, path: "/work" },
         egress: [],
+        models: [],
         isolation: "gvisor",
         limits: { cpus: 1, memoryMb: 512, pids: 128, timeoutSeconds: 60 },
         ...changes,
@@ -236,6 +243,102 @@ describe.skipIf(!enabled)(
       } finally {
         await service.close();
       }
+    });
+
+    describe("behind the egress proxy", () => {
+      const proxyName = `nightmill-it-egress-${process.pid}`;
+      let gated: DockerRunner;
+
+      beforeAll(async () => {
+        // The built proxy, in a plain Node container with the repository mounted read-only.
+        const config = join(root, "egress");
+        mkdirSync(config);
+        writeFileSync(join(config, "token"), EGRESS_TOKEN.reveal());
+        writeFileSync(
+          join(config, "config.json"),
+          JSON.stringify({
+            adminSocket: "/config/admin.sock",
+            tokenFile: "/config/token",
+            secretsDirectory: "/config",
+          }),
+        );
+        execFileSync("docker", [
+          "run",
+          "--detach",
+          "--name",
+          proxyName,
+          "--label",
+          "io.nightmill.test=true",
+          "--user",
+          `${process.getuid?.()}:${process.getgid?.()}`,
+          "--read-only",
+          "--cap-drop",
+          "ALL",
+          "--volume",
+          `${REPOSITORY}:${REPOSITORY}:ro`,
+          "--volume",
+          `${config}:/config`,
+          NODE_IMAGE,
+          "node",
+          join(REPOSITORY, "packages/egress/dist/main.js"),
+          "/config/config.json",
+        ]);
+        const gateway = new ProxyEgressGateway(
+          { container: proxyName, adminSocket: join(config, "admin.sock"), token: EGRESS_TOKEN },
+          docker,
+        );
+        for (let attempt = 0; ; attempt++) {
+          try {
+            await gateway.verify();
+            break;
+          } catch (error) {
+            if (attempt > 100) throw error;
+            await new Promise((resolve) => setTimeout(resolve, 100));
+          }
+        }
+        gated = new DockerRunner(
+          {
+            helperImage: helperImage as string,
+            runtimes: { gvisor: runtime as string },
+            helperTimeoutSeconds: 120,
+          },
+          { bundles: new DirectoryBundleStore(join(root, "bundles")), egress: gateway },
+        );
+      });
+
+      afterAll(() => {
+        execFileSync("docker", ["rm", "--force", proxyName], { stdio: "ignore" });
+      });
+
+      it("reaches allowed hosts only, through the proxy found by name", async () => {
+        const run = spec(
+          [
+            "getent hosts nightmill-egress >/dev/null && echo proxy-named || echo proxy-unnamed",
+            "git ls-remote https://github.com/git/git HEAD >/dev/null 2>&1 && echo allowed-open || echo allowed-closed",
+            "git ls-remote https://gitlab.com/gitlab-org/gitlab HEAD >/dev/null 2>&1 && echo other-open || echo other-closed",
+            "getent hosts github.com >/dev/null && echo dns-open || echo dns-closed",
+          ].join("\n"),
+          { egress: ["github.com"] },
+        );
+        const { end, stdout } = await collect((await gated.start(run)).events());
+        expect(end).toMatchObject({ reason: "exited", exitCode: 0 });
+        expect(end.message).toBeUndefined();
+        expect(stdout).toEqual(["proxy-named", "allowed-open", "other-closed", "dns-closed"]);
+        // The proxy left the run's network, so it could be removed.
+        expect(await leftovers(run.runId)).toBe(0);
+        const networks = execFileSync(
+          "docker",
+          ["inspect", "--format", "{{len .NetworkSettings.Networks}}", proxyName],
+          { encoding: "utf8" },
+        );
+        expect(networks.trim()).toBe("1");
+      });
+
+      it("keeps a run without egress or models off the proxy", async () => {
+        const run = spec("getent hosts nightmill-egress >/dev/null && echo named || echo unnamed");
+        const { stdout } = await collect((await gated.start(run)).events());
+        expect(stdout).toEqual(["unnamed"]);
+      });
     });
 
     it("removes what a crashed process left behind", async () => {

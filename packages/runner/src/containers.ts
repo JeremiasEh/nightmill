@@ -15,6 +15,7 @@
  */
 import { posix } from "node:path";
 import type { RunSpec } from "@nightmill/sdk";
+import type { EgressAttachment } from "./egress.js";
 
 export const LABEL_MANAGED = "io.nightmill.managed";
 export const LABEL_RUN = "io.nightmill.run";
@@ -148,10 +149,14 @@ export function prepareContainer(spec: RunSpec, settings: ContainerSettings) {
 export function agentContainer(
   spec: RunSpec,
   settings: ContainerSettings,
-  egressEnv: Record<string, string>,
+  egress: EgressAttachment,
 ) {
   const { network, volumes } = names(spec.runId);
-  const env = { ...spec.env, ...egressEnv, HOME: settings.home };
+  const env = { ...spec.env, ...egress.env, HOME: settings.home };
+  const host = hostConfig(spec, settings, network, [
+    { source: volumes.repo, target: spec.workspace.path, copyFromImage: false },
+    { source: volumes.home, target: settings.home, copyFromImage: false },
+  ]);
   return {
     ...base(spec, settings),
     Image: spec.image,
@@ -159,10 +164,10 @@ export function agentContainer(
     Cmd: spec.command.slice(1),
     Env: Object.entries(env).map(([key, value]) => `${key}=${value}`),
     WorkingDir: spec.workspace.path,
-    HostConfig: hostConfig(spec, settings, network, [
-      { source: volumes.repo, target: spec.workspace.path, copyFromImage: false },
-      { source: volumes.home, target: settings.home, copyFromImage: false },
-    ]),
+    HostConfig: {
+      ...host,
+      ExtraHosts: Object.entries(egress.hosts).map(([name, address]) => `${name}:${address}`),
+    },
   };
 }
 

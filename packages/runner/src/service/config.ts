@@ -11,6 +11,15 @@ export const RunnerServiceConfig = z.strictObject({
   /** Directory with the git bundles, shared with the control plane. */
   bundleDirectory: z.string().min(1),
   docker: DockerRunnerSettings,
+  /** The egress proxy. Without it, runs that ask for egress or models are refused. */
+  egress: z
+    .strictObject({
+      /** Name of the proxy's container. */
+      container: z.string().min(1),
+      adminSocket: z.string().min(1).default("/run/nightmill-egress/admin.sock"),
+      tokenFile: z.string().min(1).default("/run/secrets/egress_token"),
+    })
+    .optional(),
   service: RunnerServiceSettings.prefault({}),
 });
 export type RunnerServiceConfig = z.infer<typeof RunnerServiceConfig>;

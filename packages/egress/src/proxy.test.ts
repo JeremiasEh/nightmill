@@ -1,0 +1,485 @@
+import { mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  Agent,
+  createServer as createHttpServer,
+  type IncomingHttpHeaders,
+  request,
+  type Server,
+} from "node:http";
+import { connect, createServer as createTcpServer, type Server as TcpServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { type Logger, type ModelProvider, Secret } from "@nightmill/sdk";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { EgressAdminClient, EgressAdminError } from "./admin/client.js";
+import { AdminServer } from "./admin/server.js";
+import anthropic, { AnthropicSettings, anthropicProvider } from "./anthropic.js";
+import { EgressConfig } from "./config.js";
+import { isPublicAddress } from "./policy.js";
+import { EgressProxy } from "./proxy.js";
+import { Registry } from "./registry.js";
+import { fileSecrets } from "./secrets.js";
+
+const REAL_KEY = "real-key-0123456789";
+const RUN = "127.0.0.2";
+const STRANGER = "127.0.0.3";
+
+function listening(server: Server | TcpServer): Promise<number> {
+  return new Promise((resolve) => {
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      resolve(typeof address === "object" && address !== null ? address.port : 0);
+    });
+  });
+}
+
+/** Opens a tunnel from `from` and returns the status line and, if open, the socket. */
+function tunnel(from: string, proxyPort: number, target: string) {
+  return new Promise<{ status: string; body: string; socket: import("node:net").Socket }>(
+    (resolve, reject) => {
+      const socket = connect({ host: from, port: proxyPort });
+      let received = "";
+      socket.on("error", reject);
+      socket.write(`CONNECT ${target} HTTP/1.1\r\nHost: ${target}\r\n\r\n`);
+      const onData = (chunk: Buffer) => {
+        received += chunk.toString("utf8");
+        const end = received.indexOf("\r\n\r\n");
+        if (end < 0) return;
+        socket.off("data", onData);
+        const status = received.split("\r\n")[0] as string;
+        if (status.includes(" 200 ")) return resolve({ status, body: "", socket });
+        socket.on("data", (more: Buffer) => {
+          received += more.toString("utf8");
+        });
+        socket.on("close", () => resolve({ status, body: received.slice(end + 4), socket }));
+      };
+      socket.on("data", onData);
+    },
+  );
+}
+
+function exchange(socket: import("node:net").Socket, text: string): Promise<string> {
+  return new Promise((resolve) => {
+    socket.once("data", (chunk: Buffer) => resolve(chunk.toString("utf8")));
+    socket.write(text);
+  });
+}
+
+function call(
+  from: string,
+  port: number,
+  path: string,
+  headers: Record<string, string> = {},
+  body?: string,
+) {
+  return new Promise<{ status: number; headers: IncomingHttpHeaders; body: string }>(
+    (resolve, reject) => {
+      const outgoing = request(
+        // Own agent: never a proxy from the environment.
+        { host: from, port, path, method: body ? "POST" : "GET", headers, agent: new Agent() },
+        (response) => {
+          let text = "";
+          response.setEncoding("utf8");
+          response.on("data", (chunk: string) => {
+            text += chunk;
+          });
+          response.on("end", () =>
+            resolve({ status: response.statusCode ?? 0, headers: response.headers, body: text }),
+          );
+        },
+      );
+      outgoing.on("error", reject);
+      outgoing.end(body);
+    },
+  );
+}
+
+describe("EgressProxy", () => {
+  let echo: TcpServer;
+  let echoPort: number;
+  let upstream: Server;
+  let upstreamPort: number;
+  let seen: { path: string; headers: IncomingHttpHeaders; body: string }[];
+  let registry: Registry;
+  let proxy: EgressProxy;
+  let proxyPort: number;
+  let logs: Record<string, unknown>[];
+  let failCredential: boolean;
+
+  beforeAll(async () => {
+    echo = createTcpServer((socket) => socket.pipe(socket));
+    echoPort = await listening(echo);
+    upstream = createHttpServer((request, response) => {
+      let body = "";
+      request.setEncoding("utf8");
+      request.on("data", (chunk: string) => {
+        body += chunk;
+      });
+      request.on("end", () => {
+        seen.push({ path: request.url ?? "", headers: request.headers, body });
+        response.writeHead(200, { "content-type": "application/json", "set-cookie": "a=b" });
+        response.end('{"ok":true}');
+      });
+    });
+    upstreamPort = await listening(upstream);
+  });
+
+  afterAll(() => {
+    echo.close();
+    upstream.close();
+  });
+
+  beforeEach(async () => {
+    seen = [];
+    logs = [];
+    failCredential = false;
+    registry = new Registry();
+    registry.register({
+      runId: "run-1",
+      address: RUN,
+      hosts: ["allowed.test", "*.wild.test", "private.test", "missing.test"],
+      models: ["fake"],
+    });
+    const provider: ModelProvider = {
+      provider: "fake",
+      upstream: `http://127.0.0.1:${upstreamPort}/base/`,
+      credential: async () => {
+        if (failCredential) throw new Error("no file");
+        return { type: "api-key", key: new Secret(REAL_KEY) };
+      },
+      authHeaders: (credential) =>
+        credential.type === "api-key" ? { "X-Api-Key": credential.key } : {},
+    };
+    const logger: Logger = {
+      debug() {},
+      info: (message, fields) => logs.push({ message, ...fields }),
+      warn: (message, fields) => logs.push({ message, ...fields }),
+      error: (message, fields) => logs.push({ message, ...fields }),
+    };
+    const addresses: Record<string, string[]> = {
+      "allowed.test": ["10.0.0.1", "127.0.0.1"],
+      "a.wild.test": ["127.0.0.1"],
+      "private.test": ["169.254.169.254"],
+    };
+    proxy = new EgressProxy({
+      registry,
+      // `second` has credentials, but the run may not use it.
+      providers: new Map([
+        ["fake", provider],
+        ["second", { ...provider, provider: "second" }],
+      ]),
+      logger,
+      ports: [echoPort],
+      maxConnectionsPerRun: 4,
+      lookup: async (host) => {
+        const found = addresses[host];
+        if (found === undefined) throw new Error("ENOTFOUND");
+        return found;
+      },
+      // The test upstreams live on loopback; everything else follows the real rule.
+      addressAllowed: (address) => address === "127.0.0.1" || isPublicAddress(address),
+    });
+    proxyPort = await proxy.listen(0);
+  });
+
+  afterEach(() => proxy.close());
+
+  describe("tunnels", () => {
+    it("opens a tunnel to an allowed host, skipping blocked addresses", async () => {
+      const { status, socket } = await tunnel(RUN, proxyPort, `allowed.test:${echoPort}`);
+      expect(status).toBe("HTTP/1.1 200 Connection Established");
+      expect(await exchange(socket, "ping")).toBe("ping");
+      socket.destroy();
+    });
+
+    it("matches one subdomain level of a wildcard", async () => {
+      const { status, socket } = await tunnel(RUN, proxyPort, `a.wild.test:${echoPort}`);
+      expect(status).toContain(" 200 ");
+      socket.destroy();
+    });
+
+    it.each([
+      ["a host off the allowlist", "other.test", "403", "not on the run's allowlist"],
+      ["a name that resolves to private addresses", "private.test", "403", "blocked addresses"],
+      ["an IP address", "127.0.0.1", "400", "expected"],
+      ["two levels below a wildcard", "a.b.wild.test", "403", "allowlist"],
+      ["a name that does not resolve", "missing.test", "502", "cannot resolve"],
+    ])("refuses %s", async (_, host, code, reason) => {
+      const { status, body } = await tunnel(RUN, proxyPort, `${host}:${echoPort}`);
+      expect(status).toContain(` ${code} `);
+      expect(body).toContain(reason);
+    });
+
+    it("refuses ports other than the allowed ones", async () => {
+      const { status, body } = await tunnel(RUN, proxyPort, "allowed.test:22");
+      expect(status).toContain(" 403 ");
+      expect(body).toContain("port 22");
+    });
+
+    it("refuses connections from addresses of no run", async () => {
+      const { status, body } = await tunnel(STRANGER, proxyPort, `allowed.test:${echoPort}`);
+      expect(status).toContain(" 403 ");
+      expect(body).toContain("unknown source");
+    });
+
+    it("closes a run's tunnels when it is unregistered", async () => {
+      const { socket } = await tunnel(RUN, proxyPort, `allowed.test:${echoPort}`);
+      const closed = new Promise((resolve) => socket.once("close", resolve));
+      const summary = registry.unregister("run-1");
+      await closed;
+      expect(summary).toMatchObject({ requests: 1, denied: 0 });
+    });
+
+    it("limits the connections of a run", async () => {
+      const open = [];
+      for (let i = 0; i < 2; i++) {
+        open.push((await tunnel(RUN, proxyPort, `allowed.test:${echoPort}`)).socket);
+      }
+      const { status } = await tunnel(RUN, proxyPort, `allowed.test:${echoPort}`);
+      expect(status).toContain(" 429 ");
+      for (const socket of open) socket.destroy();
+    });
+
+    it("logs every decision", async () => {
+      const { socket } = await tunnel(RUN, proxyPort, `allowed.test:${echoPort}`);
+      await exchange(socket, "ping");
+      const closed = new Promise((resolve) => socket.once("close", resolve));
+      socket.destroy();
+      await closed;
+      await tunnel(RUN, proxyPort, `other.test:${echoPort}`);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      const egress = logs.filter((entry) => entry.message === "egress");
+      expect(egress).toContainEqual(
+        expect.objectContaining({
+          runId: "run-1",
+          kind: "tunnel",
+          target: `allowed.test:${echoPort}`,
+          decision: "allowed",
+          address: "127.0.0.1",
+          bytesSent: 4,
+          bytesReceived: 4,
+        }),
+      );
+      expect(egress).toContainEqual(
+        expect.objectContaining({ target: `other.test:${echoPort}`, decision: "denied" }),
+      );
+    });
+  });
+
+  describe("model gateway", () => {
+    it("forwards to the provider with its credential instead of the run's", async () => {
+      const answer = await call(
+        RUN,
+        proxyPort,
+        "/model/fake/v1/messages?beta=true",
+        {
+          "x-api-key": "nightmill-proxy-managed",
+          authorization: "Bearer stolen",
+          cookie: "session=1",
+          connection: "keep-alive, x-private",
+          "x-private": "1",
+          "anthropic-version": "2023-06-01",
+          "content-type": "application/json",
+        },
+        '{"model":"m"}',
+      );
+      expect(answer.status).toBe(200);
+      expect(answer.body).toBe('{"ok":true}');
+      expect(answer.headers["set-cookie"]).toBeUndefined();
+      const [forwarded] = seen;
+      expect(forwarded?.path).toBe("/base/v1/messages?beta=true");
+      expect(forwarded?.body).toBe('{"model":"m"}');
+      expect(forwarded?.headers["x-api-key"]).toBe(REAL_KEY);
+      expect(forwarded?.headers.authorization).toBeUndefined();
+      expect(forwarded?.headers.cookie).toBeUndefined();
+      expect(forwarded?.headers["x-private"]).toBeUndefined();
+      expect(forwarded?.headers["anthropic-version"]).toBe("2023-06-01");
+    });
+
+    it("accepts the absolute form for its own name only", async () => {
+      const own = await call(RUN, proxyPort, "http://nightmill-egress:3128/model/fake/v1/x");
+      expect(own.status).toBe(200);
+      expect(seen[0]?.path).toBe("/base/v1/x");
+      const plain = await call(RUN, proxyPort, "http://example.com/");
+      expect(plain.status).toBe(403);
+      expect(plain.body).toContain("plain HTTP is not allowed");
+    });
+
+    it.each([
+      ["a provider the run may not use", "/model/second/v1/x", 403],
+      ["an unknown provider", "/model/other/v1/x", 403],
+      ["a path outside the gateway", "/admin", 404],
+      ["dot segments", "/model/fake/../../etc", 400],
+      ["encoded dot segments", "/model/fake/%2e%2e/x", 400],
+    ])("refuses %s", async (_, path, status) => {
+      expect((await call(RUN, proxyPort, path)).status).toBe(status);
+      expect(seen).toEqual([]);
+    });
+
+    it("refuses requests from addresses of no run", async () => {
+      expect((await call(STRANGER, proxyPort, "/model/fake/v1/x")).status).toBe(403);
+      expect(seen).toEqual([]);
+    });
+
+    it("answers 502 when the credential is unavailable", async () => {
+      failCredential = true;
+      const answer = await call(RUN, proxyPort, "/model/fake/v1/x");
+      expect(answer.status).toBe(502);
+      expect(seen).toEqual([]);
+    });
+
+    it("never logs a credential", async () => {
+      await call(RUN, proxyPort, "/model/fake/v1/x?key=1", { "x-api-key": "placeholder" });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      const text = JSON.stringify(logs);
+      expect(text).toContain('"target":"GET /model/fake/v1/x"');
+      expect(text).not.toContain(REAL_KEY);
+      expect(text).not.toContain("key=1");
+    });
+  });
+});
+
+describe("AdminServer", () => {
+  const token = new Secret("e".repeat(40));
+  let directory: string;
+  let socketPath: string;
+  let registry: Registry;
+  let admin: AdminServer;
+  let client: EgressAdminClient;
+
+  beforeEach(async () => {
+    directory = mkdtempSync(join(tmpdir(), "nightmill-egress-"));
+    socketPath = join(directory, "admin.sock");
+    registry = new Registry();
+    admin = new AdminServer({ registry, providers: ["anthropic"], token });
+    await admin.listen(socketPath);
+    client = new EgressAdminClient(socketPath, token);
+  });
+
+  afterEach(async () => {
+    await admin.close();
+    rmSync(directory, { recursive: true, force: true });
+  });
+
+  it("registers and unregisters runs", async () => {
+    expect(await client.health()).toEqual({ providers: ["anthropic"] });
+    await client.register("run-1", {
+      address: "172.30.0.2",
+      hosts: ["registry.npmjs.org"],
+      models: ["anthropic"],
+    });
+    expect(registry.byAddress("172.30.0.2")?.registration.runId).toBe("run-1");
+    expect(await client.unregister("run-1")).toEqual({
+      requests: 0,
+      denied: 0,
+      bytesSent: 0,
+      bytesReceived: 0,
+    });
+    expect(await client.unregister("run-1")).toBeUndefined();
+  });
+
+  it("makes the socket usable by owner and group only", () => {
+    expect(statSync(socketPath).mode & 0o777).toBe(0o660);
+  });
+
+  it("requires the token", async () => {
+    const wrong = new EgressAdminClient(socketPath, new Secret("x".repeat(40)));
+    await expect(wrong.health()).rejects.toMatchObject({ status: 401 });
+  });
+
+  it.each([
+    ["an address that is not an IP", { address: "proxy", hosts: [], models: [] }],
+    ["a host pattern with a scheme", { address: "10.0.0.2", hosts: ["https://x.com"], models: [] }],
+    ["a model without credentials", { address: "10.0.0.2", hosts: [], models: ["openai"] }],
+  ])("refuses %s", async (_, registration) => {
+    const error = await client.register("run-1", registration).catch((e) => e);
+    expect(error).toBeInstanceOf(EgressAdminError);
+    expect(error.status).toBe(400);
+    expect(registry.size).toBe(0);
+  });
+
+  it("refuses a second run on the same address", async () => {
+    await client.register("run-1", { address: "10.0.0.2", hosts: [], models: [] });
+    await expect(
+      client.register("run-2", { address: "10.0.0.2", hosts: [], models: [] }),
+    ).rejects.toMatchObject({ status: 409 });
+  });
+
+  it("refuses a malformed run id", async () => {
+    await expect(
+      client.register("../x", { address: "10.0.0.2", hosts: [], models: [] }),
+    ).rejects.toMatchObject({ status: 404 });
+  });
+});
+
+describe("anthropic", () => {
+  it("puts an API key into x-api-key and a subscription token into a bearer header", () => {
+    const provider = anthropicProvider({
+      credential: async () => ({ type: "api-key", key: new Secret("k") }),
+    });
+    expect(provider.upstream).toBe("https://api.anthropic.com");
+    const key = provider.authHeaders({ type: "api-key", key: new Secret("sk-1") });
+    expect(Object.keys(key)).toEqual(["x-api-key"]);
+    expect(key["x-api-key"]?.reveal()).toBe("sk-1");
+    const oauth = provider.authHeaders({ type: "oauth", accessToken: new Secret("tok") });
+    expect(oauth.authorization?.reveal()).toBe("Bearer tok");
+  });
+
+  it("reads its credential from a secret file on every request", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "nightmill-secrets-"));
+    try {
+      writeFileSync(join(directory, "anthropic_api_key"), "first\n");
+      const provider = await anthropic.create(
+        {},
+        {
+          logger: { debug() {}, info() {}, warn() {}, error() {} },
+          secret: fileSecrets(directory, "anthropic"),
+        },
+      );
+      const first = await provider.credential();
+      writeFileSync(join(directory, "anthropic_api_key"), "second");
+      const second = await provider.credential();
+      expect(first.type === "api-key" && first.key.reveal()).toBe("first");
+      expect(second.type === "api-key" && second.key.reveal()).toBe("second");
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("fails at start when the secret is missing", async () => {
+    await expect(
+      anthropic.create(
+        { credential: "oauth" },
+        {
+          logger: { debug() {}, info() {}, warn() {}, error() {} },
+          secret: fileSecrets("/nonexistent", "anthropic"),
+        },
+      ),
+    ).rejects.toThrow(/anthropic_oauth_token is not configured/);
+  });
+
+  it("accepts https upstreams only", () => {
+    expect(() => AnthropicSettings.parse({ upstream: "http://api.anthropic.com" })).toThrow();
+    expect(AnthropicSettings.parse({ upstream: "https://llm.internal" }).upstream).toBe(
+      "https://llm.internal",
+    );
+  });
+});
+
+describe("EgressConfig", () => {
+  it("has safe defaults", () => {
+    const config = EgressConfig.parse({});
+    expect(config).toMatchObject({
+      port: 3128,
+      ports: [443],
+      allowSubscription: false,
+      models: {},
+    });
+  });
+
+  it("needs an explicit opt-in for subscription tokens", () => {
+    const models = { anthropic: { credential: "oauth" } };
+    expect(() => EgressConfig.parse({ models })).toThrow(/allowSubscription/);
+    expect(EgressConfig.parse({ models, allowSubscription: true }).models).toEqual(models);
+  });
+});

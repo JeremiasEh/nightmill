@@ -3,6 +3,7 @@
  * before it sends it, and the runner checks it again before it starts
  * anything, so a bug or a compromise on one side is not enough.
  */
+import { PROVIDER_NAME } from "./egress.js";
 import type { RunSpec } from "./runner.js";
 
 /**
@@ -42,6 +43,11 @@ const CREDENTIAL_PATTERNS: [kind: string, pattern: RegExp][] = [
   ["a private key", /-----BEGIN [A-Z ]*PRIVATE KEY-----/],
   ["a password in URL", /\b[a-z][a-z0-9+.-]*:\/\/[^/\s:@]+:[^/\s@]+@/i],
 ];
+
+/** A hostname, or `*.` and a hostname matching one subdomain level, as in `RunSpec.egress`. */
+export function isEgressHost(host: string): boolean {
+  return EGRESS_HOST.test(host);
+}
 
 function credentialKind(text: string): string | undefined {
   return CREDENTIAL_PATTERNS.find(([, pattern]) => pattern.test(text))?.[0];
@@ -117,11 +123,17 @@ export function checkRunSpec(spec: RunSpec, options: CheckRunSpecOptions = {}): 
   }
 
   spec.egress.forEach((host, index) => {
-    if (!EGRESS_HOST.test(host)) {
+    if (!isEgressHost(host)) {
       problem(
         `egress[${index}]`,
         "use a lowercase hostname or `*.` and a hostname, without scheme, port or path",
       );
+    }
+  });
+
+  spec.models.forEach((provider, index) => {
+    if (!PROVIDER_NAME.test(provider)) {
+      problem(`models[${index}]`, "use a provider name such as `anthropic`");
     }
   });
 

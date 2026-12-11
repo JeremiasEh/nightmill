@@ -1,4 +1,5 @@
 export * from "./agent.js";
+export * from "./egress.js";
 export * from "./model.js";
 export * from "./plugin.js";
 export * from "./run-spec.js";
