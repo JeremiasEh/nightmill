@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { modelEndpoint } from "./egress.js";
 import { checkRunSpec, SECRET_PLACEHOLDER } from "./run-spec.js";
 import type { RunSpec } from "./runner.js";
 
@@ -7,7 +8,7 @@ const valid: RunSpec = {
   image: `ghcr.io/nightmill/agent-claude-code@sha256:${"0123456789abcdef".repeat(4)}`,
   command: ["claude", "-p", "Implement the ticket"],
   env: {
-    ANTHROPIC_BASE_URL: "http://egress:8080/anthropic",
+    ANTHROPIC_BASE_URL: modelEndpoint("anthropic"),
     ANTHROPIC_API_KEY: SECRET_PLACEHOLDER,
   },
   files: [{ path: "/home/agent/.claude/settings.json", content: "{}" }],
@@ -17,6 +18,7 @@ const valid: RunSpec = {
     path: "/work",
   },
   egress: ["registry.npmjs.org", "*.pythonhosted.org"],
+  models: ["anthropic"],
   isolation: "gvisor",
   limits: { cpus: 1.5, memoryMb: 2048, pids: 512, timeoutSeconds: 3600 },
 };
@@ -110,6 +112,11 @@ describe("checkRunSpec", () => {
       "egress[6]",
       "egress[7]",
     ]);
+  });
+
+  it("accepts only provider names as models", () => {
+    const models = ["anthropic", "open-ai", "Anthropic", "anthropic/claude", "", "-x"];
+    expect(fields(with_({ models }))).toEqual(["models[2]", "models[3]", "models[4]", "models[5]"]);
   });
 
   it("rejects credential-like variable names unless they hold the placeholder", () => {

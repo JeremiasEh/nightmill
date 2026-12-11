@@ -96,6 +96,9 @@ export class DockerRunner implements Runner {
     if (this.#egress === closedEgress && spec.egress.length > 0) {
       problems.push("egress: this runner has no egress proxy configured");
     }
+    if (this.#egress === closedEgress && spec.models.length > 0) {
+      problems.push("models: this runner has no egress proxy configured");
+    }
     if (posix.normalize(spec.workspace.path) === "/") {
       problems.push("workspace.path: must not be `/`");
     }
@@ -198,6 +201,7 @@ export class DockerRunner implements Runner {
         runId: spec.runId,
         network,
         hosts: spec.egress,
+        models: spec.models,
       });
 
       const create = async (step: Step, body: unknown) => {
@@ -229,7 +233,7 @@ export class DockerRunner implements Runner {
         end = { type: "end", reason: "error", message: "preparing the workspace failed" };
       } else {
         // 2. agent
-        const agent = await create("agent", agentContainer(spec, settings, attachment.env));
+        const agent = await create("agent", agentContainer(spec, settings, attachment));
         const result = await this.#runStep(run, agent, spec.limits.timeoutSeconds, emit);
         const reason: RunEndReason = result.stop ?? (result.oomKilled ? "out-of-memory" : "exited");
         end = { type: "end", reason, exitCode: result.exitCode };

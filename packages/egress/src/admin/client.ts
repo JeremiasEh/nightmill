@@ -1,0 +1,101 @@
+import { request } from "node:http";
+import type { Secret } from "@nightmill/sdk";
+import type { RunSummary } from "../registry.js";
+import {
+  ADMIN_PREFIX,
+  AdminErrorSchema,
+  type AdminHealth,
+  AdminHealthSchema,
+  type RunRegistration,
+  RunSummarySchema,
+} from "./protocol.js";
+
+export class EgressAdminError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(`egress proxy: ${message} (HTTP ${status})`);
+    this.name = "EgressAdminError";
+  }
+}
+
+/** The runner's side of the admin API. */
+export class EgressAdminClient {
+  constructor(
+    readonly socketPath: string,
+    readonly token: Secret,
+  ) {}
+
+  async health(): Promise<AdminHealth> {
+    return AdminHealthSchema.parse(await this.#call("GET", "/health"));
+  }
+
+  async register(runId: string, registration: RunRegistration): Promise<void> {
+    await this.#call("PUT", `/runs/${encodeURIComponent(runId)}`, registration);
+  }
+
+  /** The run's traffic; undefined if it was not registered. */
+  async unregister(runId: string): Promise<RunSummary | undefined> {
+    try {
+      return RunSummarySchema.parse(
+        await this.#call("DELETE", `/runs/${encodeURIComponent(runId)}`),
+      );
+    } catch (error) {
+      if (error instanceof EgressAdminError && error.status === 404) return undefined;
+      throw error;
+    }
+  }
+
+  #call(method: string, path: string, body?: unknown): Promise<unknown> {
+    const payload = body === undefined ? undefined : JSON.stringify(body);
+    return new Promise((resolve, reject) => {
+      const outgoing = request(
+        {
+          socketPath: this.socketPath,
+          path: `${ADMIN_PREFIX}${path}`,
+          method,
+          headers: {
+            authorization: `Bearer ${this.token.reveal()}`,
+            ...(payload === undefined ? {} : { "content-type": "application/json" }),
+          },
+        },
+        (response) => {
+          const chunks: Buffer[] = [];
+          let size = 0;
+          response.on("data", (chunk: Buffer) => {
+            size += chunk.length;
+            if (size > 1024 * 1024) response.destroy(new Error("answer too large"));
+            else chunks.push(chunk);
+          });
+          response.on("error", reject);
+          response.on("end", () => {
+            const text = Buffer.concat(chunks).toString("utf8");
+            const status = response.statusCode ?? 0;
+            let parsed: unknown;
+            try {
+              parsed = text === "" ? undefined : JSON.parse(text);
+            } catch {
+              return reject(new EgressAdminError(status, "unexpected answer"));
+            }
+            if (status >= 400) {
+              const error = AdminErrorSchema.safeParse(parsed);
+              return reject(
+                new EgressAdminError(
+                  status,
+                  error.success ? error.data.error : "unexpected answer",
+                ),
+              );
+            }
+            resolve(parsed);
+          });
+        },
+      );
+      outgoing.on("error", reject);
+      outgoing.end(payload);
+    });
+  }
+}
+
+export type { RunSummary } from "../registry.js";
+export * from "./protocol.js";

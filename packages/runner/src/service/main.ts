@@ -6,7 +6,9 @@
 import { readFile } from "node:fs/promises";
 import { type Logger, Secret } from "@nightmill/sdk";
 import { DirectoryBundleStore } from "../bundle-store.js";
+import { DockerClient } from "../docker/client.js";
 import { DockerRunner } from "../docker-runner.js";
+import { ProxyEgressGateway } from "../egress-proxy.js";
 import { RunnerServiceConfig } from "./config.js";
 import { RunnerService } from "./server.js";
 
@@ -30,9 +32,24 @@ async function main(): Promise<void> {
   const config = RunnerServiceConfig.parse(JSON.parse(await readFile(path, "utf8")));
   const token = new Secret((await readFile(config.tokenFile, "utf8")).trim());
 
+  let egress: ProxyEgressGateway | undefined;
+  if (config.egress !== undefined) {
+    const egressToken = new Secret((await readFile(config.egress.tokenFile, "utf8")).trim());
+    egress = new ProxyEgressGateway(
+      { ...config.egress, token: egressToken },
+      new DockerClient(config.docker.socketPath),
+      logger,
+    );
+    const models = await egress.verify();
+    logger.info("egress proxy reachable", { container: config.egress.container, models });
+  } else {
+    logger.warn("no egress proxy configured: runs that ask for egress or models are refused");
+  }
+
   const runner = new DockerRunner(config.docker, {
     bundles: new DirectoryBundleStore(config.bundleDirectory),
     logger,
+    ...(egress ? { egress } : {}),
   });
   await runner.verify();
   if (config.docker.allowInsecure) {

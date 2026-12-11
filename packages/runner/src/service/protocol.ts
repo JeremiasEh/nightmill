@@ -28,6 +28,7 @@ export const RunSpecSchema: z.ZodType<RunSpec> = z.strictObject({
   files: z.array(z.strictObject({ path: z.string(), content: z.string() })),
   workspace: z.strictObject({ bundle: z.string(), branch: z.string(), path: z.string() }),
   egress: z.array(z.string()),
+  models: z.array(z.string()),
   isolation: z.enum(ISOLATIONS),
   limits: z.strictObject({
     cpus: finite,

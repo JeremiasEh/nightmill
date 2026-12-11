@@ -1,0 +1,61 @@
+import { EgressAdminClient } from "@nightmill/egress/client";
+import { EGRESS_HOSTNAME, type Logger, type Secret } from "@nightmill/sdk";
+import type { DockerClient } from "./docker/client.js";
+import {
+  type EgressAttachment,
+  type EgressGateway,
+  type EgressRequest,
+  proxyEnv,
+} from "./egress.js";
+
+export interface ProxyEgressSettings {
+  /** Name or id of the egress proxy's container. */
+  container: string;
+  /** The proxy's admin socket. */
+  adminSocket: string;
+  token: Secret;
+}
+
+const silent: Logger = { debug() {}, info() {}, warn() {}, error() {} };
+
+/**
+ * Egress through the nightmill egress proxy. For each run that needs a way
+ * out, the proxy's container joins the run's internal network, and the proxy
+ * learns which hosts and models connections on that address may reach. A run
+ * that needs neither stays without any way out.
+ */
+export class ProxyEgressGateway implements EgressGateway {
+  readonly #docker: DockerClient;
+  readonly #container: string;
+  readonly #admin: EgressAdminClient;
+  readonly #logger: Logger;
+
+  constructor(settings: ProxyEgressSettings, docker: DockerClient, logger: Logger = silent) {
+    this.#docker = docker;
+    this.#container = settings.container;
+    this.#admin = new EgressAdminClient(settings.adminSocket, settings.token);
+    this.#logger = logger;
+  }
+
+  /** The model providers the proxy has credentials for. Fails if it is unreachable. */
+  async verify(): Promise<string[]> {
+    return (await this.#admin.health()).providers;
+  }
+
+  async attach(request: EgressRequest): Promise<EgressAttachment> {
+    if (request.hosts.length === 0 && request.models.length === 0) return { env: {}, hosts: {} };
+    const address = await this.#docker.connectNetwork(request.network, this.#container);
+    await this.#admin.register(request.runId, {
+      address,
+      hosts: [...request.hosts],
+      models: [...request.models],
+    });
+    return { env: proxyEnv(), hosts: { [EGRESS_HOSTNAME]: address } };
+  }
+
+  async detach(runId: string, network: string): Promise<void> {
+    const summary = await this.#admin.unregister(runId);
+    if (summary !== undefined) this.#logger.info("egress of run", { runId, ...summary });
+    await this.#docker.disconnectNetwork(network, this.#container);
+  }
+}

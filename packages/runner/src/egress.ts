@@ -1,3 +1,5 @@
+import { EGRESS_HOSTNAME, EGRESS_URL } from "@nightmill/sdk";
+
 /**
  * How a run reaches the outside: not at all, or through the egress proxy.
  * Each run has its own internal Docker network; a gateway connects the proxy
@@ -10,11 +12,15 @@ export interface EgressRequest {
   network: string;
   /** Allowed hostnames, already checked by `checkRunSpec`. */
   hosts: readonly string[];
+  /** Allowed model providers. */
+  models: readonly string[];
 }
 
 export interface EgressAttachment {
   /** Environment that points the run at the proxy, such as `HTTPS_PROXY`. */
   env: Record<string, string>;
+  /** Entries for the run's `/etc/hosts`, by name: runs have no DNS. */
+  hosts: Record<string, string>;
 }
 
 export interface EgressGateway {
@@ -23,19 +29,31 @@ export interface EgressGateway {
   detach(runId: string, network: string): Promise<void>;
 }
 
-/** No way out. Runs that ask for egress are refused. */
+/** No way out. Runs that ask for egress or models are refused. */
 export const closedEgress: EgressGateway = {
   async attach(request) {
-    if (request.hosts.length > 0) {
+    if (request.hosts.length > 0 || request.models.length > 0) {
       throw new Error("the run asks for egress, but this runner has no egress proxy configured");
     }
-    return { env: {} };
+    return { env: {}, hosts: {} };
   },
   async detach() {},
 };
 
 /** Variables only the runner sets; a run spec must not. */
 export const RESERVED_ENV = ["HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY", "HOME"];
+
+/** What a run behind the proxy gets: the proxy for HTTPS, direct access to the proxy itself. */
+export function proxyEnv(): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const name of ["HTTPS_PROXY", "HTTP_PROXY"]) {
+    env[name] = EGRESS_URL;
+    env[name.toLowerCase()] = EGRESS_URL;
+  }
+  env.NO_PROXY = EGRESS_HOSTNAME;
+  env.no_proxy = EGRESS_HOSTNAME;
+  return env;
+}
 
 export function isReservedEnv(name: string): boolean {
   return RESERVED_ENV.includes(name.toUpperCase());

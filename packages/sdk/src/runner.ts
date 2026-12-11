@@ -4,7 +4,7 @@
  *
  * A run gets a copy of the repository, never a mount of the host directory,
  * and no credentials. Its only way out is the egress proxy, which allows the
- * hosts in `egress`. After the run the sandbox is thrown away; only the result
+ * hosts in `egress` and the model providers in `models`. After the run the sandbox is thrown away; only the result
  * bundle and the logs remain.
  */
 import type { SandboxFile } from "./agent.js";
@@ -42,6 +42,8 @@ export interface RunSpec {
   };
   /** Hostnames the run may reach through the egress proxy; `*.example.com` matches one subdomain level. */
   egress: string[];
+  /** Model providers the run may call through the egress proxy, such as `anthropic`; see `modelEndpoint`. */
+  models: string[];
   isolation: Isolation;
   limits: RunLimits;
 }

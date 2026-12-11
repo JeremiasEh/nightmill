@@ -24,8 +24,9 @@ rules) and refuses anything else.
   configuration can execute commands, so cloning and bundling happen inside
   the sandbox, in the helper containers.
 - **Network:** each run has its own internal Docker network with no route out.
-  The egress proxy (next step) will be the only other member. A run that asks
-  for egress is refused while no proxy is configured.
+  The [egress proxy](egress.md) is the only other member, and only for runs
+  that ask for hosts or model providers. Without a configured proxy, such runs
+  are refused.
 - **Every container** runs as uid 1000 with a read-only root file system, no
   capabilities, `no-new-privileges`, CPU, memory, process and file limits, and a
   size-limited `/tmp`.
@@ -88,16 +89,19 @@ Config file:
 }
 ```
 
-| Setting                     | Default                      | Meaning                                            |
-| --------------------------- | ---------------------------- | -------------------------------------------------- |
-| `socket`                    | `/run/nightmill/runner.sock` | Socket, in a volume shared with the control plane  |
-| `tokenFile`                 | `/run/secrets/runner_token`  | File with the shared token                         |
-| `bundleDirectory`           | required                     | Bundles, shared with the control plane             |
-| `docker`                    | required                     | The [settings](#settings) above                    |
-| `service.maxConcurrentRuns` | `4`                          | Further starts are refused with 503                |
-| `service.maxRequestBytes`   | 8 MiB                        | Largest run spec                                   |
-| `service.maxLogBytes`       | 64 MiB                       | Output kept per run; more is dropped with a notice |
-| `service.retentionSeconds`  | `3600`                       | How long ended runs stay readable                  |
+| Setting                     | Default                            | Meaning                                             |
+| --------------------------- | ---------------------------------- | --------------------------------------------------- |
+| `socket`                    | `/run/nightmill/runner.sock`       | Socket, in a volume shared with the control plane   |
+| `tokenFile`                 | `/run/secrets/runner_token`        | File with the shared token                          |
+| `bundleDirectory`           | required                           | Bundles, shared with the control plane              |
+| `docker`                    | required                           | The [settings](#settings) above                     |
+| `egress.container`          | none                               | The egress proxy's container; without it, no egress |
+| `egress.adminSocket`        | `/run/nightmill-egress/admin.sock` | The proxy's admin socket                            |
+| `egress.tokenFile`          | `/run/secrets/egress_token`        | The proxy's admin token                             |
+| `service.maxConcurrentRuns` | `4`                                | Further starts are refused with 503                 |
+| `service.maxRequestBytes`   | 8 MiB                              | Largest run spec                                    |
+| `service.maxLogBytes`       | 64 MiB                             | Output kept per run; more is dropped with a notice  |
+| `service.retentionSeconds`  | `3600`                             | How long ended runs stay readable                   |
 
 Runners on other hosts, over TCP with mutual TLS, can follow later.
 
@@ -116,5 +120,5 @@ host's network stack inside the run's network namespace; point
 With gVisor's own network stack, Docker's embedded DNS server is not reachable
 from a run: it depends on firewall rules inside the container that gVisor does
 not use. Runs therefore have no DNS at all, which also closes DNS as a way to
-leak data. They reach the egress proxy by IP address, and the proxy resolves
-names.
+leak data. They reach the egress proxy through an `/etc/hosts` entry, and the
+proxy resolves names.

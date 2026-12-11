@@ -29,6 +29,7 @@ function spec(runId: string, changes: Partial<RunSpec> = {}): RunSpec {
     files: [],
     workspace: { bundle: "file:input.bundle", branch: "nightmill/t-1", path: "/work" },
     egress: [],
+    models: [],
     isolation: "gvisor",
     limits: { cpus: 1, memoryMb: 256, pids: 64, timeoutSeconds: 60 },
     ...changes,
