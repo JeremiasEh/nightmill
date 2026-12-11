@@ -35,8 +35,13 @@ export interface TicketState {
   /** The current stage; unset before the first and after the last. */
   stage?: string;
   phase?: StagePhase;
-  /** Number of the current run of the stage, from 1. */
+  /**
+   * Number of the current run of the stage, from 1. It keeps counting across
+   * rework rounds, so every run of a stage has its own number.
+   */
   attempt: number;
+  /** Runs in the current round: since the stage was entered or sent back. */
+  tries: number;
   /** Times the current stage was sent back by its gate. */
   rework: number;
   /** Why the ticket waits or stopped, for humans. */
@@ -45,7 +50,7 @@ export interface TicketState {
   failed?: "running" | "publishing";
 }
 
-export const INITIAL_STATE: TicketState = { status: "open", attempt: 0, rework: 0 };
+export const INITIAL_STATE: TicketState = { status: "open", attempt: 0, tries: 0, rework: 0 };
 
 /** Identifies a run, so that events of an earlier run are recognized as stale. */
 export interface RunRef {
@@ -77,7 +82,7 @@ export type Command =
   | { type: "report"; status: TicketStatus; stage?: string };
 
 export interface OrchestratorOptions {
-  /** Runs per stage before it is blocked; a retry by a human grants one more. */
+  /** Runs per round before the stage is blocked; a retry by a human grants one more. */
   maxAttempts: number;
   /** Times a gate may send a stage back before a human has to step in. */
   maxReworkRounds: number;
@@ -124,7 +129,7 @@ function to(before: TicketState, after: TicketState, commands: Command[]): Trans
 }
 
 function inPhase(stage: string, phase: StagePhase, extra: Partial<TicketState>): TicketState {
-  return { attempt: 0, rework: 0, ...extra, stage, phase, status: PHASE_STATUS[phase] };
+  return { attempt: 0, tries: 0, rework: 0, ...extra, stage, phase, status: PHASE_STATUS[phase] };
 }
 
 function blocked(
@@ -132,8 +137,8 @@ function blocked(
   failed: "running" | "publishing",
   reason: string,
 ): TicketState {
-  const { stage, attempt, rework } = state;
-  return { ...inPhase(stage as string, "blocked", { attempt, rework }), reason, failed };
+  const { stage, attempt, tries, rework } = state;
+  return { ...inPhase(stage as string, "blocked", { attempt, tries, rework }), reason, failed };
 }
 
 /** Starts a stage from scratch, or again for rework. */
@@ -145,8 +150,10 @@ function enter(
 ): Transition {
   switch (stage.kind) {
     case "agent": {
-      const after = inPhase(stage.name, "running", { attempt: 1, rework });
-      return to(before, after, [{ type: "start-run", stage: stage.name, attempt: 1, feedback }]);
+      // Rework continues the stage's numbering: events of earlier runs stay stale.
+      const attempt = (before.stage === stage.name ? before.attempt : 0) + 1;
+      const after = inPhase(stage.name, "running", { attempt, tries: 1, rework });
+      return to(before, after, [{ type: "start-run", stage: stage.name, attempt, feedback }]);
     }
     case "manual":
       return to(before, inPhase(stage.name, "manual", { rework }), []);
@@ -163,7 +170,7 @@ function enter(
 function advance(config: FactoryConfig, before: TicketState): Transition {
   const index = config.stages.findIndex((stage) => stage.name === before.stage);
   const next = config.stages[index + 1];
-  if (next === undefined) return to(before, { status: "done", attempt: 0, rework: 0 }, []);
+  if (next === undefined) return to(before, { ...INITIAL_STATE, status: "done" }, []);
   return enter(before, next, 0, []);
 }
 
@@ -209,9 +216,9 @@ export function decide(
       if (state.phase !== "running" || !isCurrent(state, event)) {
         return ignore(state, "not the current run");
       }
-      if (state.attempt < options.maxAttempts) {
+      if (state.tries < options.maxAttempts) {
         const attempt = state.attempt + 1;
-        return to(state, { ...state, attempt }, [
+        return to(state, { ...state, attempt, tries: state.tries + 1 }, [
           { type: "start-run", stage: event.stage, attempt, feedback: [] },
         ]);
       }
@@ -254,7 +261,7 @@ export function decide(
     }
 
     case "change.merged":
-      return to(state, { status: "done", attempt: 0, rework: 0 }, running());
+      return to(state, { ...INITIAL_STATE, status: "done" }, running());
 
     case "change.closed":
       return to(
@@ -270,12 +277,16 @@ export function decide(
       if (state.phase !== "blocked" || stage === undefined) {
         return ignore(state, "the ticket is not blocked");
       }
-      const { attempt, rework } = state;
+      const { attempt, tries, rework } = state;
       if (state.failed === "publishing") {
-        const after = inPhase(stage.name, "publishing", { attempt, rework });
+        const after = inPhase(stage.name, "publishing", { attempt, tries, rework });
         return to(state, after, [{ type: "publish", stage: stage.name, attempt }]);
       }
-      const after = inPhase(stage.name, "running", { attempt: attempt + 1, rework });
+      const after = inPhase(stage.name, "running", {
+        attempt: attempt + 1,
+        tries: tries + 1,
+        rework,
+      });
       return to(state, after, [
         { type: "start-run", stage: stage.name, attempt: attempt + 1, feedback: [] },
       ]);
