@@ -194,6 +194,10 @@ export const runs = pgTable(
     outputTokens: bigint("output_tokens", { mode: "number" }).notNull().default(0),
     /** Cost in millionths of a US dollar, to stay exact without floating point. */
     costMicrousd: bigint("cost_microusd", { mode: "number" }).notNull().default(0),
+    /** Commit the run started from; its result must build on it. */
+    baseCommit: text("base_commit"),
+    /** Commit the run produced, once its result is taken in. */
+    resultCommit: text("result_commit"),
     /** Object storage location of the full run log. */
     logUri: text("log_uri"),
     error: text("error"),

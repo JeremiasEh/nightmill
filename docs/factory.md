@@ -1,0 +1,66 @@
+# The factory: from ticket to pull request
+
+The [orchestrator](orchestrator.md) decides what happens to a ticket. The factory (`Factory` in `@nightmill/server`) carries it out, connecting:
+
+- the git copy of each repository ([`@nightmill/git`](scm-github.md#the-git-mirror));
+- the [runner](runner.md);
+- the SCM host, such as [GitHub](scm-github.md);
+- the tracker.
+
+```
+tracker ──poll──▶ ticket.imported
+                      │
+                      ▼
+ start-run:  sync the copy ─▶ bundle (branch at its base) ─▶ runner ─▶ result bundle
+                                                                          │ checked
+                      ┌───────────────────────────────────────────────────┘
+                      ▼
+ publish:    push (never forced) ─▶ open the pull request, or comment on it
+                      │
+                      ▼
+ gate:       poll reviews ─▶ approved: next stage / done
+                          └▶ changes requested: start-run again, with the comments
+```
+
+## Runs
+
+- **The branch** is `nightmill/<ticket id>`.
+  - The first run starts from the default branch.
+  - A rework run starts from the branch as the pull request shows it, so its commits come on top of the reviewed ones.
+- **The run gets:**
+  - a bundle of that branch;
+  - the ticket's title and description, plus the stage's `prompt` (or a default one);
+  - the project's principles;
+  - on rework, the review comments.
+
+  It can reach the model provider of its stage and the hosts in the stage's `network`, and nothing else.
+- **A run succeeds when all of these hold:**
+  - the agent exits with code 0 and reports success;
+  - it leaves a result;
+  - the result passes the checks of the git copy: only its branch, verified objects, building on the run's start;
+  - it changes at least one file.
+
+  Anything else is a failed run, with the reason recorded. The orchestrator tries again or blocks the ticket.
+- **Recorded per run** in `runs`: tokens, cost, start commit and result commit.
+- **After a restart**, each step finds what was done already:
+  - A run that already finished reports its outcome again.
+  - A run still going is followed again, if the runner supports it (the runner service does).
+  - A publication whose commit was pushed already does not push again.
+
+## Publishing
+
+- The result is pushed to the branch without force. If someone else pushed to it meanwhile, the push fails and the ticket is blocked with the reason, instead of overwriting their work.
+- **The first publication** opens a pull request. Its title is the ticket's title; its body links the ticket, gives the agent's summary and says how to work with nightmill.
+- **A rework** updates the same pull request: the push adds the commits, and a comment says which run did it.
+
+## Reviews
+
+Every minute, the factory imports new tickets from each project's tracker. It also reads the pull requests of tickets that wait at a review gate:
+
+- **Merged:** the ticket is done. **Closed:** the ticket is cancelled.
+- **Only reviews of the commit nightmill pushed count**, so a round's reviews never decide the next round.
+- **The latest approval or request for changes decides.** If the gate names `approvers`, only their reviews count.
+- **On a request for changes**, the stage runs again with feedback. The feedback is the deciding review's text and every review comment made on the commit up to it, each with its file and line.
+- **Plain comments** decide nothing.
+
+The orchestrator limits rework rounds (`maxReworkRounds`). After the last one, the ticket waits at the gate for a human.

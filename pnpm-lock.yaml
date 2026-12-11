@@ -298,6 +298,9 @@ importers:
       '@nightmill/db':
         specifier: workspace:*
         version: link:../db
+      '@nightmill/git':
+        specifier: workspace:*
+        version: link:../git
       '@nightmill/sdk':
         specifier: workspace:*
         version: link:../sdk

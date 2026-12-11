@@ -1,0 +1,504 @@
+import { execFileSync } from "node:child_process";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { type FactoryConfig, parseFactoryYaml, type TicketState } from "@nightmill/core";
+import { runMigrations } from "@nightmill/db";
+import { createTestDatabase, databaseUrl, type TestDatabase } from "@nightmill/db/testing";
+import { GitMirror } from "@nightmill/git";
+import type {
+  AgentEvent,
+  AgentRuntime,
+  AgentTask,
+  ChangeRequest,
+  Logger,
+  Review,
+  RunHandle,
+  Runner,
+  RunnerEvent,
+  RunSpec,
+  ScmHost,
+  TrackedTicket,
+  Tracker,
+} from "@nightmill/sdk";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { Engine } from "../engine/engine.js";
+import { branchSegment, Factory, type InputBundles } from "./factory.js";
+import type { Project } from "./projects.js";
+
+const gitEnv = {
+  ...process.env,
+  GIT_CONFIG_GLOBAL: "/dev/null",
+  GIT_CONFIG_NOSYSTEM: "1",
+  GIT_AUTHOR_NAME: "Agent",
+  GIT_AUTHOR_EMAIL: "agent@example.com",
+  GIT_COMMITTER_NAME: "Agent",
+  GIT_COMMITTER_EMAIL: "agent@example.com",
+};
+const git = (cwd: string, ...args: string[]) =>
+  execFileSync("git", args, { cwd, env: gitEnv, encoding: "utf8" }).trim();
+
+const silent: Logger = { debug() {}, info() {}, warn() {}, error() {} };
+
+function factoryConfig(yaml: string): FactoryConfig {
+  const result = parseFactoryYaml(
+    `version: 1\nmodels: { default: anthropic/claude-opus-5-5 }\n${yaml}`,
+  );
+  if (!result.ok) throw new Error(JSON.stringify(result.errors));
+  return result.config;
+}
+
+async function until<T>(
+  read: () => Promise<T>,
+  done: (value: T) => boolean,
+  ms = 20_000,
+): Promise<T> {
+  const started = Date.now();
+  for (;;) {
+    const value = await read();
+    if (done(value)) return value;
+    if (Date.now() - started > ms)
+      throw new Error(`timed out; last value: ${JSON.stringify(value)}`);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+
+/** A GitHub stand-in: pull requests and reviews in memory, git in a local repository. */
+class FakeScm implements ScmHost {
+  changes: ChangeRequest[] = [];
+  reviews = new Map<string, Review[]>();
+  comments: { id: string; body: string }[] = [];
+  bodies = new Map<string, string>();
+  constructor(readonly origin: string) {}
+  async remote() {
+    return { url: `file://${this.origin}`, headers: {} };
+  }
+  async defaultBranch() {
+    return "main";
+  }
+  async findChangeRequest(_repo: unknown, head: string) {
+    return this.changes.find((change) => change.head === head && change.state === "open");
+  }
+  async openChangeRequest(
+    _repo: unknown,
+    input: { head: string; base: string; title: string; body: string },
+  ) {
+    const number = this.changes.length + 1;
+    const change: ChangeRequest = {
+      id: String(number),
+      number,
+      url: `https://example.com/pull/${number}`,
+      state: "open",
+      title: input.title,
+      head: input.head,
+      base: input.base,
+      headSha: "",
+    };
+    this.changes.push(change);
+    this.bodies.set(change.id, input.body);
+    return change;
+  }
+  async getChangeRequest(_repo: unknown, id: string) {
+    return this.changes.find((change) => change.id === id) as ChangeRequest;
+  }
+  async updateChangeRequest(): Promise<ChangeRequest> {
+    throw new Error("unused");
+  }
+  async listReviews(_repo: unknown, id: string) {
+    return this.reviews.get(id) ?? [];
+  }
+  async comment(_repo: unknown, id: string, body: string) {
+    this.comments.push({ id, body });
+  }
+  review(
+    id: string,
+    review: Omit<Review, "id" | "submittedAt" | "comments"> & { comments?: Review["comments"] },
+  ) {
+    const list = this.reviews.get(id) ?? [];
+    list.push({ id: String(list.length + 1), submittedAt: new Date(), comments: [], ...review });
+    this.reviews.set(id, list);
+  }
+}
+
+class FakeTracker implements Tracker {
+  tickets: TrackedTicket[] = [];
+  progress: { externalId: string; status: string }[] = [];
+  async listTickets() {
+    return this.tickets;
+  }
+  async getTicket(externalId: string) {
+    return this.tickets.find((ticket) => ticket.externalId === externalId);
+  }
+  async reportProgress(externalId: string, progress: { status: string }) {
+    this.progress.push({ externalId, status: progress.status });
+  }
+  async comment() {}
+}
+
+/** What the fake agent does in a run, by the run's prompt. */
+type Behaviour = (work: string, task: AgentTask) => Promise<"succeeded" | "failed">;
+
+/** An agent runtime whose "CLI" is the fake runner below. */
+class FakeAgent implements AgentRuntime {
+  tasks: AgentTask[] = [];
+  invocation(task: AgentTask) {
+    this.tasks.push(task);
+    return {
+      image: "sha256:fake",
+      command: ["agent"],
+      env: { RUN: task.runId },
+      files: [],
+      egress: [],
+    };
+  }
+  parseLine(line: string): AgentEvent[] {
+    return [JSON.parse(line) as AgentEvent];
+  }
+}
+
+/** A runner that does in a directory what a sandbox would: unpack, work, bundle. */
+class FakeRunner implements Runner {
+  readonly isolations = ["gvisor"] as const;
+  specs: RunSpec[] = [];
+  constructor(
+    readonly dir: string,
+    readonly bundles: InputBundles & {
+      writeResult(runId: string, bundle: Buffer): Promise<string>;
+    },
+    readonly agent: FakeAgent,
+    public behaviour: Behaviour,
+  ) {}
+  async start(spec: RunSpec): Promise<RunHandle> {
+    this.specs.push(spec);
+    const task = this.agent.tasks.find((candidate) => candidate.runId === spec.runId) as AgentTask;
+    const { dir, bundles } = this;
+    const behaviour = this.behaviour;
+    return {
+      runId: spec.runId,
+      cancel: async () => {},
+      async *events(): AsyncIterable<RunnerEvent> {
+        const work = path.join(dir, `work-${spec.runId}`);
+        const input = path.join(dir, `in-${spec.runId}.bundle`);
+        await writeFile(input, await bundles.read(spec.workspace.bundle));
+        git(dir, "clone", "--quiet", "--branch", spec.workspace.branch, "--", input, work);
+        const outcome = await behaviour(work, task);
+        yield {
+          type: "output",
+          stream: "stdout",
+          line: JSON.stringify({
+            type: "usage",
+            model: "m",
+            inputTokens: 100,
+            outputTokens: 20,
+            cacheReadTokens: 5,
+            costMicroUsd: 1500,
+          }),
+        };
+        yield {
+          type: "output",
+          stream: "stdout",
+          line: JSON.stringify({
+            type: "result",
+            outcome,
+            summary: `Did it (${spec.runId.slice(0, 4)}).`,
+          }),
+        };
+        const output = path.join(dir, `out-${spec.runId}.bundle`);
+        git(work, "bundle", "create", "--quiet", output, `refs/heads/${spec.workspace.branch}`);
+        const resultBundle = await bundles.writeResult(spec.runId, await readFile(output));
+        yield { type: "end", reason: "exited", exitCode: 0, resultBundle };
+      },
+    };
+  }
+}
+
+const commitFile =
+  (name: string, content: string): Behaviour =>
+  async (work) => {
+    await writeFile(path.join(work, name), content);
+    git(work, "add", ".");
+    git(work, "commit", "--quiet", "-m", `Write ${name}`);
+    return "succeeded";
+  };
+
+describe.skipIf(!databaseUrl)("Factory", () => {
+  let db: TestDatabase;
+  let dir: string;
+  let orgId: string;
+  let projectId: string;
+  let engine: Engine | undefined;
+
+  beforeAll(async () => {
+    db = await createTestDatabase();
+    await runMigrations(db.pool);
+    orgId = (
+      await db.pool.query(
+        "insert into organizations (slug, name) values ('acme', 'Acme') returning id",
+      )
+    ).rows[0].id;
+    projectId = (
+      await db.pool.query(
+        "insert into projects (org_id, slug, name) values ($1, 'shop', 'Shop') returning id",
+        [orgId],
+      )
+    ).rows[0].id;
+  }, 60_000);
+
+  afterEach(async () => {
+    await engine?.stop();
+    engine = undefined;
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  afterAll(async () => {
+    await db?.drop();
+  });
+
+  /** A repository, the fakes and an engine running the real factory. */
+  async function setUp(
+    behaviour: Behaviour,
+    config = factoryConfig("stages:\n  implement: { agent: developer, gate: review }\n"),
+  ) {
+    dir = await mkdtemp(path.join(tmpdir(), "nightmill-factory-"));
+    const origin = path.join(dir, "origin.git");
+    git(dir, "init", "--quiet", "--bare", "--initial-branch=main", origin);
+    const seed = path.join(dir, "seed");
+    git(dir, "clone", "--quiet", origin, seed);
+    await writeFile(path.join(seed, "README.md"), "# Shop\n");
+    git(seed, "add", ".");
+    git(seed, "commit", "--quiet", "-m", "Initial");
+    git(seed, "push", "--quiet", "origin", "HEAD:main");
+
+    const store = path.join(dir, "bundles");
+    const bundles = {
+      async writeInput(runId: string, bundle: Buffer) {
+        await mkdir(path.join(store, runId), { recursive: true });
+        await writeFile(path.join(store, runId, "input.bundle"), bundle);
+        return `file:${runId}/input.bundle`;
+      },
+      async writeResult(runId: string, bundle: Buffer) {
+        await mkdir(path.join(store, runId), { recursive: true });
+        await writeFile(path.join(store, runId, "result.bundle"), bundle);
+        return `file:${runId}/result.bundle`;
+      },
+      async read(location: string) {
+        return readFile(path.join(store, location.slice("file:".length)));
+      },
+    };
+    const scm = new FakeScm(origin);
+    const tracker = new FakeTracker();
+    const agent = new FakeAgent();
+    const runner = new FakeRunner(dir, bundles, agent, behaviour);
+    const project: Project = {
+      id: projectId,
+      orgId,
+      config,
+      repo: { host: "example.com", path: "acme/shop" },
+      scm,
+      tracker,
+      trackerName: "fake",
+      agent: (name) => {
+        if (name !== "developer") throw new Error(`no agent ${name}`);
+        return agent;
+      },
+    };
+    const factory = new Factory({
+      pool: db.pool,
+      projects: { get: async () => project, list: async () => [project] },
+      runner,
+      bundles,
+      mirror: new GitMirror({ root: path.join(dir, "mirrors"), protocols: ["file"] }),
+      logger: silent,
+      run: {
+        isolation: "gvisor",
+        limits: { cpus: 1, memoryMb: 1024, pids: 256, timeoutSeconds: 600 },
+      },
+    });
+    engine = new Engine({
+      pool: db.pool,
+      configFor: async () => config,
+      handlers: factory.handlers,
+      logger: silent,
+      pollIntervalMs: 100,
+      maxAttempts: { "start-run": 1, publish: 1 },
+    });
+    await engine.start({ recover: false });
+    const e = engine;
+    const poll = () => factory.poll(e.store);
+    const ticketId = async (externalId: string) =>
+      (
+        await db.pool.query("select id from tickets where project_id = $1 and external_id = $2", [
+          projectId,
+          externalId,
+        ])
+      ).rows[0]?.id as string;
+    const state = async (externalId: string) =>
+      e.store.state(await ticketId(externalId)) as Promise<TicketState>;
+    return { origin, scm, tracker, agent, runner, poll, ticketId, state };
+  }
+
+  it("takes a ticket to a pull request, reworks it on review, and finishes when approved", async () => {
+    const t = await setUp(commitFile("feature.txt", "v1\n"));
+    t.tracker.tickets.push({
+      externalId: "SHOP-1",
+      title: "Add the feature",
+      body: "Make feature.txt.",
+      labels: [],
+      url: "https://tracker/SHOP-1",
+    });
+    await t.poll();
+    await until(
+      () => t.state("SHOP-1"),
+      (s) => s.phase === "gate",
+    );
+
+    // The branch is on the host, the pull request is open.
+    const branch = "nightmill/shop-1";
+    const first = git(t.origin, "rev-parse", `refs/heads/${branch}`);
+    expect(git(t.origin, "show", `${first}:feature.txt`)).toBe("v1");
+    expect(t.scm.changes).toMatchObject([
+      { id: "1", head: branch, base: "main", title: "Add the feature" },
+    ]);
+    expect(t.scm.bodies.get("1")).toContain("[SHOP-1](https://tracker/SHOP-1)");
+    expect(t.scm.bodies.get("1")).toContain("Did it");
+    // The run got the ticket and nothing to reach but the model.
+    expect(t.agent.tasks[0]?.prompt).toContain("# Ticket SHOP-1: Add the feature");
+    expect(t.agent.tasks[0]?.prompt).toContain("Make feature.txt.");
+    expect(t.runner.specs[0]).toMatchObject({
+      egress: [],
+      models: ["anthropic"],
+      workspace: { branch, path: "/workspace" },
+    });
+
+    // A review on another commit does not count; changes requested on ours do.
+    t.scm.review("1", { author: "bob", verdict: "approved", body: "", commitSha: "0".repeat(40) });
+    t.scm.review("1", {
+      author: "alice",
+      verdict: "changes_requested",
+      body: "Almost.",
+      commitSha: first,
+      comments: [{ author: "alice", body: "Say v2.", path: "feature.txt", line: 1 }],
+    });
+    t.runner.behaviour = commitFile("feature.txt", "v2\n");
+    await t.poll();
+    await until(
+      () => t.state("SHOP-1"),
+      (s) => s.phase === "gate" && s.rework === 1,
+    );
+
+    expect(t.agent.tasks[1]?.feedback).toEqual([
+      { author: "alice", body: "Almost." },
+      { author: "alice", body: "Say v2.", path: "feature.txt", line: 1 },
+    ]);
+    const second = git(t.origin, "rev-parse", `refs/heads/${branch}`);
+    expect(git(t.origin, "merge-base", "--is-ancestor", first, second)).toBe("");
+    expect(git(t.origin, "show", `${second}:feature.txt`)).toBe("v2");
+    // The same pull request, with a comment instead of a second one.
+    expect(t.scm.changes).toHaveLength(1);
+    expect(t.scm.comments[0]?.body).toMatch(/reworked this in run 2/);
+
+    // The old request does not decide again; an approval of the new commit does.
+    await t.poll();
+    expect((await t.state("SHOP-1")).phase).toBe("gate");
+    t.scm.review("1", { author: "alice", verdict: "approved", body: "", commitSha: second });
+    await t.poll();
+    expect((await t.state("SHOP-1")).status).toBe("done");
+
+    const runs = await db.pool.query(
+      "select attempt, status, input_tokens::int, output_tokens::int, cost_microusd::int, base_commit, result_commit from runs where ticket_id = $1 order by attempt",
+      [await t.ticketId("SHOP-1")],
+    );
+    expect(runs.rows).toMatchObject([
+      {
+        attempt: 1,
+        status: "succeeded",
+        input_tokens: 105,
+        output_tokens: 20,
+        cost_microusd: 1500,
+        result_commit: first,
+      },
+      { attempt: 2, status: "succeeded", base_commit: first, result_commit: second },
+    ]);
+    await until(
+      async () => t.tracker.progress.at(-1)?.status,
+      (status) => status === "done",
+    );
+  });
+
+  it("finishes when the pull request is merged, and cancels when it is closed", async () => {
+    const t = await setUp(commitFile("a.txt", "a\n"));
+    t.tracker.tickets.push({ externalId: "M-1", title: "Merge me", body: "", labels: [] });
+    t.tracker.tickets.push({ externalId: "C-1", title: "Close me", body: "", labels: [] });
+    await t.poll();
+    await until(
+      () => t.state("M-1"),
+      (s) => s.phase === "gate",
+    );
+    await until(
+      () => t.state("C-1"),
+      (s) => s.phase === "gate",
+    );
+    const merged = t.scm.changes.find((change) => change.head === "nightmill/m-1") as ChangeRequest;
+    const closed = t.scm.changes.find((change) => change.head === "nightmill/c-1") as ChangeRequest;
+    merged.state = "merged";
+    closed.state = "closed";
+    await t.poll();
+    expect((await t.state("M-1")).status).toBe("done");
+    expect((await t.state("C-1")).status).toBe("cancelled");
+  });
+
+  it("fails a run that changed nothing, and blocks after the last try", async () => {
+    const t = await setUp(async () => "succeeded");
+    t.tracker.tickets.push({ externalId: "N-1", title: "Nothing", body: "", labels: [] });
+    await t.poll();
+    const state = await until(
+      () => t.state("N-1"),
+      (s) => s.phase === "blocked",
+    );
+    expect(state.reason).toBe("run 2 failed: the run changed nothing");
+    expect(t.scm.changes).toHaveLength(0);
+  });
+
+  it("fails a run whose agent reports failure, and publishes nothing of it", async () => {
+    const t = await setUp(async (work) => {
+      await commitFile("half.txt", "half\n")(work, {} as AgentTask);
+      return "failed";
+    });
+    t.tracker.tickets.push({ externalId: "F-1", title: "Fail", body: "", labels: [] });
+    await t.poll();
+    const state = await until(
+      () => t.state("F-1"),
+      (s) => s.phase === "blocked",
+    );
+    expect(state.reason).toMatch(/the agent failed: Did it/);
+    expect(() =>
+      git(t.origin, "rev-parse", "--verify", "--quiet", "refs/heads/nightmill/f-1"),
+    ).toThrow();
+  });
+
+  it("refuses a result that rewrote history", async () => {
+    const t = await setUp(async (work) => {
+      git(work, "checkout", "--quiet", "--orphan", "fresh");
+      git(work, "commit", "--quiet", "--allow-empty", "-m", "unrelated");
+      git(work, "branch", "--quiet", "-M", "nightmill/h-1");
+      return "succeeded";
+    });
+    t.tracker.tickets.push({ externalId: "H-1", title: "History", body: "", labels: [] });
+    await t.poll();
+    const state = await until(
+      () => t.state("H-1"),
+      (s) => s.phase === "blocked",
+    );
+    expect(state.reason).toMatch(/the result was refused: the result does not build on/);
+  });
+});
+
+describe("branchSegment", () => {
+  it("makes safe branch names from ticket ids", () => {
+    expect(branchSegment("SHOP-123")).toBe("shop-123");
+    expect(branchSegment("feature/../x y")).toBe("feature-.-x-y");
+    expect(branchSegment("..a..b..")).toBe("a.b");
+    expect(branchSegment("x.lock")).toBe("x.lock-");
+    expect(() => branchSegment("///")).toThrow();
+  });
+});

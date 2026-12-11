@@ -15,6 +15,13 @@
       "when": 1796934634686,
       "tag": "0001_ticket_events_append_only",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797027631815,
+      "tag": "0002_run_commits",
+      "breakpoints": true
     }
   ]
 }

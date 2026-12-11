@@ -261,6 +261,14 @@ describe("longer pipelines", () => {
   });
 });
 
+describe("unknown events", () => {
+  it("are ignored, not crashed on", () => {
+    const state = run(phase1, [{ type: "ticket.imported" }]).state;
+    const transition = decide(phase1, state, { type: "publish" } as unknown as TicketEvent);
+    expect(transition).toEqual({ state, commands: [], ignored: "unknown event publish" });
+  });
+});
+
 describe("event names", () => {
   it("fit the history table's format, so every event can be stored", () => {
     const events: TicketEvent["type"][] = [

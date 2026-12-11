@@ -313,6 +313,18 @@ export class GitMirror {
     );
   }
 
+  /** The commit of a run's imported result, if it is still kept. */
+  async result(repo: RepoRef, runId: string): Promise<string | undefined> {
+    if (!/^[A-Za-z0-9_-]+$/.test(runId)) throw new Error(`bad run id: ${runId}`);
+    const output = await this.#run(
+      ["for-each-ref", "--format=%(objectname)", `${RESULTS}/${runId}`],
+      {
+        gitDir: this.directory(repo),
+      },
+    );
+    return output.trim() || undefined;
+  }
+
   /** Removes a run's result once it is pushed or given up. */
   async dropResult(repo: RepoRef, runId: string): Promise<void> {
     if (!/^[A-Za-z0-9_-]+$/.test(runId)) throw new Error(`bad run id: ${runId}`);

@@ -52,6 +52,13 @@ export interface TicketState {
 
 export const INITIAL_STATE: TicketState = { status: "open", attempt: 0, tries: 0, rework: 0 };
 
+/** Where a stage's work was published: the change request and the commit pushed. */
+export interface PublishedChange {
+  id: string;
+  url: string;
+  sha: string;
+}
+
 /** Identifies a run, so that events of an earlier run are recognized as stale. */
 export interface RunRef {
   stage: string;
@@ -60,9 +67,9 @@ export interface RunRef {
 
 export type TicketEvent =
   | { type: "ticket.imported" }
-  | ({ type: "run.succeeded" } & RunRef)
+  | ({ type: "run.succeeded"; summary?: string } & RunRef)
   | ({ type: "run.failed"; reason: string } & RunRef)
-  | ({ type: "change.published" } & RunRef)
+  | ({ type: "change.published"; change?: PublishedChange } & RunRef)
   | ({ type: "change.publish_failed"; reason: string } & RunRef)
   | { type: "gate.decided"; stage: string; decision: "approved" | "rejected"; feedback: Feedback[] }
   /** The change request was merged: the work is accepted as it is. */
@@ -291,6 +298,10 @@ export function decide(
         { type: "start-run", stage: stage.name, attempt: attempt + 1, feedback: [] },
       ]);
     }
+
+    default:
+      // Events come from storage and other components: an unknown one must not break a ticket.
+      return ignore(state, `unknown event ${String((event as { type?: unknown }).type)}`);
   }
 }
 
