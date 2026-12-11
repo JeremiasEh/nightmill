@@ -1,0 +1,324 @@
+import { createHash, timingSafeEqual } from "node:crypto";
+import { chmod, lstat, unlink } from "node:fs/promises";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import {
+  type Logger,
+  type RunHandle,
+  type Runner,
+  RunRejectedError,
+  type Secret,
+} from "@nightmill/sdk";
+import { z } from "zod";
+import {
+  API_PREFIX,
+  type ErrorBody,
+  type Health,
+  RunSpecSchema,
+  type RunState,
+} from "./protocol.js";
+import { RunLog } from "./run-log.js";
+
+export const RunnerServiceSettings = z.strictObject({
+  /** Runs at the same time; further starts are refused with 503. */
+  maxConcurrentRuns: z.number().int().positive().default(4),
+  /** Largest accepted run spec, in bytes. */
+  maxRequestBytes: z
+    .number()
+    .int()
+    .positive()
+    .default(8 * 1024 * 1024),
+  /** Output kept per run for clients that read again. */
+  maxLogBytes: z
+    .number()
+    .int()
+    .positive()
+    .default(64 * 1024 * 1024),
+  /** How long the events of an ended run stay readable. */
+  retentionSeconds: z.number().int().positive().default(3600),
+});
+export type RunnerServiceSettings = z.infer<typeof RunnerServiceSettings>;
+export type RunnerServiceSettingsInput = z.input<typeof RunnerServiceSettings>;
+
+class HttpError extends Error {
+  constructor(
+    readonly status: number,
+    readonly body: ErrorBody,
+  ) {
+    super(body.error);
+  }
+}
+
+interface ServiceRun {
+  handle: RunHandle;
+  log: RunLog;
+}
+
+const silent: Logger = { debug() {}, info() {}, warn() {}, error() {} };
+
+/**
+ * Serves a runner over HTTP on a unix socket, for a control plane without
+ * access to Docker. See `protocol.ts` for the API.
+ */
+export class RunnerService {
+  readonly #runner: Runner;
+  readonly #token: Buffer;
+  readonly #settings: RunnerServiceSettings;
+  readonly #logger: Logger;
+  readonly #runs = new Map<string, ServiceRun>();
+  readonly #pumps = new Set<Promise<void>>();
+  readonly #server: Server;
+  readonly #sweeper: NodeJS.Timeout;
+  #closing = false;
+
+  constructor(
+    runner: Runner,
+    options: { token: Secret; settings?: RunnerServiceSettingsInput; logger?: Logger },
+  ) {
+    const token = options.token.reveal();
+    if (token.length < 32) throw new Error("the service token must have at least 32 characters");
+    this.#runner = runner;
+    this.#token = digest(token);
+    this.#settings = RunnerServiceSettings.parse(options.settings ?? {});
+    this.#logger = options.logger ?? silent;
+    this.#server = createServer((request, response) => {
+      void this.#handle(request, response);
+    });
+    this.#sweeper = setInterval(() => this.sweep(), 60_000);
+    this.#sweeper.unref();
+  }
+
+  /** Listens on a unix socket that only the owner and the group can use. */
+  async listen(socketPath: string): Promise<void> {
+    await removeStaleSocket(socketPath);
+    await new Promise<void>((resolve, reject) => {
+      this.#server.once("error", reject);
+      this.#server.listen(socketPath, () => {
+        this.#server.off("error", reject);
+        resolve();
+      });
+    });
+    await chmod(socketPath, 0o660);
+  }
+
+  /** Stops accepting requests, cancels the active runs and waits for them to end. */
+  async close(): Promise<void> {
+    this.#closing = true;
+    clearInterval(this.#sweeper);
+    const closed = new Promise<void>((resolve) => this.#server.close(() => resolve()));
+    for (const run of this.#runs.values()) {
+      if (!run.log.ended) await run.handle.cancel().catch(() => {});
+    }
+    await Promise.allSettled([...this.#pumps]);
+    this.#server.closeAllConnections();
+    await closed;
+  }
+
+  /** Cuts every open connection. Clients read on from the last event they got. */
+  dropConnections(): void {
+    this.#server.closeAllConnections();
+  }
+
+  /** Forgets ended runs older than the retention time. Runs every minute. */
+  sweep(now = Date.now()): void {
+    const limit = this.#settings.retentionSeconds * 1000;
+    for (const [runId, run] of this.#runs) {
+      if (run.log.endedAt !== undefined && now - run.log.endedAt >= limit) {
+        this.#runs.delete(runId);
+      }
+    }
+  }
+
+  async #handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
+    try {
+      if (!this.#authorized(request)) {
+        throw new HttpError(401, { error: "missing or wrong token" });
+      }
+      await this.#route(request, response);
+    } catch (error) {
+      if (error instanceof HttpError) {
+        send(response, error.status, error.body);
+      } else {
+        this.#logger.error("request failed", { error: String(error) });
+        send(response, 500, { error: "internal error" });
+      }
+    }
+  }
+
+  #authorized(request: IncomingMessage): boolean {
+    const header = request.headers.authorization ?? "";
+    if (!header.startsWith("Bearer ")) return false;
+    return timingSafeEqual(digest(header.slice("Bearer ".length)), this.#token);
+  }
+
+  async #route(request: IncomingMessage, response: ServerResponse): Promise<void> {
+    const url = new URL(request.url ?? "/", "http://runner");
+    const parts = url.pathname.startsWith(`${API_PREFIX}/`)
+      ? url.pathname.slice(API_PREFIX.length + 1).split("/")
+      : [];
+    const method = request.method ?? "GET";
+    const [resource, runId, action, extra] = parts;
+
+    if (resource === "health" && parts.length === 1) {
+      allow(method, "GET");
+      const health: Health = { isolations: [...this.#runner.isolations] };
+      return send(response, 200, health);
+    }
+    if (resource === "runs" && parts.length === 1) {
+      allow(method, "POST");
+      return this.#start(request, response);
+    }
+    if (resource === "runs" && runId !== undefined && extra === undefined) {
+      const run = this.#runs.get(runId);
+      if (run === undefined) throw new HttpError(404, { error: "unknown run" });
+      if (action === undefined) {
+        allow(method, "GET");
+        const state: RunState = {
+          runId,
+          state: run.log.ended ? "ended" : "running",
+          lastSeq: run.log.lastSeq,
+        };
+        return send(response, 200, state);
+      }
+      if (action === "events") {
+        allow(method, "GET");
+        return this.#stream(url, run, response);
+      }
+      if (action === "cancel") {
+        allow(method, "POST");
+        if (!run.log.ended) await run.handle.cancel();
+        response.writeHead(202).end();
+        return;
+      }
+    }
+    throw new HttpError(404, { error: "not found" });
+  }
+
+  async #start(request: IncomingMessage, response: ServerResponse): Promise<void> {
+    if (this.#closing) throw new HttpError(503, { error: "the runner service is shutting down" });
+    const body = await readJson(request, this.#settings.maxRequestBytes);
+    const parsed = RunSpecSchema.safeParse(body);
+    if (!parsed.success) {
+      const problems = parsed.error.issues.map(
+        (issue) => `${issue.path.join(".") || "spec"}: ${issue.message}`,
+      );
+      throw new HttpError(400, { error: "invalid run spec", problems });
+    }
+    const spec = parsed.data;
+    if (this.#runs.has(spec.runId)) {
+      throw new HttpError(409, { error: `run ${spec.runId} exists already` });
+    }
+    const active = [...this.#runs.values()].filter((run) => !run.log.ended).length;
+    if (active >= this.#settings.maxConcurrentRuns) {
+      throw new HttpError(503, { error: "the runner is busy" });
+    }
+
+    let handle: RunHandle;
+    try {
+      handle = await this.#runner.start(spec);
+    } catch (error) {
+      if (error instanceof RunRejectedError) {
+        throw new HttpError(400, { error: "run rejected", problems: error.problems });
+      }
+      throw error;
+    }
+    const run: ServiceRun = { handle, log: new RunLog(this.#settings.maxLogBytes) };
+    this.#runs.set(spec.runId, run);
+    this.#pump(spec.runId, run);
+    this.#logger.info("run started", { runId: spec.runId });
+    send(response, 201, { runId: spec.runId });
+  }
+
+  /** Copies the runner's events into the run's log. */
+  #pump(runId: string, run: ServiceRun): void {
+    const pump = (async () => {
+      try {
+        for await (const event of run.handle.events()) run.log.push(event);
+      } catch (error) {
+        this.#logger.error("reading run events failed", { runId, error: String(error) });
+      }
+      if (!run.log.ended) {
+        run.log.push({ type: "end", reason: "error", message: "the runner lost the run" });
+      }
+      this.#logger.info("run ended", { runId });
+    })();
+    this.#pumps.add(pump);
+    void pump.finally(() => this.#pumps.delete(pump));
+  }
+
+  async #stream(url: URL, run: ServiceRun, response: ServerResponse): Promise<void> {
+    const after = Number(url.searchParams.get("after") ?? "0");
+    if (!Number.isSafeInteger(after) || after < 0) {
+      throw new HttpError(400, { error: "`after` must be a non-negative integer" });
+    }
+    const aborted = new AbortController();
+    response.on("close", () => aborted.abort());
+    response.writeHead(200, {
+      "content-type": "application/x-ndjson",
+      "cache-control": "no-store",
+    });
+    for await (const envelope of run.log.read(after, aborted.signal)) {
+      if (!response.write(`${JSON.stringify(envelope)}\n`)) {
+        await new Promise<void>((resolve) => {
+          const done = () => {
+            response.off("drain", done);
+            response.off("close", done);
+            resolve();
+          };
+          response.on("drain", done);
+          response.on("close", done);
+        });
+      }
+    }
+    response.end();
+  }
+}
+
+function digest(value: string): Buffer {
+  return createHash("sha256").update(value).digest();
+}
+
+function allow(method: string, expected: string): void {
+  if (method !== expected) throw new HttpError(405, { error: `use ${expected}` });
+}
+
+function send(response: ServerResponse, status: number, body: unknown): void {
+  if (response.headersSent) {
+    response.destroy();
+    return;
+  }
+  const text = JSON.stringify(body);
+  response.writeHead(status, {
+    "content-type": "application/json",
+    "content-length": Buffer.byteLength(text),
+  });
+  response.end(text);
+}
+
+async function readJson(request: IncomingMessage, maxBytes: number): Promise<unknown> {
+  if (!(request.headers["content-type"] ?? "").startsWith("application/json")) {
+    throw new HttpError(415, { error: "send application/json" });
+  }
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of request) {
+    size += (chunk as Buffer).length;
+    if (size > maxBytes) throw new HttpError(413, { error: "request too large" });
+    chunks.push(chunk as Buffer);
+  }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  } catch {
+    throw new HttpError(400, { error: "invalid JSON" });
+  }
+}
+
+/** Removes a socket left by an earlier process, but nothing else. */
+async function removeStaleSocket(path: string): Promise<void> {
+  try {
+    const stat = await lstat(path);
+    if (!stat.isSocket()) throw new Error(`${path} exists and is not a socket`);
+    await unlink(path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  }
+}

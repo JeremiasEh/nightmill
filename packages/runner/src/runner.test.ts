@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { RunSpec } from "@nightmill/sdk";
+import { RunRejectedError, type RunSpec } from "@nightmill/sdk";
 import { afterAll, describe, expect, it } from "vitest";
 import { DirectoryBundleStore } from "./bundle-store.js";
 import {
@@ -12,7 +12,7 @@ import {
   overlaps,
   prepareContainer,
 } from "./containers.js";
-import { DockerRunner, RunRejectedError } from "./docker-runner.js";
+import { DockerRunner } from "./docker-runner.js";
 import type { EgressGateway } from "./egress.js";
 import { DockerRunnerSettings } from "./options.js";
 
