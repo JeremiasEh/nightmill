@@ -28,6 +28,8 @@ and, eventually, to production. Humans step in exactly where you decide: per pro
 | `packages/egress`            | Egress proxy: allowlists and model credentials             |
 | `packages/agent-claude-code` | Agent runtime for Claude Code                              |
 | `packages/tracker-git`       | Git tracker: tickets as Markdown in the repository         |
+| `packages/scm-github`        | GitHub as SCM host, through a GitHub App                   |
+| `packages/git`               | The control plane's git mirror, run bundles and pushes     |
 | `packages/sdk`               | Plugin interfaces (agent runtimes, trackers, SCM, runners) |
 | `packages/cli`               | Command-line interface                                     |
 
@@ -53,6 +55,7 @@ pnpm lint && pnpm typecheck && pnpm build && pnpm test
 - [Egress proxy](docs/egress.md) — the only way out of a run, and where model credentials live
 - [Claude Code](docs/agent-claude-code.md) — how nightmill runs Claude Code in a sandbox
 - [Git tracker](docs/tracker-git.md) — tickets as Markdown files in the repository
+- [GitHub and git](docs/scm-github.md) — the GitHub App, its permissions, and how run results reach a branch
 
 ## Contributing
 

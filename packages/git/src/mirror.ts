@@ -1,0 +1,321 @@
+import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import path from "node:path";
+import type { GitRemote, RepoRef } from "@nightmill/sdk";
+
+/** Git failed. The message never contains credentials: they travel in the environment. */
+export class GitError extends Error {
+  constructor(
+    message: string,
+    readonly stderr: string,
+  ) {
+    super(message);
+    this.name = "GitError";
+  }
+}
+
+export interface GitMirrorOptions {
+  /** Where the bare mirrors live, one per repository. */
+  root: string;
+  /** Transports git may use. Default `https`; tests use `file`. */
+  protocols?: string[];
+  /** For tests: the git binary. */
+  git?: string;
+}
+
+const SEGMENT = /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/;
+const SHA = /^[0-9a-f]{40}([0-9a-f]{24})?$/;
+const BRANCH = /^[A-Za-z0-9_][A-Za-z0-9_./-]*$/;
+
+/** Prefix of the refs that hold run results until they are pushed. */
+const RESULTS = "refs/nightmill/results";
+
+/**
+ * The control plane's git: a bare mirror of each repository, bundles for
+ * runs made from it, and run results checked and pushed from it. Git never
+ * reads configuration from the user, the system or a repository, never runs
+ * hooks, and gets credentials only through its environment.
+ */
+export class GitMirror {
+  readonly #root: string;
+  readonly #protocols: string[];
+  readonly #git: string;
+  /** Syncs of one mirror wait for each other. */
+  readonly #syncs = new Map<string, Promise<void>>();
+
+  constructor(options: GitMirrorOptions) {
+    this.#root = path.resolve(options.root);
+    this.#protocols = options.protocols ?? ["https"];
+    this.#git = options.git ?? "git";
+  }
+
+  /** The mirror's directory: `<root>/<host>/<path>.git`. */
+  directory(repo: RepoRef): string {
+    const segments = [repo.host, ...repo.path.split("/")];
+    if (
+      segments.length < 3 ||
+      !segments.every((segment) => SEGMENT.test(segment) && !segment.endsWith(".git"))
+    ) {
+      throw new Error(`not a repository: ${repo.host}/${repo.path}`);
+    }
+    return `${path.join(this.#root, ...segments)}.git`;
+  }
+
+  #config(remote?: GitRemote): Record<string, string> {
+    const entries: [string, string][] = [
+      ["core.hooksPath", "/dev/null"],
+      ["core.fsmonitor", "false"],
+      ["protocol.allow", "never"],
+      ...this.#protocols.map((protocol): [string, string] => [
+        `protocol.${protocol}.allow`,
+        "always",
+      ]),
+      // Credentials must not follow a redirect to another server.
+      ["http.followRedirects", "false"],
+      ["credential.helper", ""],
+      ["transfer.fsckObjects", "true"],
+      ...Object.entries(remote?.headers ?? {}).map(([name, value]): [string, string] => {
+        if (!/^[A-Za-z0-9-]+$/.test(name)) throw new Error(`bad header name: ${name}`);
+        return ["http.extraHeader", `${name}: ${value.reveal()}`];
+      }),
+    ];
+    const env: Record<string, string> = { GIT_CONFIG_COUNT: String(entries.length) };
+    entries.forEach(([key, value], index) => {
+      env[`GIT_CONFIG_KEY_${index}`] = key;
+      env[`GIT_CONFIG_VALUE_${index}`] = value;
+    });
+    return env;
+  }
+
+  async #run(
+    args: string[],
+    options: { gitDir?: string; remote?: GitRemote } = {},
+  ): Promise<string> {
+    const env: Record<string, string> = {
+      PATH: process.env.PATH ?? "/usr/bin:/bin",
+      HOME: "/nonexistent",
+      GIT_CONFIG_GLOBAL: "/dev/null",
+      GIT_CONFIG_NOSYSTEM: "1",
+      GIT_TERMINAL_PROMPT: "0",
+      GIT_ASKPASS: "/bin/false",
+      LC_ALL: "C",
+      ...this.#config(options.remote),
+      ...(options.gitDir ? { GIT_DIR: options.gitDir } : {}),
+    };
+    for (const name of [
+      "HTTPS_PROXY",
+      "https_proxy",
+      "HTTP_PROXY",
+      "http_proxy",
+      "NO_PROXY",
+      "no_proxy",
+    ]) {
+      const value = process.env[name];
+      if (value !== undefined) env[name] = value;
+    }
+    return new Promise((resolve, reject) => {
+      const child = spawn(this.#git, args, { env, stdio: ["ignore", "pipe", "pipe"] });
+      const out: Buffer[] = [];
+      const err: Buffer[] = [];
+      child.stdout.on("data", (chunk: Buffer) => out.push(chunk));
+      child.stderr.on("data", (chunk: Buffer) => err.push(chunk));
+      child.on("error", reject);
+      child.on("close", (code) => {
+        const stderr = Buffer.concat(err).toString().slice(-4000);
+        if (code === 0) resolve(Buffer.concat(out).toString());
+        else
+          reject(
+            new GitError(
+              `git ${args[0]} failed (exit ${code}): ${stderr.trim().split("\n").at(-1) ?? ""}`,
+              stderr,
+            ),
+          );
+      });
+    });
+  }
+
+  async #exists(dir: string): Promise<boolean> {
+    return stat(dir).then(
+      () => true,
+      () => false,
+    );
+  }
+
+  #url(remote: GitRemote): string {
+    const url = new URL(remote.url);
+    if (url.username || url.password) throw new Error("remote URLs must not contain credentials");
+    if (!this.#protocols.includes(url.protocol.replace(/:$/, ""))) {
+      throw new Error(`git may not use ${url.protocol}`);
+    }
+    return remote.url;
+  }
+
+  #branch(branch: string): string {
+    if (
+      !BRANCH.test(branch) ||
+      branch.includes("..") ||
+      branch.endsWith("/") ||
+      branch.endsWith(".lock")
+    ) {
+      throw new Error(`not a branch name: ${branch}`);
+    }
+    return branch;
+  }
+
+  /** Creates the mirror if needed and fetches all branches from the host. */
+  async sync(repo: RepoRef, remote: GitRemote): Promise<void> {
+    const dir = this.directory(repo);
+    const previous = this.#syncs.get(dir) ?? Promise.resolve();
+    const current = previous.catch(() => {}).then(() => this.#sync(dir, remote));
+    this.#syncs.set(dir, current);
+    try {
+      await current;
+    } finally {
+      if (this.#syncs.get(dir) === current) this.#syncs.delete(dir);
+    }
+  }
+
+  async #sync(dir: string, remote: GitRemote): Promise<void> {
+    if (!(await this.#exists(dir))) {
+      await mkdir(path.dirname(dir), { recursive: true });
+      await this.#run(["init", "--quiet", "--bare", dir]);
+    }
+    await this.#run(
+      [
+        "fetch",
+        "--quiet",
+        "--prune",
+        "--no-tags",
+        "--",
+        this.#url(remote),
+        "+refs/heads/*:refs/heads/*",
+      ],
+      { gitDir: dir, remote },
+    );
+  }
+
+  /** The commit a branch of the mirror points to, if it exists. */
+  async head(repo: RepoRef, branch: string): Promise<string | undefined> {
+    const output = await this.#run(
+      ["for-each-ref", "--format=%(objectname)", `refs/heads/${this.#branch(branch)}`],
+      { gitDir: this.directory(repo) },
+    );
+    return output.trim() || undefined;
+  }
+
+  /**
+   * A bundle for a run: `branch` pointing at commit `at`, with its history.
+   * The mirror's own branches are not touched.
+   */
+  async bundle(repo: RepoRef, input: { at: string; branch: string }): Promise<Buffer> {
+    if (!SHA.test(input.at)) throw new Error(`not a commit id: ${input.at}`);
+    const branch = this.#branch(input.branch);
+    const mirror = this.directory(repo);
+    const scratch = await mkdtemp(path.join(path.dirname(mirror), ".bundle-"));
+    try {
+      // A throwaway repository that borrows the mirror's objects and holds only the branch.
+      await this.#run(["init", "--quiet", "--bare", scratch]);
+      await writeFile(
+        path.join(scratch, "objects/info/alternates"),
+        `${path.join(mirror, "objects")}\n`,
+      );
+      await this.#run(["update-ref", `refs/heads/${branch}`, input.at], {
+        gitDir: scratch,
+      });
+      const file = path.join(scratch, "run.bundle");
+      await this.#run(["bundle", "create", "--quiet", file, `refs/heads/${branch}`], {
+        gitDir: scratch,
+      });
+      return await readFile(file);
+    } finally {
+      await rm(scratch, { recursive: true, force: true });
+    }
+  }
+
+  /**
+   * Takes a run's result bundle into the mirror. It comes from a sandbox, so
+   * it is checked: exactly the run's branch, objects verified, and a commit
+   * that builds on `base`. Returns the result's commit id.
+   */
+  async importResult(
+    repo: RepoRef,
+    input: { runId: string; bundle: Buffer; branch: string; base: string },
+  ): Promise<string> {
+    if (!/^[A-Za-z0-9_-]+$/.test(input.runId)) throw new Error(`bad run id: ${input.runId}`);
+    if (!SHA.test(input.base)) throw new Error(`not a commit id: ${input.base}`);
+    const mirror = this.directory(repo);
+    const file = path.join(
+      path.dirname(mirror),
+      `.result-${randomBytes(8).toString("hex")}.bundle`,
+    );
+    await writeFile(file, input.bundle, { mode: 0o600 });
+    try {
+      const heads = (await this.#run(["bundle", "list-heads", file], { gitDir: mirror }))
+        .trim()
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => line.split(" ") as [string, string]);
+      const expected = `refs/heads/${this.#branch(input.branch)}`;
+      if (heads.length !== 1 || heads[0]?.[1] !== expected) {
+        throw new Error(
+          `the result must contain only ${expected}, not ${heads.map((h) => h[1]).join(", ")}`,
+        );
+      }
+      const ref = `${RESULTS}/${input.runId}`;
+      await this.#run(["fetch", "--quiet", "--no-tags", "--", file, `+${expected}:${ref}`], {
+        gitDir: mirror,
+      });
+      const sha = (
+        await this.#run(["rev-parse", "--verify", `${ref}^{commit}`], { gitDir: mirror })
+      ).trim();
+      try {
+        await this.#run(["merge-base", "--is-ancestor", input.base, sha], { gitDir: mirror });
+      } catch {
+        await this.#run(["update-ref", "-d", ref], { gitDir: mirror });
+        throw new Error("the result does not build on the commit the run started from");
+      }
+      return sha;
+    } finally {
+      await rm(file, { force: true });
+    }
+  }
+
+  /** Files that differ between two commits. */
+  async changedPaths(repo: RepoRef, from: string, to: string): Promise<string[]> {
+    if (!SHA.test(from) || !SHA.test(to)) throw new Error("not a commit id");
+    const output = await this.#run(["diff", "--name-only", "-z", "--no-renames", from, to], {
+      gitDir: this.directory(repo),
+    });
+    return output.split("\0").filter(Boolean);
+  }
+
+  /**
+   * Pushes a commit to a branch on the host. Never forced: if someone else
+   * pushed to the branch meanwhile, the host refuses and nothing is lost.
+   */
+  async push(
+    repo: RepoRef,
+    remote: GitRemote,
+    input: { sha: string; branch: string },
+  ): Promise<void> {
+    if (!SHA.test(input.sha)) throw new Error(`not a commit id: ${input.sha}`);
+    await this.#run(
+      [
+        "push",
+        "--quiet",
+        "--no-verify",
+        "--",
+        this.#url(remote),
+        `${input.sha}:refs/heads/${this.#branch(input.branch)}`,
+      ],
+      { gitDir: this.directory(repo), remote },
+    );
+  }
+
+  /** Removes a run's result once it is pushed or given up. */
+  async dropResult(repo: RepoRef, runId: string): Promise<void> {
+    if (!/^[A-Za-z0-9_-]+$/.test(runId)) throw new Error(`bad run id: ${runId}`);
+    await this.#run(["update-ref", "-d", `${RESULTS}/${runId}`], { gitDir: this.directory(repo) });
+  }
+}

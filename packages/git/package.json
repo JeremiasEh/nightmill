@@ -1,0 +1,24 @@
+{
+  "name": "@nightmill/git",
+  "version": "0.0.0",
+  "description": "The control plane's git: a bare mirror per repository, bundles for runs, pushing results.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "private": true,
+  "exports": {
+    ".": {
+      "source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@nightmill/sdk": "workspace:*"
+  },
+  "scripts": {
+    "build": "tsc --build"
+  }
+}

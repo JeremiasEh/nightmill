@@ -1,0 +1,77 @@
+# GitHub and the control plane's git
+
+Two packages connect nightmill to where code lives:
+
+- `@nightmill/scm-github` talks to GitHub through a GitHub App: installation tokens, pull requests and reviews.
+- `@nightmill/git` is the control plane's git. It keeps a bare mirror of each repository, makes bundles for runs, and checks and pushes their results.
+
+Both run in the control plane only. No run sandbox ever sees a GitHub credential: a run gets a bundle and returns one.
+
+## The GitHub App
+
+Create a GitHub App (on your account or organization) with these **repository permissions**, and nothing else:
+
+| Permission    | Access       | What for                       |
+| ------------- | ------------ | ------------------------------ |
+| Contents      | Read & write | Fetching, pushing run branches |
+| Pull requests | Read & write | Opening PRs, reading reviews   |
+| Metadata      | Read         | Required by GitHub             |
+
+Leave **Workflows** off. The tokens nightmill makes never ask for it, so GitHub refuses any push from a run that changes `.github/workflows`: an agent cannot change your CI. If the app has more permissions, the tokens still have only these.
+
+Install the app on the repositories nightmill should work on. Then generate a private key and store it as the plugin secret `private-key`.
+
+```yaml
+scm:
+  plugin: github
+  with:
+    appId: "123456" # or the app's client id
+    # apiUrl: https://ghe.example.com/api/v3   # GitHub Enterprise Server
+    # host: ghe.example.com
+```
+
+### Tokens
+
+Each request is made with an installation token, and each token is created:
+
+- for a single repository;
+- with exactly the permissions above;
+- for at most an hour, and reused until five minutes before it expires.
+
+The app's own JWT is valid for ten minutes and is used only to create tokens.
+
+API errors carry GitHub's message but never a token. Pagination links are followed only within the configured API, so a token cannot be sent elsewhere.
+
+### Reviews
+
+`listReviews` returns submitted reviews with their verdicts (`approved`, `changes_requested`, `commented`), oldest first, each with its inline comments.
+
+- Pending and dismissed reviews are skipped.
+- A comment on a line that has since changed keeps its original line number.
+
+The orchestrator uses these reviews for rework, per [the rework loop](orchestrator.md).
+
+## The git mirror
+
+`GitMirror` keeps one bare repository per repository at `<root>/<host>/<owner>/<name>.git`.
+
+```
+sync ──▶ bundle(at, branch) ──▶ run ──▶ importResult(bundle, base) ──▶ push
+```
+
+- **sync** fetches every branch from the host and prunes deleted ones.
+- **bundle** makes a run's input: the branch at a commit, with its history. A throwaway repository borrows the mirror's objects for this, so the mirror's own branches are never touched.
+- **importResult** takes a run's result in. The result comes from a sandbox, so it is checked first:
+  - it must contain exactly the run's branch;
+  - its objects are verified (`transfer.fsckObjects`);
+  - its commit must build on the commit the run started from, so a run cannot rewrite history.
+
+  It is then kept under `refs/nightmill/results/<run id>` until it is pushed.
+- **push** is never forced. If someone pushed to the branch meanwhile, GitHub refuses the push and nothing is lost; the publication fails and the ticket says so.
+
+Git runs hardened:
+
+- It reads no user, system or repository configuration and runs no hooks.
+- It may use only the configured transports (`https`).
+- It follows no redirects, since that would carry credentials elsewhere.
+- Credentials travel in git's environment (`GIT_CONFIG_*`), never on its command line or in URLs. A remote URL with a password in it is refused.
