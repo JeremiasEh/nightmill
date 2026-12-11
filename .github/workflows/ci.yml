@@ -29,6 +29,7 @@ jobs:
           --health-retries 15
     env:
       DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
+      NIGHTMILL_TEST_RUNTIME: runsc
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -41,4 +42,8 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm build
       - run: pnpm db:check
+      - name: Install gVisor
+        run: scripts/install-gvisor.sh
+      - name: Build the git helper image
+        run: echo "NIGHTMILL_TEST_HELPER_IMAGE=$(docker build --quiet images/git-helper)" >> "$GITHUB_ENV"
       - run: pnpm test

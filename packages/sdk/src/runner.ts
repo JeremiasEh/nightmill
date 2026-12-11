@@ -63,6 +63,8 @@ export type RunnerEvent =
       exitCode?: number;
       /** Location of a git bundle with the branch as the run left it. */
       resultBundle?: string;
+      /** Why the run ended this way, for `error` in particular. Never contains credentials. */
+      message?: string;
     };
 
 export interface RunHandle {

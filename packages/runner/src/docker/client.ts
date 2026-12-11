@@ -1,0 +1,212 @@
+/**
+ * A small client for the Docker Engine API over its Unix socket, covering only
+ * what the runner needs. Kept in-house to avoid a dependency with access to
+ * the Docker socket.
+ */
+import { request } from "node:http";
+import type { Readable } from "node:stream";
+
+/** Oldest Engine API version with everything the runner uses. */
+const API_VERSION = "v1.44";
+
+export class DockerError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+    this.name = "DockerError";
+  }
+}
+
+type Query = Record<string, string | number | boolean | undefined>;
+
+interface RequestOptions {
+  query?: Query;
+  body?: unknown;
+  /** Send raw bytes instead of JSON. */
+  raw?: Buffer;
+  /** Status codes that are not errors, besides 2xx. */
+  accept?: number[];
+}
+
+export interface ContainerState {
+  Running: boolean;
+  ExitCode: number;
+  OOMKilled: boolean;
+  Error: string;
+}
+
+export class DockerClient {
+  readonly #socketPath: string;
+
+  constructor(socketPath = "/var/run/docker.sock") {
+    this.#socketPath = socketPath;
+  }
+
+  async #request(
+    method: string,
+    path: string,
+    options: RequestOptions = {},
+  ): Promise<{ status: number; body: Readable }> {
+    const search = new URLSearchParams();
+    for (const [key, value] of Object.entries(options.query ?? {})) {
+      if (value !== undefined) search.set(key, String(value));
+    }
+    const query = search.size > 0 ? `?${search}` : "";
+    const payload =
+      options.raw ??
+      (options.body === undefined ? undefined : Buffer.from(JSON.stringify(options.body)));
+    const headers: Record<string, string | number> = {};
+    if (payload !== undefined) {
+      headers["Content-Type"] = options.raw ? "application/x-tar" : "application/json";
+      headers["Content-Length"] = payload.length;
+    }
+    const response = await new Promise<import("node:http").IncomingMessage>((resolve, reject) => {
+      const req = request(
+        { socketPath: this.#socketPath, method, path: `/${API_VERSION}${path}${query}`, headers },
+        resolve,
+      );
+      req.on("error", reject);
+      req.end(payload);
+    });
+    const status = response.statusCode ?? 0;
+    if ((status < 200 || status >= 300) && !(options.accept ?? []).includes(status)) {
+      const text = await readAll(response).then((buffer) => buffer.toString("utf8"));
+      let message = text;
+      try {
+        message = (JSON.parse(text) as { message?: string }).message ?? text;
+      } catch {}
+      throw new DockerError(status, `${method} ${path}: ${status} ${message.trim()}`);
+    }
+    return { status, body: response };
+  }
+
+  async #json<T>(method: string, path: string, options?: RequestOptions): Promise<T> {
+    const { body } = await this.#request(method, path, options);
+    const text = (await readAll(body)).toString("utf8");
+    return (text === "" ? undefined : JSON.parse(text)) as T;
+  }
+
+  async version(): Promise<{ ApiVersion: string; Version: string }> {
+    return this.#json("GET", "/version");
+  }
+
+  async runtimes(): Promise<string[]> {
+    const info = await this.#json<{ Runtimes?: Record<string, unknown> }>("GET", "/info");
+    return Object.keys(info.Runtimes ?? {});
+  }
+
+  async createNetwork(body: unknown): Promise<string> {
+    return (await this.#json<{ Id: string }>("POST", "/networks/create", { body })).Id;
+  }
+
+  async removeNetwork(id: string): Promise<void> {
+    await this.#json("DELETE", `/networks/${encodeURIComponent(id)}`, { accept: [404] });
+  }
+
+  async listNetworks(label: string): Promise<{ Id: string; Labels: Record<string, string> }[]> {
+    return this.#json("GET", "/networks", {
+      query: { filters: JSON.stringify({ label: [label] }) },
+    });
+  }
+
+  async createVolume(body: unknown): Promise<string> {
+    return (await this.#json<{ Name: string }>("POST", "/volumes/create", { body })).Name;
+  }
+
+  async removeVolume(name: string): Promise<void> {
+    await this.#json("DELETE", `/volumes/${encodeURIComponent(name)}`, {
+      query: { force: true },
+      accept: [404],
+    });
+  }
+
+  async listVolumes(label: string): Promise<{ Name: string; Labels: Record<string, string> }[]> {
+    const result = await this.#json<{
+      Volumes: { Name: string; Labels: Record<string, string> }[] | null;
+    }>("GET", "/volumes", { query: { filters: JSON.stringify({ label: [label] }) } });
+    return result.Volumes ?? [];
+  }
+
+  async createContainer(name: string, body: unknown): Promise<string> {
+    return (
+      await this.#json<{ Id: string }>("POST", "/containers/create", { query: { name }, body })
+    ).Id;
+  }
+
+  async startContainer(id: string): Promise<void> {
+    await this.#json("POST", `/containers/${id}/start`, { accept: [304] });
+  }
+
+  async inspectContainer(id: string): Promise<{ State: ContainerState }> {
+    return this.#json("GET", `/containers/${id}/json`);
+  }
+
+  /** Waits until the container stops and returns its exit code. */
+  async waitContainer(id: string): Promise<number> {
+    const result = await this.#json<{ StatusCode: number }>("POST", `/containers/${id}/wait`);
+    return result.StatusCode;
+  }
+
+  async killContainer(id: string): Promise<void> {
+    // 409: not running any more, which is what we wanted.
+    await this.#json("POST", `/containers/${id}/kill`, { accept: [404, 409] });
+  }
+
+  async removeContainer(id: string): Promise<void> {
+    await this.#json("DELETE", `/containers/${id}`, {
+      query: { force: true, v: false },
+      accept: [404],
+    });
+  }
+
+  async listContainers(label: string): Promise<{ Id: string; Labels: Record<string, string> }[]> {
+    return this.#json("GET", "/containers/json", {
+      query: { all: true, filters: JSON.stringify({ label: [label] }) },
+    });
+  }
+
+  /** Extracts a tar archive into `path` inside the container. */
+  async putArchive(id: string, path: string, archive: Buffer): Promise<void> {
+    await this.#json("PUT", `/containers/${id}/archive`, {
+      query: { path, noOverwriteDirNonDir: true },
+      raw: archive,
+    });
+  }
+
+  /** A tar archive of `path` inside the container; `undefined` if it does not exist. */
+  async getArchive(id: string, path: string, maxBytes: number): Promise<Buffer | undefined> {
+    const { status, body } = await this.#request("GET", `/containers/${id}/archive`, {
+      query: { path },
+      accept: [404],
+    });
+    if (status === 404) {
+      body.resume();
+      return undefined;
+    }
+    return readAll(body, maxBytes);
+  }
+
+  /** The container's multiplexed output, following until it stops. */
+  async logs(id: string): Promise<Readable> {
+    const { body } = await this.#request("GET", `/containers/${id}/logs`, {
+      query: { follow: true, stdout: true, stderr: true },
+    });
+    return body;
+  }
+}
+
+async function readAll(stream: Readable, maxBytes = 16 * 1024 * 1024): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  let total = 0;
+  for await (const chunk of stream) {
+    total += (chunk as Buffer).length;
+    if (total > maxBytes) {
+      stream.destroy();
+      throw new Error(`response larger than ${maxBytes} bytes`);
+    }
+    chunks.push(chunk as Buffer);
+  }
+  return Buffer.concat(chunks);
+}

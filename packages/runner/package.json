@@ -17,7 +17,8 @@
   ],
   "dependencies": {
     "@nightmill/core": "workspace:*",
-    "@nightmill/sdk": "workspace:*"
+    "@nightmill/sdk": "workspace:*",
+    "zod": "^4.6.7"
   },
   "scripts": {
     "build": "tsc --build"
