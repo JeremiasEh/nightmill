@@ -46,4 +46,6 @@ jobs:
         run: scripts/install-gvisor.sh
       - name: Build the git helper image
         run: echo "NIGHTMILL_TEST_HELPER_IMAGE=$(docker build --quiet images/git-helper)" >> "$GITHUB_ENV"
+      - name: Build the Claude Code agent image
+        run: echo "NIGHTMILL_TEST_AGENT_IMAGE=$(docker build --quiet images/agent-claude-code)" >> "$GITHUB_ENV"
       - run: pnpm test

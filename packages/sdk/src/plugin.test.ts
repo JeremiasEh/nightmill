@@ -32,7 +32,7 @@ const agent = definePlugin({
         files: [],
         egress: [],
       }),
-      parseLine: (line) => (line === "" ? undefined : { type: "message", text: line }),
+      parseLine: (line) => (line === "" ? [] : [{ type: "message", text: line }]),
     };
   },
 });

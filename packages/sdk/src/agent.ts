@@ -57,8 +57,11 @@ export type AgentEvent =
   | {
       type: "usage";
       model: string;
+      /** Input tokens not read from or written to the prompt cache. */
       inputTokens: number;
       outputTokens: number;
+      cacheReadTokens?: number;
+      cacheWriteTokens?: number;
       /** When the CLI reports cost itself. */
       costMicroUsd?: number;
     }
@@ -68,8 +71,8 @@ export type AgentEvent =
 export interface AgentRuntime {
   invocation(task: AgentTask): AgentInvocation;
   /**
-   * Reads one line of the CLI's standard output. Returns no event for lines
-   * that carry nothing of interest.
+   * Reads one line of the CLI's standard output. A line may carry several
+   * events, or none.
    */
-  parseLine(line: string): AgentEvent | undefined;
+  parseLine(line: string): AgentEvent[];
 }

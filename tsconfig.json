@@ -8,6 +8,9 @@
       "path": "packages/db"
     },
     {
+      "path": "packages/agent-claude-code"
+    },
+    {
       "path": "packages/sdk"
     },
     {

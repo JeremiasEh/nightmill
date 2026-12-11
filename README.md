@@ -19,15 +19,16 @@ and, eventually, to production. Humans step in exactly where you decide: per pro
 
 ## Repository layout
 
-| Package           | Purpose                                                    |
-| ----------------- | ---------------------------------------------------------- |
-| `packages/core`   | Domain model and orchestrator                              |
-| `packages/db`     | Postgres schema, migrations and database access            |
-| `packages/server` | HTTP API, webhooks and job workers                         |
-| `packages/runner` | Executes runs in isolated sandboxes                        |
-| `packages/egress` | Egress proxy: allowlists and model credentials             |
-| `packages/sdk`    | Plugin interfaces (agent runtimes, trackers, SCM, runners) |
-| `packages/cli`    | Command-line interface                                     |
+| Package                      | Purpose                                                    |
+| ---------------------------- | ---------------------------------------------------------- |
+| `packages/core`              | Domain model and orchestrator                              |
+| `packages/db`                | Postgres schema, migrations and database access            |
+| `packages/server`            | HTTP API, webhooks and job workers                         |
+| `packages/runner`            | Executes runs in isolated sandboxes                        |
+| `packages/egress`            | Egress proxy: allowlists and model credentials             |
+| `packages/agent-claude-code` | Agent runtime for Claude Code                              |
+| `packages/sdk`               | Plugin interfaces (agent runtimes, trackers, SCM, runners) |
+| `packages/cli`               | Command-line interface                                     |
 
 ## Development
 
@@ -48,6 +49,7 @@ pnpm lint && pnpm typecheck && pnpm build && pnpm test
 - [Plugins](docs/plugins.md) — the plugin contracts and the security rules every run must meet
 - [Docker runner](docs/runner.md) — how runs are isolated with gVisor
 - [Egress proxy](docs/egress.md) — the only way out of a run, and where model credentials live
+- [Claude Code](docs/agent-claude-code.md) — how nightmill runs Claude Code in a sandbox
 
 ## Contributing
 

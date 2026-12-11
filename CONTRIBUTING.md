@@ -48,6 +48,12 @@ Without these variables the runner tests are skipped locally. In CI they always 
 The egress tests start the built proxy (`pnpm build` first) in a Node container
 and need internet access to `github.com`.
 
+The Claude Code adapter's image test needs the agent image as well:
+
+```sh
+export NIGHTMILL_TEST_AGENT_IMAGE=$(docker build --quiet images/agent-claude-code)
+```
+
 ### Changing the factory.yaml schema
 
 The schema is defined with Zod in `packages/core/src/factory/schema.ts`. The JSON Schema for
