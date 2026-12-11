@@ -77,6 +77,14 @@ export interface RunHandle {
 export interface Runner {
   /** Which isolations this runner can provide. */
   readonly isolations: readonly Isolation[];
-  /** Implementations must reject a spec that fails `checkRunSpec`. */
+  /** Implementations must reject a spec that fails `checkRunSpec`, with a `RunRejectedError`. */
   start(spec: RunSpec): Promise<RunHandle>;
+}
+
+/** A run the runner refuses to start. Nothing was created for it. */
+export class RunRejectedError extends Error {
+  constructor(readonly problems: string[]) {
+    super(`run rejected: ${problems.join("; ")}`);
+    this.name = "RunRejectedError";
+  }
 }
