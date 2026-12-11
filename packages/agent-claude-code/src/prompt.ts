@@ -1,0 +1,63 @@
+import type { AgentTask, ReviewComment } from "@nightmill/sdk";
+
+function where(comment: ReviewComment): string {
+  if (comment.path === undefined) return "";
+  return comment.line === undefined
+    ? `\`${comment.path}\`: `
+    : `\`${comment.path}:${comment.line}\`: `;
+}
+
+/** Quotes text so that it cannot end the block it is in. */
+function quote(text: string): string {
+  return text
+    .trim()
+    .split("\n")
+    .map((line) => `> ${line}`)
+    .join("\n");
+}
+
+/** What the agent reads: the stage's instructions and how to work in nightmill. */
+export function buildPrompt(task: AgentTask): string {
+  const parts = [task.prompt.trim()];
+
+  if (task.principles.length > 0) {
+    parts.push(
+      [
+        "## Principles",
+        "",
+        "Read these documents in the repository first and follow them:",
+        "",
+        ...task.principles.map((path) => `- \`${path}\``),
+      ].join("\n"),
+    );
+  }
+
+  if (task.feedback.length > 0) {
+    parts.push(
+      [
+        "## Review feedback",
+        "",
+        "This change was reviewed and needs rework. Address every comment below.",
+        "If you disagree with one, change nothing for it and explain why in your summary.",
+        "",
+        ...task.feedback.map(
+          (comment) => `- ${where(comment)}${comment.author} wrote:\n\n${quote(comment.body)}\n`,
+        ),
+      ].join("\n"),
+    );
+  }
+
+  parts.push(
+    [
+      "## How to work",
+      "",
+      `- The repository is checked out at \`${task.workspace}\`, on the branch your work goes to.`,
+      "- Commit your work with git as you go, with clear messages.",
+      "- Do not create or switch branches, rewrite history or push. nightmill takes the branch from here.",
+      "- The network is closed except for the model and the hosts this stage allows.",
+      "- When you are done, end with a short summary: what you changed, how you checked it, and what is left open.",
+    ].join("\n"),
+  );
+
+  return `${parts.join("\n\n")}\n`;
+}
