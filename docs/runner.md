@@ -4,8 +4,9 @@ The `docker` runner executes runs on a Docker host, isolated with
 [gVisor](https://gvisor.dev) (`runsc`): every run gets its own user-space kernel,
 so code the agent runs never talks to the host kernel directly.
 
-It is the only part of nightmill with access to the Docker socket. The control
-plane hands it a run spec; the runner checks it (`checkRunSpec` plus its own
+It is the only part of nightmill with access to the Docker socket. It runs in
+its own process, the [runner service](#runner-service); the control plane
+hands it a run spec, and the runner checks it (`checkRunSpec` plus its own
 rules) and refuses anything else.
 
 ## A run
@@ -46,6 +47,59 @@ rules) and refuses anything else.
 | `tmpSizeMb`            | `256`                  | Size of `/tmp`                                               |
 | `helperTimeoutSeconds` | `300`                  | Time limit of prepare and collect                            |
 | `bundleDirectory`      | required               | Directory with the bundles, shared with the control plane    |
+
+## Runner service
+
+`nightmill-runner <config.json>` serves the Docker runner over HTTP on a unix
+socket. The control plane talks to it with `RemoteRunner` (the `remote` runner
+plugin, from `@nightmill/runner/client`) and never gets the Docker socket.
+
+| Method | Path                         | Does                                               |
+| ------ | ---------------------------- | -------------------------------------------------- |
+| GET    | `/v1/health`                 | Isolations the runner offers                       |
+| POST   | `/v1/runs`                   | Starts a run; the body is a run spec               |
+| GET    | `/v1/runs/:id`               | State of a run                                     |
+| GET    | `/v1/runs/:id/events?after=` | Events as NDJSON (`{seq, event}`), live to the end |
+| POST   | `/v1/runs/:id/cancel`        | Cancels a run                                      |
+
+- **Access:** the socket is readable and writable by owner and group only, and
+  every request needs `Authorization: Bearer <token>`, a shared secret of at
+  least 32 characters read from a file (a compose secret).
+- **Input:** a run spec must have exactly the expected shape before the runner
+  sees it; the runner then applies its own checks. A rejected run comes back as
+  `RunRejectedError` with every problem. Internal errors are logged, not
+  returned.
+- **Reading again:** the service keeps the events of every run, so a client
+  that lost its connection reads on from the last event it got, and a restarted
+  control plane attaches to its runs with `RemoteRunner.attach(runId)`. Ended
+  runs are kept for `retentionSeconds`.
+- **Stopping:** on `SIGTERM` the service cancels its active runs and waits for
+  their clean-up. On start it removes what an earlier process left behind.
+
+Config file:
+
+```json
+{
+  "socket": "/run/nightmill/runner.sock",
+  "tokenFile": "/run/secrets/runner_token",
+  "bundleDirectory": "/var/lib/nightmill/bundles",
+  "docker": { "helperImage": "nightmill/git-helper@sha256:..." },
+  "service": { "maxConcurrentRuns": 4 }
+}
+```
+
+| Setting                     | Default                      | Meaning                                            |
+| --------------------------- | ---------------------------- | -------------------------------------------------- |
+| `socket`                    | `/run/nightmill/runner.sock` | Socket, in a volume shared with the control plane  |
+| `tokenFile`                 | `/run/secrets/runner_token`  | File with the shared token                         |
+| `bundleDirectory`           | required                     | Bundles, shared with the control plane             |
+| `docker`                    | required                     | The [settings](#settings) above                    |
+| `service.maxConcurrentRuns` | `4`                          | Further starts are refused with 503                |
+| `service.maxRequestBytes`   | 8 MiB                        | Largest run spec                                   |
+| `service.maxLogBytes`       | 64 MiB                       | Output kept per run; more is dropped with a notice |
+| `service.retentionSeconds`  | `3600`                       | How long ended runs stay readable                  |
+
+Runners on other hosts, over TCP with mutual TLS, can follow later.
 
 ## Installing gVisor
 

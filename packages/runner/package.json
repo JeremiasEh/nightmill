@@ -10,7 +10,15 @@
       "source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./client": {
+      "source": "./src/service/index.ts",
+      "types": "./dist/service/index.d.ts",
+      "default": "./dist/service/index.js"
     }
+  },
+  "bin": {
+    "nightmill-runner": "./dist/service/main.js"
   },
   "files": [
     "dist"

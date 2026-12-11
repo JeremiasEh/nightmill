@@ -8,6 +8,7 @@ import {
   type RunHandle,
   type Runner,
   type RunnerEvent,
+  RunRejectedError,
   type RunSpec,
 } from "@nightmill/sdk";
 import type { BundleStore } from "./bundle-store.js";
@@ -31,13 +32,6 @@ import { Demuxer, LineSplitter, type OutputStream } from "./docker/stream.js";
 import { packTar, type TarEntry, unpackTar } from "./docker/tar.js";
 import { closedEgress, type EgressGateway, isReservedEnv } from "./egress.js";
 import { DockerRunnerSettings, type DockerRunnerSettingsInput } from "./options.js";
-
-export class RunRejectedError extends Error {
-  constructor(readonly problems: string[]) {
-    super(`run rejected: ${problems.join("; ")}`);
-    this.name = "RunRejectedError";
-  }
-}
 
 export interface DockerRunnerDependencies {
   bundles: BundleStore;

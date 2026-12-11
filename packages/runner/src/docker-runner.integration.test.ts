@@ -11,12 +11,14 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { release, tmpdir } from "node:os";
 import { join } from "node:path";
-import type { RunnerEvent, RunSpec } from "@nightmill/sdk";
+import { type RunnerEvent, RunRejectedError, type RunSpec, Secret } from "@nightmill/sdk";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { DirectoryBundleStore } from "./bundle-store.js";
 import { LABEL_RUN } from "./containers.js";
 import { DockerClient } from "./docker/client.js";
-import { DockerRunner, RunRejectedError } from "./docker-runner.js";
+import { DockerRunner } from "./docker-runner.js";
+import { RemoteRunner } from "./service/client.js";
+import { RunnerService } from "./service/server.js";
 
 const runtime = process.env.NIGHTMILL_TEST_RUNTIME;
 const helperImage = process.env.NIGHTMILL_TEST_HELPER_IMAGE;
@@ -215,6 +217,25 @@ describe.skipIf(!enabled)(
       const run = spec("true", { image: "debian:latest" });
       await expect(runner.start(run)).rejects.toBeInstanceOf(RunRejectedError);
       expect(await leftovers(run.runId)).toBe(0);
+    });
+
+    it("runs through the runner service, as the control plane does", async () => {
+      const token = new Secret("s".repeat(40));
+      const socketPath = join(root, "runner.sock");
+      const service = new RunnerService(runner, { token });
+      await service.listen(socketPath);
+      try {
+        const remote = await RemoteRunner.connect({ socketPath, token });
+        expect(remote.isolations).toEqual(["gvisor"]);
+        const run = spec("echo via-service; echo more >> README.md");
+        const { end, stdout } = await collect((await remote.start(run)).events());
+        expect(end).toMatchObject({ reason: "exited", exitCode: 0 });
+        expect(stdout).toEqual(["via-service"]);
+        expect(logOf(end.resultBundle as string)).toMatch(/^Uncommitted changes of run/);
+        expect(await leftovers(run.runId)).toBe(0);
+      } finally {
+        await service.close();
+      }
     });
 
     it("removes what a crashed process left behind", async () => {

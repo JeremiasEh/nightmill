@@ -1,0 +1,78 @@
+/**
+ * The runner service's HTTP API, spoken over a unix socket. The control plane
+ * uses it to start runs; it never gets the Docker socket itself.
+ *
+ * | Method | Path                      | Does                                          |
+ * |--------|---------------------------|-----------------------------------------------|
+ * | GET    | /v1/health                | Isolations the runner offers                  |
+ * | POST   | /v1/runs                  | Starts a run (body: a run spec)               |
+ * | GET    | /v1/runs/:id              | State of a run                                |
+ * | GET    | /v1/runs/:id/events?after | Events as NDJSON, from the one after `after`  |
+ * | POST   | /v1/runs/:id/cancel       | Cancels a run                                 |
+ *
+ * Every request carries `Authorization: Bearer <token>`.
+ */
+import { ISOLATIONS, RUN_END_REASONS, type RunnerEvent, type RunSpec } from "@nightmill/sdk";
+import { z } from "zod";
+
+export const API_PREFIX = "/v1";
+
+const finite = z.number().finite();
+
+/** Shape only; `checkRunSpec` and the runner check the content. */
+export const RunSpecSchema: z.ZodType<RunSpec> = z.strictObject({
+  runId: z.string(),
+  image: z.string(),
+  command: z.array(z.string()),
+  env: z.record(z.string(), z.string()),
+  files: z.array(z.strictObject({ path: z.string(), content: z.string() })),
+  workspace: z.strictObject({ bundle: z.string(), branch: z.string(), path: z.string() }),
+  egress: z.array(z.string()),
+  isolation: z.enum(ISOLATIONS),
+  limits: z.strictObject({
+    cpus: finite,
+    memoryMb: finite,
+    pids: finite,
+    timeoutSeconds: finite,
+  }),
+});
+
+export const RunnerEventSchema: z.ZodType<RunnerEvent> = z.discriminatedUnion("type", [
+  z.strictObject({
+    type: z.literal("output"),
+    stream: z.enum(["stdout", "stderr"]),
+    line: z.string(),
+  }),
+  z.strictObject({
+    type: z.literal("end"),
+    reason: z.enum(RUN_END_REASONS),
+    exitCode: z.number().int().optional(),
+    resultBundle: z.string().optional(),
+    message: z.string().optional(),
+  }),
+]) as z.ZodType<RunnerEvent>;
+
+/** One line of the event stream. `seq` counts from 1 within a run. */
+export const EventEnvelopeSchema = z.strictObject({
+  seq: z.number().int().positive(),
+  event: RunnerEventSchema,
+});
+export type EventEnvelope = z.infer<typeof EventEnvelopeSchema>;
+
+export const HealthSchema = z.strictObject({ isolations: z.array(z.enum(ISOLATIONS)) });
+export type Health = z.infer<typeof HealthSchema>;
+
+export const RunStateSchema = z.strictObject({
+  runId: z.string(),
+  state: z.enum(["running", "ended"]),
+  /** Number of the last event so far. */
+  lastSeq: z.number().int().nonnegative(),
+});
+export type RunState = z.infer<typeof RunStateSchema>;
+
+export const ErrorBodySchema = z.object({
+  error: z.string(),
+  /** Set when a run was rejected. */
+  problems: z.array(z.string()).optional(),
+});
+export type ErrorBody = z.infer<typeof ErrorBodySchema>;
