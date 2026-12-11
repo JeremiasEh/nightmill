@@ -27,6 +27,7 @@ and, eventually, to production. Humans step in exactly where you decide: per pro
 | `packages/runner`            | Executes runs in isolated sandboxes                        |
 | `packages/egress`            | Egress proxy: allowlists and model credentials             |
 | `packages/agent-claude-code` | Agent runtime for Claude Code                              |
+| `packages/tracker-git`       | Git tracker: tickets as Markdown in the repository         |
 | `packages/sdk`               | Plugin interfaces (agent runtimes, trackers, SCM, runners) |
 | `packages/cli`               | Command-line interface                                     |
 
@@ -51,6 +52,7 @@ pnpm lint && pnpm typecheck && pnpm build && pnpm test
 - [Docker runner](docs/runner.md) — how runs are isolated with gVisor
 - [Egress proxy](docs/egress.md) — the only way out of a run, and where model credentials live
 - [Claude Code](docs/agent-claude-code.md) — how nightmill runs Claude Code in a sandbox
+- [Git tracker](docs/tracker-git.md) — tickets as Markdown files in the repository
 
 ## Contributing
 

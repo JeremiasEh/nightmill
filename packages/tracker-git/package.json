@@ -1,0 +1,26 @@
+{
+  "name": "@nightmill/tracker-git",
+  "version": "0.0.0",
+  "description": "Git tracker: tickets as Markdown files in the repository.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "private": true,
+  "exports": {
+    ".": {
+      "source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@nightmill/sdk": "workspace:*",
+    "yaml": "^2.9.1",
+    "zod": "^4.6.7"
+  },
+  "scripts": {
+    "build": "tsc --build"
+  }
+}
