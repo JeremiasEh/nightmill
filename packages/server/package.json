@@ -17,9 +17,16 @@
   ],
   "dependencies": {
     "@nightmill/core": "workspace:*",
-    "@nightmill/sdk": "workspace:*"
+    "@nightmill/db": "workspace:*",
+    "@nightmill/sdk": "workspace:*",
+    "drizzle-orm": "^0.45.4",
+    "graphile-worker": "^0.18.1",
+    "pg": "^8.23.1"
   },
   "scripts": {
     "build": "tsc --build"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.23.1"
   }
 }

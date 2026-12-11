@@ -1,0 +1,220 @@
+import {
+  type ActorType,
+  type Command,
+  DEFAULT_OPTIONS,
+  decide,
+  type FactoryConfig,
+  INITIAL_STATE,
+  type OrchestratorOptions,
+  type TicketEvent,
+  type TicketState,
+  type Transition,
+} from "@nightmill/core";
+import type { TrackedTicket } from "@nightmill/sdk";
+import type { Pool, PoolClient } from "pg";
+
+export interface Actor {
+  type: ActorType;
+  /** User id, run id or component name. */
+  id?: string;
+}
+
+/** Where a ticket lives; carried by every job. */
+export interface TicketRef {
+  ticketId: string;
+  orgId: string;
+  projectId: string;
+}
+
+/** The job queue's task for each command, and how often it is tried. */
+export const COMMAND_TASKS: Record<Command["type"], { task: string; maxAttempts: number }> = {
+  "start-run": { task: "nightmill_start_run", maxAttempts: 3 },
+  "cancel-run": { task: "nightmill_cancel_run", maxAttempts: 5 },
+  publish: { task: "nightmill_publish", maxAttempts: 5 },
+  report: { task: "nightmill_report", maxAttempts: 5 },
+};
+
+export interface CommandJob extends TicketRef {
+  command: Command;
+}
+
+/** One job per command; a newer report replaces one not yet sent. */
+function jobKey(ticketId: string, command: Command): string {
+  return command.type === "report"
+    ? `${ticketId}:report`
+    : `${ticketId}:${command.type}:${command.stage}:${command.attempt}`;
+}
+
+export interface StoredEvent {
+  id: number;
+  type: string;
+  stage: string | null;
+  actorType: ActorType;
+  actorId: string | null;
+  event: TicketEvent;
+  state: TicketState;
+  ignored?: string;
+  createdAt: Date;
+}
+
+/**
+ * Tickets and their history in Postgres. An event, the ticket's new status
+ * and the jobs for its commands are written in one transaction: after a
+ * crash, either all of it happened or none of it.
+ */
+export class TicketStore {
+  readonly #pool: Pool;
+  readonly #configFor: (projectId: string) => Promise<FactoryConfig>;
+  readonly #options: OrchestratorOptions;
+  readonly #maxAttempts: Partial<Record<Command["type"], number>>;
+
+  constructor(options: {
+    pool: Pool;
+    /** The project's validated `factory.yaml`. */
+    configFor: (projectId: string) => Promise<FactoryConfig>;
+    orchestrator?: OrchestratorOptions;
+    /** For tests: how often a command's job is tried. */
+    maxAttempts?: Partial<Record<Command["type"], number>>;
+  }) {
+    this.#pool = options.pool;
+    this.#configFor = options.configFor;
+    this.#options = options.orchestrator ?? DEFAULT_OPTIONS;
+    this.#maxAttempts = options.maxAttempts ?? {};
+  }
+
+  async #transaction<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
+    const client = await this.#pool.connect();
+    try {
+      await client.query("begin");
+      const result = await work(client);
+      await client.query("commit");
+      return result;
+    } catch (error) {
+      await client.query("rollback").catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  /**
+   * Mirrors a tracker ticket into a project. A new ticket starts its
+   * pipeline; a known one only gets its title and link updated.
+   */
+  async importTicket(input: {
+    orgId: string;
+    projectId: string;
+    tracker: string;
+    ticket: TrackedTicket;
+  }): Promise<{ ticketId: string; created: boolean }> {
+    const { rows } = await this.#pool.query<{ id: string; created: boolean }>(
+      `insert into tickets (org_id, project_id, tracker, external_id, external_url, title)
+       values ($1, $2, $3, $4, $5, $6)
+       on conflict (project_id, tracker, external_id)
+       do update set title = excluded.title, external_url = excluded.external_url, updated_at = now()
+       returning id, (xmax = 0) as created`,
+      [
+        input.orgId,
+        input.projectId,
+        input.tracker,
+        input.ticket.externalId,
+        input.ticket.url ?? null,
+        input.ticket.title,
+      ],
+    );
+    const row = rows[0] as { id: string; created: boolean };
+    if (row.created)
+      await this.submit(row.id, { type: "ticket.imported" }, { type: "system", id: "tracker" });
+    return { ticketId: row.id, created: row.created };
+  }
+
+  /** Records an event, applies the orchestrator's rules and queues the commands. */
+  async submit(ticketId: string, event: TicketEvent, actor: Actor): Promise<Transition> {
+    return this.#transaction(async (client) => {
+      const ticket = await client.query<{ org_id: string; project_id: string }>(
+        "select org_id, project_id from tickets where id = $1 for update",
+        [ticketId],
+      );
+      const row = ticket.rows[0];
+      if (row === undefined) throw new Error(`unknown ticket ${ticketId}`);
+      const ref: TicketRef = { ticketId, orgId: row.org_id, projectId: row.project_id };
+
+      const state = await this.#currentState(client, ticketId);
+      const config = await this.#configFor(ref.projectId);
+      const transition = decide(config, state, event, this.#options);
+
+      await client.query(
+        `insert into ticket_events (org_id, ticket_id, type, stage, actor_type, actor_id, payload)
+         values ($1, $2, $3, $4, $5, $6, $7)`,
+        [
+          ref.orgId,
+          ticketId,
+          event.type,
+          ("stage" in event ? event.stage : state.stage) ?? null,
+          actor.type,
+          actor.id ?? null,
+          JSON.stringify({
+            event,
+            state: transition.state,
+            ...(transition.ignored ? { ignored: transition.ignored } : {}),
+          }),
+        ],
+      );
+      if (transition.ignored === undefined) {
+        await client.query(
+          "update tickets set status = $2, current_stage = $3, updated_at = now() where id = $1",
+          [ticketId, transition.state.status, transition.state.stage ?? null],
+        );
+      }
+      for (const command of transition.commands) {
+        const { task, maxAttempts } = COMMAND_TASKS[command.type];
+        const job: CommandJob = { ...ref, command };
+        await client.query(
+          "select graphile_worker.add_job($1, $2::json, job_key => $3, max_attempts => $4)",
+          [
+            task,
+            JSON.stringify(job),
+            jobKey(ticketId, command),
+            this.#maxAttempts[command.type] ?? maxAttempts,
+          ],
+        );
+      }
+      return transition;
+    });
+  }
+
+  /** The state after the ticket's last event, as recorded with it. */
+  async #currentState(client: Pool | PoolClient, ticketId: string): Promise<TicketState> {
+    const { rows } = await client.query<{ state: TicketState }>(
+      `select payload->'state' as state from ticket_events
+       where ticket_id = $1 and payload ? 'state'
+       order by id desc limit 1`,
+      [ticketId],
+    );
+    return rows[0]?.state ?? INITIAL_STATE;
+  }
+
+  async state(ticketId: string): Promise<TicketState> {
+    return this.#currentState(this.#pool, ticketId);
+  }
+
+  /** The ticket's history, oldest first. */
+  async history(ticketId: string): Promise<StoredEvent[]> {
+    const { rows } = await this.#pool.query(
+      `select id, type, stage, actor_type, actor_id, payload, created_at from ticket_events
+       where ticket_id = $1 order by id`,
+      [ticketId],
+    );
+    return rows.map((row) => ({
+      id: Number(row.id),
+      type: row.type,
+      stage: row.stage,
+      actorType: row.actor_type,
+      actorId: row.actor_id,
+      event: row.payload.event,
+      state: row.payload.state,
+      ...(row.payload.ignored ? { ignored: row.payload.ignored } : {}),
+      createdAt: row.created_at,
+    }));
+  }
+}

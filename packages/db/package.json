@@ -10,6 +10,11 @@
       "source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./testing": {
+      "source": "./src/test/database.ts",
+      "types": "./dist/test/database.d.ts",
+      "default": "./dist/test/database.js"
     }
   },
   "files": [
