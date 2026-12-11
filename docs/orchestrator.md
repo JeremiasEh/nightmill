@@ -50,7 +50,7 @@ events (`replay`) after a crash.
 | ------------------------------------------- | ------------------------------------------------------- |
 | `ticket.imported`                           | The tracker                                             |
 | `run.succeeded`, `run.failed`               | The runner                                              |
-| `change.published`, `change.publish-failed` | Pushing and the change request                          |
+| `change.published`, `change.publish_failed` | Pushing and the change request                          |
 | `gate.decided`                              | A review in the change request, or a human in nightmill |
 | `change.merged`, `change.closed`            | The SCM host                                            |
 | `ticket.retried`, `ticket.cancelled`        | A human                                                 |

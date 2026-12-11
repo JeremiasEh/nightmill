@@ -58,7 +58,7 @@ export type TicketEvent =
   | ({ type: "run.succeeded" } & RunRef)
   | ({ type: "run.failed"; reason: string } & RunRef)
   | ({ type: "change.published" } & RunRef)
-  | ({ type: "change.publish-failed"; reason: string } & RunRef)
+  | ({ type: "change.publish_failed"; reason: string } & RunRef)
   | { type: "gate.decided"; stage: string; decision: "approved" | "rejected"; feedback: Feedback[] }
   /** The change request was merged: the work is accepted as it is. */
   | { type: "change.merged" }
@@ -229,7 +229,7 @@ export function decide(
       return reachGate(config, state, stage);
     }
 
-    case "change.publish-failed": {
+    case "change.publish_failed": {
       if (state.phase !== "publishing" || !isCurrent(state, event)) {
         return ignore(state, "not the current publication");
       }

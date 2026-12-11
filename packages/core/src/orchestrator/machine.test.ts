@@ -118,7 +118,7 @@ describe("the Phase 1 pipeline: ticket to pull request", () => {
     const { state } = run(phase1, [
       { type: "ticket.imported" },
       { type: "run.succeeded", ...ref(1) },
-      { type: "change.publish-failed", ...ref(1), reason: "push rejected" },
+      { type: "change.publish_failed", ...ref(1), reason: "push rejected" },
     ]);
     expect(state).toMatchObject({ phase: "blocked", failed: "publishing" });
     const retried = decide(phase1, state, { type: "ticket.retried" });
@@ -230,6 +230,25 @@ describe("longer pipelines", () => {
       feedback: [],
     });
     expect(done.state.status).toBe("done");
+  });
+});
+
+describe("event names", () => {
+  it("fit the history table's format, so every event can be stored", () => {
+    const events: TicketEvent["type"][] = [
+      "ticket.imported",
+      "run.succeeded",
+      "run.failed",
+      "change.published",
+      "change.publish_failed",
+      "gate.decided",
+      "change.merged",
+      "change.closed",
+      "ticket.retried",
+      "ticket.cancelled",
+    ];
+    // The check constraint `ticket_events_type_format` in @nightmill/db.
+    for (const type of events) expect(type).toMatch(/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/);
   });
 });
 
