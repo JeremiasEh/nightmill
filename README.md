@@ -45,6 +45,7 @@ pnpm lint && pnpm typecheck && pnpm build && pnpm test
 - [factory.yaml](docs/factory-yaml.md) — the pipeline definition, with an
   [example](examples/factory.yaml) and a [JSON Schema](schemas/factory.schema.json) for editors
 - [Data model](docs/data-model.md) — how run state is stored in Postgres
+- [Orchestrator](docs/orchestrator.md) — how a ticket moves through its stages
 - [Plugins](docs/plugins.md) — the plugin contracts and the security rules every run must meet
 - [Docker runner](docs/runner.md) — how runs are isolated with gVisor
 - [Egress proxy](docs/egress.md) — the only way out of a run, and where model credentials live

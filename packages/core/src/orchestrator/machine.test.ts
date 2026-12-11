@@ -1,0 +1,247 @@
+import { describe, expect, it } from "vitest";
+import type { FactoryConfig } from "../factory/config.js";
+import { parseFactoryYaml } from "../factory/parse.js";
+import {
+  type Command,
+  decide,
+  INITIAL_STATE,
+  replay,
+  type TicketEvent,
+  type TicketState,
+} from "./machine.js";
+
+function factory(yaml: string): FactoryConfig {
+  const result = parseFactoryYaml(
+    `version: 1\nmodels: { default: anthropic/claude-opus-5-5 }\n${yaml}`,
+  );
+  if (!result.ok) throw new Error(JSON.stringify(result.errors));
+  return result.config;
+}
+
+/** The Phase 1 pipeline: one agent stage, reviewed in the pull request. */
+const phase1 = factory("stages:\n  implement: { agent: developer, gate: review }\n");
+
+/** Applies events in order and collects every command. */
+function run(config: FactoryConfig, events: TicketEvent[], start: TicketState = INITIAL_STATE) {
+  let state = start;
+  const commands: Command[] = [];
+  const ignored: string[] = [];
+  for (const event of events) {
+    const transition = decide(config, state, event, { maxAttempts: 2, maxReworkRounds: 2 });
+    state = transition.state;
+    commands.push(...transition.commands);
+    if (transition.ignored) ignored.push(`${event.type}: ${transition.ignored}`);
+  }
+  return { state, commands, ignored };
+}
+
+const ref = (attempt: number, stage = "implement") => ({ stage, attempt });
+
+describe("the Phase 1 pipeline: ticket to pull request", () => {
+  it("runs, publishes and waits for the review, then is done when approved", () => {
+    const { state, commands, ignored } = run(phase1, [
+      { type: "ticket.imported" },
+      { type: "run.succeeded", ...ref(1) },
+      { type: "change.published", ...ref(1) },
+      { type: "gate.decided", stage: "implement", decision: "approved", feedback: [] },
+    ]);
+    expect(ignored).toEqual([]);
+    expect(commands).toEqual([
+      { type: "start-run", ...ref(1), feedback: [] },
+      { type: "report", status: "running", stage: "implement" },
+      { type: "publish", ...ref(1) },
+      { type: "report", status: "waiting", stage: "implement" },
+      { type: "report", status: "done" },
+    ]);
+    expect(state).toEqual({ status: "done", attempt: 0, rework: 0 });
+  });
+
+  it("reworks the same stage with the review comments when changes are requested", () => {
+    const feedback = [{ author: "alice", body: "Use 204.", path: "src/a.ts", line: 3 }];
+    const { state, commands } = run(phase1, [
+      { type: "ticket.imported" },
+      { type: "run.succeeded", ...ref(1) },
+      { type: "change.published", ...ref(1) },
+      { type: "gate.decided", stage: "implement", decision: "rejected", feedback },
+    ]);
+    expect(commands.at(-2)).toEqual({ type: "start-run", ...ref(1), feedback });
+    // Back to running: the tracker hears about it.
+    expect(commands.at(-1)).toEqual({ type: "report", status: "running", stage: "implement" });
+    expect(state).toMatchObject({ phase: "running", attempt: 1, rework: 1, status: "running" });
+  });
+
+  it("stops reworking after the limit and leaves it to a human", () => {
+    const round = (attempt = 1): TicketEvent[] => [
+      { type: "run.succeeded", ...ref(attempt) },
+      { type: "change.published", ...ref(attempt) },
+      { type: "gate.decided", stage: "implement", decision: "rejected", feedback: [] },
+    ];
+    const { state, commands } = run(phase1, [
+      { type: "ticket.imported" },
+      ...round(),
+      ...round(),
+      ...round(),
+    ]);
+    expect(commands.filter((c) => c.type === "start-run")).toHaveLength(3);
+    expect(state).toMatchObject({
+      phase: "gate",
+      status: "waiting",
+      rework: 2,
+      reason: "the gate sent the stage back 2 times",
+    });
+    // A human may still approve, or merge the change request as it is.
+    expect(decide(phase1, state, { type: "change.merged" }).state.status).toBe("done");
+  });
+
+  it("retries a failed run once, then blocks until a human retries", () => {
+    const { state, commands } = run(phase1, [
+      { type: "ticket.imported" },
+      { type: "run.failed", ...ref(1), reason: "timeout" },
+      { type: "run.failed", ...ref(2), reason: "out-of-memory" },
+    ]);
+    expect(
+      commands.filter((c) => c.type === "start-run").map((c) => "attempt" in c && c.attempt),
+    ).toEqual([1, 2]);
+    expect(state).toMatchObject({
+      phase: "blocked",
+      status: "waiting",
+      failed: "running",
+      reason: "run 2 failed: out-of-memory",
+    });
+    const retried = decide(phase1, state, { type: "ticket.retried" });
+    expect(retried.commands[0]).toEqual({ type: "start-run", ...ref(3), feedback: [] });
+    expect(retried.state).toMatchObject({ phase: "running", attempt: 3 });
+    expect(retried.state.reason).toBeUndefined();
+  });
+
+  it("publishes again, without a new run, when a human retries a failed publication", () => {
+    const { state } = run(phase1, [
+      { type: "ticket.imported" },
+      { type: "run.succeeded", ...ref(1) },
+      { type: "change.publish-failed", ...ref(1), reason: "push rejected" },
+    ]);
+    expect(state).toMatchObject({ phase: "blocked", failed: "publishing" });
+    const retried = decide(phase1, state, { type: "ticket.retried" });
+    expect(retried.commands).toEqual([
+      { type: "publish", ...ref(1) },
+      { type: "report", status: "running", stage: "implement" },
+    ]);
+  });
+
+  it("ignores events of earlier runs", () => {
+    const { state, ignored } = run(phase1, [
+      { type: "ticket.imported" },
+      { type: "run.failed", ...ref(1), reason: "x" },
+      { type: "run.succeeded", ...ref(1) },
+      { type: "change.published", ...ref(2) },
+      { type: "gate.decided", stage: "implement", decision: "approved", feedback: [] },
+    ]);
+    expect(ignored).toEqual([
+      "run.succeeded: not the current run",
+      "change.published: not the current publication",
+      "gate.decided: the stage is not waiting for a decision",
+    ]);
+    expect(state).toMatchObject({ phase: "running", attempt: 2 });
+  });
+
+  it("cancels the active run when the ticket is cancelled or its change request closed", () => {
+    const started = run(phase1, [{ type: "ticket.imported" }]).state;
+    expect(decide(phase1, started, { type: "ticket.cancelled" }).commands).toEqual([
+      { type: "cancel-run", ...ref(1) },
+      { type: "report", status: "cancelled", stage: "implement" },
+    ]);
+    const closed = decide(phase1, started, { type: "change.closed" });
+    expect(closed.state).toMatchObject({
+      status: "cancelled",
+      reason: "the change request was closed",
+    });
+    expect(decide(phase1, closed.state, { type: "ticket.retried" }).ignored).toBe(
+      "the ticket is cancelled",
+    );
+  });
+
+  it("is done when the change request is merged, whatever stage it is in", () => {
+    const started = run(phase1, [{ type: "ticket.imported" }]).state;
+    const merged = decide(phase1, started, { type: "change.merged" });
+    expect(merged.state.status).toBe("done");
+    expect(merged.commands[0]).toEqual({ type: "cancel-run", ...ref(1) });
+  });
+
+  it("starts only once", () => {
+    const { ignored } = run(phase1, [{ type: "ticket.imported" }, { type: "ticket.imported" }]);
+    expect(ignored).toEqual(["ticket.imported: the ticket has started already"]);
+  });
+});
+
+describe("longer pipelines", () => {
+  const pipeline = factory(`stages:
+  plan: { agent: planner, gate: auto }
+  implement: { agent: developer, gate: review }
+  signoff: { gate: manual }
+  tests: { suites: [unit], gate: auto }
+`);
+
+  it("passes auto gates at once and waits at the others", () => {
+    const { state, commands } = run(pipeline, [
+      { type: "ticket.imported" },
+      { type: "run.succeeded", ...ref(1, "plan") },
+      { type: "change.published", ...ref(1, "plan") },
+    ]);
+    expect(
+      commands.filter((c) => c.type === "start-run").map((c) => "stage" in c && c.stage),
+    ).toEqual(["plan", "implement"]);
+    expect(state).toMatchObject({ stage: "implement", phase: "running" });
+  });
+
+  it("hands manual stages and not yet automated stages to humans", () => {
+    const atSignoff = run(pipeline, [
+      { type: "ticket.imported" },
+      { type: "run.succeeded", ...ref(1, "plan") },
+      { type: "change.published", ...ref(1, "plan") },
+      { type: "run.succeeded", ...ref(1, "implement") },
+      { type: "change.published", ...ref(1, "implement") },
+      { type: "gate.decided", stage: "implement", decision: "approved", feedback: [] },
+    ]).state;
+    expect(atSignoff).toMatchObject({ stage: "signoff", phase: "manual", status: "waiting" });
+    expect(
+      decide(pipeline, atSignoff, {
+        type: "gate.decided",
+        stage: "signoff",
+        decision: "rejected",
+        feedback: [],
+      }).ignored,
+    ).toBe("a stage done by a human is not sent back");
+
+    const atTests = decide(pipeline, atSignoff, {
+      type: "gate.decided",
+      stage: "signoff",
+      decision: "approved",
+      feedback: [],
+    }).state;
+    expect(atTests).toMatchObject({
+      stage: "tests",
+      phase: "manual",
+      reason: "tests stages are done by a human for now",
+    });
+    const done = decide(pipeline, atTests, {
+      type: "gate.decided",
+      stage: "tests",
+      decision: "approved",
+      feedback: [],
+    });
+    expect(done.state.status).toBe("done");
+  });
+});
+
+describe("replay", () => {
+  it("rebuilds the state from the ticket's history, skipping what did not apply", () => {
+    const events: TicketEvent[] = [
+      { type: "ticket.imported" },
+      { type: "run.succeeded", ...ref(1) },
+      { type: "run.succeeded", ...ref(1) },
+      { type: "change.published", ...ref(1) },
+    ];
+    expect(replay(phase1, events)).toEqual(run(phase1, events).state);
+    expect(replay(phase1, events)).toMatchObject({ phase: "gate", status: "waiting" });
+  });
+});
