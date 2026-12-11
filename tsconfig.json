@@ -27,6 +27,12 @@
     },
     {
       "path": "packages/tracker-git"
+    },
+    {
+      "path": "packages/git"
+    },
+    {
+      "path": "packages/scm-github"
     }
   ]
 }

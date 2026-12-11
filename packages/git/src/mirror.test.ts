@@ -1,0 +1,245 @@
+import { execFileSync } from "node:child_process";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { type GitRemote, Secret } from "@nightmill/sdk";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { GitMirror } from "./mirror.js";
+
+const env = {
+  ...process.env,
+  GIT_CONFIG_GLOBAL: "/dev/null",
+  GIT_CONFIG_NOSYSTEM: "1",
+  GIT_AUTHOR_NAME: "Test",
+  GIT_AUTHOR_EMAIL: "test@example.com",
+  GIT_COMMITTER_NAME: "Test",
+  GIT_COMMITTER_EMAIL: "test@example.com",
+};
+
+function git(cwd: string, ...args: string[]): string {
+  return execFileSync("git", args, { cwd, env, encoding: "utf8" }).trim();
+}
+
+describe("GitMirror", () => {
+  let dir: string;
+  let origin: string;
+  let remote: GitRemote;
+  let mirror: GitMirror;
+  let main: string;
+  const repo = { host: "github.com", path: "acme/shop" };
+
+  /** Plays the run: unpacks the bundle, commits, bundles the branch. */
+  async function run(
+    bundle: Buffer,
+    branch: string,
+    change: (work: string) => Promise<void>,
+  ): Promise<Buffer> {
+    const work = path.join(dir, `run-${Math.random().toString(36).slice(2)}`);
+    const input = `${work}.bundle`;
+    await writeFile(input, bundle);
+    git(dir, "clone", "--quiet", "--branch", branch, "--", input, work);
+    await change(work);
+    const output = `${work}-result.bundle`;
+    git(work, "bundle", "create", "--quiet", output, `refs/heads/${branch}`);
+    return (await import("node:fs/promises")).readFile(output);
+  }
+
+  beforeEach(async () => {
+    dir = await mkdtemp(path.join(tmpdir(), "nightmill-git-"));
+    origin = path.join(dir, "origin.git");
+    git(dir, "init", "--quiet", "--bare", "--initial-branch=main", origin);
+    const seed = path.join(dir, "seed");
+    git(dir, "clone", "--quiet", origin, seed);
+    await writeFile(path.join(seed, "README.md"), "# Shop\n");
+    git(seed, "add", ".");
+    git(seed, "commit", "--quiet", "-m", "Initial");
+    git(seed, "push", "--quiet", "origin", "HEAD:main");
+    main = git(seed, "rev-parse", "HEAD");
+    remote = { url: `file://${origin}`, headers: {} };
+    mirror = new GitMirror({ root: path.join(dir, "mirrors"), protocols: ["file"] });
+  });
+
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it("mirrors a repository, runs on a bundle of it and pushes the result", async () => {
+    await mirror.sync(repo, remote);
+    expect(mirror.directory(repo)).toBe(path.join(dir, "mirrors/github.com/acme/shop.git"));
+    expect(await mirror.head(repo, "main")).toBe(main);
+
+    const bundle = await mirror.bundle(repo, { at: main, branch: "nightmill/t-1" });
+    // The mirror itself is unchanged.
+    expect(await mirror.head(repo, "nightmill/t-1")).toBeUndefined();
+
+    const result = await run(bundle, "nightmill/t-1", async (work) => {
+      await writeFile(path.join(work, "a.txt"), "a\n");
+      git(work, "add", ".");
+      git(work, "commit", "--quiet", "-m", "Add a");
+    });
+    const sha = await mirror.importResult(repo, {
+      runId: "run1",
+      bundle: result,
+      branch: "nightmill/t-1",
+      base: main,
+    });
+    expect(await mirror.changedPaths(repo, main, sha)).toEqual(["a.txt"]);
+
+    await mirror.push(repo, remote, { sha, branch: "nightmill/t-1" });
+    expect(git(dir, "--git-dir", origin, "rev-parse", "refs/heads/nightmill/t-1")).toBe(sha);
+    await mirror.dropResult(repo, "run1");
+  });
+
+  it("syncs a new mirror from several callers at once", async () => {
+    await Promise.all([1, 2, 3].map(() => mirror.sync(repo, remote)));
+    expect(await mirror.head(repo, "main")).toBe(main);
+  });
+
+  it("reworks a branch: the next run builds on the pushed one, and fast-forwards it", async () => {
+    await mirror.sync(repo, remote);
+    const first = await run(
+      await mirror.bundle(repo, { at: main, branch: "b" }),
+      "b",
+      async (work) => {
+        git(work, "commit", "--quiet", "--allow-empty", "-m", "one");
+      },
+    );
+    const one = await mirror.importResult(repo, {
+      runId: "r1",
+      bundle: first,
+      branch: "b",
+      base: main,
+    });
+    await mirror.push(repo, remote, { sha: one, branch: "b" });
+
+    await mirror.sync(repo, remote);
+    const head = (await mirror.head(repo, "b")) as string;
+    expect(head).toBe(one);
+    const second = await run(
+      await mirror.bundle(repo, { at: head, branch: "b" }),
+      "b",
+      async (work) => {
+        git(work, "commit", "--quiet", "--allow-empty", "-m", "two");
+      },
+    );
+    const two = await mirror.importResult(repo, {
+      runId: "r2",
+      bundle: second,
+      branch: "b",
+      base: head,
+    });
+    await mirror.push(repo, remote, { sha: two, branch: "b" });
+    expect(git(dir, "--git-dir", origin, "rev-parse", "refs/heads/b")).toBe(two);
+  });
+
+  it("never forces a push over commits someone else added", async () => {
+    await mirror.sync(repo, remote);
+    const result = await run(
+      await mirror.bundle(repo, { at: main, branch: "main" }),
+      "main",
+      async (work) => {
+        git(work, "commit", "--quiet", "--allow-empty", "-m", "ours");
+      },
+    );
+    const ours = await mirror.importResult(repo, {
+      runId: "r",
+      bundle: result,
+      branch: "main",
+      base: main,
+    });
+    // Meanwhile a person pushes to main.
+    const other = path.join(dir, "other");
+    git(dir, "clone", "--quiet", origin, other);
+    git(other, "commit", "--quiet", "--allow-empty", "-m", "theirs");
+    git(other, "push", "--quiet", "origin", "HEAD:main");
+    const theirs = git(other, "rev-parse", "HEAD");
+
+    await expect(mirror.push(repo, remote, { sha: ours, branch: "main" })).rejects.toThrow(
+      /push failed/,
+    );
+    expect(git(dir, "--git-dir", origin, "rev-parse", "refs/heads/main")).toBe(theirs);
+  });
+
+  it("refuses a result with other branches in it", async () => {
+    await mirror.sync(repo, remote);
+    const result = await run(
+      await mirror.bundle(repo, { at: main, branch: "b" }),
+      "b",
+      async (work) => {
+        git(work, "branch", "extra");
+        const output = path.join(work, "..", "two-heads.bundle");
+        git(work, "bundle", "create", "--quiet", output, "refs/heads/b", "refs/heads/extra");
+      },
+    );
+    const twoHeads = await (await import("node:fs/promises")).readFile(
+      path.join(dir, "two-heads.bundle"),
+    );
+    expect(result.length).toBeGreaterThan(0);
+    await expect(
+      mirror.importResult(repo, { runId: "r", bundle: twoHeads, branch: "b", base: main }),
+    ).rejects.toThrow(/only refs\/heads\/b/);
+  });
+
+  it("refuses a result that rewrote the history it started from", async () => {
+    await mirror.sync(repo, remote);
+    const result = await run(
+      await mirror.bundle(repo, { at: main, branch: "b" }),
+      "b",
+      async (work) => {
+        git(work, "checkout", "--quiet", "--orphan", "fresh");
+        git(work, "commit", "--quiet", "--allow-empty", "-m", "unrelated");
+        git(work, "branch", "--quiet", "-M", "b");
+      },
+    );
+    await expect(
+      mirror.importResult(repo, { runId: "r", bundle: result, branch: "b", base: main }),
+    ).rejects.toThrow(/does not build on/);
+    // Nothing of it is kept.
+    expect(git(dir, "--git-dir", mirror.directory(repo), "for-each-ref", "refs/nightmill")).toBe(
+      "",
+    );
+  });
+
+  it("refuses garbage instead of a bundle", async () => {
+    await mirror.sync(repo, remote);
+    await expect(
+      mirror.importResult(repo, {
+        runId: "r",
+        bundle: Buffer.from("not a bundle"),
+        branch: "b",
+        base: main,
+      }),
+    ).rejects.toThrow(/git bundle failed/);
+  });
+
+  it("uses only the allowed transports, and no credentials in URLs", async () => {
+    const strict = new GitMirror({ root: path.join(dir, "strict") });
+    await expect(strict.sync(repo, remote)).rejects.toThrow(/may not use file:/);
+    await expect(
+      mirror.sync(repo, { url: "https://user:pw@example.com/x.git", headers: {} }),
+    ).rejects.toThrow(/credentials/);
+  });
+
+  it("keeps header credentials out of errors", async () => {
+    const token = "ghs_secret_value_42";
+    const broken: GitRemote = {
+      url: `file://${path.join(dir, "missing.git")}`,
+      headers: { Authorization: new Secret(`Basic ${token}`) },
+    };
+    const error = (await mirror.sync(repo, broken).catch((e: unknown) => e)) as Error & {
+      stderr: string;
+    };
+    expect(error.message).toMatch(/git fetch failed/);
+    expect(error.message).not.toContain(token);
+    expect(error.stderr).not.toContain(token);
+  });
+
+  it("refuses repository paths and names that could leave the mirror root", async () => {
+    expect(() => mirror.directory({ host: "github.com", path: "../etc" })).toThrow();
+    expect(() => mirror.directory({ host: "..", path: "a/b" })).toThrow();
+    expect(() => mirror.directory({ host: "github.com", path: "solo" })).toThrow();
+    expect(() => mirror.directory({ host: "github.com", path: "a/b.git" })).toThrow();
+    await expect(mirror.bundle(repo, { at: main, branch: "../x" })).rejects.toThrow(/branch/);
+    await expect(mirror.bundle(repo, { at: "HEAD", branch: "b" })).rejects.toThrow(/commit id/);
+  });
+});
