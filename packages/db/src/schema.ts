@@ -198,7 +198,7 @@ export const runs = pgTable(
     baseCommit: text("base_commit"),
     /** Commit the run produced, once its result is taken in. */
     resultCommit: text("result_commit"),
-    /** Object storage location of the full run log. */
+    /** Location of the full run log, such as `file:<run id>.ndjson`. */
     logUri: text("log_uri"),
     error: text("error"),
     createdAt: createdAt(),

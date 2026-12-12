@@ -10,6 +10,7 @@ import {
   jsonLogger,
   openMirror,
   openPool,
+  openRunLogs,
   readInstanceConfig,
 } from "@nightmill/server";
 import type { Pool } from "pg";
@@ -84,6 +85,8 @@ async function main(): Promise<void> {
         // The server keeps the git copy up to date; two processes must not both fetch into it.
         return (await projects.load(projectId, { sync: false })).config;
       },
+      logs: openRunLogs(config, logger),
+      agent: (name) => projects.agent(name),
       write,
     });
   } finally {

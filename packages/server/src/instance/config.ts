@@ -45,6 +45,14 @@ export const InstanceConfig = z
     gitDirectory: z.string().min(1).default("/var/lib/nightmill/git"),
     /** Run bundles, shared with the runner service. */
     bundleDirectory: z.string().min(1).default("/var/lib/nightmill/bundles"),
+    /** The output of runs. */
+    logs: z
+      .strictObject({
+        directory: z.string().min(1).default("/var/lib/nightmill/logs"),
+        maxMegabytesPerRun: z.int().positive().default(20),
+        keepDays: z.int().positive().default(90),
+      })
+      .prefault({}),
     runner: z
       .strictObject({
         socket: z.string().min(1).default("/run/nightmill/runner.sock"),

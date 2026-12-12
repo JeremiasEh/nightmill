@@ -31,6 +31,19 @@ function assistant(message: Json): AgentEvent[] {
   return events;
 }
 
+/** Tools that failed. What the others returned stays in the run's log. */
+function toolFailures(message: Json): AgentEvent[] {
+  const content = Array.isArray(message.content) ? message.content : [];
+  return content.flatMap((block): AgentEvent[] => {
+    if (!isObject(block) || block.type !== "tool_result" || block.is_error !== true) return [];
+    const parts = Array.isArray(block.content) ? block.content : [{ text: block.content }];
+    const text = parts
+      .flatMap((part) => (isObject(part) && typeof part.text === "string" ? [part.text] : []))
+      .join("\n");
+    return [{ type: "log", text: clip(`The tool failed: ${text}`) }];
+  });
+}
+
 function result(line: Json): AgentEvent[] {
   const events: AgentEvent[] = [];
   const models = isObject(line.modelUsage) ? line.modelUsage : {};
@@ -58,8 +71,8 @@ function result(line: Json): AgentEvent[] {
 /**
  * Reads one line of `claude -p --output-format stream-json --verbose`.
  * Assistant messages become `message` and `tool` events; the final result
- * becomes `usage` per model and one `result`. Anything that is not JSON is
- * kept as a `log` event.
+ * becomes `usage` per model and one `result`. A failed tool and anything that is not JSON is
+ * become a `log` event.
  */
 export function parseStreamLine(text: string): AgentEvent[] {
   const trimmed = text.trim();
@@ -74,6 +87,8 @@ export function parseStreamLine(text: string): AgentEvent[] {
   switch (line.type) {
     case "assistant":
       return isObject(line.message) ? assistant(line.message) : [];
+    case "user":
+      return isObject(line.message) ? toolFailures(line.message) : [];
     case "result":
       return result(line);
     case "system":

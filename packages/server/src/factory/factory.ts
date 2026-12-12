@@ -18,6 +18,7 @@ import type { Actor, TicketStore } from "../engine/store.js";
 import type { Project, Projects } from "./projects.js";
 import { repoPath, resolveApprovers, resolveHosts, resolvePrinciples } from "./resolve.js";
 import { decideFromReviews } from "./reviews.js";
+import type { RunLogs } from "./run-logs.js";
 
 /** Where run bundles go: the directory the runner reads them from. */
 export interface InputBundles {
@@ -33,6 +34,7 @@ export interface FactoryOptions {
   runner: Runner & { attach?(runId: string): Promise<RunHandle> };
   bundles: InputBundles;
   mirror: GitMirror;
+  logs: RunLogs;
   logger: Logger;
   run: { isolation: Isolation; limits: RunLimits };
   /** Branches nightmill works on: `<prefix><ticket id>`. Default `nightmill/`. */
@@ -77,6 +79,11 @@ export function branchSegment(externalId: string): string {
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+function describeEnd(end: { reason: string; exitCode?: number; message?: string }): string {
+  const detail = end.reason === "exited" ? `exit code ${end.exitCode}` : end.reason;
+  return `${detail}${end.message ? ` (${end.message})` : ""}`;
 }
 
 /**
@@ -290,22 +297,33 @@ export class Factory {
       | { reason: string; exitCode?: number; resultBundle?: string; message?: string }
       | undefined;
 
-    for await (const event of handle.events()) {
-      if (event.type === "end") {
-        end = event;
-        break;
-      }
-      if (event.stream !== "stdout") continue;
-      for (const parsed of agent.parseLine(event.line)) {
-        if (parsed.type === "usage") {
-          usage.input +=
-            parsed.inputTokens + (parsed.cacheReadTokens ?? 0) + (parsed.cacheWriteTokens ?? 0);
-          usage.output += parsed.outputTokens;
-          usage.cost += parsed.costMicroUsd ?? 0;
-        } else if (parsed.type === "result") {
-          result = parsed;
+    const log = await this.#options.logs.open(runId);
+    try {
+      await this.#options.pool.query("update runs set log_uri = $2 where id = $1", [
+        runId,
+        log.location,
+      ]);
+      for await (const event of handle.events()) {
+        if (event.type === "end") {
+          end = event;
+          await log.write("nightmill", `the run ended: ${describeEnd(event)}`);
+          break;
+        }
+        await log.write(event.stream, event.line);
+        if (event.stream !== "stdout") continue;
+        for (const parsed of agent.parseLine(event.line)) {
+          if (parsed.type === "usage") {
+            usage.input +=
+              parsed.inputTokens + (parsed.cacheReadTokens ?? 0) + (parsed.cacheWriteTokens ?? 0);
+            usage.output += parsed.outputTokens;
+            usage.cost += parsed.costMicroUsd ?? 0;
+          } else if (parsed.type === "result") {
+            result = parsed;
+          }
         }
       }
+    } finally {
+      await log.close();
     }
     await this.#options.pool.query(
       "update runs set input_tokens = $2, output_tokens = $3, cost_microusd = $4 where id = $1",
@@ -320,10 +338,9 @@ export class Factory {
       return;
     }
     if (end.reason !== "exited" || end.exitCode !== 0) {
-      const detail = end.reason === "exited" ? `exit code ${end.exitCode}` : end.reason;
       await this.#finish(context, runId, ref, {
         ok: false,
-        reason: `the agent stopped: ${detail}${end.message ? ` (${end.message})` : ""}`,
+        reason: `the agent stopped: ${describeEnd(end)}`,
         cancelled: end.reason === "cancelled",
       });
       return;

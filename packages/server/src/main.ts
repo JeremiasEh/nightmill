@@ -11,7 +11,7 @@ import type { Pool } from "pg";
 import { Engine } from "./engine/engine.js";
 import { Factory } from "./factory/factory.js";
 import { readInstanceConfig } from "./instance/config.js";
-import { jsonLogger, openMirror, openPool, readSecret } from "./instance/instance.js";
+import { jsonLogger, openMirror, openPool, openRunLogs, readSecret } from "./instance/instance.js";
 import { ConfiguredProjects } from "./instance/projects.js";
 
 const logger = jsonLogger();
@@ -51,12 +51,14 @@ async function main(): Promise<void> {
   const mirror = openMirror(config);
   const projects = new ConfiguredProjects({ config, pool, mirror, logger });
   await projects.prepare();
+  const logs = openRunLogs(config, logger);
   const factory = new Factory({
     pool,
     projects,
     runner,
     bundles: new DirectoryBundleStore(config.bundleDirectory),
     mirror,
+    logs,
     logger,
     run: { isolation, limits },
   });
@@ -71,6 +73,13 @@ async function main(): Promise<void> {
   });
   await engine.start({ recover: true });
   logger.info("nightmill is running", { projects: [...projects.slugs().keys()] });
+
+  const pruneLogs = () =>
+    logs.prune().catch((error: Error) => {
+      logger.warn("cannot delete old run logs", { reason: error.message });
+    });
+  void pruneLogs();
+  setInterval(pruneLogs, 3600 * 1000).unref();
 
   let stopping = false;
   const stop = (signal: string) => {

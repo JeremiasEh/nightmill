@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { GitMirror } from "@nightmill/git";
 import { type Logger, Secret } from "@nightmill/sdk";
 import pg from "pg";
+import { RunLogs } from "../factory/run-logs.js";
 import type { InstanceConfig } from "./config.js";
 
 /** JSON lines, like the other nightmill services. */
@@ -40,4 +41,9 @@ export async function openPool(config: InstanceConfig, logger: Logger): Promise<
 
 export function openMirror(config: InstanceConfig): GitMirror {
   return new GitMirror({ root: config.gitDirectory });
+}
+
+export function openRunLogs(config: InstanceConfig, logger: Logger): RunLogs {
+  const { directory, maxMegabytesPerRun, keepDays } = config.logs;
+  return new RunLogs({ directory, keepDays, maxBytes: maxMegabytesPerRun * 1024 * 1024, logger });
 }

@@ -58,16 +58,17 @@ Whether a subscription may be used for automated runs depends on the provider's 
 
 `docker compose exec server nightmill <command>`:
 
-| Command                    | Does                                                          |
-| -------------------------- | ------------------------------------------------------------- |
-| `status [--all]`           | Lists tickets with stage and cost; `--all`: finished ones too |
-| `show <ticket>`            | Runs, errors, pull request and history of a ticket            |
-| `approve <ticket>`         | Approves the stage the ticket waits at                        |
-| `reject <ticket> <reason>` | Sends the stage back with a comment                           |
-| `retry <ticket>`           | Runs a blocked stage again                                    |
-| `cancel <ticket>`          | Stops working on a ticket                                     |
-| `check`                    | Checks access, `factory.yaml` and tickets of every project    |
-| `validate <factory.yaml>`  | Checks a local file                                           |
+| Command                    | Does                                                                                                                            |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `status [--all]`           | Lists tickets with stage and cost; `--all`: finished ones too                                                                   |
+| `show <ticket>`            | Runs, errors, pull request and history of a ticket                                                                              |
+| `logs <ticket>`            | What the agent did in the last run; `--run <n>` and `--stage <stage>` pick another, `--raw` gives the full output as JSON lines |
+| `approve <ticket>`         | Approves the stage the ticket waits at                                                                                          |
+| `reject <ticket> <reason>` | Sends the stage back with a comment                                                                                             |
+| `retry <ticket>`           | Runs a blocked stage again                                                                                                      |
+| `cancel <ticket>`          | Stops working on a ticket                                                                                                       |
+| `check`                    | Checks access, `factory.yaml` and tickets of every project                                                                      |
+| `validate <factory.yaml>`  | Checks a local file                                                                                                             |
 
 Whoever may use Docker on the host may use all of them.
 
@@ -88,6 +89,8 @@ Whoever may use Docker on the host may use all of them.
 | `orchestrator.maxReworkRounds`              | `3`                | Times a review may send a stage back                                                                                          |
 | `run.cpus`, `run.memoryMb`, `run.pids`      | `2`, `4096`, `512` | Limits of a run                                                                                                               |
 | `run.timeoutSeconds`                        | `3600`             | Time limit of a run, at most three hours                                                                                      |
+| `logs.maxMegabytesPerRun`                   | `20`               | A longer run log loses its middle; the beginning and the last lines are kept                                                  |
+| `logs.keepDays`                             | `90`               | Days until a run's log is deleted                                                                                             |
 | `runner.maxConcurrentRuns`                  | `4`                | Runs at once; not more than in `config/runner.json`                                                                           |
 
 After a change, run `docker compose restart server`. A change to a `factory.yaml` needs no restart: it is read from the default branch every minute. If it is broken, or asks for something this instance does not offer, nightmill logs why and goes on with the last good version it has read.
@@ -97,7 +100,8 @@ Not supported yet, and refused rather than ignored: `extends`, `org://` principl
 ## Operating it
 
 - **Logs:** `docker compose logs -f server`. `egress` logs every connection and model request of a run.
+- **Run logs:** the full output of every run is kept in the `logs` volume; read it with `nightmill logs`. It holds whatever the agent read and printed, so parts of your code too, but never nightmill's credentials: a run does not have them.
 - **Restarts:** a run goes on while `server` restarts and is followed again afterwards. Stopping `runner` cancels active runs; their tickets get another try.
 - **Updating:** `git pull && ./setup.sh && docker compose up -d`. The database is migrated at start.
-- **Backup:** the `postgres` volume, `config/` and `secrets/`. The git copies are fetched again when missing.
+- **Backup:** the `postgres` and `logs` volumes, `config/` and `secrets/`. The git copies are fetched again when missing.
 - **One instance:** a second `server` on the same database refuses to start.

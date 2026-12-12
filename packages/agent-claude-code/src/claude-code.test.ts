@@ -238,6 +238,17 @@ describe("parseStreamLine", () => {
     expect(parseStreamLine("")).toEqual([]);
     expect(parseStreamLine('{"type":"rate_limit_event"}')).toEqual([]);
     expect(parseStreamLine('{"type":"user","message":{}}')).toEqual([]);
+    const toolResult = (is_error: boolean, content: unknown) =>
+      parseStreamLine(
+        JSON.stringify({
+          type: "user",
+          message: { content: [{ type: "tool_result", is_error, content }] },
+        }),
+      );
+    expect(toolResult(false, "fine")).toEqual([]);
+    const failed = [{ type: "log", text: "The tool failed: exit code 1" }];
+    expect(toolResult(true, "exit code 1")).toEqual(failed);
+    expect(toolResult(true, [{ type: "text", text: "exit code 1" }])).toEqual(failed);
   });
 
   it("truncates very long text", () => {
