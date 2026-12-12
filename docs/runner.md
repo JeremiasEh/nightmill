@@ -40,6 +40,7 @@ rules) and refuses anything else.
 | Setting                | Default                | Meaning                                                                                                       |
 | ---------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------- |
 | `helperImage`          | required               | Image built from `images/git-helper`, pinned by digest                                                        |
+| `instance`             | `nightmill`            | Must differ between instances on one Docker host: each removes only its own leftovers                         |
 | `builderImage`         | none                   | Image built from `images/image-builder`, pinned by digest; without it, no [project images](project-images.md) |
 | `maxImageBytes`        | 10 GiB                 | Largest project image                                                                                         |
 | `runtimes`             | `{ gvisor: "runsc" }`  | OCI runtime per isolation; only listed ones are offered                                                       |

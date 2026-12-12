@@ -12,7 +12,7 @@
 import { createHash } from "node:crypto";
 import { Transform } from "node:stream";
 import type { ImageBuildSpec } from "@nightmill/sdk";
-import { LABEL_MANAGED, LABEL_RUN, labels } from "./containers.js";
+import { LABEL_INSTANCE, LABEL_MANAGED, LABEL_RUN, labels } from "./containers.js";
 import { type EgressAttachment, isReservedEnv } from "./egress.js";
 
 /** Identifies an image by everything that went into it. */
@@ -160,6 +160,7 @@ export function imageConfig(spec: ImageBuildSpec, baseId: string, env: string) {
       [LABEL_PROJECT]: spec.project,
       [LABEL_BASE]: baseId,
       // Labels of the container the image is made of; an image belongs to no run.
+      [LABEL_INSTANCE]: "",
       [LABEL_MANAGED]: "",
       [LABEL_RUN]: "",
     },

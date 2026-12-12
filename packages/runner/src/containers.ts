@@ -18,6 +18,8 @@ import type { RunSpec } from "@nightmill/sdk";
 import type { EgressAttachment } from "./egress.js";
 
 export const LABEL_MANAGED = "io.nightmill.managed";
+/** Whose it is, where several nightmill instances share a Docker host. */
+export const LABEL_INSTANCE = "io.nightmill.instance";
 export const LABEL_RUN = "io.nightmill.run";
 
 /** Fixed paths inside the helper image (see `images/git-helper`). */

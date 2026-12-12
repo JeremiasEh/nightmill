@@ -31,7 +31,7 @@ Agents work in nightmill's agent image: Node.js, git and the agent's CLI. A proj
      packages: [deb.debian.org, registry.npmjs.org]
    ```
 
-`network` here is for the build only. What a stage may reach while the agent works is the stage's own `network`.
+`network` here is for the build only. A stage in which the agent itself needs the registry, for example to add a dependency, also needs `network: packages`.
 
 ## Good to know
 

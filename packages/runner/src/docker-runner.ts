@@ -19,9 +19,11 @@ import type { BundleStore } from "./bundle-store.js";
 import { Channel } from "./channel.js";
 import {
   agentContainer,
+  type BuildStep,
   type ContainerSettings,
   collectContainer,
   HELPER_PATHS,
+  LABEL_INSTANCE,
   LABEL_MANAGED,
   LABEL_RUN,
   names,
@@ -60,6 +62,7 @@ const silent: Logger = { debug() {}, info() {}, warn() {}, error() {} };
 const MAX_ENV_BYTES = 1024 * 1024;
 
 type Stop = "timeout" | "cancelled";
+type Labelled = { Labels: Record<string, string>; [field: string]: unknown };
 
 class ActiveRun {
   readonly events = new Channel<RunnerEvent>();
@@ -223,14 +226,16 @@ export class DockerRunner implements Runner, ImageBuilder {
       network: false,
       volumes: [],
     };
-    const create = async (step: "base" | "build" | "image", body: unknown) => {
-      const id = await this.#docker.createContainer(container(step), body);
+    const create = async (step: BuildStep, body: Labelled) => {
+      const id = await this.#docker.createContainer(container(step), this.#own(body));
       created.containers.push(id);
       return id;
     };
     try {
-      created.volumes.push(await this.#docker.createVolume(volumeBody(spec.buildId, volume)));
-      await this.#docker.createNetwork(networkBody(spec.buildId));
+      created.volumes.push(
+        await this.#docker.createVolume(this.#own(volumeBody(spec.buildId, volume))),
+      );
+      await this.#docker.createNetwork(this.#own(networkBody(spec.buildId)));
       created.network = true;
       const attachment = await this.#egress.attach({
         runId: spec.buildId,
@@ -311,10 +316,11 @@ export class DockerRunner implements Runner, ImageBuilder {
 
   /**
    * Removes containers, networks and volumes of runs that are not active in
-   * this process, such as runs interrupted by a crash. Call on startup.
+   * this process, such as runs interrupted by a crash. Call on startup. Other
+   * instances on the same Docker host are left alone.
    */
   async removeOrphans(): Promise<number> {
-    const label = `${LABEL_MANAGED}=true`;
+    const label = `${LABEL_INSTANCE}=${this.#settings.instance}`;
     const orphan = (labels: Record<string, string>) => {
       const runId = labels[LABEL_RUN];
       return runId !== undefined && !this.#active.has(runId);
@@ -341,6 +347,11 @@ export class DockerRunner implements Runner, ImageBuilder {
       }
     }
     return removed;
+  }
+
+  /** Marks a Docker object as this instance's. */
+  #own<T extends Labelled>(body: T): T {
+    return { ...body, Labels: { ...body.Labels, [LABEL_INSTANCE]: this.#settings.instance } };
   }
 
   async #stop(run: ActiveRun, reason: Stop): Promise<void> {
@@ -370,9 +381,11 @@ export class DockerRunner implements Runner, ImageBuilder {
     let end: Extract<RunnerEvent, { type: "end" }>;
     try {
       for (const name of Object.values(volumes)) {
-        created.volumes.push(await this.#docker.createVolume(volumeBody(spec.runId, name)));
+        created.volumes.push(
+          await this.#docker.createVolume(this.#own(volumeBody(spec.runId, name))),
+        );
       }
-      await this.#docker.createNetwork(networkBody(spec.runId));
+      await this.#docker.createNetwork(this.#own(networkBody(spec.runId)));
       created.network = true;
       const attachment = await this.#egress.attach({
         runId: spec.runId,
@@ -381,8 +394,8 @@ export class DockerRunner implements Runner, ImageBuilder {
         models: spec.models,
       });
 
-      const create = async (step: Step, body: unknown) => {
-        const id = await this.#docker.createContainer(container(step), body);
+      const create = async (step: Step, body: Labelled) => {
+        const id = await this.#docker.createContainer(container(step), this.#own(body));
         created.containers.push(id);
         return id;
       };

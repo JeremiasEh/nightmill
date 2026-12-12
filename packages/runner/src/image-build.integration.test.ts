@@ -36,6 +36,7 @@ describe.skipIf(!enabled)(
       root = mkdtempSync(join(tmpdir(), "nightmill-image-"));
       runner = new DockerRunner(
         {
+          instance: `it-image-${process.pid}`,
           helperImage: helperImage as string,
           builderImage: builderImage as string,
           runtimes: { gvisor: runtime as string },

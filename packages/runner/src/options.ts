@@ -7,6 +7,11 @@ const PINNED_IMAGE = /^(?:[^\s@]+@)?sha256:[0-9a-f]{64}$/;
 export const DockerRunnerSettings = z
   .strictObject({
     socketPath: z.string().min(1).default("/var/run/docker.sock"),
+    /** Must differ between nightmill instances on one Docker host: each cleans up after itself. */
+    instance: z
+      .string()
+      .regex(/^[A-Za-z0-9][A-Za-z0-9_.-]*$/)
+      .default("nightmill"),
     /**
      * OCI runtime per isolation. Only listed isolations are offered. Docker
      * must know the runtime (`docker info`).
