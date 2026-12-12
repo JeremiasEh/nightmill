@@ -62,19 +62,19 @@ export class GitMirror {
     return `${path.join(this.#root, ...segments)}.git`;
   }
 
-  #config(remote?: GitRemote): Record<string, string> {
+  #config(remote?: GitRemote, protocols = this.#protocols): Record<string, string> {
     const entries: [string, string][] = [
       ["core.hooksPath", "/dev/null"],
       ["core.fsmonitor", "false"],
       ["protocol.allow", "never"],
-      ...this.#protocols.map((protocol): [string, string] => [
-        `protocol.${protocol}.allow`,
-        "always",
-      ]),
+      ...protocols.map((protocol): [string, string] => [`protocol.${protocol}.allow`, "always"]),
       // Credentials must not follow a redirect to another server.
       ["http.followRedirects", "false"],
       ["credential.helper", ""],
       ["transfer.fsckObjects", "true"],
+      // Git cleans up after a fetch; not in the background, where it would outlive the command.
+      ["maintenance.autoDetach", "false"],
+      ["gc.autoDetach", "false"],
       ...Object.entries(remote?.headers ?? {}).map(([name, value]): [string, string] => {
         if (!/^[A-Za-z0-9-]+$/.test(name)) throw new Error(`bad header name: ${name}`);
         return ["http.extraHeader", `${name}: ${value.reveal()}`];
@@ -90,7 +90,7 @@ export class GitMirror {
 
   async #run(
     args: string[],
-    options: { gitDir?: string; remote?: GitRemote } = {},
+    options: { gitDir?: string; remote?: GitRemote; protocols?: string[] } = {},
   ): Promise<string> {
     const env: Record<string, string> = {
       PATH: process.env.PATH ?? "/usr/bin:/bin",
@@ -100,7 +100,7 @@ export class GitMirror {
       GIT_TERMINAL_PROMPT: "0",
       GIT_ASKPASS: "/bin/false",
       LC_ALL: "C",
-      ...this.#config(options.remote),
+      ...this.#config(options.remote, options.protocols),
       ...(options.gitDir ? { GIT_DIR: options.gitDir } : {}),
     };
     for (const name of [
@@ -278,6 +278,7 @@ export class GitMirror {
       const ref = `${RESULTS}/${input.runId}`;
       await this.#run(["fetch", "--quiet", "--no-tags", "--", file, `+${expected}:${ref}`], {
         gitDir: mirror,
+        protocols: ["file"], // how git sees a bundle
       });
       const sha = (
         await this.#run(["rev-parse", "--verify", `${ref}^{commit}`], { gitDir: mirror })

@@ -108,6 +108,18 @@ describe.each(["sha1", "sha256"])("GitMirror, %s repository", (format) => {
     expect(await mirror.result(repo, "run1")).toBeUndefined();
   });
 
+  it("takes in results with the default transports, which fetch nothing from files", async () => {
+    await mirror.sync(repo, remote);
+    const bundle = await mirror.bundle(repo, { at: main, branch: "b" });
+    const result = await run(bundle, "b", async (work) => {
+      git(work, "commit", "--quiet", "--allow-empty", "-m", "one");
+    });
+    const production = new GitMirror({ root: path.join(dir, "mirrors") });
+    const input = { runId: "run1", bundle: result, branch: "b", base: main };
+    expect(await production.importResult(repo, input)).toMatch(/^[0-9a-f]+$/);
+    await expect(production.sync(repo, remote)).rejects.toThrow(/may not use file/);
+  });
+
   it("syncs a new mirror from several callers at once", async () => {
     await Promise.all([1, 2, 3].map(() => mirror.sync(repo, remote)));
     expect(await mirror.head(repo, "main")).toBe(main);
