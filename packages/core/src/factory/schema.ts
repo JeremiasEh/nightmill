@@ -53,6 +53,29 @@ const NetworkProfiles = z.union([Name, z.array(Name).min(1)]).meta({
     "Network profiles the stage may use. Without this, the sandbox has no network access.",
 });
 
+const Sandbox = z
+  .object({
+    dockerfile: z
+      .string()
+      .regex(
+        /^repo:\/\/[^/\s]+(\/[^/\s]+)+$/,
+        "must be `repo://<directory>/<file>`, in a directory of its own",
+      )
+      .meta({
+        description:
+          "Dockerfile of the image that agents work in, as `repo://<path>`. It starts with " +
+          "`ARG NIGHTMILL_AGENT` and builds on that image. Its directory is the build context.",
+      }),
+    network: z
+      .union([Name, z.array(Name).min(1)])
+      .optional()
+      .meta({
+        description: "Network profiles the build may use. Without this, it has no network access.",
+      }),
+  })
+  .strict()
+  .meta({ description: "The tools agents find in their sandbox, besides the agent's own." });
+
 const Environment = z
   .object({
     gate: GateModeSchema.optional(),
@@ -112,6 +135,7 @@ export const FactoryInput = z
       .record(Name, ModelId)
       .optional()
       .meta({ description: "Model aliases. `default` is used by agent stages without `model`." }),
+    sandbox: Sandbox.optional(),
     stages: z.record(Name, StageInput).meta({
       description: "The pipeline. Stages run in the order they are listed.",
     }),

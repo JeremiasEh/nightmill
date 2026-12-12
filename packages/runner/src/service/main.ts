@@ -30,9 +30,11 @@ async function main(): Promise<void> {
     throw new Error("usage: nightmill-runner <config.json> (or set NIGHTMILL_RUNNER_CONFIG)");
   }
   const raw = JSON.parse(await readFile(path, "utf8"));
-  // The deployment builds the image and passes its id.
+  // The deployment builds the images and passes their ids.
   const helperImage = process.env.NIGHTMILL_HELPER_IMAGE;
   if (helperImage) raw.docker = { helperImage, ...raw.docker };
+  const builderImage = process.env.NIGHTMILL_BUILDER_IMAGE;
+  if (builderImage) raw.docker = { builderImage, ...raw.docker };
   const config = RunnerServiceConfig.parse(raw);
   const token = new Secret((await readFile(config.tokenFile, "utf8")).trim());
 

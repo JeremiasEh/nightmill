@@ -37,10 +37,12 @@ if [ "$(id -u)" = 0 ]; then chown -R "$uid:$gid" config secrets; fi
 echo "building the images; the first time takes a few minutes"
 image=$(docker build --quiet --file ../images/nightmill/Dockerfile ..)
 helper=$(docker build --quiet ../images/git-helper)
+builder=$(docker build --quiet ../images/image-builder)
 agent=$(docker build --quiet ../images/agent-claude-code)
 # Named as well, so that `docker image prune` keeps them.
 docker tag "$image" nightmill/nightmill:local
 docker tag "$helper" nightmill/git-helper:local
+docker tag "$builder" nightmill/image-builder:local
 docker tag "$agent" nightmill/agent-claude-code:local
 
 cat > .env <<ENV
@@ -51,6 +53,7 @@ NIGHTMILL_DOCKER_GID=$(stat -c %g "$socket")
 NIGHTMILL_DOCKER_SOCKET=$socket
 NIGHTMILL_IMAGE=$image
 NIGHTMILL_HELPER_IMAGE=$helper
+NIGHTMILL_BUILDER_IMAGE=$builder
 NIGHTMILL_CLAUDE_CODE_IMAGE=$agent
 ENV
 

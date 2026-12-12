@@ -57,6 +57,8 @@ export interface FactoryConfig {
   version: 1;
   extends?: string;
   models: Record<string, string>;
+  /** The image agents work in, if the project defines one. */
+  sandbox?: { dockerfile: string; network: string[] };
   /** In pipeline order. */
   stages: Stage[];
   principles: string[];
@@ -74,11 +76,15 @@ function optional<K extends string, V>(key: K, value: V | undefined): { [P in K]
   return (value === undefined ? {} : { [key]: value }) as { [P in K]?: V };
 }
 
+function list(value: string | string[] | undefined): string[] {
+  return typeof value === "string" ? [value] : (value ?? []);
+}
+
 function normalizeStage(input: ValidInput, name: string, stage: ValidStage): Stage {
   const base = {
     name,
     ...optional("description", stage.description),
-    network: typeof stage.network === "string" ? [stage.network] : (stage.network ?? []),
+    network: list(stage.network),
     settings: stage.with ?? {},
   };
 
@@ -117,6 +123,13 @@ export function normalizeFactory(input: ValidInput): FactoryConfig {
     version: input.version,
     ...optional("extends", input.extends),
     models: input.models ?? {},
+    ...optional(
+      "sandbox",
+      input.sandbox && {
+        dockerfile: input.sandbox.dockerfile,
+        network: list(input.sandbox.network),
+      },
+    ),
     stages: Object.entries(input.stages).map(([name, stage]) => normalizeStage(input, name, stage)),
     principles: input.principles ?? [],
   };

@@ -1,8 +1,10 @@
+import path from "node:path/posix";
 import type { AgentStage, Feedback, PublishedChange, RunRef } from "@nightmill/core";
 import type { GitMirror } from "@nightmill/git";
 import {
   type AgentEvent,
   type AgentRuntime,
+  type ImageBuilder,
   type Isolation,
   type Logger,
   modelEndpoint,
@@ -23,6 +25,7 @@ import type { RunLogs } from "./run-logs.js";
 /** Where run bundles go: the directory the runner reads them from. */
 export interface InputBundles {
   writeInput(runId: string, bundle: Buffer): Promise<string>;
+  writeContext(runId: string, archive: Buffer): Promise<string>;
   read(location: string): Promise<Buffer>;
   remove?(runId: string): Promise<void>;
 }
@@ -31,7 +34,7 @@ export interface FactoryOptions {
   pool: Pool;
   projects: Projects;
   /** `attach` (as `RemoteRunner` has it) lets a restarted control plane follow a run that kept going. */
-  runner: Runner & { attach?(runId: string): Promise<RunHandle> };
+  runner: Runner & Partial<ImageBuilder> & { attach?(runId: string): Promise<RunHandle> };
   bundles: InputBundles;
   mirror: GitMirror;
   logs: RunLogs;
@@ -42,6 +45,10 @@ export interface FactoryOptions {
 }
 
 const WORKSPACE = "/workspace";
+/** Time limit of a sandbox image's build. */
+const BUILD_TIMEOUT_SECONDS = 1800;
+/** How much of a failed build's output goes into the ticket's history; the run's log has all. */
+const BUILD_ERROR_LINES = 5;
 const AGENT: Actor = { type: "agent" };
 const SYSTEM: Actor = { type: "system", id: "factory" };
 
@@ -243,9 +250,18 @@ export class Factory {
       mcpServers: [],
       workspace: WORKSPACE,
     });
+    let { image } = invocation;
+    if (project.config.sandbox !== undefined) {
+      const built = await this.#sandboxImage(context, project, run.id, main, image);
+      if (!built.ok) {
+        await this.#finish(context, run.id, ref, built);
+        return;
+      }
+      image = built.image;
+    }
     const spec: RunSpec = {
       runId: run.id,
-      image: invocation.image,
+      image,
       command: invocation.command,
       env: invocation.env,
       files: invocation.files,
@@ -258,10 +274,16 @@ export class Factory {
       limits: this.#options.run.limits,
     };
 
-    await this.#options.pool.query(
-      "update runs set status = 'running', started_at = now(), base_commit = $2 where id = $1",
+    const started = await this.#options.pool.query(
+      `update runs set status = 'running', started_at = now(), base_commit = $2
+       where id = $1 and status = 'queued'`,
       [run.id, base],
     );
+    if (started.rowCount === 0) {
+      // Cancelled while its image was built.
+      await this.#finish(context, run.id, ref, { ok: false, reason: "cancelled", cancelled: true });
+      return;
+    }
     let handle: RunHandle;
     try {
       handle = await runner.start(spec);
@@ -279,6 +301,73 @@ export class Factory {
       throw error;
     }
     await this.#follow(context, project, agent, ref, ticket, run.id, base, handle);
+  }
+
+  /**
+   * The image the project's Dockerfile describes, on top of the agent's. Like
+   * the prompt it comes from the default branch: a run cannot change the
+   * sandbox of the next one.
+   */
+  async #sandboxImage(
+    context: CommandContext,
+    project: Project,
+    runId: string,
+    main: string,
+    base: string,
+  ): Promise<{ ok: true; image: string } | { ok: false; reason: string; cancelled?: boolean }> {
+    const { mirror, bundles, runner, run, logs, pool } = this.#options;
+    const { sandbox } = project.config;
+    if (sandbox === undefined) return { ok: true, image: base };
+    if (runner.buildImage === undefined) {
+      return { ok: false, reason: "the runner builds no images, but the project has a sandbox" };
+    }
+    const dockerfile = repoPath(sandbox.dockerfile);
+    const buildId = `image-${runId}`;
+    // A build that went on while nightmill restarted is followed, not repeated.
+    let handle = await runner.attach?.(buildId).catch(() => undefined);
+    if (handle === undefined) {
+      const { id, archive } = await mirror.archive(project.repo, main, path.dirname(dockerfile));
+      try {
+        handle = await runner.buildImage({
+          buildId,
+          project: project.id,
+          base,
+          context: await bundles.writeContext(runId, archive),
+          contextId: id,
+          dockerfile: path.basename(dockerfile),
+          egress: resolveHosts(sandbox.network, project.networks),
+          isolation: run.isolation,
+          limits: { ...run.limits, timeoutSeconds: BUILD_TIMEOUT_SECONDS },
+        });
+      } catch (error) {
+        if (!(error instanceof RunRejectedError)) throw error;
+        return { ok: false, reason: `the sandbox image was refused: ${error.message}` };
+      }
+    }
+    context.logger.info("preparing the sandbox image", { runId });
+
+    const last: string[] = [];
+    const log = await logs.open(runId);
+    try {
+      await pool.query("update runs set log_uri = $2 where id = $1", [runId, log.location]);
+      for await (const event of handle.events()) {
+        if (event.type === "output") {
+          await log.write("nightmill", `[image] ${event.line}`);
+          if (last.push(event.line) > BUILD_ERROR_LINES) last.shift();
+          continue;
+        }
+        if (event.image !== undefined) return { ok: true, image: event.image };
+        await log.write("nightmill", `the image build ended: ${describeEnd(event)}`);
+        return {
+          ok: false,
+          reason: `building the sandbox image failed: ${describeEnd(event)}\n${last.join("\n")}`,
+          cancelled: event.reason === "cancelled",
+        };
+      }
+    } finally {
+      await log.close();
+    }
+    return { ok: false, reason: "the runner ended the image build without a result" };
   }
 
   async #follow(
@@ -408,7 +497,18 @@ export class Factory {
 
   async #cancelRun(command: RunRef, context: CommandContext): Promise<void> {
     const run = await this.#findRun(context.ticketId, command);
-    if (run === undefined || run.status !== "running") return;
+    if (run === undefined) return;
+    if (run.status === "queued") {
+      // Its image may be in the works; without this it would start afterwards.
+      await this.#options.pool.query(
+        "update runs set status = 'cancelled' where id = $1 and status = 'queued'",
+        [run.id],
+      );
+      const build = await this.#options.runner.attach?.(`image-${run.id}`).catch(() => undefined);
+      await build?.cancel();
+      return;
+    }
+    if (run.status !== "running") return;
     const handle = await this.#options.runner.attach?.(run.id).catch(() => undefined);
     if (handle === undefined) {
       context.logger.warn("cannot cancel the run: the runner does not know it", { runId: run.id });

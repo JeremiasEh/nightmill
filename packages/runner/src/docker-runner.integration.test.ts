@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 import { type RunnerEvent, RunRejectedError, type RunSpec, Secret } from "@nightmill/sdk";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { DirectoryBundleStore } from "./bundle-store.js";
-import { LABEL_RUN } from "./containers.js";
+import { LABEL_INSTANCE, LABEL_RUN } from "./containers.js";
 import { DockerClient } from "./docker/client.js";
 import { DockerRunner } from "./docker-runner.js";
 import { ProxyEgressGateway } from "./egress-proxy.js";
@@ -55,6 +55,7 @@ describe.skipIf(!enabled)(
       root = mkdtempSync(join(tmpdir(), "nightmill-runner-"));
       runner = new DockerRunner(
         {
+          instance: `it-${process.pid}`,
           helperImage: helperImage as string,
           runtimes: { gvisor: runtime as string },
           helperTimeoutSeconds: 120,
@@ -298,6 +299,7 @@ describe.skipIf(!enabled)(
         }
         gated = new DockerRunner(
           {
+            instance: `it-${process.pid}`,
             helperImage: helperImage as string,
             runtimes: { gvisor: runtime as string },
             helperTimeoutSeconds: 120,
@@ -343,12 +345,21 @@ describe.skipIf(!enabled)(
 
     it("removes what a crashed process left behind", async () => {
       const runId = `it-orphan-${process.pid}`;
-      await docker.createVolume({
-        Name: `nightmill-${runId}-repo`,
-        Labels: { "io.nightmill.managed": "true", [LABEL_RUN]: runId },
-      });
-      expect(await runner.removeOrphans()).toBeGreaterThanOrEqual(1);
-      expect(await leftovers(runId)).toBe(0);
+      const leave = (id: string, instance: string) =>
+        docker.createVolume({
+          Name: `nightmill-${id}-repo`,
+          Labels: { [LABEL_INSTANCE]: instance, [LABEL_RUN]: id },
+        });
+      await leave(runId, `it-${process.pid}`);
+      const other = await leave(`${runId}-other`, "another-nightmill");
+      try {
+        expect(await runner.removeOrphans()).toBe(1);
+        expect(await leftovers(runId)).toBe(0);
+        // Another instance's run may be alive.
+        expect(await leftovers(`${runId}-other`)).toBe(1);
+      } finally {
+        await docker.removeVolume(other);
+      }
     });
   },
   300_000,

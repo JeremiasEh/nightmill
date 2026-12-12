@@ -18,12 +18,16 @@ import type { RunSpec } from "@nightmill/sdk";
 import type { EgressAttachment } from "./egress.js";
 
 export const LABEL_MANAGED = "io.nightmill.managed";
+/** Whose it is, where several nightmill instances share a Docker host. */
+export const LABEL_INSTANCE = "io.nightmill.instance";
 export const LABEL_RUN = "io.nightmill.run";
 
 /** Fixed paths inside the helper image (see `images/git-helper`). */
 export const HELPER_PATHS = { repo: "/repo", transfer: "/transfer", home: "/home/nightmill" };
 
 export type Step = "prepare" | "agent" | "collect";
+/** The containers of an image build; see `image-build.ts`. */
+export type BuildStep = "base" | "build" | "image";
 
 export interface ContainerSettings {
   /** OCI runtime for the run's isolation, such as `runsc`. */
@@ -41,7 +45,8 @@ export function names(runId: string) {
   return {
     network: base,
     volumes: { repo: `${base}-repo`, home: `${base}-home`, transfer: `${base}-transfer` },
-    container: (step: Step) => `${base}-${step}`,
+    container: (step: Step | BuildStep) => `${base}-${step}`,
+    build: `${base}-build`,
   };
 }
 

@@ -7,6 +7,11 @@ const PINNED_IMAGE = /^(?:[^\s@]+@)?sha256:[0-9a-f]{64}$/;
 export const DockerRunnerSettings = z
   .strictObject({
     socketPath: z.string().min(1).default("/var/run/docker.sock"),
+    /** Must differ between nightmill instances on one Docker host: each cleans up after itself. */
+    instance: z
+      .string()
+      .regex(/^[A-Za-z0-9][A-Za-z0-9_.-]*$/)
+      .default("nightmill"),
     /**
      * OCI runtime per isolation. Only listed isolations are offered. Docker
      * must know the runtime (`docker info`).
@@ -18,6 +23,13 @@ export const DockerRunnerSettings = z
     allowInsecure: z.boolean().default(false),
     /** The git helper image (`images/git-helper`), pinned by digest. */
     helperImage: z.string().regex(PINNED_IMAGE, "pin the image by digest"),
+    /** The image builder (`images/image-builder`), pinned by digest. Without it, no images are built. */
+    builderImage: z.string().regex(PINNED_IMAGE, "pin the image by digest").optional(),
+    /** Largest file system of an image that is built. */
+    maxImageBytes: z
+      .int()
+      .positive()
+      .default(10 * 1024 * 1024 * 1024),
     uid: z
       .int()
       .min(1, "runs must not use root")

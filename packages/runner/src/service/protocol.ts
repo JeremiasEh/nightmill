@@ -6,18 +6,32 @@
  * |--------|---------------------------|-----------------------------------------------|
  * | GET    | /v1/health                | Isolations the runner offers                  |
  * | POST   | /v1/runs                  | Starts a run (body: a run spec)               |
+ * | POST   | /v1/images                | Starts an image build; its id works like a run's |
  * | GET    | /v1/runs/:id              | State of a run                                |
  * | GET    | /v1/runs/:id/events?after | Events as NDJSON, from the one after `after`  |
  * | POST   | /v1/runs/:id/cancel       | Cancels a run                                 |
  *
  * Every request carries `Authorization: Bearer <token>`.
  */
-import { ISOLATIONS, RUN_END_REASONS, type RunnerEvent, type RunSpec } from "@nightmill/sdk";
+import {
+  type ImageBuildSpec,
+  ISOLATIONS,
+  RUN_END_REASONS,
+  type RunnerEvent,
+  type RunSpec,
+} from "@nightmill/sdk";
 import { z } from "zod";
 
 export const API_PREFIX = "/v1";
 
 const finite = z.number().finite();
+
+const LimitsSchema = z.strictObject({
+  cpus: finite,
+  memoryMb: finite,
+  pids: finite,
+  timeoutSeconds: finite,
+});
 
 /** Shape only; `checkRunSpec` and the runner check the content. */
 export const RunSpecSchema: z.ZodType<RunSpec> = z.strictObject({
@@ -30,12 +44,20 @@ export const RunSpecSchema: z.ZodType<RunSpec> = z.strictObject({
   egress: z.array(z.string()),
   models: z.array(z.string()),
   isolation: z.enum(ISOLATIONS),
-  limits: z.strictObject({
-    cpus: finite,
-    memoryMb: finite,
-    pids: finite,
-    timeoutSeconds: finite,
-  }),
+  limits: LimitsSchema,
+});
+
+/** Shape only; `checkImageBuildSpec` and the runner check the content. */
+export const ImageBuildSpecSchema: z.ZodType<ImageBuildSpec> = z.strictObject({
+  buildId: z.string(),
+  project: z.string(),
+  base: z.string(),
+  context: z.string(),
+  contextId: z.string(),
+  dockerfile: z.string(),
+  egress: z.array(z.string()),
+  isolation: z.enum(ISOLATIONS),
+  limits: LimitsSchema,
 });
 
 export const RunnerEventSchema: z.ZodType<RunnerEvent> = z.discriminatedUnion("type", [
@@ -49,6 +71,7 @@ export const RunnerEventSchema: z.ZodType<RunnerEvent> = z.discriminatedUnion("t
     reason: z.enum(RUN_END_REASONS),
     exitCode: z.number().int().optional(),
     resultBundle: z.string().optional(),
+    image: z.string().optional(),
     message: z.string().optional(),
   }),
 ]) as z.ZodType<RunnerEvent>;

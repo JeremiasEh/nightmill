@@ -79,6 +79,7 @@ services:
     command: [nightmill-runner, /etc/nightmill/runner.json]
     environment:
       NIGHTMILL_HELPER_IMAGE: ${NIGHTMILL_HELPER_IMAGE}
+      NIGHTMILL_BUILDER_IMAGE: ${NIGHTMILL_BUILDER_IMAGE}
     group_add: ["${NIGHTMILL_DOCKER_GID}"]
     volumes:
       - ./config/runner.json:/etc/nightmill/runner.json:ro

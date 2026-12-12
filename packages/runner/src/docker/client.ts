@@ -5,6 +5,7 @@
  */
 import { request } from "node:http";
 import type { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 
 /** Oldest Engine API version with everything the runner uses. */
 const API_VERSION = "v1.44";
@@ -25,7 +26,7 @@ interface RequestOptions {
   query?: Query;
   body?: unknown;
   /** Send raw bytes instead of JSON. */
-  raw?: Buffer;
+  raw?: Buffer | Readable;
   /** Status codes that are not errors, besides 2xx. */
   accept?: number[];
 }
@@ -60,7 +61,8 @@ export class DockerClient {
     const headers: Record<string, string | number> = {};
     if (payload !== undefined) {
       headers["Content-Type"] = options.raw ? "application/x-tar" : "application/json";
-      headers["Content-Length"] = payload.length;
+      // A stream has no known length and is sent in chunks.
+      if (Buffer.isBuffer(payload)) headers["Content-Length"] = payload.length;
     }
     const response = await new Promise<import("node:http").IncomingMessage>((resolve, reject) => {
       const req = request(
@@ -68,7 +70,11 @@ export class DockerClient {
         resolve,
       );
       req.on("error", reject);
-      req.end(payload);
+      if (payload === undefined || Buffer.isBuffer(payload)) req.end(payload);
+      else {
+        // Docker may answer, such as with an error, before it has read everything.
+        pipeline(payload, req).catch(reject);
+      }
     });
     const status = response.statusCode ?? 0;
     if ((status < 200 || status >= 300) && !(options.accept ?? []).includes(status)) {
@@ -189,7 +195,7 @@ export class DockerClient {
   }
 
   /** Extracts a tar archive into `path` inside the container. */
-  async putArchive(id: string, path: string, archive: Buffer): Promise<void> {
+  async putArchive(id: string, path: string, archive: Buffer | Readable): Promise<void> {
     await this.#json("PUT", `/containers/${id}/archive`, {
       query: { path, noOverwriteDirNonDir: true },
       raw: archive,
@@ -207,6 +213,61 @@ export class DockerClient {
       return undefined;
     }
     return readAll(body, maxBytes);
+  }
+
+  /** The same as a stream, for archives too large for memory. */
+  async streamArchive(id: string, path: string): Promise<Readable> {
+    return (await this.#request("GET", `/containers/${id}/archive`, { query: { path } })).body;
+  }
+
+  /** The container's whole file system as a tar archive. */
+  async exportContainer(id: string): Promise<Readable> {
+    return (await this.#request("GET", `/containers/${id}/export`)).body;
+  }
+
+  /** Makes an image without a name of a file system in a tar archive; returns its id. */
+  async importImage(archive: Readable): Promise<string> {
+    const { body } = await this.#request("POST", "/images/create", {
+      query: { fromSrc: "-" },
+      raw: archive,
+    });
+    // The answer is a stream of JSON lines; problems after its start are in there, too.
+    const lines = (await readAll(body)).toString("utf8").trim().split(/\r?\n/);
+    let id: string | undefined;
+    for (const line of lines) {
+      const message = JSON.parse(line) as { status?: string; error?: string };
+      if (message.error !== undefined) throw new DockerError(500, message.error);
+      if (/^sha256:[0-9a-f]{64}$/.test(message.status ?? "")) id = message.status;
+    }
+    if (id === undefined) throw new DockerError(500, "Docker reported no image id");
+    return id;
+  }
+
+  /** Makes an image of a container, with this configuration. */
+  async commitContainer(id: string, config: unknown): Promise<string> {
+    return (
+      await this.#json<{ Id: string }>("POST", "/commit", {
+        query: { container: id },
+        body: config,
+      })
+    ).Id;
+  }
+
+  async listImages(
+    label: string,
+  ): Promise<{ Id: string; Labels: Record<string, string> | null }[]> {
+    return this.#json("GET", "/images/json", {
+      query: { filters: JSON.stringify({ label: [label] }) },
+    });
+  }
+
+  async inspectImage(id: string): Promise<{ Id: string; Config: { Env?: string[] | null } }> {
+    return this.#json("GET", `/images/${encodeURIComponent(id)}/json`);
+  }
+
+  /** Does nothing if the image is gone or in use. */
+  async removeImage(id: string): Promise<void> {
+    await this.#json("DELETE", `/images/${encodeURIComponent(id)}`, { accept: [404, 409] });
   }
 
   /** The container's multiplexed output, following until it stops. */

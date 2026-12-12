@@ -29,6 +29,38 @@
         "description": "A concrete model as `<provider>/<model>`."
       }
     },
+    "sandbox": {
+      "type": "object",
+      "properties": {
+        "dockerfile": {
+          "type": "string",
+          "pattern": "^repo:\\/\\/[^/\\s]+(\\/[^/\\s]+)+$",
+          "description": "Dockerfile of the image that agents work in, as `repo://<path>`. It starts with `ARG NIGHTMILL_AGENT` and builds on that image. Its directory is the build context."
+        },
+        "network": {
+          "description": "Network profiles the build may use. Without this, it has no network access.",
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+            },
+            {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+              }
+            }
+          ]
+        }
+      },
+      "required": [
+        "dockerfile"
+      ],
+      "additionalProperties": false,
+      "description": "The tools agents find in their sandbox, besides the agent's own."
+    },
     "stages": {
       "type": "object",
       "propertyNames": {

@@ -11,6 +11,8 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/* \
  && npm install --global --no-fund --no-audit "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" \
  && npm cache clean --force \
- && claude --version
+ && claude --version \
+ # Projects install packages on top of this image, through a proxy that allows HTTPS only.
+ && sed -i 's|http://|https://|' /etc/apt/sources.list.d/*.sources
 
 USER 1000:1000
