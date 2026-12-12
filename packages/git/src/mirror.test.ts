@@ -20,7 +20,7 @@ function git(cwd: string, ...args: string[]): string {
   return execFileSync("git", args, { cwd, env, encoding: "utf8" }).trim();
 }
 
-describe("GitMirror", () => {
+describe.each(["sha1", "sha256"])("GitMirror, %s repository", (format) => {
   let dir: string;
   let origin: string;
   let remote: GitRemote;
@@ -47,7 +47,11 @@ describe("GitMirror", () => {
   beforeEach(async () => {
     dir = await mkdtemp(path.join(tmpdir(), "nightmill-git-"));
     origin = path.join(dir, "origin.git");
-    git(dir, "init", "--quiet", "--bare", "--initial-branch=main", origin);
+    git(
+      dir,
+      ...["init", "--quiet", "--bare", "--initial-branch=main"],
+      ...[`--object-format=${format}`, origin],
+    );
     const seed = path.join(dir, "seed");
     git(dir, "clone", "--quiet", origin, seed);
     await writeFile(path.join(seed, "README.md"), "# Shop\n");
@@ -61,6 +65,18 @@ describe("GitMirror", () => {
 
   afterEach(async () => {
     await rm(dir, { recursive: true, force: true });
+  });
+
+  it("follows a repository that was empty at first", async () => {
+    const seed = path.join(dir, "seed");
+    git(origin, "update-ref", "-d", "refs/heads/main");
+    await mirror.sync(repo, remote);
+    expect(await mirror.head(repo, "main")).toBeUndefined();
+    await mirror.sync(repo, remote);
+
+    git(seed, "push", "--quiet", "origin", "HEAD:main");
+    await mirror.sync(repo, remote);
+    expect(await mirror.head(repo, "main")).toBe(main);
   });
 
   it("mirrors a repository, runs on a bundle of it and pushes the result", async () => {
@@ -231,7 +247,7 @@ describe("GitMirror", () => {
     const error = (await mirror.sync(repo, broken).catch((e: unknown) => e)) as Error & {
       stderr: string;
     };
-    expect(error.message).toMatch(/git fetch failed/);
+    expect(error.message).toMatch(/git ls-remote failed/);
     expect(error.message).not.toContain(token);
     expect(error.stderr).not.toContain(token);
   });

@@ -177,9 +177,16 @@ export class GitMirror {
   }
 
   async #sync(dir: string, remote: GitRemote): Promise<void> {
-    if (!(await this.#exists(dir))) {
+    if (!(await this.#hasRefs(dir))) {
+      // The object format (SHA-1 or SHA-256) is fixed when a repository is
+      // created, and an empty host does not show which one it uses. So a
+      // mirror without commits is created anew.
+      const refs = await this.#run(["ls-remote", "--heads", "--", this.#url(remote)], { remote });
+      const format = /^[0-9a-f]{64}\t/.test(refs) ? "sha256" : "sha1";
+      await rm(dir, { recursive: true, force: true });
       await mkdir(path.dirname(dir), { recursive: true });
-      await this.#run(["init", "--quiet", "--bare", dir]);
+      await this.#run(["init", "--quiet", "--bare", `--object-format=${format}`, dir]);
+      if (!refs) return;
     }
     await this.#run(
       [
@@ -193,6 +200,11 @@ export class GitMirror {
       ],
       { gitDir: dir, remote },
     );
+  }
+
+  async #hasRefs(dir: string): Promise<boolean> {
+    if (!(await this.#exists(dir))) return false;
+    return (await this.#run(["for-each-ref", "--count=1"], { gitDir: dir })) !== "";
   }
 
   /** The commit a branch of the mirror points to, if it exists. */
@@ -215,7 +227,8 @@ export class GitMirror {
     const scratch = await mkdtemp(path.join(path.dirname(mirror), ".bundle-"));
     try {
       // A throwaway repository that borrows the mirror's objects and holds only the branch.
-      await this.#run(["init", "--quiet", "--bare", scratch]);
+      const format = input.at.length === 64 ? "sha256" : "sha1";
+      await this.#run(["init", "--quiet", "--bare", `--object-format=${format}`, scratch]);
       await writeFile(
         path.join(scratch, "objects/info/alternates"),
         `${path.join(mirror, "objects")}\n`,
