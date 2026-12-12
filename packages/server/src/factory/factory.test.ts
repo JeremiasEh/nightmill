@@ -112,10 +112,18 @@ class FakeScm implements ScmHost {
   }
   review(
     id: string,
-    review: Omit<Review, "id" | "submittedAt" | "comments"> & { comments?: Review["comments"] },
+    review: Omit<Review, "id" | "submittedAt" | "comments" | "canWrite"> & {
+      comments?: Review["comments"];
+    },
   ) {
     const list = this.reviews.get(id) ?? [];
-    list.push({ id: String(list.length + 1), submittedAt: new Date(), comments: [], ...review });
+    list.push({
+      id: String(list.length + 1),
+      submittedAt: new Date(),
+      comments: [],
+      canWrite: true,
+      ...review,
+    });
     this.reviews.set(id, list);
   }
 }
@@ -258,6 +266,7 @@ describe.skipIf(!databaseUrl)("Factory", () => {
   async function setUp(
     behaviour: Behaviour,
     config = factoryConfig("stages:\n  implement: { agent: developer, gate: review }\n"),
+    files: Record<string, string> = {},
   ) {
     dir = await mkdtemp(path.join(tmpdir(), "nightmill-factory-"));
     const origin = path.join(dir, "origin.git");
@@ -265,6 +274,10 @@ describe.skipIf(!databaseUrl)("Factory", () => {
     const seed = path.join(dir, "seed");
     git(dir, "clone", "--quiet", origin, seed);
     await writeFile(path.join(seed, "README.md"), "# Shop\n");
+    for (const [name, content] of Object.entries(files)) {
+      await mkdir(path.dirname(path.join(seed, name)), { recursive: true });
+      await writeFile(path.join(seed, name), content);
+    }
     git(seed, "add", ".");
     git(seed, "commit", "--quiet", "-m", "Initial");
     git(seed, "push", "--quiet", "origin", "HEAD:main");
@@ -297,6 +310,8 @@ describe.skipIf(!databaseUrl)("Factory", () => {
       scm,
       tracker,
       trackerName: "fake",
+      networks: { registry: ["registry.npmjs.org"] },
+      approvers: { "role:architect": ["alice"] },
       agent: (name) => {
         if (name !== "developer") throw new Error(`no agent ${name}`);
         return agent;
@@ -423,6 +438,38 @@ describe.skipIf(!databaseUrl)("Factory", () => {
       async () => t.tracker.progress.at(-1)?.status,
       (status) => status === "done",
     );
+  });
+
+  it("reads prompt and principles from the repository, and resolves networks and approvers", async () => {
+    const t = await setUp(
+      commitFile("a.txt", "a\n"),
+      factoryConfig(`stages:
+  implement: { agent: developer, gate: review, approvers: [role:architect], network: registry, prompt: "repo://prompts/implement.md" }
+principles: ["repo://docs/*.md"]
+`),
+      {
+        "prompts/implement.md": "Follow the house style.\n",
+        "docs/b.md": "b\n",
+        "docs/a.md": "a\n",
+      },
+    );
+    t.tracker.tickets.push({ externalId: "R-1", title: "Resolve", body: "", labels: [] });
+    await t.poll();
+    await until(
+      () => t.state("R-1"),
+      (s) => s.phase === "gate",
+    );
+    expect(t.agent.tasks[0]?.prompt).toContain("Follow the house style.");
+    expect(t.agent.tasks[0]?.principles).toEqual(["docs/a.md", "docs/b.md"]);
+    expect(t.runner.specs[0]?.egress).toEqual(["registry.npmjs.org"]);
+
+    const commitSha = git(t.origin, "rev-parse", "refs/heads/nightmill/r-1");
+    t.scm.review("1", { author: "bob", verdict: "approved", body: "", commitSha });
+    await t.poll();
+    expect((await t.state("R-1")).phase).toBe("gate");
+    t.scm.review("1", { author: "alice", verdict: "approved", body: "", commitSha });
+    await t.poll();
+    expect((await t.state("R-1")).status).toBe("done");
   });
 
   it("finishes when the pull request is merged, and cancels when it is closed", async () => {

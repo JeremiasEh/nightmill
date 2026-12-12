@@ -16,6 +16,7 @@ import type { Pool } from "pg";
 import type { CommandContext, CommandHandlers } from "../engine/engine.js";
 import type { Actor, TicketStore } from "../engine/store.js";
 import type { Project, Projects } from "./projects.js";
+import { repoPath, resolveApprovers, resolveHosts, resolvePrinciples } from "./resolve.js";
 import { decideFromReviews } from "./reviews.js";
 
 /** Where run bundles go: the directory the runner reads them from. */
@@ -149,7 +150,18 @@ export class Factory {
     return rows[0];
   }
 
-  async #prompt(project: Project, ticket: TicketRow, stage: AgentStage): Promise<string> {
+  /** `main` is the default branch's commit: a run cannot change the instructions of the next one. */
+  async #prompt(
+    project: Project,
+    ticket: TicketRow,
+    stage: AgentStage,
+    main: string,
+  ): Promise<string> {
+    const instructions =
+      stage.prompt === undefined
+        ? DEFAULT_PROMPT
+        : await this.#options.mirror.readFile(project.repo, main, repoPath(stage.prompt));
+    if (instructions === undefined) throw new Error(`the prompt ${stage.prompt} does not exist`);
     const tracked = await project.tracker.getTicket(ticket.externalId);
     const title = tracked?.title ?? ticket.title;
     const body = tracked?.body.trim() ?? "";
@@ -157,7 +169,7 @@ export class Factory {
       `# Ticket ${ticket.externalId}: ${title}`,
       body === "" ? "(The ticket has no description.)" : body,
       `## Your task: stage \`${stage.name}\``,
-      (stage.prompt ?? DEFAULT_PROMPT).trim(),
+      instructions.trim(),
     ].join("\n\n");
   }
 
@@ -201,10 +213,9 @@ export class Factory {
     const { mirror, bundles, runner } = this.#options;
     await mirror.sync(project.repo, await project.scm.remote(project.repo));
     // Rework continues the branch the change request shows; a first run starts from the default branch.
-    const base =
-      (await mirror.head(project.repo, branch)) ??
-      (await mirror.head(project.repo, await project.scm.defaultBranch(project.repo)));
-    if (base === undefined) throw new Error("the repository has no default branch to start from");
+    const main = await mirror.head(project.repo, await project.scm.defaultBranch(project.repo));
+    if (main === undefined) throw new Error("the repository has no default branch to start from");
+    const base = (await mirror.head(project.repo, branch)) ?? main;
     const bundle = await bundles.writeInput(
       run.id,
       await mirror.bundle(project.repo, { at: base, branch }),
@@ -216,8 +227,11 @@ export class Factory {
       stage: stage.name,
       model: stage.model,
       modelEndpoint: modelEndpoint(provider),
-      prompt: await this.#prompt(project, ticket, stage),
-      principles: project.config.principles,
+      prompt: await this.#prompt(project, ticket, stage, main),
+      principles: resolvePrinciples(
+        project.config.principles,
+        project.config.principles.length === 0 ? [] : await mirror.files(project.repo, base),
+      ),
       feedback: command.feedback,
       mcpServers: [],
       workspace: WORKSPACE,
@@ -229,7 +243,9 @@ export class Factory {
       env: invocation.env,
       files: invocation.files,
       workspace: { bundle, branch, path: WORKSPACE },
-      egress: [...new Set([...stage.network, ...invocation.egress])],
+      egress: [
+        ...new Set([...resolveHosts(stage.network, project.networks), ...invocation.egress]),
+      ],
       models: [provider],
       isolation: this.#options.run.isolation,
       limits: this.#options.run.limits,
@@ -514,9 +530,15 @@ export class Factory {
         continue;
       }
       const stage = project.config.stages.find((candidate) => candidate.name === row.stage);
-      const approvers = stage !== undefined && "gate" in stage ? stage.gate.approvers : [];
+      const approvers = resolveApprovers(
+        stage !== undefined && "gate" in stage ? stage.gate.approvers : [],
+        project.approvers,
+      );
       const reviews = await project.scm.listReviews(project.repo, change.id);
-      const decision = decideFromReviews(reviews, { commit: row.change.sha, approvers });
+      const decision = decideFromReviews(reviews, {
+        commit: row.change.sha,
+        ...(approvers ? { approvers } : {}),
+      });
       if (decision === undefined) continue;
       await store.submit(
         row.ticketId,

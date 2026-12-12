@@ -20,7 +20,7 @@ export const GitHubSettings = z.strictObject({
 
 /**
  * The `github` SCM host, through a GitHub App. Its private key is the
- * plugin secret `private-key`.
+ * plugin secret `private_key`.
  */
 export default definePlugin({
   manifest: {
@@ -31,6 +31,6 @@ export default definePlugin({
   },
   async create(settings, context): Promise<ScmHost> {
     const config = GitHubSettings.parse(settings);
-    return new GitHubAppHost({ ...config, privateKey: await context.secret("private-key") });
+    return new GitHubAppHost({ ...config, privateKey: await context.secret("private_key") });
   },
 });

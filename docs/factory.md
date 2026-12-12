@@ -29,11 +29,11 @@ tracker ──poll──▶ ticket.imported
   - A rework run starts from the branch as the pull request shows it, so its commits come on top of the reviewed ones.
 - **The run gets:**
   - a bundle of that branch;
-  - the ticket's title and description, plus the stage's `prompt` (or a default one);
-  - the project's principles;
+  - the ticket's title and description, plus the file the stage's `prompt` names (or a default text). The file is read from the default branch, so a run cannot change the instructions of the next one;
+  - the project's principles, with globs expanded to the files in the repository;
   - on rework, the review comments.
 
-  It can reach the model provider of its stage and the hosts in the stage's `network`, and nothing else.
+  It can reach the model provider of its stage and the hosts behind the stage's `network` profiles, and nothing else.
 - **A run succeeds when all of these hold:**
   - the agent exits with code 0 and reports success;
   - it leaves a result;
@@ -59,8 +59,9 @@ Every minute, the factory imports new tickets from each project's tracker. It al
 
 - **Merged:** the ticket is done. **Closed:** the ticket is cancelled.
 - **Only reviews of the commit nightmill pushed count**, so a round's reviews never decide the next round.
-- **The latest approval or request for changes decides.** If the gate names `approvers`, only their reviews count.
-- **On a request for changes**, the stage runs again with feedback. The feedback is the deciding review's text and every review comment made on the commit up to it, each with its file and line.
+- **Only people who may decide count:** the gate's `approvers` if it names them, otherwise everyone with write access to the repository. Anyone can review on a public repository; a stranger's review neither decides nor reaches the agent.
+- **The latest approval or request for changes decides.**
+- **On a request for changes**, the stage runs again with feedback. The feedback is the deciding review's text and the comments of others who may write or decide, made on the commit up to it, each with its file and line.
 - **Plain comments** decide nothing.
 
 The orchestrator limits rework rounds (`maxReworkRounds`). After the last one, the ticket waits at the gate for a human.

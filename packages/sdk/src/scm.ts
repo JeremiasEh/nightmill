@@ -70,6 +70,8 @@ export interface ReviewComment {
 export interface Review {
   id: string;
   author: string;
+  /** Whether the author may write to the repository. On a public one, anyone can review. */
+  canWrite: boolean;
   verdict: ReviewVerdict;
   /** The review's summary text; may be empty. */
   body: string;

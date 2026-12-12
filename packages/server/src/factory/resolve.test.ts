@@ -1,0 +1,70 @@
+import { parseFactoryYaml } from "@nightmill/core";
+import { describe, expect, it } from "vitest";
+import { checkOffer, resolveApprovers, resolveHosts, resolvePrinciples } from "./resolve.js";
+
+const offer = {
+  agents: ["developer"],
+  networks: { npm: ["registry.npmjs.org"], empty: [] },
+  approvers: { "role:architect": ["alice"], "role:nobody": [] },
+};
+
+function problems(yaml: string): string[] {
+  const result = parseFactoryYaml(
+    `version: 1\nmodels: { default: anthropic/claude-opus-5-5 }\n${yaml}`,
+  );
+  if (!result.ok) throw new Error(JSON.stringify(result.errors));
+  return checkOffer(result.config, offer);
+}
+
+describe("resolving what factory.yaml names", () => {
+  it("turns network profiles into hosts", () => {
+    expect(resolveHosts(["npm", "npm", "empty"], offer.networks)).toEqual(["registry.npmjs.org"]);
+    expect(() => resolveHosts(["vpn"], offer.networks)).toThrow(/unknown network profile/);
+    expect(() => resolveHosts(["constructor"], offer.networks)).toThrow(/unknown network profile/);
+  });
+
+  it("turns principals into logins, and never into nobody", () => {
+    expect(resolveApprovers([], offer.approvers)).toBeUndefined();
+    expect(resolveApprovers(["user:bob", "role:architect"], offer.approvers)).toEqual([
+      "bob",
+      "alice",
+    ]);
+    expect(() => resolveApprovers(["role:nobody"], offer.approvers)).toThrow(/nobody/);
+    expect(() => resolveApprovers(["group:x"], offer.approvers)).toThrow(/nobody/);
+  });
+
+  it("expands principles", () => {
+    const files = ["docs/b.md", "docs/a.md", "docs/deep/c.md", "src/x.ts"];
+    expect(resolvePrinciples(["repo://docs/*.md"], files)).toEqual(["docs/a.md", "docs/b.md"]);
+    expect(resolvePrinciples(["repo://docs/**/*.md"], files)).toHaveLength(3);
+    expect(resolvePrinciples(["repo://src/x.ts"], files)).toEqual(["src/x.ts"]);
+    expect(() => resolvePrinciples(["repo://none.md"], files)).toThrow(/no file matches/);
+  });
+});
+
+describe("checkOffer", () => {
+  it("accepts what the instance can do", () => {
+    expect(
+      problems(
+        "stages:\n  implement: { agent: developer, network: npm, approvers: [role:architect] }\n",
+      ),
+    ).toEqual([]);
+  });
+
+  it("names everything it cannot do, instead of ignoring it", () => {
+    expect(
+      problems(`extends: org://defaults
+stages:
+  implement: { agent: ghost, network: vpn, approvers: [role:cto], mcp: [github] }
+principles: [org://security]
+`),
+    ).toEqual([
+      "extends: organization defaults are not supported yet",
+      "principles: org://security is not supported yet: use repo://",
+      "stages.implement.network: unknown network profile `vpn`",
+      "stages.implement.approvers: nobody is configured for `role:cto`",
+      "stages.implement.agent: no agent `ghost` is configured",
+      "stages.implement.mcp: MCP servers are not supported yet",
+    ]);
+  });
+});

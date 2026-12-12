@@ -242,9 +242,10 @@ describe.skipIf(!databaseUrl)("Engine", () => {
     engine = newEngine(handlers);
     await engine.migrate();
     const { ticketId } = await importTicket(engine);
-    // A process took the job and died.
+    // A process took the job for its last try and died.
     await db.pool.query(
-      "update graphile_worker._private_jobs set locked_at = now(), locked_by = 'dead-worker' where key = $1",
+      `update graphile_worker._private_jobs
+         set locked_at = now(), locked_by = 'dead-worker', attempts = max_attempts where key = $1`,
       [`${ticketId}:start-run:implement:1`],
     );
     await engine.start({ recover: false });
@@ -259,6 +260,77 @@ describe.skipIf(!databaseUrl)("Engine", () => {
       (list) => list.includes(ticketId),
     );
   });
+
+  it("starts at most `runSlots` runs at once, without holding up other commands", async () => {
+    let active = 0;
+    let most = 0;
+    const mine = new Set<string>();
+    engine = new Engine({
+      pool: db.pool,
+      configFor: async () => phase1,
+      handlers: happyHandlers({
+        "start-run": async (command, context) => {
+          active++;
+          most = Math.max(most, active);
+          await new Promise((resolve) => setTimeout(resolve, 100));
+          active--;
+          await context.submit(
+            { type: "run.succeeded", stage: command.stage, attempt: command.attempt },
+            { type: "agent" },
+          );
+        },
+      }),
+      logger: silent,
+      pollIntervalMs: 50,
+      runSlots: 2,
+    });
+    await engine.migrate();
+    for (let i = 0; i < 8; i++) mine.add((await importTicket(engine)).ticketId);
+    await engine.start({ recover: false });
+    const e = engine;
+    await until(
+      async () => Promise.all([...mine].map(async (id) => (await e.store.state(id)).phase)),
+      (phases) => phases.every((phase) => phase === "gate"),
+    );
+    expect(most).toBeLessThanOrEqual(2);
+  });
+
+  it("starts the pipeline of a ticket whose import stopped half way", async () => {
+    engine = newEngine(happyHandlers());
+    await engine.migrate();
+    const externalId = `T-${++counter}`;
+    await db.pool.query(
+      "insert into tickets (org_id, project_id, tracker, external_id, title) values ($1, $2, 'git', $3, 'Half')",
+      [orgId, projectId, externalId],
+    );
+    const { ticketId } = await engine.store.importTicket({
+      orgId,
+      projectId,
+      tracker: "git",
+      ticket: { externalId, title: "Half", body: "", labels: [] },
+    });
+    expect((await engine.store.state(ticketId)).phase).toBe("running");
+  });
+
+  it("does the periodic work every minute", async () => {
+    let calls = 0;
+    engine = new Engine({
+      pool: db.pool,
+      configFor: async () => phase1,
+      handlers: happyHandlers(),
+      logger: silent,
+      pollIntervalMs: 100,
+      everyMinute: async () => {
+        calls++;
+      },
+    });
+    await engine.start({ recover: false });
+    await until(
+      async () => calls,
+      (n) => n > 0,
+      65_000,
+    );
+  }, 70_000);
 
   it("writes nothing when an event cannot be stored completely", async () => {
     engine = newEngine(happyHandlers(), phase1);

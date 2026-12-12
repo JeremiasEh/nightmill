@@ -19,7 +19,7 @@ Create a GitHub App (on your account or organization) with these **repository pe
 
 Leave **Workflows** off. The tokens nightmill makes never ask for it, so GitHub refuses any push from a run that changes `.github/workflows`: an agent cannot change your CI. If the app has more permissions, the tokens still have only these.
 
-Install the app on the repositories nightmill should work on. Then generate a private key and store it as the plugin secret `private-key`.
+Install the app on the repositories nightmill should work on. Then generate a private key and store it as the plugin secret `private_key`.
 
 ```yaml
 scm:
@@ -47,6 +47,7 @@ API errors carry GitHub's message but never a token. Pagination links are follow
 `listReviews` returns submitted reviews with their verdicts (`approved`, `changes_requested`, `commented`), oldest first, each with its inline comments.
 
 - Pending and dismissed reviews are skipped.
+- `canWrite` says whether the author may push to the repository, as GitHub reports it. On a public repository anyone can review.
 - A comment on a line that has since changed keeps its original line number.
 
 The orchestrator uses these reviews for rework, per [the rework loop](orchestrator.md).

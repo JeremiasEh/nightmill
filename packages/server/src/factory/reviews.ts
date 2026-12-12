@@ -11,22 +11,25 @@ export interface ReviewDecision {
 /**
  * Reads a gate's decision from the reviews of a change request. Only reviews
  * of the commit nightmill pushed count, so the reviews of an earlier round
- * do not decide again. The latest approval or change request decides; with
- * `approvers`, only theirs. When changes are requested, the feedback is that
- * review and every comment made on the commit before it.
+ * do not decide again, and only reviews of people who may: the `approvers`
+ * if the gate names them, otherwise everyone with write access. On a public
+ * repository anyone can review; their reviews neither decide nor reach the
+ * agent. The latest approval or change request decides. When changes are
+ * requested, the feedback is that review and every comment made on the commit
+ * before it.
  */
 export function decideFromReviews(
   reviews: readonly Review[],
-  options: { commit: string; approvers: readonly string[] },
+  options: { commit: string; approvers?: readonly string[] },
 ): ReviewDecision | undefined {
-  const allowed = (author: string) =>
-    options.approvers.length === 0 ||
-    options.approvers.some((approver) => approver.toLowerCase() === author.toLowerCase());
+  const named = options.approvers?.map((approver) => approver.toLowerCase());
+  const allowed = (review: Review) =>
+    named === undefined ? review.canWrite : named.includes(review.author.toLowerCase());
   const current = reviews
-    .filter((review) => review.commitSha === options.commit)
+    .filter((review) => review.commitSha === options.commit && (review.canWrite || allowed(review)))
     .sort((a, b) => a.submittedAt.getTime() - b.submittedAt.getTime());
   const deciding = current
-    .filter((review) => review.verdict !== "commented" && allowed(review.author))
+    .filter((review) => review.verdict !== "commented" && allowed(review))
     .at(-1);
   if (deciding === undefined) return undefined;
   if (deciding.verdict === "approved")
