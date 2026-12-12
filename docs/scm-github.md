@@ -59,7 +59,7 @@ The orchestrator uses these reviews for rework, per [the rework loop](orchestrat
 sync ──▶ bundle(at, branch) ──▶ run ──▶ importResult(bundle, base) ──▶ push
 ```
 
-- **sync** fetches every branch from the host and prunes deleted ones.
+- **sync** fetches every branch from the host and prunes deleted ones. SHA-1 and SHA-256 repositories both work.
 - **bundle** makes a run's input: the branch at a commit, with its history. A throwaway repository borrows the mirror's objects for this, so the mirror's own branches are never touched.
 - **importResult** takes a run's result in. The result comes from a sandbox, so it is checked first:
   - it must contain exactly the run's branch;
