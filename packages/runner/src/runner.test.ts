@@ -194,6 +194,17 @@ describe("DirectoryBundleStore", () => {
   afterAll(() => rmSync(root, { recursive: true, force: true }));
   const store = new DirectoryBundleStore(root);
 
+  it("keeps a run's input next to its result, and removes both", async () => {
+    const input = await store.writeInput("run-2", Buffer.from("in"));
+    expect(input).toBe("file:runs/run-2/input.bundle");
+    expect((await store.read(input)).toString()).toBe("in");
+    await store.write("run-2", Buffer.from("out"));
+    await store.remove("run-2");
+    await expect(store.read(input)).rejects.toThrow(/ENOENT/);
+    await expect(store.writeInput("../x", Buffer.from(""))).rejects.toThrow(/bad run id/);
+    await expect(store.remove("..")).rejects.toThrow(/bad run id/);
+  });
+
   it("writes and reads bundles inside its directory", async () => {
     const location = await store.write("run-1", Buffer.from("bundle"));
     expect(location).toBe("file:runs/run-1/result.bundle");

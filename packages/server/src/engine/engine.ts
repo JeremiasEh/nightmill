@@ -51,7 +51,14 @@ export interface EngineOptions {
   pollIntervalMs?: number;
   /** For tests. */
   maxAttempts?: Partial<Record<Command["type"], number>>;
+  /**
+   * Work done every minute, such as importing tickets and reading reviews.
+   * Never twice at the same time; a missed minute is not made up.
+   */
+  everyMinute?: () => Promise<void>;
 }
+
+const PERIODIC_TASK = "nightmill_every_minute";
 
 const SYSTEM: Actor = { type: "system", id: "engine" };
 
@@ -96,6 +103,11 @@ export class Engine {
       pollInterval: this.#options.pollIntervalMs ?? 2000,
       noHandleSignals: true,
       logger: this.#graphileLogger(),
+      ...(this.#options.everyMinute
+        ? {
+            crontab: `* * * * * ${PERIODIC_TASK} ?max=1&jobKey=${PERIODIC_TASK}&jobKeyMode=preserve_run_at`,
+          }
+        : {}),
     });
   }
 
@@ -125,6 +137,19 @@ export class Engine {
     const list: TaskList = {};
     for (const [type, { task }] of Object.entries(COMMAND_TASKS)) {
       list[task] = (payload, helpers) => this.#carryOut(type as Command["type"], payload, helpers);
+    }
+    const everyMinute = this.#options.everyMinute;
+    if (everyMinute) {
+      list[PERIODIC_TASK] = async () => {
+        try {
+          await everyMinute();
+        } catch (error) {
+          // The next minute tries again; retrying now would pile up.
+          this.#options.logger.error("periodic work failed", {
+            reason: error instanceof Error ? error.message : String(error),
+          });
+        }
+      };
     }
     return list;
   }

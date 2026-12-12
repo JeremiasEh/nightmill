@@ -1,0 +1,533 @@
+import type { AgentStage, Feedback, PublishedChange, RunRef } from "@nightmill/core";
+import type { GitMirror } from "@nightmill/git";
+import {
+  type AgentEvent,
+  type AgentRuntime,
+  type Isolation,
+  type Logger,
+  modelEndpoint,
+  type RunHandle,
+  type RunLimits,
+  type Runner,
+  RunRejectedError,
+  type RunSpec,
+} from "@nightmill/sdk";
+import type { Pool } from "pg";
+import type { CommandContext, CommandHandlers } from "../engine/engine.js";
+import type { Actor, TicketStore } from "../engine/store.js";
+import type { Project, Projects } from "./projects.js";
+import { decideFromReviews } from "./reviews.js";
+
+/** Where run bundles go: the directory the runner reads them from. */
+export interface InputBundles {
+  writeInput(runId: string, bundle: Buffer): Promise<string>;
+  read(location: string): Promise<Buffer>;
+  remove?(runId: string): Promise<void>;
+}
+
+export interface FactoryOptions {
+  pool: Pool;
+  projects: Projects;
+  /** `attach` (as `RemoteRunner` has it) lets a restarted control plane follow a run that kept going. */
+  runner: Runner & { attach?(runId: string): Promise<RunHandle> };
+  bundles: InputBundles;
+  mirror: GitMirror;
+  logger: Logger;
+  run: { isolation: Isolation; limits: RunLimits };
+  /** Branches nightmill works on: `<prefix><ticket id>`. Default `nightmill/`. */
+  branchPrefix?: string;
+}
+
+const WORKSPACE = "/workspace";
+const AGENT: Actor = { type: "agent" };
+const SYSTEM: Actor = { type: "system", id: "factory" };
+
+const DEFAULT_PROMPT = [
+  "Implement the ticket above in this repository.",
+  "Keep the change focused on the ticket, follow the conventions you find,",
+  "and add or update tests where the repository has them.",
+].join("\n");
+
+interface TicketRow {
+  externalId: string;
+  title: string;
+  url: string | null;
+}
+
+interface RunRow {
+  id: string;
+  status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
+  baseCommit: string | null;
+  resultCommit: string | null;
+  error: string | null;
+}
+
+/** Turns a ticket id into a branch name segment. */
+export function branchSegment(externalId: string): string {
+  const slug = externalId
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]+/g, "-")
+    .replace(/^[-.]+|[-.]+$/g, "")
+    .replace(/\.{2,}/g, ".")
+    .slice(0, 60);
+  if (slug === "") throw new Error(`cannot make a branch name from ticket ${externalId}`);
+  return slug.endsWith(".lock") ? `${slug}-` : slug;
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * Carries out the orchestrator's commands with the real parts: the git
+ * mirror and the runner for runs, the SCM host for change requests, the
+ * tracker for progress. Each step can be repeated after a crash: what is
+ * done already is recognized and not done twice.
+ */
+export class Factory {
+  readonly #options: FactoryOptions;
+  readonly #prefix: string;
+
+  constructor(options: FactoryOptions) {
+    this.#options = options;
+    this.#prefix = options.branchPrefix ?? "nightmill/";
+  }
+
+  readonly handlers: CommandHandlers = {
+    "start-run": (command, context) => this.#startRun(command, context),
+    "cancel-run": (command, context) => this.#cancelRun(command, context),
+    publish: (command, context) => this.#publish(command, context),
+    report: async (command, context) => {
+      const [ticket, project] = await Promise.all([
+        this.#ticket(context.ticketId),
+        this.#options.projects.get(context.projectId),
+      ]);
+      await project.tracker.reportProgress(ticket.externalId, {
+        status: command.status,
+        ...(command.stage === undefined ? {} : { stage: command.stage }),
+      });
+    },
+  };
+
+  async #ticket(ticketId: string): Promise<TicketRow> {
+    const { rows } = await this.#options.pool.query<TicketRow>(
+      `select external_id as "externalId", title, external_url as url from tickets where id = $1`,
+      [ticketId],
+    );
+    const row = rows[0];
+    if (row === undefined) throw new Error(`unknown ticket ${ticketId}`);
+    return row;
+  }
+
+  #branch(ticket: TicketRow): string {
+    return `${this.#prefix}${branchSegment(ticket.externalId)}`;
+  }
+
+  #stage(project: Project, name: string): AgentStage {
+    const stage = project.config.stages.find((candidate) => candidate.name === name);
+    if (stage?.kind !== "agent") throw new Error(`stage ${name} is not an agent stage`);
+    return stage;
+  }
+
+  /** The run's row, created the first time. */
+  async #runRow(context: CommandContext, stage: AgentStage, attempt: number): Promise<RunRow> {
+    await this.#options.pool.query(
+      `insert into runs (org_id, ticket_id, stage, attempt, agent_runtime, model)
+       values ($1, $2, $3, $4, $5, $6)
+       on conflict (ticket_id, stage, attempt) do nothing`,
+      [context.orgId, context.ticketId, stage.name, attempt, stage.agent, stage.model],
+    );
+    return this.#findRun(context.ticketId, { stage: stage.name, attempt }) as Promise<RunRow>;
+  }
+
+  async #findRun(ticketId: string, ref: RunRef): Promise<RunRow | undefined> {
+    const { rows } = await this.#options.pool.query<RunRow>(
+      `select id, status, base_commit as "baseCommit", result_commit as "resultCommit", error
+       from runs where ticket_id = $1 and stage = $2 and attempt = $3`,
+      [ticketId, ref.stage, ref.attempt],
+    );
+    return rows[0];
+  }
+
+  async #prompt(project: Project, ticket: TicketRow, stage: AgentStage): Promise<string> {
+    const tracked = await project.tracker.getTicket(ticket.externalId);
+    const title = tracked?.title ?? ticket.title;
+    const body = tracked?.body.trim() ?? "";
+    return [
+      `# Ticket ${ticket.externalId}: ${title}`,
+      body === "" ? "(The ticket has no description.)" : body,
+      `## Your task: stage \`${stage.name}\``,
+      (stage.prompt ?? DEFAULT_PROMPT).trim(),
+    ].join("\n\n");
+  }
+
+  async #startRun(
+    command: { stage: string; attempt: number; feedback: Feedback[] },
+    context: CommandContext,
+  ): Promise<void> {
+    const ref: RunRef = { stage: command.stage, attempt: command.attempt };
+    const [ticket, project] = await Promise.all([
+      this.#ticket(context.ticketId),
+      this.#options.projects.get(context.projectId),
+    ]);
+    const stage = this.#stage(project, command.stage);
+    const run = await this.#runRow(context, stage, command.attempt);
+
+    // An earlier try of this job got this far; finish what it began.
+    if (run.status === "succeeded") {
+      await context.submit({ type: "run.succeeded", ...ref }, AGENT);
+      return;
+    }
+    if (run.status === "failed" || run.status === "cancelled") {
+      await context.submit({ type: "run.failed", ...ref, reason: run.error ?? run.status }, AGENT);
+      return;
+    }
+    const agent = project.agent(stage.agent);
+    if (run.status === "running") {
+      const handle = await this.#options.runner.attach?.(run.id).catch(() => undefined);
+      if (handle === undefined || run.baseCommit === null) {
+        await this.#finish(context, run.id, ref, {
+          ok: false,
+          reason: "the run was lost when nightmill restarted",
+        });
+        return;
+      }
+      context.logger.info("following a run started before a restart", { runId: run.id });
+      await this.#follow(context, project, agent, ref, ticket, run.id, run.baseCommit, handle);
+      return;
+    }
+
+    const branch = this.#branch(ticket);
+    const { mirror, bundles, runner } = this.#options;
+    await mirror.sync(project.repo, await project.scm.remote(project.repo));
+    // Rework continues the branch the change request shows; a first run starts from the default branch.
+    const base =
+      (await mirror.head(project.repo, branch)) ??
+      (await mirror.head(project.repo, await project.scm.defaultBranch(project.repo)));
+    if (base === undefined) throw new Error("the repository has no default branch to start from");
+    const bundle = await bundles.writeInput(
+      run.id,
+      await mirror.bundle(project.repo, { at: base, branch }),
+    );
+
+    const [provider] = stage.model.split("/") as [string];
+    const invocation = agent.invocation({
+      runId: run.id,
+      stage: stage.name,
+      model: stage.model,
+      modelEndpoint: modelEndpoint(provider),
+      prompt: await this.#prompt(project, ticket, stage),
+      principles: project.config.principles,
+      feedback: command.feedback,
+      mcpServers: [],
+      workspace: WORKSPACE,
+    });
+    const spec: RunSpec = {
+      runId: run.id,
+      image: invocation.image,
+      command: invocation.command,
+      env: invocation.env,
+      files: invocation.files,
+      workspace: { bundle, branch, path: WORKSPACE },
+      egress: [...new Set([...stage.network, ...invocation.egress])],
+      models: [provider],
+      isolation: this.#options.run.isolation,
+      limits: this.#options.run.limits,
+    };
+
+    await this.#options.pool.query(
+      "update runs set status = 'running', started_at = now(), base_commit = $2 where id = $1",
+      [run.id, base],
+    );
+    let handle: RunHandle;
+    try {
+      handle = await runner.start(spec);
+    } catch (error) {
+      if (error instanceof RunRejectedError) {
+        // Not worth trying again: the same spec is rejected again.
+        await this.#finish(context, run.id, ref, { ok: false, reason: error.message });
+        return;
+      }
+      // The runner may be down: let the job be tried again, from the start.
+      await this.#options.pool.query(
+        "update runs set status = 'queued', started_at = null where id = $1",
+        [run.id],
+      );
+      throw error;
+    }
+    await this.#follow(context, project, agent, ref, ticket, run.id, base, handle);
+  }
+
+  async #follow(
+    context: CommandContext,
+    project: Project,
+    agent: AgentRuntime,
+    ref: RunRef,
+    ticket: TicketRow,
+    runId: string,
+    base: string,
+    handle: RunHandle,
+  ): Promise<void> {
+    const usage = { input: 0, output: 0, cost: 0 };
+    let result: Extract<AgentEvent, { type: "result" }> | undefined;
+    let end:
+      | { reason: string; exitCode?: number; resultBundle?: string; message?: string }
+      | undefined;
+
+    for await (const event of handle.events()) {
+      if (event.type === "end") {
+        end = event;
+        break;
+      }
+      if (event.stream !== "stdout") continue;
+      for (const parsed of agent.parseLine(event.line)) {
+        if (parsed.type === "usage") {
+          usage.input +=
+            parsed.inputTokens + (parsed.cacheReadTokens ?? 0) + (parsed.cacheWriteTokens ?? 0);
+          usage.output += parsed.outputTokens;
+          usage.cost += parsed.costMicroUsd ?? 0;
+        } else if (parsed.type === "result") {
+          result = parsed;
+        }
+      }
+    }
+    await this.#options.pool.query(
+      "update runs set input_tokens = $2, output_tokens = $3, cost_microusd = $4 where id = $1",
+      [runId, usage.input, usage.output, Math.round(usage.cost)],
+    );
+
+    if (end === undefined) {
+      await this.#finish(context, runId, ref, {
+        ok: false,
+        reason: "the runner ended the run without a result",
+      });
+      return;
+    }
+    if (end.reason !== "exited" || end.exitCode !== 0) {
+      const detail = end.reason === "exited" ? `exit code ${end.exitCode}` : end.reason;
+      await this.#finish(context, runId, ref, {
+        ok: false,
+        reason: `the agent stopped: ${detail}${end.message ? ` (${end.message})` : ""}`,
+        cancelled: end.reason === "cancelled",
+      });
+      return;
+    }
+    if (result?.outcome !== "succeeded") {
+      await this.#finish(context, runId, ref, {
+        ok: false,
+        reason: result ? `the agent failed: ${result.summary}` : "the agent reported no result",
+      });
+      return;
+    }
+    if (end.resultBundle === undefined) {
+      await this.#finish(context, runId, ref, { ok: false, reason: "the run left no result" });
+      return;
+    }
+
+    let sha: string;
+    try {
+      sha = await this.#options.mirror.importResult(project.repo, {
+        runId,
+        bundle: await this.#options.bundles.read(end.resultBundle),
+        branch: this.#branch(ticket),
+        base,
+      });
+    } catch (error) {
+      await this.#finish(context, runId, ref, {
+        ok: false,
+        reason: `the result was refused: ${errorMessage(error)}`,
+      });
+      return;
+    }
+    if ((await this.#options.mirror.changedPaths(project.repo, base, sha)).length === 0) {
+      await this.#options.mirror.dropResult(project.repo, runId);
+      await this.#finish(context, runId, ref, { ok: false, reason: "the run changed nothing" });
+      return;
+    }
+    await this.#finish(context, runId, ref, { ok: true, sha, summary: result.summary });
+  }
+
+  async #finish(
+    context: CommandContext,
+    runId: string,
+    ref: RunRef,
+    outcome:
+      | { ok: true; sha: string; summary: string }
+      | { ok: false; reason: string; cancelled?: boolean },
+  ): Promise<void> {
+    const status = outcome.ok ? "succeeded" : outcome.cancelled ? "cancelled" : "failed";
+    await this.#options.pool.query(
+      `update runs set status = $2, finished_at = now(), error = $3, result_commit = $4,
+         started_at = coalesce(started_at, now())
+       where id = $1`,
+      [runId, status, outcome.ok ? null : outcome.reason, outcome.ok ? outcome.sha : null],
+    );
+    await this.#options.bundles.remove?.(runId).catch(() => {});
+    if (outcome.ok) {
+      await context.submit(
+        { type: "run.succeeded", ...ref, summary: outcome.summary.slice(0, 20_000) },
+        AGENT,
+      );
+    } else {
+      await context.submit({ type: "run.failed", ...ref, reason: outcome.reason }, AGENT);
+    }
+  }
+
+  async #cancelRun(command: RunRef, context: CommandContext): Promise<void> {
+    const run = await this.#findRun(context.ticketId, command);
+    if (run === undefined || run.status !== "running") return;
+    const handle = await this.#options.runner.attach?.(run.id).catch(() => undefined);
+    if (handle === undefined) {
+      context.logger.warn("cannot cancel the run: the runner does not know it", { runId: run.id });
+      return;
+    }
+    await handle.cancel();
+  }
+
+  async #summary(ticketId: string, ref: RunRef): Promise<string> {
+    const { rows } = await this.#options.pool.query<{ summary: string | null }>(
+      `select payload->'event'->>'summary' as summary from ticket_events
+       where ticket_id = $1 and type = 'run.succeeded' and stage = $2
+         and (payload->'event'->>'attempt')::int = $3
+       order by id desc limit 1`,
+      [ticketId, ref.stage, ref.attempt],
+    );
+    return rows[0]?.summary ?? "";
+  }
+
+  async #publish(command: RunRef, context: CommandContext): Promise<void> {
+    const ref: RunRef = { stage: command.stage, attempt: command.attempt };
+    const [ticket, project] = await Promise.all([
+      this.#ticket(context.ticketId),
+      this.#options.projects.get(context.projectId),
+    ]);
+    const run = await this.#findRun(context.ticketId, ref);
+    if (run?.resultCommit == null) throw new Error("the run has no result to publish");
+    const { mirror } = this.#options;
+    const { repo, scm } = project;
+    const branch = this.#branch(ticket);
+    const remote = await scm.remote(repo);
+    await mirror.sync(repo, remote);
+    const remoteHead = await mirror.head(repo, branch);
+    // Pushed already by an earlier try of this job: do not push again.
+    if (remoteHead !== run.resultCommit) {
+      try {
+        await mirror.push(repo, remote, { sha: run.resultCommit, branch });
+      } catch (error) {
+        await context.submit(
+          { type: "change.publish_failed", ...ref, reason: errorMessage(error) },
+          SYSTEM,
+        );
+        return;
+      }
+    }
+    const summary = await this.#summary(context.ticketId, ref);
+    let change = await scm.findChangeRequest(repo, branch);
+    if (change === undefined) {
+      change = await scm.openChangeRequest(repo, {
+        head: branch,
+        base: await scm.defaultBranch(repo),
+        title: ticket.title,
+        body: this.#body(ticket, summary),
+      });
+    } else {
+      await scm.comment(
+        repo,
+        change.id,
+        [`nightmill reworked this in run ${command.attempt} of \`${command.stage}\`.`, "", summary]
+          .join("\n")
+          .trim(),
+      );
+    }
+    await mirror.dropResult(repo, run.id).catch(() => {});
+    const published: PublishedChange = { id: change.id, url: change.url, sha: run.resultCommit };
+    await context.submit({ type: "change.published", ...ref, change: published }, SYSTEM);
+  }
+
+  #body(ticket: TicketRow, summary: string): string {
+    const link = ticket.url ? `[${ticket.externalId}](${ticket.url})` : `\`${ticket.externalId}\``;
+    return [
+      `Ticket: ${link}`,
+      "",
+      summary.trim() === "" ? "_The agent left no summary._" : summary.trim(),
+      "",
+      "---",
+      "Made by [nightmill](https://github.com/JeremiasEh/nightmill). Request changes in a review and it reworks this pull request; approve or merge it to accept.",
+    ].join("\n");
+  }
+
+  /**
+   * The periodic work: imports new tickets from each project's tracker, and
+   * reads the change requests of tickets that wait at a review gate.
+   */
+  async poll(store: TicketStore): Promise<void> {
+    for (const project of await this.#options.projects.list()) {
+      try {
+        await this.#importTickets(store, project);
+        await this.#readReviews(store, project);
+      } catch (error) {
+        this.#options.logger.error("polling a project failed", {
+          projectId: project.id,
+          reason: errorMessage(error),
+        });
+      }
+    }
+  }
+
+  async #importTickets(store: TicketStore, project: Project): Promise<void> {
+    for (const ticket of await project.tracker.listTickets()) {
+      await store.importTicket({
+        orgId: project.orgId,
+        projectId: project.id,
+        tracker: project.trackerName,
+        ticket,
+      });
+    }
+  }
+
+  async #readReviews(store: TicketStore, project: Project): Promise<void> {
+    // Tickets at a gate, with the change their stage published last.
+    const { rows } = await this.#options.pool.query<{
+      ticketId: string;
+      stage: string;
+      change: PublishedChange | null;
+    }>(
+      `select t.id as "ticketId", t.current_stage as stage,
+         (select e.payload->'event'->'change' from ticket_events e
+          where e.ticket_id = t.id and e.type = 'change.published' and e.stage = t.current_stage
+          order by e.id desc limit 1) as change
+       from tickets t
+       where t.project_id = $1 and t.status = 'waiting'
+         and (select e.payload->'state'->>'phase' from ticket_events e
+              where e.ticket_id = t.id and e.payload ? 'state' order by e.id desc limit 1) = 'gate'`,
+      [project.id],
+    );
+    for (const row of rows) {
+      if (row.change === null) continue;
+      const change = await project.scm.getChangeRequest(project.repo, row.change.id);
+      if (change.state === "merged") {
+        await store.submit(row.ticketId, { type: "change.merged" }, { type: "system", id: "scm" });
+        continue;
+      }
+      if (change.state === "closed") {
+        await store.submit(row.ticketId, { type: "change.closed" }, { type: "system", id: "scm" });
+        continue;
+      }
+      const stage = project.config.stages.find((candidate) => candidate.name === row.stage);
+      const approvers = stage !== undefined && "gate" in stage ? stage.gate.approvers : [];
+      const reviews = await project.scm.listReviews(project.repo, change.id);
+      const decision = decideFromReviews(reviews, { commit: row.change.sha, approvers });
+      if (decision === undefined) continue;
+      await store.submit(
+        row.ticketId,
+        {
+          type: "gate.decided",
+          stage: row.stage,
+          decision: decision.decision,
+          feedback: decision.feedback,
+        },
+        { type: "user", id: decision.by },
+      );
+    }
+  }
+}

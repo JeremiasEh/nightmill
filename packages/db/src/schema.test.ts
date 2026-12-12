@@ -1,7 +1,8 @@
+import { readdirSync } from "node:fs";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDatabase, type Database } from "./client.js";
-import { runMigrations } from "./migrate.js";
+import { migrationsFolder, runMigrations } from "./migrate.js";
 import {
   artifacts,
   gateDecisions,
@@ -84,7 +85,9 @@ describe.skipIf(!databaseUrl)("database schema", () => {
         const { rows } = await fresh.pool.query(
           "select count(*)::int as n from drizzle.__drizzle_migrations",
         );
-        expect(rows[0].n).toBe(2);
+        // Each migration applied exactly once.
+        const files = readdirSync(migrationsFolder).filter((name) => name.endsWith(".sql"));
+        expect(rows[0].n).toBe(files.length);
       } finally {
         await fresh.drop();
       }

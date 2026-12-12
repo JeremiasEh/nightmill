@@ -33,15 +33,16 @@ events (`replay`) after a crash.
 - **Changes requested** send the stage back with the review comments: a new
   run on the same branch, which updates the same change request. After
   `maxReworkRounds` (default 3) the ticket stays at the gate for a human.
-- **A failed run** is tried again up to `maxAttempts` (default 2), then the
-  ticket is blocked. A retry by a human runs the stage again; if publishing
+- **A failed run** is tried again up to `maxAttempts` (default 2) per round,
+  then the ticket is blocked. A retry by a human runs the stage again; if publishing
   failed, it only publishes again.
 - **A merged change request** ends the ticket as done; a closed one cancels
   it. Cancelling stops the active run.
 - **Test and deploy stages** are not automated yet; they wait for a human, who
   approves them.
-- **Events of earlier runs** (by stage and attempt) are ignored, as is
-  anything that does not apply in the current state.
+- **Runs are numbered per stage** (`attempt`), across rework rounds, so every
+  run has its own number. Events of earlier runs are ignored, as is anything
+  that does not apply in the current state.
 - Every change of status or stage is reported to the tracker.
 
 ## Events and commands

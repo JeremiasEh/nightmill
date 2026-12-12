@@ -33,8 +33,9 @@ organizations ─┬─ memberships ── users
 
 - **`tickets`** — `status` is the overall state (`open`, `running`, `waiting`, `done`,
   `cancelled`); `current_stage` is the stage name. A tracker ticket is imported once per project.
-- **`runs`** — a retry or replay is a new run with the next `attempt`. Token usage and cost
-  (`cost_microusd`, millionths of a US dollar) are recorded per run.
+- **`runs`** — a retry, replay or rework round is a new run with the next `attempt`. Token
+  usage and cost (`cost_microusd`, millionths of a US dollar) are recorded per run, as are the
+  commit it started from (`base_commit`) and the commit it produced (`result_commit`).
 - **`ticket_events`** — the append-only history of a ticket. Audit, crash recovery and reporting
   read from here. Event types are dotted names such as `ticket.imported` or `gate.decided`.
 - **`gate_decisions`** — `approved` or `rejected`, with an optional comment. `auto` gates are

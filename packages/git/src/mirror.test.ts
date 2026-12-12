@@ -85,9 +85,11 @@ describe("GitMirror", () => {
     });
     expect(await mirror.changedPaths(repo, main, sha)).toEqual(["a.txt"]);
 
+    expect(await mirror.result(repo, "run1")).toBe(sha);
     await mirror.push(repo, remote, { sha, branch: "nightmill/t-1" });
     expect(git(dir, "--git-dir", origin, "rev-parse", "refs/heads/nightmill/t-1")).toBe(sha);
     await mirror.dropResult(repo, "run1");
+    expect(await mirror.result(repo, "run1")).toBeUndefined();
   });
 
   it("syncs a new mirror from several callers at once", async () => {

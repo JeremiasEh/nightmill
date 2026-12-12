@@ -2,7 +2,7 @@
  * Where git bundles live between the control plane and the runner. A bundle
  * location is opaque to the runner; it only reads and writes bytes.
  */
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
 
 export interface BundleStore {
@@ -42,7 +42,25 @@ export class DirectoryBundleStore implements BundleStore {
   }
 
   async write(runId: string, bundle: Buffer): Promise<string> {
-    const location = `${SCHEME}runs/${runId}/result.bundle`;
+    return this.#put(runId, "result.bundle", bundle);
+  }
+
+  /** Stores a run's input, for the control plane; returns its location. */
+  async writeInput(runId: string, bundle: Buffer): Promise<string> {
+    return this.#put(runId, "input.bundle", bundle);
+  }
+
+  /** Removes everything of a run. */
+  async remove(runId: string): Promise<void> {
+    if (!/^[A-Za-z0-9_.-]+$/.test(runId) || runId.startsWith("."))
+      throw new Error(`bad run id: ${runId}`);
+    await rm(join(this.#root, "runs", runId), { recursive: true, force: true });
+  }
+
+  async #put(runId: string, name: string, bundle: Buffer): Promise<string> {
+    if (!/^[A-Za-z0-9_.-]+$/.test(runId) || runId.startsWith("."))
+      throw new Error(`bad run id: ${runId}`);
+    const location = `${SCHEME}runs/${runId}/${name}`;
     const path = this.#path(location);
     await mkdir(join(path, ".."), { recursive: true });
     const temporary = `${path}.partial`;

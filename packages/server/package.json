@@ -18,6 +18,7 @@
   "dependencies": {
     "@nightmill/core": "workspace:*",
     "@nightmill/db": "workspace:*",
+    "@nightmill/git": "workspace:*",
     "@nightmill/sdk": "workspace:*",
     "drizzle-orm": "^0.45.4",
     "graphile-worker": "^0.18.1",

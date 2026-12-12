@@ -53,7 +53,7 @@ describe("the Phase 1 pipeline: ticket to pull request", () => {
       { type: "report", status: "waiting", stage: "implement" },
       { type: "report", status: "done" },
     ]);
-    expect(state).toEqual({ status: "done", attempt: 0, rework: 0 });
+    expect(state).toEqual({ status: "done", attempt: 0, tries: 0, rework: 0 });
   });
 
   it("reworks the same stage with the review comments when changes are requested", () => {
@@ -64,23 +64,51 @@ describe("the Phase 1 pipeline: ticket to pull request", () => {
       { type: "change.published", ...ref(1) },
       { type: "gate.decided", stage: "implement", decision: "rejected", feedback },
     ]);
-    expect(commands.at(-2)).toEqual({ type: "start-run", ...ref(1), feedback });
+    // A new run number, so late events of the first run cannot be mistaken for it.
+    expect(commands.at(-2)).toEqual({ type: "start-run", ...ref(2), feedback });
     // Back to running: the tracker hears about it.
     expect(commands.at(-1)).toEqual({ type: "report", status: "running", stage: "implement" });
-    expect(state).toMatchObject({ phase: "running", attempt: 1, rework: 1, status: "running" });
+    expect(state).toMatchObject({
+      phase: "running",
+      attempt: 2,
+      tries: 1,
+      rework: 1,
+      status: "running",
+    });
+    expect(decide(phase1, state, { type: "run.succeeded", ...ref(1) }).ignored).toBe(
+      "not the current run",
+    );
+  });
+
+  it("gives each rework round its own tries", () => {
+    const { state, commands } = run(phase1, [
+      { type: "ticket.imported" },
+      { type: "run.failed", ...ref(1), reason: "timeout" },
+      { type: "run.succeeded", ...ref(2) },
+      { type: "change.published", ...ref(2) },
+      { type: "gate.decided", stage: "implement", decision: "rejected", feedback: [] },
+      { type: "run.failed", ...ref(3), reason: "timeout" },
+    ]);
+    // The round's first run failed: it may run once more, as run 4.
+    expect(
+      commands.filter((c) => c.type === "start-run").map((c) => "attempt" in c && c.attempt),
+    ).toEqual([1, 2, 3, 4]);
+    expect(state).toMatchObject({ phase: "running", attempt: 4, tries: 2, rework: 1 });
+    const blocked = decide(phase1, state, { type: "run.failed", ...ref(4), reason: "timeout" });
+    expect(blocked.state).toMatchObject({ phase: "blocked", reason: "run 4 failed: timeout" });
   });
 
   it("stops reworking after the limit and leaves it to a human", () => {
-    const round = (attempt = 1): TicketEvent[] => [
+    const round = (attempt: number): TicketEvent[] => [
       { type: "run.succeeded", ...ref(attempt) },
       { type: "change.published", ...ref(attempt) },
       { type: "gate.decided", stage: "implement", decision: "rejected", feedback: [] },
     ];
     const { state, commands } = run(phase1, [
       { type: "ticket.imported" },
-      ...round(),
-      ...round(),
-      ...round(),
+      ...round(1),
+      ...round(2),
+      ...round(3),
     ]);
     expect(commands.filter((c) => c.type === "start-run")).toHaveLength(3);
     expect(state).toMatchObject({
@@ -230,6 +258,14 @@ describe("longer pipelines", () => {
       feedback: [],
     });
     expect(done.state.status).toBe("done");
+  });
+});
+
+describe("unknown events", () => {
+  it("are ignored, not crashed on", () => {
+    const state = run(phase1, [{ type: "ticket.imported" }]).state;
+    const transition = decide(phase1, state, { type: "publish" } as unknown as TicketEvent);
+    expect(transition).toEqual({ state, commands: [], ignored: "unknown event publish" });
   });
 });
 
