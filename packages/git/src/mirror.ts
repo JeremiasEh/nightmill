@@ -72,6 +72,9 @@ export class GitMirror {
       ["http.followRedirects", "false"],
       ["credential.helper", ""],
       ["transfer.fsckObjects", "true"],
+      // Git cleans up after a fetch; not in the background, where it would outlive the command.
+      ["maintenance.autoDetach", "false"],
+      ["gc.autoDetach", "false"],
       ...Object.entries(remote?.headers ?? {}).map(([name, value]): [string, string] => {
         if (!/^[A-Za-z0-9-]+$/.test(name)) throw new Error(`bad header name: ${name}`);
         return ["http.extraHeader", `${name}: ${value.reveal()}`];
