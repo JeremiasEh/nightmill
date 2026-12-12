@@ -3,7 +3,7 @@
  * run the Dockerfile's commands on the host's kernel with open network, so it
  * is not used: buildah builds the image inside a gVisor sandbox without any
  * access to Docker. What comes out is a plain file system, which Docker takes
- * in as a new image without a name.
+ * in as a new image.
  *
  * The builder is root in its sandbox with the capabilities that buildah and
  * package managers need. They count inside gVisor's own kernel only, which is

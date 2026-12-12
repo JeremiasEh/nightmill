@@ -49,4 +49,4 @@ A Dockerfile's commands are code from a repository. `docker build` would run the
 
 - **The default branch counts.** A run can change the Dockerfile on its branch, but it takes effect only once the change is merged.
 - **The build runs in a sandbox** like a run: gVisor's own kernel, the same limits, and no network but the allowed hosts. It has no access to Docker. Inside, [buildah](https://buildah.io) is root with extra capabilities, which count in gVisor's kernel only. A build therefore refuses to run with `container-insecure`.
-- **The result is not trusted.** Only its files and `ENV` are taken over, as an image without a name, up to `maxImageBytes`. Runs in it are isolated like all others.
+- **The result is not trusted.** Only its files and `ENV` are taken over, as a new image, up to `maxImageBytes`. Runs in it are isolated like all others.

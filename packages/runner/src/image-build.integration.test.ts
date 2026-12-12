@@ -111,6 +111,11 @@ RUN test "$(id -u)" = 1000
       expect(result).toContain("1000 /opt/tool/note.txt\nfrom the context\ngit version");
       expect(result).not.toMatch(/proxy/i);
 
+      const name = ["image", "inspect", "--format", "{{json .RepoTags}}", image];
+      expect(execFileSync("docker", name, { encoding: "utf8" })).toMatch(
+        /^\["nightmill\/project-image:[0-9a-f]{32}"\]/,
+      );
+
       const started = Date.now();
       const again = await build(dockerfile, "a");
       expect(again.end?.image).toBe(image);
