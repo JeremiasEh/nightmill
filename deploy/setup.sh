@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# Prepares a nightmill deployment in this directory: builds the images, creates
+# the internal secrets and copies the example configuration. Safe to run again,
+# for example after an update: it never overwrites configuration or secrets.
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")"
+
+fail() { echo "setup: $*" >&2; exit 1; }
+
+command -v docker >/dev/null || fail "Docker is required"
+docker compose version >/dev/null 2>&1 || fail "the Docker Compose plugin is required"
+socket=${NIGHTMILL_DOCKER_SOCKET:-/var/run/docker.sock}
+[ -S "$socket" ] || fail "no Docker socket at $socket"
+
+# The services run as the user who owns the configuration, but never as root.
+uid=$(id -u) gid=$(id -g)
+if [ "$uid" = 0 ]; then uid=1000 gid=1000; fi
+
+mkdir -p config secrets/postgres secrets/server secrets/runner secrets/egress
+for file in config.example/*; do
+  target=config/$(basename "$file")
+  [ -e "$target" ] || { cp "$file" "$target"; echo "created deploy/$target"; }
+done
+
+new_secret() { # <file>...: one value in every file, unless the first one exists
+  [ -s "$1" ] || od -An -N32 -tx1 /dev/urandom | tr -d ' \n' > "$1"
+  local first=$1; shift
+  for copy in "$@"; do cp "$first" "$copy"; done
+}
+new_secret secrets/postgres/postgres_password secrets/server/postgres_password
+new_secret secrets/runner/runner_token secrets/server/runner_token
+new_secret secrets/runner/egress_token secrets/egress/egress_token
+
+if [ "$(id -u)" = 0 ]; then chown -R "$uid:$gid" config secrets; fi
+
+echo "building the images; the first time takes a few minutes"
+image=$(docker build --quiet --file ../images/nightmill/Dockerfile ..)
+helper=$(docker build --quiet ../images/git-helper)
+agent=$(docker build --quiet ../images/agent-claude-code)
+# Named as well, so that `docker image prune` keeps them.
+docker tag "$image" nightmill/nightmill:local
+docker tag "$helper" nightmill/git-helper:local
+docker tag "$agent" nightmill/agent-claude-code:local
+
+cat > .env <<ENV
+# Written by setup.sh; run it again instead of editing this file.
+NIGHTMILL_UID=$uid
+NIGHTMILL_GID=$gid
+NIGHTMILL_DOCKER_GID=$(stat -c %g "$socket")
+NIGHTMILL_DOCKER_SOCKET=$socket
+NIGHTMILL_IMAGE=$image
+NIGHTMILL_HELPER_IMAGE=$helper
+NIGHTMILL_CLAUDE_CODE_IMAGE=$agent
+ENV
+
+echo
+runtime=$(sed -n 's/.*"gvisor": *"\([^"]*\)".*/\1/p' config/runner.json)
+if [ -n "$runtime" ] && ! docker info --format '{{range $name, $_ := .Runtimes}}{{println $name}}{{end}}' | grep -qx "$runtime"; then
+  echo "MISSING: Docker does not know the gVisor runtime \`$runtime\`; see docs/runner.md"
+fi
+[ -s secrets/server/github_private_key ] ||
+  echo "MISSING: deploy/secrets/server/github_private_key, the GitHub App's private key"
+if [ ! -s secrets/egress/anthropic_api_key ] && [ ! -s secrets/egress/anthropic_oauth_token ]; then
+  echo "MISSING: deploy/secrets/egress/anthropic_api_key (or anthropic_oauth_token)"
+fi
+echo "Next: edit deploy/config/nightmill.yaml, then run \`docker compose up -d\` in deploy/."

@@ -9,7 +9,7 @@ import {
 import { connect, createServer as createTcpServer, type Server as TcpServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Logger, type ModelProvider, Secret } from "@nightmill/sdk";
+import { fileSecrets, type Logger, type ModelProvider, Secret } from "@nightmill/sdk";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { EgressAdminClient, EgressAdminError } from "./admin/client.js";
 import { AdminServer } from "./admin/server.js";
@@ -18,7 +18,6 @@ import { EgressConfig } from "./config.js";
 import { isPublicAddress } from "./policy.js";
 import { EgressProxy } from "./proxy.js";
 import { Registry } from "./registry.js";
-import { fileSecrets } from "./secrets.js";
 
 const REAL_KEY = "real-key-0123456789";
 const RUN = "127.0.0.2";

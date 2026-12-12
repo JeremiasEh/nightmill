@@ -1,0 +1,121 @@
+# A nightmill instance on one host. Run ./setup.sh first; see docs/deployment.md.
+#
+# Who holds what:
+#   server  the GitHub App's key. No Docker socket, no model credentials.
+#   runner  the Docker socket. No network and no credentials.
+#   egress  the model credentials. No Docker socket, no database.
+name: nightmill
+
+x-service: &service
+  image: ${NIGHTMILL_IMAGE:?run ./setup.sh first}
+  user: "${NIGHTMILL_UID}:${NIGHTMILL_GID}"
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+  init: true
+  logging:
+    driver: json-file
+    options: { max-size: 20m, max-file: "5" }
+
+services:
+  postgres:
+    image: postgres:18-alpine@sha256:160c9d77c84f677c94b26bd4756374f9e5a482a2d225b727776e4d8ad864bf58
+    environment:
+      POSTGRES_USER: nightmill
+      POSTGRES_DB: nightmill
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    volumes:
+      - postgres:/var/lib/postgresql
+      - ./secrets/postgres:/run/secrets:ro
+    networks: [database]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U nightmill -h 127.0.0.1"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+
+  # Gives the shared volumes to the user the services run as.
+  volumes:
+    <<: *service
+    user: "0:0"
+    cap_add: [CHOWN]
+    network_mode: none
+    restart: "no"
+    command:
+      [
+        chown,
+        "${NIGHTMILL_UID}:${NIGHTMILL_GID}",
+        /volumes/git,
+        /volumes/bundles,
+        /volumes/runner,
+        /volumes/egress,
+      ]
+    volumes:
+      - git:/volumes/git
+      - bundles:/volumes/bundles
+      - runner-socket:/volumes/runner
+      - egress-socket:/volumes/egress
+
+  egress:
+    <<: *service
+    container_name: nightmill-egress # the runner connects it to the networks of runs
+    command: [nightmill-egress, /etc/nightmill/egress.json]
+    volumes:
+      - ./config/egress.json:/etc/nightmill/egress.json:ro
+      - ./secrets/egress:/run/secrets:ro
+      - egress-socket:/run/nightmill-egress
+    networks: [egress]
+    depends_on:
+      volumes: { condition: service_completed_successfully }
+
+  runner:
+    <<: *service
+    command: [nightmill-runner, /etc/nightmill/runner.json]
+    environment:
+      NIGHTMILL_HELPER_IMAGE: ${NIGHTMILL_HELPER_IMAGE}
+    group_add: ["${NIGHTMILL_DOCKER_GID}"]
+    volumes:
+      - ./config/runner.json:/etc/nightmill/runner.json:ro
+      - ./secrets/runner:/run/secrets:ro
+      - ${NIGHTMILL_DOCKER_SOCKET}:/var/run/docker.sock
+      - runner-socket:/run/nightmill
+      - egress-socket:/run/nightmill-egress
+      - bundles:/var/lib/nightmill/bundles
+    network_mode: none
+    stop_grace_period: 1m # it cancels active runs and cleans up after them
+    depends_on:
+      egress: { condition: service_started }
+
+  server:
+    <<: *service
+    command: [nightmill-server]
+    environment:
+      NIGHTMILL_CONFIG: /etc/nightmill/nightmill.yaml
+      NIGHTMILL_CLAUDE_CODE_IMAGE: ${NIGHTMILL_CLAUDE_CODE_IMAGE}
+    volumes:
+      - ./config/nightmill.yaml:/etc/nightmill/nightmill.yaml:ro
+      - ./secrets/server:/run/secrets:ro
+      - runner-socket:/run/nightmill
+      - git:/var/lib/nightmill/git
+      - bundles:/var/lib/nightmill/bundles
+    networks: [database, server]
+    depends_on:
+      postgres: { condition: service_healthy }
+      runner: { condition: service_started }
+
+networks:
+  database:
+    internal: true
+  server:
+  egress:
+
+volumes:
+  postgres:
+  git:
+  bundles:
+  runner-socket:
+  egress-socket:

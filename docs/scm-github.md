@@ -19,12 +19,11 @@ Create a GitHub App (on your account or organization) with these **repository pe
 
 Leave **Workflows** off. The tokens nightmill makes never ask for it, so GitHub refuses any push from a run that changes `.github/workflows`: an agent cannot change your CI. If the app has more permissions, the tokens still have only these.
 
-Install the app on the repositories nightmill should work on. Then generate a private key and store it as the plugin secret `private_key`.
+Install the app on the repositories nightmill should work on. Then generate a private key and store it as the plugin secret `private_key`: the file `github_private_key` in the [deployment](deployment.md).
 
 ```yaml
 scm:
-  plugin: github
-  with:
+  github:
     appId: "123456" # or the app's client id
     # apiUrl: https://ghe.example.com/api/v3   # GitHub Enterprise Server
     # host: ghe.example.com

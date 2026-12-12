@@ -53,7 +53,7 @@ query string. Credentials never appear in the log.
 | `anthropic` | `api-key`    | `anthropic_api_key`     | `x-api-key`                     |
 | `anthropic` | `oauth`      | `anthropic_oauth_token` | `Authorization: Bearer <token>` |
 
-Secrets are files in `secretsDirectory`, such as compose secrets. They are read
+Secrets are files in `secretsDirectory`. They are read
 again for every request, so a rotated credential takes effect without a
 restart.
 

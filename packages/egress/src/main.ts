@@ -4,13 +4,18 @@
  * NIGHTMILL_EGRESS_CONFIG. Holds the model credentials; has no Docker socket.
  */
 import { readFile } from "node:fs/promises";
-import { type Logger, type ModelProvider, PluginRegistry, Secret } from "@nightmill/sdk";
+import {
+  fileSecrets,
+  type Logger,
+  type ModelProvider,
+  PluginRegistry,
+  Secret,
+} from "@nightmill/sdk";
 import { AdminServer } from "./admin/server.js";
 import anthropic from "./anthropic.js";
 import { EgressConfig } from "./config.js";
 import { EgressProxy } from "./proxy.js";
 import { Registry } from "./registry.js";
-import { fileSecrets } from "./secrets.js";
 
 function jsonLogger(): Logger {
   const write =

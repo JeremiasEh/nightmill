@@ -1,0 +1,13 @@
+# Only what the nightmill image is built from. Everything else, secrets above
+# all, never reaches the build.
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!tsconfig.base.json
+!tsconfig.json
+!packages
+**/node_modules
+**/dist
+**/*.tsbuildinfo
+**/.env*

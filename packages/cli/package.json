@@ -16,9 +16,18 @@
     "dist"
   ],
   "dependencies": {
-    "@nightmill/core": "workspace:*"
+    "@nightmill/core": "workspace:*",
+    "@nightmill/server": "workspace:*",
+    "pg": "^8.23.1"
   },
   "scripts": {
     "build": "tsc --build"
+  },
+  "devDependencies": {
+    "@nightmill/db": "workspace:*",
+    "@types/pg": "^8.23.1"
+  },
+  "bin": {
+    "nightmill": "./dist/main.js"
   }
 }

@@ -1,0 +1,8 @@
+{
+  "bundleDirectory": "/var/lib/nightmill/bundles",
+  "docker": {
+    "runtimes": { "gvisor": "runsc" }
+  },
+  "egress": { "container": "nightmill-egress" },
+  "service": { "maxConcurrentRuns": 4 }
+}

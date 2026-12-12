@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { Secret } from "@nightmill/sdk";
+import { Secret } from "./secret.js";
 
 const NAME = /^[a-z0-9_]+$/;
 

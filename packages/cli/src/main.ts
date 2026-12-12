@@ -1,0 +1,100 @@
+#!/usr/bin/env node
+/** `nightmill`: looks at and steers a nightmill instance. Runs next to the server, with its config. */
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { formatFactoryError, parseFactoryYaml } from "@nightmill/core";
+import {
+  ConfiguredProjects,
+  type InstanceConfig,
+  jsonLogger,
+  openMirror,
+  openPool,
+  readInstanceConfig,
+} from "@nightmill/server";
+import type { Pool } from "pg";
+import { runTicketCommand, USAGE, UsageError } from "./commands.js";
+
+const write = (text: string) => {
+  process.stdout.write(text);
+};
+const logger = jsonLogger();
+
+async function validate(path: string | undefined): Promise<void> {
+  if (path === undefined) throw new UsageError("which file? nightmill validate <factory.yaml>");
+  const result = parseFactoryYaml(await readFile(path, "utf8"));
+  if (!result.ok) {
+    throw new UsageError(result.errors.map((error) => formatFactoryError(error, path)).join("\n"));
+  }
+  write(`${path} is valid: ${result.config.stages.map((stage) => stage.name).join(" → ")}\n`);
+}
+
+/** Reads every project as the server would, into a git copy of its own. */
+async function check(config: InstanceConfig, pool: Pool): Promise<void> {
+  const gitDirectory = await mkdtemp(join(tmpdir(), "nightmill-check-"));
+  try {
+    const mirror = openMirror({ ...config, gitDirectory });
+    const projects = new ConfiguredProjects({ config, pool, mirror, logger });
+    await projects.prepare();
+    let failed = 0;
+    for (const [slug, id] of projects.slugs()) {
+      try {
+        const project = await projects.load(id);
+        const tickets = await project.tracker.listTickets();
+        const stages = project.config.stages.map((stage) => stage.name).join(" → ");
+        write(`ok      ${slug}: ${stages}; ${tickets.length} open tickets\n`);
+      } catch (error) {
+        failed++;
+        write(`failed  ${slug}: ${error instanceof Error ? error.message : error}\n`);
+      }
+    }
+    if (projects.slugs().size === 0) write("No projects are configured.\n");
+    if (failed > 0) process.exitCode = 1;
+  } finally {
+    await rm(gitDirectory, { recursive: true, force: true });
+  }
+}
+
+async function main(): Promise<void> {
+  const args = process.argv.slice(2);
+  const [command] = args;
+  if (command === undefined || command === "help" || command === "--help") {
+    write(USAGE);
+    return;
+  }
+  if (command === "validate") return validate(args[1]);
+
+  const path = process.env.NIGHTMILL_CONFIG;
+  if (path === undefined)
+    throw new UsageError("set NIGHTMILL_CONFIG to the path of nightmill.yaml");
+  const config = await readInstanceConfig(path);
+  const pool = await openPool(config, logger);
+  try {
+    if (command === "check") return await check(config, pool);
+    const projects = new ConfiguredProjects({
+      config,
+      pool,
+      mirror: openMirror(config),
+      logger,
+    });
+    await runTicketCommand(args, {
+      pool,
+      configFor: async (projectId) => {
+        await projects.prepare();
+        // The server keeps the git copy up to date; two processes must not both fetch into it.
+        return (await projects.load(projectId, { sync: false })).config;
+      },
+      write,
+    });
+  } finally {
+    await pool.end();
+  }
+}
+
+main().catch((error: unknown) => {
+  const usage =
+    error instanceof UsageError || (error as { code?: string }).code?.startsWith("ERR_PARSE_ARGS");
+  process.stderr.write(`nightmill: ${error instanceof Error ? error.message : error}\n`);
+  if (usage && process.argv[2] === undefined) process.stderr.write(USAGE);
+  process.exit(1);
+});

@@ -1,0 +1,28 @@
+# One nightmill instance. Everything is explained in docs/deployment.md.
+
+# The GitHub App. Its private key goes into secrets/server/github_private_key.
+scm:
+  github:
+    appId: "123456"
+
+# The agents a factory.yaml can name.
+agents:
+  developer:
+    plugin: claude-code
+    with:
+      credential: api-key # or `oauth`, together with config/egress.json
+      maxBudgetUsd: 5 # per run
+
+# Network profiles a factory.yaml can name. Without one, a stage reaches only its model.
+networks:
+  npm: [registry.npmjs.org]
+
+# Logins behind `role:` and `group:` approvers. Without approvers in factory.yaml,
+# everyone with write access to the repository may decide.
+# approvers:
+#   role:architect: [octocat]
+
+projects: []
+# projects:
+#   - slug: shop
+#     repository: github.com/acme/shop
