@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { type GitRemote, Secret } from "@nightmill/sdk";
@@ -106,6 +106,28 @@ describe.each(["sha1", "sha256"])("GitMirror, %s repository", (format) => {
     expect(git(dir, "--git-dir", origin, "rev-parse", "refs/heads/nightmill/t-1")).toBe(sha);
     await mirror.dropResult(repo, "run1");
     expect(await mirror.result(repo, "run1")).toBeUndefined();
+  });
+
+  it("archives a directory, with an id that changes only with it", async () => {
+    const seed = path.join(dir, "seed");
+    const push = async (file: string) => {
+      await mkdir(path.dirname(path.join(seed, file)), { recursive: true });
+      await writeFile(path.join(seed, file), `${file}\n`);
+      git(seed, "add", ".");
+      git(seed, "commit", "--quiet", "-m", file);
+      git(seed, "push", "--quiet", "origin", "HEAD:main");
+      await mirror.sync(repo, remote);
+      return (await mirror.head(repo, "main")) as string;
+    };
+    const first = await mirror.archive(repo, await push("box/tools/Dockerfile"), "box/tools");
+    await writeFile(path.join(dir, "a.tar"), first.archive);
+    const list = execFileSync("tar", ["-tf", path.join(dir, "a.tar")], { encoding: "utf8" });
+    expect(list).toBe("Dockerfile\n");
+
+    expect((await mirror.archive(repo, await push("other.txt"), "box/tools")).id).toBe(first.id);
+    const changed = await push("box/tools/note.txt");
+    expect((await mirror.archive(repo, changed, "box/tools")).id).not.toBe(first.id);
+    await expect(mirror.archive(repo, changed, "nope")).rejects.toThrow(/rev-parse failed/);
   });
 
   it("takes in results with the default transports, which fetch nothing from files", async () => {

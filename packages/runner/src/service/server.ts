@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { chmod, lstat, unlink } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import {
+  type ImageBuilder,
   type Logger,
   type RunHandle,
   type Runner,
@@ -13,6 +14,7 @@ import {
   API_PREFIX,
   type ErrorBody,
   type Health,
+  ImageBuildSpecSchema,
   RunSpecSchema,
   type RunState,
 } from "./protocol.js";
@@ -60,7 +62,7 @@ const silent: Logger = { debug() {}, info() {}, warn() {}, error() {} };
  * access to Docker. See `protocol.ts` for the API.
  */
 export class RunnerService {
-  readonly #runner: Runner;
+  readonly #runner: Runner & Partial<ImageBuilder>;
   readonly #token: Buffer;
   readonly #settings: RunnerServiceSettings;
   readonly #logger: Logger;
@@ -71,7 +73,7 @@ export class RunnerService {
   #closing = false;
 
   constructor(
-    runner: Runner,
+    runner: Runner & Partial<ImageBuilder>,
     options: { token: Secret; settings?: RunnerServiceSettingsInput; logger?: Logger },
   ) {
     const token = options.token.reveal();
@@ -165,7 +167,22 @@ export class RunnerService {
     }
     if (resource === "runs" && parts.length === 1) {
       allow(method, "POST");
-      return this.#start(request, response);
+      return this.#start(request, response, RunSpecSchema, (spec) => ({
+        id: spec.runId,
+        start: () => this.#runner.start(spec),
+      }));
+    }
+    if (resource === "images" && parts.length === 1) {
+      allow(method, "POST");
+      return this.#start(request, response, ImageBuildSpecSchema, (spec) => ({
+        id: spec.buildId,
+        start: async () => {
+          if (this.#runner.buildImage === undefined) {
+            throw new RunRejectedError(["this runner builds no images"]);
+          }
+          return this.#runner.buildImage(spec);
+        },
+      }));
     }
     if (resource === "runs" && runId !== undefined && extra === undefined) {
       const run = this.#runs.get(runId);
@@ -193,19 +210,25 @@ export class RunnerService {
     throw new HttpError(404, { error: "not found" });
   }
 
-  async #start(request: IncomingMessage, response: ServerResponse): Promise<void> {
+  /** Starts a run or an image build. From then on both are the same: events that can be read. */
+  async #start<T>(
+    request: IncomingMessage,
+    response: ServerResponse,
+    schema: z.ZodType<T>,
+    plan: (spec: T) => { id: string; start: () => Promise<RunHandle> },
+  ): Promise<void> {
     if (this.#closing) throw new HttpError(503, { error: "the runner service is shutting down" });
     const body = await readJson(request, this.#settings.maxRequestBytes);
-    const parsed = RunSpecSchema.safeParse(body);
+    const parsed = schema.safeParse(body);
     if (!parsed.success) {
       const problems = parsed.error.issues.map(
         (issue) => `${issue.path.join(".") || "spec"}: ${issue.message}`,
       );
       throw new HttpError(400, { error: "invalid run spec", problems });
     }
-    const spec = parsed.data;
-    if (this.#runs.has(spec.runId)) {
-      throw new HttpError(409, { error: `run ${spec.runId} exists already` });
+    const { id, start } = plan(parsed.data);
+    if (this.#runs.has(id)) {
+      throw new HttpError(409, { error: `run ${id} exists already` });
     }
     const active = [...this.#runs.values()].filter((run) => !run.log.ended).length;
     if (active >= this.#settings.maxConcurrentRuns) {
@@ -214,7 +237,7 @@ export class RunnerService {
 
     let handle: RunHandle;
     try {
-      handle = await this.#runner.start(spec);
+      handle = await start();
     } catch (error) {
       if (error instanceof RunRejectedError) {
         throw new HttpError(400, { error: "run rejected", problems: error.problems });
@@ -222,10 +245,10 @@ export class RunnerService {
       throw error;
     }
     const run: ServiceRun = { handle, log: new RunLog(this.#settings.maxLogBytes) };
-    this.#runs.set(spec.runId, run);
-    this.#pump(spec.runId, run);
-    this.#logger.info("run started", { runId: spec.runId });
-    send(response, 201, { runId: spec.runId });
+    this.#runs.set(id, run);
+    this.#pump(id, run);
+    this.#logger.info("run started", { runId: id });
+    send(response, 201, { runId: id });
   }
 
   /** Copies the runner's events into the run's log. */

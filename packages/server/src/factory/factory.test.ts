@@ -2,7 +2,12 @@ import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { type FactoryConfig, parseFactoryYaml, type TicketState } from "@nightmill/core";
+import {
+  type FactoryConfig,
+  parseFactoryYaml,
+  type TicketEvent,
+  type TicketState,
+} from "@nightmill/core";
 import { runMigrations } from "@nightmill/db";
 import { createTestDatabase, databaseUrl, type TestDatabase } from "@nightmill/db/testing";
 import { GitMirror } from "@nightmill/git";
@@ -11,6 +16,8 @@ import type {
   AgentRuntime,
   AgentTask,
   ChangeRequest,
+  ImageBuilder,
+  ImageBuildSpec,
   Logger,
   Review,
   RunHandle,
@@ -166,7 +173,7 @@ class FakeAgent implements AgentRuntime {
 }
 
 /** A runner that does in a directory what a sandbox would: unpack, work, bundle. */
-class FakeRunner implements Runner {
+class FakeRunner implements Runner, ImageBuilder {
   readonly isolations = ["gvisor"] as const;
   specs: RunSpec[] = [];
   constructor(
@@ -177,6 +184,35 @@ class FakeRunner implements Runner {
     readonly agent: FakeAgent,
     public behaviour: Behaviour,
   ) {}
+  builds: ImageBuildSpec[] = [];
+  /** How a build ends; by default with an image. */
+  build: (cancelled: Promise<void>) => Promise<RunnerEvent & { type: "end" }> = async () => ({
+    type: "end",
+    reason: "exited",
+    exitCode: 0,
+    image: "sha256:built",
+  });
+  #handles = new Map<string, RunHandle>();
+  async attach(runId: string): Promise<RunHandle> {
+    const handle = this.#handles.get(runId);
+    if (handle === undefined) throw new Error("unknown run");
+    return handle;
+  }
+  async buildImage(spec: ImageBuildSpec): Promise<RunHandle> {
+    this.builds.push(spec);
+    const { promise, resolve } = Promise.withResolvers<void>();
+    const end = this.build(promise);
+    const handle: RunHandle = {
+      runId: spec.buildId,
+      cancel: async () => resolve(),
+      async *events(): AsyncIterable<RunnerEvent> {
+        yield { type: "output", stream: "stderr", line: "no such package" };
+        yield await end;
+      },
+    };
+    this.#handles.set(spec.buildId, handle);
+    return handle;
+  }
   async start(spec: RunSpec): Promise<RunHandle> {
     this.specs.push(spec);
     const task = this.agent.tasks.find((candidate) => candidate.runId === spec.runId) as AgentTask;
@@ -290,6 +326,11 @@ describe.skipIf(!databaseUrl)("Factory", () => {
         await writeFile(path.join(store, runId, "input.bundle"), bundle);
         return `file:${runId}/input.bundle`;
       },
+      async writeContext(runId: string, archive: Buffer) {
+        await mkdir(path.join(store, runId), { recursive: true });
+        await writeFile(path.join(store, runId, "context.tar"), archive);
+        return `file:${runId}/context.tar`;
+      },
       async writeResult(runId: string, bundle: Buffer) {
         await mkdir(path.join(store, runId), { recursive: true });
         await writeFile(path.join(store, runId, "result.bundle"), bundle);
@@ -352,7 +393,9 @@ describe.skipIf(!databaseUrl)("Factory", () => {
       ).rows[0]?.id as string;
     const state = async (externalId: string) =>
       e.store.state(await ticketId(externalId)) as Promise<TicketState>;
-    return { origin, scm, tracker, agent, runner, logs, poll, ticketId, state };
+    const submit = (id: string, event: TicketEvent) =>
+      e.store.submit(id, event, { type: "user", id: "test" });
+    return { submit, origin, scm, tracker, agent, runner, logs, poll, ticketId, state };
   }
 
   it("takes a ticket to a pull request, reworks it on review, and finishes when approved", async () => {
@@ -473,6 +516,86 @@ principles: ["repo://docs/*.md"]
     t.scm.review("1", { author: "alice", verdict: "approved", body: "", commitSha });
     await t.poll();
     expect((await t.state("R-1")).status).toBe("done");
+  });
+
+  const sandbox = factoryConfig(`sandbox: { dockerfile: repo://box/Dockerfile, network: registry }
+stages:
+  implement: { agent: developer, gate: review }
+`);
+  const box = { "box/Dockerfile": "ARG NIGHTMILL_AGENT\n" };
+
+  it("runs in the image of the project's Dockerfile, as it is on the default branch", async () => {
+    const t = await setUp(commitFile("box/Dockerfile", "FROM evil\n"), sandbox, box);
+    t.tracker.tickets.push({ externalId: "I-1", title: "Image", body: "", labels: [] });
+    await t.poll();
+    await until(
+      () => t.state("I-1"),
+      (s) => s.phase === "gate",
+    );
+    const [spec] = t.runner.specs;
+    expect(t.runner.builds[0]).toMatchObject({
+      buildId: `image-${spec?.runId}`,
+      base: "sha256:fake",
+      dockerfile: "Dockerfile",
+      egress: ["registry.npmjs.org"],
+      contextId: git(t.origin, "rev-parse", "main:box"),
+    });
+    expect(spec?.image).toBe("sha256:built");
+    expect(spec?.egress).toEqual([]);
+
+    // The run changed the Dockerfile on its branch; the next run does not use that.
+    const commitSha = git(t.origin, "rev-parse", "refs/heads/nightmill/i-1");
+    t.scm.review("1", { author: "a", verdict: "changes_requested", body: "No.", commitSha });
+    t.runner.behaviour = commitFile("a.txt", "a\n");
+    await t.poll();
+    await until(
+      () => t.state("I-1"),
+      (s) => s.phase === "gate" && s.rework === 1,
+    );
+    expect(t.runner.builds[1]?.contextId).toBe(t.runner.builds[0]?.contextId);
+  });
+
+  it("says why an image could not be built, and does not run without it", async () => {
+    const t = await setUp(commitFile("a.txt", "a\n"), sandbox, box);
+    t.runner.build = async () => ({ type: "end", reason: "exited", exitCode: 1 });
+    t.tracker.tickets.push({ externalId: "I-2", title: "Image", body: "", labels: [] });
+    await t.poll();
+    const state = await until(
+      () => t.state("I-2"),
+      (s) => s.phase === "blocked",
+    );
+    expect(state.reason).toMatch(/building the sandbox image failed: exit code 1\nno such package/);
+    expect(t.runner.specs).toHaveLength(0);
+    const { rows } = await db.pool.query("select log_uri from runs where ticket_id = $1 limit 1", [
+      await t.ticketId("I-2"),
+    ]);
+    const lines: string[] = [];
+    for await (const { line } of (await t.logs.read(rows[0].log_uri)) ?? []) lines.push(line);
+    expect(lines).toEqual(["[image] no such package", "the image build ended: exit code 1"]);
+  });
+
+  it("does not start a run whose ticket was cancelled during the build", async () => {
+    const t = await setUp(commitFile("a.txt", "a\n"), sandbox, box);
+    // A build that is done before it notices.
+    t.runner.build = async (cancelled) => {
+      await cancelled;
+      return { type: "end", reason: "exited", exitCode: 0, image: "sha256:built" };
+    };
+    t.tracker.tickets.push({ externalId: "I-3", title: "Image", body: "", labels: [] });
+    await t.poll();
+    await until(
+      async () => t.runner.builds.length,
+      (n) => n === 1,
+    );
+    const id = await t.ticketId("I-3");
+    await t.submit(id, { type: "ticket.cancelled" });
+    const status = async () =>
+      (await db.pool.query("select status, finished_at from runs where ticket_id = $1", [id]))
+        .rows[0];
+    await until(status, (run) => run.finished_at !== null);
+    expect((await status()).status).toBe("cancelled");
+    expect(t.runner.specs).toHaveLength(0);
+    expect((await t.state("I-3")).status).toBe("cancelled");
   });
 
   it("finishes when the pull request is merged, and cancels when it is closed", async () => {

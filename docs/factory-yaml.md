@@ -21,13 +21,14 @@ are only checked by nightmill itself.
 
 ## Top level
 
-| Field        | Required | Description                                                                      |
-| ------------ | -------- | -------------------------------------------------------------------------------- |
-| `version`    | yes      | Format version, currently `1`.                                                   |
-| `stages`     | yes      | The pipeline. Stages run in the order they are listed.                           |
-| `models`     | no       | Model aliases, e.g. `planner: anthropic/claude-opus`. `default` is the fallback. |
-| `extends`    | no       | Organization defaults to inherit, e.g. `org://defaults`.                         |
-| `principles` | no       | Guidelines for every agent: `repo://<path or glob>` or `org://<name>`.           |
+| Field        | Required | Description                                                                                                               |
+| ------------ | -------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `version`    | yes      | Format version, currently `1`.                                                                                            |
+| `stages`     | yes      | The pipeline. Stages run in the order they are listed.                                                                    |
+| `models`     | no       | Model aliases, e.g. `planner: anthropic/claude-opus`. `default` is the fallback.                                          |
+| `sandbox`    | no       | Tools for the agents' sandbox: `dockerfile` and the `network` its build may use. See [project images](project-images.md). |
+| `extends`    | no       | Organization defaults to inherit, e.g. `org://defaults`.                                                                  |
+| `principles` | no       | Guidelines for every agent: `repo://<path or glob>` or `org://<name>`.                                                    |
 
 Names of stages, environments, agents, model aliases, MCP servers and network profiles use lower
 case letters, digits and single dashes, e.g. `code-review`.

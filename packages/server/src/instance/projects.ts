@@ -14,7 +14,7 @@ import {
 import { gitTrackerPlugin } from "@nightmill/tracker-git";
 import type { Pool } from "pg";
 import type { Project, Projects } from "../factory/projects.js";
-import { checkOffer } from "../factory/resolve.js";
+import { checkOffer, repoPath } from "../factory/resolve.js";
 import type { InstanceConfig, ProjectConfig } from "./config.js";
 
 /** The plugins that come with nightmill. */
@@ -193,6 +193,13 @@ export class ConfiguredProjects implements Projects {
       approvers,
     });
     if (problems.length > 0) throw new Error(`${project.factory}: ${problems.join("; ")}`);
+
+    const { sandbox } = factory.config;
+    if (sandbox !== undefined) {
+      const dockerfile = repoPath(sandbox.dockerfile);
+      if (!(await mirror.files(repo, commit)).includes(dockerfile))
+        throw new Error(`${project.factory}: sandbox: ${dockerfile} does not exist on ${branch}`);
+    }
 
     const tracker = await this.#plugins.get("tracker", project.tracker.plugin).create(
       project.tracker.plugin === "git"

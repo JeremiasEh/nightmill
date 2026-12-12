@@ -37,17 +37,19 @@ rules) and refuses anything else.
 
 ## Settings
 
-| Setting                | Default                | Meaning                                                      |
-| ---------------------- | ---------------------- | ------------------------------------------------------------ |
-| `helperImage`          | required               | Image built from `images/git-helper`, pinned by digest       |
-| `runtimes`             | `{ gvisor: "runsc" }`  | OCI runtime per isolation; only listed ones are offered      |
-| `allowInsecure`        | `false`                | Allows `container-insecure` (plain `runc`), development only |
-| `uid`, `gid`           | `1000`                 | Run user; never root                                         |
-| `home`                 | `/home/nightmill`      | Home of the run user; a run's files go here                  |
-| `socketPath`           | `/var/run/docker.sock` | Docker socket                                                |
-| `tmpSizeMb`            | `256`                  | Size of `/tmp`                                               |
-| `helperTimeoutSeconds` | `300`                  | Time limit of prepare and collect                            |
-| `bundleDirectory`      | required               | Directory with the bundles, shared with the control plane    |
+| Setting                | Default                | Meaning                                                                                                       |
+| ---------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `helperImage`          | required               | Image built from `images/git-helper`, pinned by digest                                                        |
+| `builderImage`         | none                   | Image built from `images/image-builder`, pinned by digest; without it, no [project images](project-images.md) |
+| `maxImageBytes`        | 10 GiB                 | Largest project image                                                                                         |
+| `runtimes`             | `{ gvisor: "runsc" }`  | OCI runtime per isolation; only listed ones are offered                                                       |
+| `allowInsecure`        | `false`                | Allows `container-insecure` (plain `runc`), development only                                                  |
+| `uid`, `gid`           | `1000`                 | Run user; never root                                                                                          |
+| `home`                 | `/home/nightmill`      | Home of the run user; a run's files go here                                                                   |
+| `socketPath`           | `/var/run/docker.sock` | Docker socket                                                                                                 |
+| `tmpSizeMb`            | `256`                  | Size of `/tmp`                                                                                                |
+| `helperTimeoutSeconds` | `300`                  | Time limit of prepare and collect                                                                             |
+| `bundleDirectory`      | required               | Directory with the bundles, shared with the control plane                                                     |
 
 ## Runner service
 
@@ -55,13 +57,14 @@ rules) and refuses anything else.
 socket. The control plane talks to it with `RemoteRunner` (the `remote` runner
 plugin, from `@nightmill/runner/client`) and never gets the Docker socket.
 
-| Method | Path                         | Does                                               |
-| ------ | ---------------------------- | -------------------------------------------------- |
-| GET    | `/v1/health`                 | Isolations the runner offers                       |
-| POST   | `/v1/runs`                   | Starts a run; the body is a run spec               |
-| GET    | `/v1/runs/:id`               | State of a run                                     |
-| GET    | `/v1/runs/:id/events?after=` | Events as NDJSON (`{seq, event}`), live to the end |
-| POST   | `/v1/runs/:id/cancel`        | Cancels a run                                      |
+| Method | Path                         | Does                                                  |
+| ------ | ---------------------------- | ----------------------------------------------------- |
+| GET    | `/v1/health`                 | Isolations the runner offers                          |
+| POST   | `/v1/runs`                   | Starts a run; the body is a run spec                  |
+| POST   | `/v1/images`                 | Starts an image build; its id then works like a run's |
+| GET    | `/v1/runs/:id`               | State of a run                                        |
+| GET    | `/v1/runs/:id/events?after=` | Events as NDJSON (`{seq, event}`), live to the end    |
+| POST   | `/v1/runs/:id/cancel`        | Cancels a run                                         |
 
 - **Access:** the socket is readable and writable by owner and group only, and
   every request needs `Authorization: Bearer <token>`, a shared secret of at
@@ -77,8 +80,9 @@ plugin, from `@nightmill/runner/client`) and never gets the Docker socket.
 - **Stopping:** on `SIGTERM` the service cancels its active runs and waits for
   their clean-up. On start it removes what an earlier process left behind.
 
-Config file (in the [deployment](deployment.md), `docker.helperImage` comes from
-the environment variable `NIGHTMILL_HELPER_IMAGE` if the file leaves it out):
+Config file (in the [deployment](deployment.md), `docker.helperImage` and
+`docker.builderImage` come from the environment variables
+`NIGHTMILL_HELPER_IMAGE` and `NIGHTMILL_BUILDER_IMAGE` if the file leaves them out):
 
 ```json
 {

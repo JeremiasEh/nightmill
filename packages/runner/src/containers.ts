@@ -24,6 +24,8 @@ export const LABEL_RUN = "io.nightmill.run";
 export const HELPER_PATHS = { repo: "/repo", transfer: "/transfer", home: "/home/nightmill" };
 
 export type Step = "prepare" | "agent" | "collect";
+/** The containers of an image build; see `image-build.ts`. */
+export type BuildStep = "base" | "build" | "image";
 
 export interface ContainerSettings {
   /** OCI runtime for the run's isolation, such as `runsc`. */
@@ -41,7 +43,8 @@ export function names(runId: string) {
   return {
     network: base,
     volumes: { repo: `${base}-repo`, home: `${base}-home`, transfer: `${base}-transfer` },
-    container: (step: Step) => `${base}-${step}`,
+    container: (step: Step | BuildStep) => `${base}-${step}`,
+    build: `${base}-build`,
   };
 }
 

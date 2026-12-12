@@ -53,6 +53,21 @@ describe("the example from examples/factory.yaml", () => {
     expect(stage(config, "story", "agent").model).toBe("anthropic/claude-sonnet");
   });
 
+  it("reads the sandbox image", () => {
+    const yaml = (sandbox: string) =>
+      parseFactoryYaml(`version: 1\nsandbox: ${sandbox}\nstages: { review: { gate: manual } }\n`);
+    const read = yaml("{ dockerfile: repo://.nightmill/sandbox/Dockerfile, network: npm }");
+    expect(read.ok && read.config.sandbox).toEqual({
+      dockerfile: "repo://.nightmill/sandbox/Dockerfile",
+      network: ["npm"],
+    });
+    const closed = yaml("{ dockerfile: repo://sandbox/Dockerfile }");
+    expect(closed.ok && closed.config.sandbox?.network).toEqual([]);
+    for (const dockerfile of ["repo://Dockerfile", "sandbox/Dockerfile", "repo://a//b"]) {
+      expect(yaml(`{ dockerfile: "${dockerfile}" }`).ok).toBe(false);
+    }
+  });
+
   it("reads gates, approvers, tools and network", () => {
     const architecture: AgentStage = stage(config, "architecture", "agent");
     expect(architecture.gate).toEqual({ mode: "review", approvers: ["role:architect"] });

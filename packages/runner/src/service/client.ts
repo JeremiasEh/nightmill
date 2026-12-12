@@ -1,6 +1,8 @@
 import { type IncomingMessage, request } from "node:http";
 import { StringDecoder } from "node:string_decoder";
 import {
+  type ImageBuilder,
+  type ImageBuildSpec,
   type Isolation,
   type RunHandle,
   type Runner,
@@ -45,7 +47,7 @@ const MAX_LINE = 1024 * 1024;
  * A runner behind the runner service. This is how the control plane starts
  * runs: it has no Docker socket, only this client.
  */
-export class RemoteRunner implements Runner {
+export class RemoteRunner implements Runner, ImageBuilder {
   readonly #options: Required<RemoteRunnerOptions>;
 
   private constructor(
@@ -67,7 +69,12 @@ export class RemoteRunner implements Runner {
     return this.#handle(spec.runId);
   }
 
-  /** A run started earlier, such as before the control plane restarted. */
+  async buildImage(spec: ImageBuildSpec): Promise<RunHandle> {
+    await this.#call("POST", "/images", spec);
+    return this.#handle(spec.buildId);
+  }
+
+  /** A run or image build started earlier, such as before the control plane restarted. */
   async attach(runId: string): Promise<RunHandle> {
     RunStateSchema.parse(await this.#call("GET", `/runs/${encodeURIComponent(runId)}`));
     return this.#handle(runId);

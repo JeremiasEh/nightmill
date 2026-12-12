@@ -46,7 +46,9 @@ describe("RunLogs", () => {
 
   it("starts over when a run is followed again", async () => {
     const logs = new RunLogs({ directory: dir, logger });
-    await (await logs.open("r")).write("stdout", "first");
+    const before = await logs.open("r");
+    await before.write("stdout", "first");
+    await before.close();
     const again = await logs.open("r");
     await again.write("stdout", "first");
     await again.write("stdout", "second");

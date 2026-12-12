@@ -313,6 +313,31 @@ export class GitMirror {
     return this.#run(["cat-file", "blob", `${commit}:${file}`], { gitDir: this.directory(repo) });
   }
 
+  /**
+   * A tar archive of a directory as it is in a commit, and the directory's
+   * tree id, which is the same as long as nothing in it changes.
+   */
+  async archive(
+    repo: RepoRef,
+    commit: string,
+    directory: string,
+  ): Promise<{ id: string; archive: Buffer }> {
+    if (!SHA.test(commit)) throw new Error(`not a commit id: ${commit}`);
+    const mirror = this.directory(repo);
+    const id = (
+      await this.#run(["rev-parse", "--verify", `${commit}:${directory}`], {
+        gitDir: mirror,
+      })
+    ).trim();
+    const file = path.join(path.dirname(mirror), `.archive-${randomBytes(8).toString("hex")}.tar`);
+    try {
+      await this.#run(["archive", "--format=tar", `--output=${file}`, id], { gitDir: mirror });
+      return { id, archive: await readFile(file) };
+    } finally {
+      await rm(file, { force: true });
+    }
+  }
+
   /** Files that differ between two commits. */
   async changedPaths(repo: RepoRef, from: string, to: string): Promise<string[]> {
     if (!SHA.test(from) || !SHA.test(to)) throw new Error("not a commit id");

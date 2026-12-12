@@ -50,6 +50,11 @@ export class DirectoryBundleStore implements BundleStore {
     return this.#put(runId, "input.bundle", bundle);
   }
 
+  /** Stores the build context of a run's image, for the control plane; returns its location. */
+  async writeContext(runId: string, archive: Buffer): Promise<string> {
+    return this.#put(runId, "context.tar", archive);
+  }
+
   /** Removes everything of a run. */
   async remove(runId: string): Promise<void> {
     if (!/^[A-Za-z0-9_.-]+$/.test(runId) || runId.startsWith("."))
