@@ -14,4 +14,7 @@ jobs:
         with:
           fetch-depth: 0
       - name: Check Signed-off-by on every commit
+        env:
+          # Only in pull requests nightmill's GitHub App opened: anyone can use an author name.
+          UNSIGNED_AUTHOR: ${{ github.event.pull_request.user.login == 'haus-werkstatt-tanglemesh[bot]' && 'nightmill <nightmill@users.noreply.localhost>' || '' }}
         run: scripts/check-dco.sh "${{ github.event.pull_request.base.sha }}" "${{ github.event.pull_request.head.sha }}"

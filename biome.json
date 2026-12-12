@@ -7,7 +7,7 @@
   },
   "files": {
     "ignoreUnknown": true,
-    "includes": ["**", "!packages/db/migrations", "!schemas"]
+    "includes": ["**", "!packages/db/migrations", "!schemas", "!.nightmill/tickets"]
   },
   "formatter": {
     "enabled": true,

@@ -1,0 +1,16 @@
+#!/bin/sh
+# Starts the Postgres server for the tests, if it is not running yet.
+set -eu
+bin=/usr/lib/postgresql/17/bin
+data="$HOME/.postgres"
+if "$bin/pg_isready" --quiet --host localhost; then
+  echo "Postgres is already running."
+  exit 0
+fi
+if [ ! -f "$data/PG_VERSION" ]; then
+  "$bin/initdb" --pgdata "$data" --username postgres --auth trust --no-sync >/dev/null
+fi
+# Test data only, so speed matters more than surviving a crash.
+"$bin/pg_ctl" --pgdata "$data" --log "$HOME/.postgres.log" --wait \
+  --options "-c listen_addresses=localhost -c unix_socket_directories=/tmp -c fsync=off" start >/dev/null
+echo "Postgres is running; DATABASE_URL points to it."
