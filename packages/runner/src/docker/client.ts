@@ -243,11 +243,15 @@ export class DockerClient {
     return id;
   }
 
-  /** Makes an image of a container, with this configuration. */
-  async commitContainer(id: string, config: unknown): Promise<string> {
+  /** Makes an image of a container, with this name and configuration. */
+  async commitContainer(
+    id: string,
+    name: { repo: string; tag: string },
+    config: unknown,
+  ): Promise<string> {
     return (
       await this.#json<{ Id: string }>("POST", "/commit", {
-        query: { container: id },
+        query: { container: id, ...name },
         body: config,
       })
     ).Id;
