@@ -46,7 +46,9 @@ export interface EngineOptions {
   handlers: CommandHandlers;
   logger: Logger;
   orchestrator?: OrchestratorOptions;
-  /** Commands carried out at the same time. Runs take a slot each while they last. */
+  /** Runs at the same time, at most: the runner service's `maxConcurrentRuns`. Default 4. */
+  runSlots?: number;
+  /** Commands carried out at the same time, runs included. Default: `runSlots` and 4 more. */
   concurrency?: number;
   pollIntervalMs?: number;
   /** For tests. */
@@ -78,6 +80,7 @@ export class Engine {
       pool: options.pool,
       configFor: options.configFor,
       ...(options.orchestrator ? { orchestrator: options.orchestrator } : {}),
+      runSlots: options.runSlots ?? 4,
       ...(options.maxAttempts ? { maxAttempts: options.maxAttempts } : {}),
     });
   }
@@ -99,7 +102,7 @@ export class Engine {
     this.#runner = await run({
       pgPool: this.#options.pool,
       taskList: this.#taskList(),
-      concurrency: this.#options.concurrency ?? 8,
+      concurrency: this.#options.concurrency ?? (this.#options.runSlots ?? 4) + 4,
       pollInterval: this.#options.pollIntervalMs ?? 2000,
       noHandleSignals: true,
       logger: this.#graphileLogger(),
@@ -117,8 +120,9 @@ export class Engine {
   }
 
   async #recover(): Promise<void> {
-    const { rows } = await this.#options.pool.query<{ locked_by: string }>(
-      "select distinct locked_by from graphile_worker.jobs where locked_by is not null",
+    const { pool } = this.#options;
+    const { rows } = await pool.query<{ id: string; attempts: number; locked_by: string }>(
+      "select id, attempts, locked_by from graphile_worker.jobs where locked_by is not null",
     );
     if (rows.length === 0) return;
     const utils = await makeWorkerUtils({
@@ -126,11 +130,19 @@ export class Engine {
       logger: this.#graphileLogger(),
     });
     try {
-      await utils.forceUnlockWorkers(rows.map((row) => row.locked_by));
+      await utils.forceUnlockWorkers([...new Set(rows.map((row) => row.locked_by))]);
+      // The interrupted try does not count: otherwise a few restarts during one
+      // long run use up its tries, and the job never runs again.
+      for (const row of rows) {
+        await utils.rescheduleJobs([row.id], {
+          runAt: new Date(),
+          attempts: Math.max(0, row.attempts - 1),
+        });
+      }
     } finally {
       await utils.release();
     }
-    this.#options.logger.warn("released jobs of a stopped process", { workers: rows.length });
+    this.#options.logger.warn("released jobs of a stopped process", { jobs: rows.length });
   }
 
   #taskList(): TaskList {
@@ -140,7 +152,10 @@ export class Engine {
     }
     const everyMinute = this.#options.everyMinute;
     if (everyMinute) {
+      let busy = false;
       list[PERIODIC_TASK] = async () => {
+        if (busy) return;
+        busy = true;
         try {
           await everyMinute();
         } catch (error) {
@@ -148,6 +163,8 @@ export class Engine {
           this.#options.logger.error("periodic work failed", {
             reason: error instanceof Error ? error.message : String(error),
           });
+        } finally {
+          busy = false;
         }
       };
     }

@@ -77,7 +77,8 @@ plugin, from `@nightmill/runner/client`) and never gets the Docker socket.
 - **Stopping:** on `SIGTERM` the service cancels its active runs and waits for
   their clean-up. On start it removes what an earlier process left behind.
 
-Config file:
+Config file (in the [deployment](deployment.md), `docker.helperImage` comes from
+the environment variable `NIGHTMILL_HELPER_IMAGE` if the file leaves it out):
 
 ```json
 {

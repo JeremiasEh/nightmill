@@ -281,6 +281,24 @@ export class GitMirror {
     }
   }
 
+  /** Paths of the regular files of a commit; symlinks and submodules are left out. */
+  async files(repo: RepoRef, commit: string): Promise<string[]> {
+    if (!SHA.test(commit)) throw new Error(`not a commit id: ${commit}`);
+    const output = await this.#run(["ls-tree", "-r", "-z", "--full-tree", commit], {
+      gitDir: this.directory(repo),
+    });
+    return output.split("\0").flatMap((entry) => {
+      const [info, ...rest] = entry.split("\t");
+      return /^100(644|755) blob /.test(info ?? "") ? [rest.join("\t")] : [];
+    });
+  }
+
+  /** The text of a regular file in a commit, if it exists. */
+  async readFile(repo: RepoRef, commit: string, file: string): Promise<string | undefined> {
+    if (!(await this.files(repo, commit)).includes(file)) return undefined;
+    return this.#run(["cat-file", "blob", `${commit}:${file}`], { gitDir: this.directory(repo) });
+  }
+
   /** Files that differ between two commits. */
   async changedPaths(repo: RepoRef, from: string, to: string): Promise<string[]> {
     if (!SHA.test(from) || !SHA.test(to)) throw new Error("not a commit id");

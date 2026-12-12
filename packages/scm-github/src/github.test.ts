@@ -266,11 +266,19 @@ describe("GitHubAppHost", () => {
         },
       ]);
 
+    const permission =
+      (value: string): Route =>
+      (_request, response) =>
+        json(response, 200, { permission: value });
+    routes["GET /repos/acme/shop/collaborators/alice/permission"] = permission("read");
+    routes["GET /repos/acme/shop/collaborators/bob/permission"] = permission("write");
+
     const reviews = await host().listReviews(repo, "5");
     expect(reviews.map((review) => [review.author, review.verdict])).toEqual([
       ["alice", "commented"],
       ["bob", "changes_requested"],
     ]);
+    expect(reviews.map((review) => review.canWrite)).toEqual([false, true]);
     expect(reviews[1]?.comments).toEqual([
       { author: "bob", body: "Return 204.", path: "src/a.ts", line: 3, url: "u1" },
       { author: "bob", body: "Outdated.", path: "src/b.ts", line: 9, url: "u2" },
@@ -346,6 +354,6 @@ describe("the github plugin", () => {
       },
     );
     expect(host).toBeInstanceOf(GitHubAppHost);
-    expect(asked).toEqual(["private-key"]);
+    expect(asked).toEqual(["private_key"]);
   });
 });

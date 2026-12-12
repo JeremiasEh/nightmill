@@ -1,0 +1,103 @@
+# Deployment
+
+nightmill runs on one Linux host with Docker Compose.
+
+| Service    | Does                                           | Holds                 | Cannot reach              |
+| ---------- | ---------------------------------------------- | --------------------- | ------------------------- |
+| `server`   | The control plane: tickets, git, pull requests | The GitHub App's key  | Docker, model credentials |
+| `runner`   | Starts and cleans up the sandboxes of runs     | The Docker socket     | Any network               |
+| `egress`   | The only way out of a run; calls the model     | The model credentials | Docker, the database      |
+| `postgres` | Tickets, history and the job queue             | The data              | The internet              |
+
+No service publishes a port. The nightmill services run as your user, without capabilities and with a read-only file system. Access to the Docker socket amounts to root on the host, which is why only `runner` has it, behind a [narrow API](runner.md#runner-service).
+
+## Setting it up
+
+You need Docker with the Compose plugin, [gVisor](runner.md#installing-gvisor), and a [GitHub App](scm-github.md#the-github-app) installed on your repositories.
+
+```sh
+git clone https://github.com/JeremiasEh/nightmill.git
+cd nightmill/deploy
+./setup.sh
+```
+
+`setup.sh` builds the images, creates the internal passwords and tokens, and copies the example configuration. It says what is still missing. Then:
+
+1. Store the GitHub App's private key as `secrets/server/github_private_key`.
+2. Store the model credential as `secrets/egress/anthropic_api_key`. For a Claude subscription, see [below](#using-a-claude-subscription).
+3. Edit `config/nightmill.yaml`: the app's id and your projects.
+4. Add a [`factory.yaml`](factory-yaml.md) to the default branch of each project's repository:
+
+   ```yaml
+   version: 1
+   models:
+     default: anthropic/claude-opus-5-5
+   stages:
+     implementation: { agent: developer, gate: review }
+   ```
+
+5. Start it and check the projects:
+
+   ```sh
+   docker compose up -d
+   docker compose exec server nightmill check
+   ```
+
+Now commit a [ticket](tracker-git.md) to the default branch. Within a minute nightmill picks it up.
+
+`config/` and `secrets/` are ignored by git. Keep the secrets readable for your user only.
+
+## Using a Claude subscription
+
+Whether a subscription may be used for automated runs depends on the provider's terms; you decide. Create a token with `claude setup-token`, store it as `secrets/egress/anthropic_oauth_token`, and set `credential` in both places:
+
+- `config/egress.json`: `{ "allowSubscription": true, "models": { "anthropic": { "credential": "oauth" } } }`
+- `config/nightmill.yaml`: `credential: oauth` under `agents.developer.with`
+
+## Command line
+
+`docker compose exec server nightmill <command>`:
+
+| Command                    | Does                                                          |
+| -------------------------- | ------------------------------------------------------------- |
+| `status [--all]`           | Lists tickets with stage and cost; `--all`: finished ones too |
+| `show <ticket>`            | Runs, errors, pull request and history of a ticket            |
+| `approve <ticket>`         | Approves the stage the ticket waits at                        |
+| `reject <ticket> <reason>` | Sends the stage back with a comment                           |
+| `retry <ticket>`           | Runs a blocked stage again                                    |
+| `cancel <ticket>`          | Stops working on a ticket                                     |
+| `check`                    | Checks access, `factory.yaml` and tickets of every project    |
+| `validate <factory.yaml>`  | Checks a local file                                           |
+
+Whoever may use Docker on the host may use all of them.
+
+## `nightmill.yaml`
+
+| Setting                                     | Default            | Meaning                                                                                                                       |
+| ------------------------------------------- | ------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
+| `scm.<plugin>`                              | none               | SCM host and its settings, such as [`github`](scm-github.md)                                                                  |
+| `agents.<name>`                             | none               | An agent `factory.yaml` can name: `plugin` and its settings in `with`, such as [`claude-code`](agent-claude-code.md#settings) |
+| `networks.<name>`                           | none               | A network profile: the hosts a stage with it may reach                                                                        |
+| `approvers."role:<name>"`, `"group:<name>"` | none               | The logins behind an approver in `factory.yaml`                                                                               |
+| `projects[].slug`                           | required           | Short name                                                                                                                    |
+| `projects[].repository`                     | required           | Such as `github.com/acme/shop`                                                                                                |
+| `projects[].scm`                            | the only one       | Which host under `scm`                                                                                                        |
+| `projects[].tracker`                        | the git tracker    | `plugin` and its settings in `with`                                                                                           |
+| `projects[].factory`                        | `factory.yaml`     | Path of the pipeline definition                                                                                               |
+| `orchestrator.maxAttempts`                  | `2`                | Runs per round before a ticket is blocked                                                                                     |
+| `orchestrator.maxReworkRounds`              | `3`                | Times a review may send a stage back                                                                                          |
+| `run.cpus`, `run.memoryMb`, `run.pids`      | `2`, `4096`, `512` | Limits of a run                                                                                                               |
+| `run.timeoutSeconds`                        | `3600`             | Time limit of a run, at most three hours                                                                                      |
+| `runner.maxConcurrentRuns`                  | `4`                | Runs at once; not more than in `config/runner.json`                                                                           |
+
+After a change, run `docker compose restart server`. A change to a `factory.yaml` needs no restart: it is read from the default branch every minute. If it is broken, or asks for something this instance does not offer, nightmill logs why and goes on with the last good version it has read.
+
+Not supported yet, and refused rather than ignored: `extends`, `org://` principles and `mcp`. Test and deploy stages wait for a human.
+
+## Operating it
+
+- **Logs:** `docker compose logs -f server`. `egress` logs every connection and model request of a run.
+- **Restarts:** a run goes on while `server` restarts and is followed again afterwards. Stopping `runner` cancels active runs; their tickets get another try.
+- **Updating:** `git pull && ./setup.sh && docker compose up -d`. The database is migrated at start.
+- **Backup:** the `postgres` volume, `config/` and `secrets/`. The git copies are fetched again when missing.
+- **One instance:** a second `server` on the same database refuses to start.

@@ -29,7 +29,11 @@ async function main(): Promise<void> {
   if (path === undefined) {
     throw new Error("usage: nightmill-runner <config.json> (or set NIGHTMILL_RUNNER_CONFIG)");
   }
-  const config = RunnerServiceConfig.parse(JSON.parse(await readFile(path, "utf8")));
+  const raw = JSON.parse(await readFile(path, "utf8"));
+  // The deployment builds the image and passes its id.
+  const helperImage = process.env.NIGHTMILL_HELPER_IMAGE;
+  if (helperImage) raw.docker = { helperImage, ...raw.docker };
+  const config = RunnerServiceConfig.parse(raw);
   const token = new Secret((await readFile(config.tokenFile, "utf8")).trim());
 
   let egress: ProxyEgressGateway | undefined;

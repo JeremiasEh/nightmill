@@ -273,6 +273,23 @@ export class GitHubAppHost implements ScmHost {
     );
   }
 
+  /** Whether a user may push to the repository. */
+  async #canWrite(repo: RepoRef, login: string): Promise<boolean> {
+    const { owner, name } = this.#repo(repo);
+    try {
+      const { permission } = await this.#api<{ permission: string }>(
+        repo,
+        "GET",
+        `/repos/${owner}/${name}/collaborators/${encodeURIComponent(login)}/permission`,
+      );
+      return permission === "admin" || permission === "write";
+    } catch (error) {
+      // Not a user GitHub knows for this repository, such as another app.
+      if (error instanceof GitHubError && error.status === 404) return false;
+      throw error;
+    }
+  }
+
   async listReviews(repo: RepoRef, id: string): Promise<Review[]> {
     const { owner, name } = this.#repo(repo);
     const number = this.#number(id);
@@ -295,11 +312,17 @@ export class GitHubAppHost implements ScmHost {
         html_url: string;
       }>(repo, `/repos/${owner}/${name}/pulls/${number}/comments`),
     ]);
-    return reviews
-      .filter((review) => VERDICTS[review.state] !== undefined && review.submitted_at !== null)
+    const submitted = reviews.filter(
+      (review) => VERDICTS[review.state] !== undefined && review.submitted_at !== null,
+    );
+    const logins = [...new Set(submitted.flatMap((review) => review.user?.login ?? []))];
+    const writers = new Set<string>();
+    for (const login of logins) if (await this.#canWrite(repo, login)) writers.add(login);
+    return submitted
       .map((review) => ({
         id: String(review.id),
         author: review.user?.login ?? "ghost",
+        canWrite: review.user !== null && writers.has(review.user.login),
         verdict: VERDICTS[review.state] as ReviewVerdict,
         body: review.body ?? "",
         commitSha: review.commit_id,

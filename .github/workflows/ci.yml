@@ -49,3 +49,5 @@ jobs:
       - name: Build the Claude Code agent image
         run: echo "NIGHTMILL_TEST_AGENT_IMAGE=$(docker build --quiet images/agent-claude-code)" >> "$GITHUB_ENV"
       - run: pnpm test
+      - name: Start the deployment
+        run: scripts/smoke-deployment.sh

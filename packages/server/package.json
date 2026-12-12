@@ -16,18 +16,27 @@
     "dist"
   ],
   "dependencies": {
+    "@nightmill/agent-claude-code": "workspace:*",
     "@nightmill/core": "workspace:*",
     "@nightmill/db": "workspace:*",
     "@nightmill/git": "workspace:*",
+    "@nightmill/runner": "workspace:*",
+    "@nightmill/scm-github": "workspace:*",
     "@nightmill/sdk": "workspace:*",
+    "@nightmill/tracker-git": "workspace:*",
     "drizzle-orm": "^0.45.4",
     "graphile-worker": "^0.18.1",
-    "pg": "^8.23.1"
+    "pg": "^8.23.1",
+    "yaml": "^2.9.1",
+    "zod": "^4.6.7"
   },
   "scripts": {
     "build": "tsc --build"
   },
   "devDependencies": {
     "@types/pg": "^8.23.1"
+  },
+  "bin": {
+    "nightmill-server": "./dist/main.js"
   }
 }

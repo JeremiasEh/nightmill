@@ -1,0 +1,96 @@
+#!/usr/bin/env node
+/**
+ * The control plane: `nightmill-server [nightmill.yaml]`, or the config file
+ * in NIGHTMILL_CONFIG. Holds the SCM credentials; has no Docker socket and no
+ * model credentials, and listens on no port.
+ */
+import { runMigrations } from "@nightmill/db";
+import { DirectoryBundleStore } from "@nightmill/runner";
+import { RemoteRunner } from "@nightmill/runner/client";
+import type { Pool } from "pg";
+import { Engine } from "./engine/engine.js";
+import { Factory } from "./factory/factory.js";
+import { readInstanceConfig } from "./instance/config.js";
+import { jsonLogger, openMirror, openPool, readSecret } from "./instance/instance.js";
+import { ConfiguredProjects } from "./instance/projects.js";
+
+const logger = jsonLogger();
+
+/** On start the engine takes over unfinished jobs, so there must be only one. */
+async function claimInstance(pool: Pool): Promise<void> {
+  const client = await pool.connect();
+  const { rows } = await client.query<{ claimed: boolean }>(
+    "select pg_try_advisory_lock(hashtext('nightmill:control-plane')) as claimed",
+  );
+  if (!rows[0]?.claimed) throw new Error("another nightmill server uses this database");
+  client.on("error", () => {
+    logger.error("lost the claim on the database; stopping");
+    process.exit(1);
+  });
+}
+
+async function main(): Promise<void> {
+  const path = process.argv[2] ?? process.env.NIGHTMILL_CONFIG;
+  if (path === undefined) {
+    throw new Error("usage: nightmill-server <nightmill.yaml> (or set NIGHTMILL_CONFIG)");
+  }
+  const config = await readInstanceConfig(path);
+  const pool = await openPool(config, logger);
+  await claimInstance(pool);
+  await runMigrations(pool);
+
+  const runner = await RemoteRunner.connect({
+    socketPath: config.runner.socket,
+    token: await readSecret(config.runner.tokenFile),
+  });
+  const { isolation, ...limits } = config.run;
+  if (!runner.isolations.includes(isolation)) {
+    throw new Error(`the runner does not offer ${isolation}, only ${runner.isolations.join(", ")}`);
+  }
+
+  const mirror = openMirror(config);
+  const projects = new ConfiguredProjects({ config, pool, mirror, logger });
+  await projects.prepare();
+  const factory = new Factory({
+    pool,
+    projects,
+    runner,
+    bundles: new DirectoryBundleStore(config.bundleDirectory),
+    mirror,
+    logger,
+    run: { isolation, limits },
+  });
+  const engine: Engine = new Engine({
+    pool,
+    configFor: async (projectId) => (await projects.get(projectId)).config,
+    handlers: factory.handlers,
+    logger,
+    orchestrator: config.orchestrator,
+    runSlots: config.runner.maxConcurrentRuns,
+    everyMinute: () => factory.poll(engine.store),
+  });
+  await engine.start({ recover: true });
+  logger.info("nightmill is running", { projects: [...projects.slugs().keys()] });
+
+  let stopping = false;
+  const stop = (signal: string) => {
+    if (stopping) return;
+    stopping = true;
+    logger.info("stopping; active runs go on and are followed again after the next start", {
+      signal,
+    });
+    // Jobs that follow a run may take an hour: do not wait for them.
+    const patience = new Promise((resolve) => setTimeout(resolve, 5000));
+    Promise.race([engine.stop(), patience]).then(
+      () => process.exit(0),
+      () => process.exit(1),
+    );
+  };
+  process.on("SIGTERM", () => stop("SIGTERM"));
+  process.on("SIGINT", () => stop("SIGINT"));
+}
+
+main().catch((error: unknown) => {
+  process.stderr.write(`nightmill-server: ${error instanceof Error ? error.message : error}\n`);
+  process.exit(1);
+});

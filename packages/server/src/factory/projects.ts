@@ -1,5 +1,6 @@
 import type { FactoryConfig } from "@nightmill/core";
 import type { AgentRuntime, RepoRef, ScmHost, Tracker } from "@nightmill/sdk";
+import type { Offer } from "./resolve.js";
 
 /** A project with everything resolved that the factory needs to work on it. */
 export interface Project {
@@ -11,6 +12,10 @@ export interface Project {
   tracker: Tracker;
   /** Name of the tracker plugin, as stored with the tickets. */
   trackerName: string;
+  /** Hosts of each network profile a stage may name. */
+  networks: Offer["networks"];
+  /** Logins behind the `role:` and `group:` principals a gate may name. */
+  approvers: Offer["approvers"];
   /** The agent runtime a stage names. */
   agent(name: string): AgentRuntime;
 }

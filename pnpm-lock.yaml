@@ -212,6 +212,19 @@ importers:
       '@nightmill/core':
         specifier: workspace:*
         version: link:../core
+      '@nightmill/server':
+        specifier: workspace:*
+        version: link:../server
+      pg:
+        specifier: ^8.23.1
+        version: 8.23.1
+    devDependencies:
+      '@nightmill/db':
+        specifier: workspace:*
+        version: link:../db
+      '@types/pg':
+        specifier: ^8.23.1
+        version: 8.23.1
 
   packages/core:
     dependencies:
@@ -292,6 +305,9 @@ importers:
 
   packages/server:
     dependencies:
+      '@nightmill/agent-claude-code':
+        specifier: workspace:*
+        version: link:../agent-claude-code
       '@nightmill/core':
         specifier: workspace:*
         version: link:../core
@@ -301,9 +317,18 @@ importers:
       '@nightmill/git':
         specifier: workspace:*
         version: link:../git
+      '@nightmill/runner':
+        specifier: workspace:*
+        version: link:../runner
+      '@nightmill/scm-github':
+        specifier: workspace:*
+        version: link:../scm-github
       '@nightmill/sdk':
         specifier: workspace:*
         version: link:../sdk
+      '@nightmill/tracker-git':
+        specifier: workspace:*
+        version: link:../tracker-git
       drizzle-orm:
         specifier: ^0.45.4
         version: 0.45.4(@types/pg@8.23.1)(pg@8.23.1)
@@ -313,6 +338,12 @@ importers:
       pg:
         specifier: ^8.23.1
         version: 8.23.1
+      yaml:
+        specifier: ^2.9.1
+        version: 2.9.1
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
     devDependencies:
       '@types/pg':
         specifier: ^8.23.1

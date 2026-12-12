@@ -1,0 +1,99 @@
+import { matchesGlob } from "node:path/posix";
+import type { FactoryConfig } from "@nightmill/core";
+
+/** What an instance offers to the `factory.yaml` of its projects. */
+export interface Offer {
+  /** Names of the configured agents. */
+  agents: readonly string[];
+  /** Hosts of each network profile. */
+  networks: Readonly<Record<string, readonly string[]>>;
+  /** Logins behind `role:<name>` and `group:<name>`. */
+  approvers: Readonly<Record<string, readonly string[]>>;
+}
+
+const REPO = "repo://";
+
+/** `repo://docs/x.md` → `docs/x.md`. */
+export function repoPath(reference: string): string {
+  if (!reference.startsWith(REPO))
+    throw new Error(`${reference} is not supported yet: use repo://`);
+  return reference.slice(REPO.length);
+}
+
+/** The hosts a stage may reach: all of its network profiles together. */
+export function resolveHosts(profiles: readonly string[], networks: Offer["networks"]): string[] {
+  const hosts = profiles.flatMap((profile) => {
+    if (!Object.hasOwn(networks, profile))
+      throw new Error(`unknown network profile \`${profile}\``);
+    return networks[profile] ?? [];
+  });
+  return [...new Set(hosts)];
+}
+
+/**
+ * The logins that may decide a gate, or undefined if it names no approvers.
+ * Never an empty list: that could be taken for "everyone".
+ */
+export function resolveApprovers(
+  principals: readonly string[],
+  approvers: Offer["approvers"],
+): string[] | undefined {
+  if (principals.length === 0) return undefined;
+  const logins = principals.flatMap((principal) => {
+    if (principal.startsWith("user:")) return [principal.slice("user:".length)];
+    const members = Object.hasOwn(approvers, principal) ? approvers[principal] : undefined;
+    if (members === undefined || members.length === 0)
+      throw new Error(`nobody is configured for \`${principal}\``);
+    return members;
+  });
+  return [...new Set(logins)];
+}
+
+/** The files behind the `principles`, in order. A path or glob that matches nothing is an error. */
+export function resolvePrinciples(
+  references: readonly string[],
+  files: readonly string[],
+): string[] {
+  const found = references.flatMap((reference) => {
+    const pattern = repoPath(reference);
+    const matches = files.includes(pattern)
+      ? [pattern]
+      : files.filter((file) => matchesGlob(file, pattern)).sort();
+    if (matches.length === 0) throw new Error(`no file matches the principle ${reference}`);
+    return matches;
+  });
+  return [...new Set(found)];
+}
+
+/**
+ * What a valid `factory.yaml` asks for that this instance cannot do. Better
+ * refused than ignored: a skipped principle or gate would go unnoticed.
+ */
+export function checkOffer(config: FactoryConfig, offer: Offer): string[] {
+  const problems: string[] = [];
+  const attempt = (where: string, resolve: () => unknown) => {
+    try {
+      resolve();
+    } catch (error) {
+      problems.push(`${where}: ${(error as Error).message}`);
+    }
+  };
+  if (config.extends !== undefined)
+    problems.push("extends: organization defaults are not supported yet");
+  for (const principle of config.principles) attempt("principles", () => repoPath(principle));
+  for (const stage of config.stages) {
+    const where = `stages.${stage.name}`;
+    attempt(`${where}.network`, () => resolveHosts(stage.network, offer.networks));
+    if ("gate" in stage) {
+      attempt(`${where}.approvers`, () => resolveApprovers(stage.gate.approvers, offer.approvers));
+    }
+    if (stage.kind !== "agent") continue;
+    if (!offer.agents.includes(stage.agent)) {
+      problems.push(`${where}.agent: no agent \`${stage.agent}\` is configured`);
+    }
+    if (stage.mcp.length > 0) problems.push(`${where}.mcp: MCP servers are not supported yet`);
+    const { prompt } = stage;
+    if (prompt !== undefined) attempt(`${where}.prompt`, () => repoPath(prompt));
+  }
+  return problems;
+}

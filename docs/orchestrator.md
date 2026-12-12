@@ -84,6 +84,8 @@ the same database.
   times, the others 5). A run or publication that fails for good becomes
   `run.failed` or `change.publish_failed`, so the ticket never hangs. A newer
   `report` replaces one that was not sent yet.
+- **At most `runSlots` runs** (default 4) are worked on at once; the others wait
+  in the queue without holding up publications and reports.
 - **Crash recovery:** started with `recover`, the engine releases the jobs that
   a stopped process had taken, so they run again at once instead of after the
   queue's lock timeout. Use it with a single control plane only.

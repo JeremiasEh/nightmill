@@ -67,12 +67,15 @@ export class TicketStore {
   readonly #configFor: (projectId: string) => Promise<FactoryConfig>;
   readonly #options: OrchestratorOptions;
   readonly #maxAttempts: Partial<Record<Command["type"], number>>;
+  readonly #runSlots: number;
 
   constructor(options: {
     pool: Pool;
     /** The project's validated `factory.yaml`. */
     configFor: (projectId: string) => Promise<FactoryConfig>;
     orchestrator?: OrchestratorOptions;
+    /** Runs at the same time, at most. Default 4, like the runner service. */
+    runSlots?: number;
     /** For tests: how often a command's job is tried. */
     maxAttempts?: Partial<Record<Command["type"], number>>;
   }) {
@@ -80,6 +83,16 @@ export class TicketStore {
     this.#configFor = options.configFor;
     this.#options = options.orchestrator ?? DEFAULT_OPTIONS;
     this.#maxAttempts = options.maxAttempts ?? {};
+    this.#runSlots = options.runSlots ?? 4;
+  }
+
+  /**
+   * Runs are spread over as many queues as may run at once; a queue does one
+   * job at a time. So runs that have to wait hold up neither the runner nor
+   * the other commands.
+   */
+  #runQueue(ticketId: string): string {
+    return `nightmill_runs_${Number.parseInt(ticketId.slice(-8), 16) % this.#runSlots}`;
   }
 
   async #transaction<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
@@ -107,12 +120,13 @@ export class TicketStore {
     tracker: string;
     ticket: TrackedTicket;
   }): Promise<{ ticketId: string; created: boolean }> {
-    const { rows } = await this.#pool.query<{ id: string; created: boolean }>(
+    const { rows } = await this.#pool.query<{ id: string; created: boolean; started: boolean }>(
       `insert into tickets (org_id, project_id, tracker, external_id, external_url, title)
        values ($1, $2, $3, $4, $5, $6)
        on conflict (project_id, tracker, external_id)
        do update set title = excluded.title, external_url = excluded.external_url, updated_at = now()
-       returning id, (xmax = 0) as created`,
+       returning id, (xmax = 0) as created,
+         exists (select 1 from ticket_events e where e.ticket_id = tickets.id) as started`,
       [
         input.orgId,
         input.projectId,
@@ -122,8 +136,9 @@ export class TicketStore {
         input.ticket.title,
       ],
     );
-    const row = rows[0] as { id: string; created: boolean };
-    if (row.created)
+    const row = rows[0] as { id: string; created: boolean; started: boolean };
+    // Not `created`: an earlier import may have stopped before its event.
+    if (!row.started)
       await this.submit(row.id, { type: "ticket.imported" }, { type: "system", id: "tracker" });
     return { ticketId: row.id, created: row.created };
   }
@@ -170,12 +185,13 @@ export class TicketStore {
         const { task, maxAttempts } = COMMAND_TASKS[command.type];
         const job: CommandJob = { ...ref, command };
         await client.query(
-          "select graphile_worker.add_job($1, $2::json, job_key => $3, max_attempts => $4)",
+          "select graphile_worker.add_job($1, $2::json, job_key => $3, max_attempts => $4, queue_name => $5)",
           [
             task,
             JSON.stringify(job),
             jobKey(ticketId, command),
             this.#maxAttempts[command.type] ?? maxAttempts,
+            command.type === "start-run" ? this.#runQueue(ticketId) : null,
           ],
         );
       }

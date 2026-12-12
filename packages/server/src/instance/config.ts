@@ -1,0 +1,118 @@
+import { readFile } from "node:fs/promises";
+import { DEFAULT_OPTIONS } from "@nightmill/core";
+import { ISOLATIONS, isEgressHost } from "@nightmill/sdk";
+import { parse } from "yaml";
+import { z } from "zod";
+
+const Name = z
+  .string()
+  .regex(/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/, "use lowercase letters, digits and dashes");
+const PluginSettings = z.record(z.string(), z.unknown());
+
+const ProjectConfig = z.strictObject({
+  slug: Name,
+  name: z.string().min(1).optional(),
+  /** `<host>/<path>`, such as `github.com/acme/shop`. */
+  repository: z
+    .string()
+    .regex(/^[a-z0-9.-]+(\/[A-Za-z0-9_][A-Za-z0-9_.-]*){2,}$/, "use `<host>/<owner>/<name>`")
+    .refine((value) => !value.endsWith(".git"), "leave out `.git`"),
+  /** Name under `scm`. May be left out if there is only one. */
+  scm: z.string().optional(),
+  tracker: z
+    .strictObject({ plugin: z.string(), with: PluginSettings.default({}) })
+    .default({ plugin: "git", with: {} }),
+  /** Path of the pipeline definition in the repository. */
+  factory: z.string().min(1).default("factory.yaml"),
+});
+export type ProjectConfig = z.infer<typeof ProjectConfig>;
+
+/** `nightmill.yaml`: one nightmill instance and the projects it works on. */
+export const InstanceConfig = z
+  .strictObject({
+    database: z
+      .strictObject({
+        host: z.string().min(1).default("postgres"),
+        port: z.int().min(1).max(65535).default(5432),
+        name: z.string().min(1).default("nightmill"),
+        user: z.string().min(1).default("nightmill"),
+        passwordFile: z.string().min(1).default("/run/secrets/postgres_password"),
+      })
+      .prefault({}),
+    /** Plugin secrets, as `<plugin>_<name>` files. */
+    secretsDirectory: z.string().min(1).default("/run/secrets"),
+    /** The git copies of the repositories. */
+    gitDirectory: z.string().min(1).default("/var/lib/nightmill/git"),
+    /** Run bundles, shared with the runner service. */
+    bundleDirectory: z.string().min(1).default("/var/lib/nightmill/bundles"),
+    runner: z
+      .strictObject({
+        socket: z.string().min(1).default("/run/nightmill/runner.sock"),
+        tokenFile: z.string().min(1).default("/run/secrets/runner_token"),
+        /** Not more than the runner service's `maxConcurrentRuns`. */
+        maxConcurrentRuns: z.int().positive().default(4),
+      })
+      .prefault({}),
+    run: z
+      .strictObject({
+        isolation: z.enum(ISOLATIONS).default("gvisor"),
+        cpus: z.number().positive().default(2),
+        memoryMb: z.int().positive().default(4096),
+        pids: z.int().positive().default(512),
+        // The job queue takes a job for abandoned after four hours.
+        timeoutSeconds: z
+          .int()
+          .positive()
+          .max(3 * 3600)
+          .default(3600),
+      })
+      .prefault({}),
+    orchestrator: z
+      .strictObject({
+        maxAttempts: z.int().positive().default(DEFAULT_OPTIONS.maxAttempts),
+        maxReworkRounds: z.int().nonnegative().default(DEFAULT_OPTIONS.maxReworkRounds),
+      })
+      .prefault({}),
+    /** SCM hosts: plugin name and its settings. */
+    scm: z.record(z.string(), PluginSettings).default({}),
+    /** The agents a `factory.yaml` can name, such as `developer`. */
+    agents: z
+      .record(Name, z.strictObject({ plugin: z.string(), with: PluginSettings.default({}) }))
+      .default({}),
+    /** Network profiles: name and the hosts a stage with it may reach. */
+    networks: z
+      .record(
+        Name,
+        z.array(z.string().refine(isEgressHost, "use a hostname or `*.` and a hostname")),
+      )
+      .default({}),
+    /** Logins behind the `role:` and `group:` approvers of a `factory.yaml`. */
+    approvers: z
+      .record(z.string().regex(/^(role|group):\S+$/), z.array(z.string().min(1)).min(1))
+      .default({}),
+    projects: z.array(ProjectConfig).default([]),
+  })
+  .superRefine((config, context) => {
+    const issue = (path: (string | number)[], message: string) =>
+      context.addIssue({ code: "custom", path, message });
+    const slugs = new Set<string>();
+    config.projects.forEach((project, index) => {
+      if (slugs.has(project.slug)) issue(["projects", index, "slug"], "is used twice");
+      slugs.add(project.slug);
+      const names = Object.keys(config.scm);
+      if (project.scm === undefined ? names.length !== 1 : !names.includes(project.scm)) {
+        issue(["projects", index, "scm"], "name one of the hosts under `scm`");
+      }
+    });
+  });
+export type InstanceConfig = z.infer<typeof InstanceConfig>;
+
+/** Reads and checks `nightmill.yaml`. The error lists every problem with its path. */
+export async function readInstanceConfig(path: string): Promise<InstanceConfig> {
+  const result = InstanceConfig.safeParse(parse(await readFile(path, "utf8")) ?? {});
+  if (result.success) return result.data;
+  const problems = result.error.issues.map(
+    (issue) => `  ${issue.path.join(".")}: ${issue.message}`,
+  );
+  throw new Error(`${path} is not valid:\n${problems.join("\n")}`);
+}

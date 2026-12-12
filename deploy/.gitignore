@@ -1,0 +1,4 @@
+config/
+secrets/
+.env
+compose.override.yaml
