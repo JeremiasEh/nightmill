@@ -291,6 +291,8 @@ export class DockerRunner implements Runner, ImageBuilder {
       const shell = await create("image", { Image: imported, Cmd: ["none"], Labels: labels });
       const image = await this.#docker.commitContainer(
         shell,
+        // Named only so that `docker image prune` keeps it.
+        { repo: "nightmill/project-image", tag: imageKey(spec, baseId).slice(0, 32) },
         imageConfig(
           spec,
           baseId,

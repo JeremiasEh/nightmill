@@ -59,7 +59,7 @@ ENV
 
 echo
 runtime=$(sed -n 's/.*"gvisor": *"\([^"]*\)".*/\1/p' config/runner.json)
-if [ -n "$runtime" ] && ! docker info --format '{{range $name, $_ := .Runtimes}}{{println $name}}{{end}}' | grep -qx "$runtime"; then
+if [ -n "$runtime" ] && ! docker info --format '{{range $name, $_ := .Runtimes}}{{println $name}}{{end}}' | grep -x "$runtime" >/dev/null; then # not -q: it stops reading, which fails the pipe
   echo "MISSING: Docker does not know the gVisor runtime \`$runtime\`; see docs/runner.md"
 fi
 [ -s secrets/server/github_private_key ] ||
