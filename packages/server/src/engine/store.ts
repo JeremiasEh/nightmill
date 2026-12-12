@@ -190,19 +190,32 @@ export class TicketStore {
       for (const command of transition.commands) {
         const { task, maxAttempts } = COMMAND_TASKS[command.type];
         const job: CommandJob = { ...ref, command };
-        await client.query(
-          "select graphile_worker.add_job($1, $2::json, job_key => $3, max_attempts => $4, queue_name => $5)",
-          [
-            task,
-            JSON.stringify(job),
-            jobKey(ticketId, command),
-            this.#maxAttempts[command.type] ?? maxAttempts,
-            this.#queue(ticketId, command.type),
-          ],
-        );
+        await this.#addJob(client, [
+          task,
+          JSON.stringify(job),
+          jobKey(ticketId, command),
+          this.#maxAttempts[command.type] ?? maxAttempts,
+          this.#queue(ticketId, command.type),
+        ]);
       }
       return transition;
     });
+  }
+
+  /**
+   * Queues a job in place of one with the same key. If a worker takes the old
+   * one at that very moment, add_job adds nothing and only returns null. By
+   * then the old job is visibly taken, so the next try adds the new one.
+   */
+  async #addJob(client: PoolClient, values: unknown[]): Promise<void> {
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const { rows } = await client.query<{ id: string | null }>(
+        "select id from graphile_worker.add_job($1, $2::json, job_key => $3, max_attempts => $4, queue_name => $5)",
+        values,
+      );
+      if (rows[0]?.id != null) return;
+    }
+    throw new Error(`could not queue ${values[0]}`);
   }
 
   /** The state after the ticket's last event, as recorded with it. */
