@@ -34,6 +34,8 @@ export const COMMAND_TASKS: Record<Command["type"], { task: string; maxAttempts:
   report: { task: "nightmill_report", maxAttempts: 5 },
 };
 
+const REPORT_QUEUES = 4;
+
 export interface CommandJob extends TicketRef {
   command: Command;
 }
@@ -87,12 +89,16 @@ export class TicketStore {
   }
 
   /**
-   * Runs are spread over as many queues as may run at once; a queue does one
-   * job at a time. So runs that have to wait hold up neither the runner nor
-   * the other commands.
+   * A queue does one job at a time. Runs are spread over as many queues as may
+   * run at once, so runs that have to wait hold up neither the runner nor the
+   * other commands. Reports are spread over a few so that those of one ticket
+   * never overtake each other.
    */
-  #runQueue(ticketId: string): string {
-    return `nightmill_runs_${Number.parseInt(ticketId.slice(-8), 16) % this.#runSlots}`;
+  #queue(ticketId: string, type: Command["type"]): string | null {
+    const slot = (slots: number) => Number.parseInt(ticketId.slice(-8), 16) % slots;
+    if (type === "start-run") return `nightmill_runs_${slot(this.#runSlots)}`;
+    if (type === "report") return `nightmill_reports_${slot(REPORT_QUEUES)}`;
+    return null;
   }
 
   async #transaction<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
@@ -191,7 +197,7 @@ export class TicketStore {
             JSON.stringify(job),
             jobKey(ticketId, command),
             this.#maxAttempts[command.type] ?? maxAttempts,
-            command.type === "start-run" ? this.#runQueue(ticketId) : null,
+            this.#queue(ticketId, command.type),
           ],
         );
       }

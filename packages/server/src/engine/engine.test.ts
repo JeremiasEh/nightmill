@@ -111,6 +111,40 @@ describe.skipIf(!databaseUrl)("Engine", () => {
     reports.length = 0;
   });
 
+  it("reports a ticket's status in order, even when the tracker is slow", async () => {
+    let reporting = 0;
+    engine = newEngine(
+      happyHandlers({
+        report: async (command, context) => {
+          reporting++;
+          if (command.status === "waiting") await new Promise((r) => setTimeout(r, 1000));
+          reports.push({ ticketId: context.ticketId, status: command.status });
+          reporting--;
+        },
+      }),
+    );
+    await engine.start({ recover: false });
+    const { ticketId } = await importTicket(engine);
+    await until(
+      () => engine?.store.state(ticketId) as Promise<{ phase?: string }>,
+      (state) => state.phase === "gate",
+    );
+    await until(
+      async () => reporting,
+      (n) => n > 0,
+    );
+    await engine.store.submit(
+      ticketId,
+      { type: "gate.decided", stage: "implement", decision: "approved", feedback: [] },
+      { type: "user", id: "alice" },
+    );
+    await until(
+      async () => reports.some((report) => report.status === "done") && reporting === 0,
+      (finished) => finished,
+    );
+    expect(reports.at(-1)?.status).toBe("done");
+  });
+
   it("takes a ticket to its review gate, and to done when approved", async () => {
     engine = newEngine(happyHandlers());
     await engine.start({ recover: false });

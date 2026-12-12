@@ -188,6 +188,12 @@ export class Engine {
       context: CommandContext,
     ) => Promise<void>;
     try {
+      if (job.command.type === "report") {
+        // A report that is tried again may be out of date; a newer one has its own job.
+        const state = await this.store.state(job.ticketId);
+        const { status, stage } = job.command;
+        if (status !== state.status || (stage !== undefined && stage !== state.stage)) return;
+      }
       await handler(job.command, context);
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
