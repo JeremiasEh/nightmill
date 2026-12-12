@@ -17,6 +17,7 @@
   ],
   "dependencies": {
     "@nightmill/core": "workspace:*",
+    "@nightmill/sdk": "workspace:*",
     "@nightmill/server": "workspace:*",
     "pg": "^8.23.1"
   },
@@ -24,6 +25,7 @@
     "build": "tsc --build"
   },
   "devDependencies": {
+    "@nightmill/agent-claude-code": "workspace:*",
     "@nightmill/db": "workspace:*",
     "@types/pg": "^8.23.1"
   },

@@ -25,6 +25,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { Engine } from "../engine/engine.js";
 import { branchSegment, Factory, type InputBundles } from "./factory.js";
 import type { Project } from "./projects.js";
+import { RunLogs } from "./run-logs.js";
 
 const gitEnv = {
   ...process.env,
@@ -317,7 +318,9 @@ describe.skipIf(!databaseUrl)("Factory", () => {
         return agent;
       },
     };
+    const logs = new RunLogs({ directory: path.join(dir, "logs"), logger: silent });
     const factory = new Factory({
+      logs,
       pool: db.pool,
       projects: { get: async () => project, list: async () => [project] },
       runner,
@@ -349,7 +352,7 @@ describe.skipIf(!databaseUrl)("Factory", () => {
       ).rows[0]?.id as string;
     const state = async (externalId: string) =>
       e.store.state(await ticketId(externalId)) as Promise<TicketState>;
-    return { origin, scm, tracker, agent, runner, poll, ticketId, state };
+    return { origin, scm, tracker, agent, runner, logs, poll, ticketId, state };
   }
 
   it("takes a ticket to a pull request, reworks it on review, and finishes when approved", async () => {
@@ -518,6 +521,17 @@ principles: ["repo://docs/*.md"]
       (s) => s.phase === "blocked",
     );
     expect(state.reason).toMatch(/the agent failed: Did it/);
+
+    // Its output is kept.
+    const { rows } = await db.pool.query(
+      "select log_uri from runs where ticket_id = $1 order by attempt",
+      [await t.ticketId("F-1")],
+    );
+    const lines: string[] = [];
+    for await (const { line } of (await t.logs.read(rows[0].log_uri)) ?? []) lines.push(line);
+    expect(lines).toHaveLength(3);
+    expect(lines[1]).toContain('"outcome":"failed"');
+    expect(lines[2]).toBe("the run ended: exit code 0");
     expect(() =>
       git(t.origin, "rev-parse", "--verify", "--quiet", "refs/heads/nightmill/f-1"),
     ).toThrow();

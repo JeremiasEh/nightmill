@@ -1,7 +1,11 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { claudeCodePlugin } from "@nightmill/agent-claude-code";
 import { parseFactoryYaml } from "@nightmill/core";
 import { runMigrations } from "@nightmill/db";
 import { createTestDatabase, databaseUrl, type TestDatabase } from "@nightmill/db/testing";
-import { Engine } from "@nightmill/server";
+import { Engine, RunLogs } from "@nightmill/server";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { runTicketCommand, UsageError } from "./commands.js";
 
@@ -17,11 +21,22 @@ describe.skipIf(!databaseUrl)("ticket commands", () => {
   let orgId: string;
   const projects: Record<string, string> = {};
   let output = "";
+  let directory: string;
+  let logs: RunLogs;
+  const silent = { debug() {}, info() {}, warn() {}, error() {} };
 
   const nightmill = (...args: string[]) =>
     runTicketCommand(args, {
       pool: db.pool,
       configFor: async () => config,
+      logs,
+      agent: async (name) =>
+        name === "developer"
+          ? claudeCodePlugin.create(
+              { image: `sha256:${"a".repeat(64)}` },
+              { logger: silent, secret: () => Promise.reject(new Error("unused")) },
+            )
+          : undefined,
       write: (text) => {
         output += text;
       },
@@ -45,6 +60,8 @@ describe.skipIf(!databaseUrl)("ticket commands", () => {
   }
 
   beforeAll(async () => {
+    directory = await mkdtemp(join(tmpdir(), "nightmill-cli-"));
+    logs = new RunLogs({ directory, logger: silent });
     db = await createTestDatabase();
     await runMigrations(db.pool);
     const org = await db.pool.query(
@@ -74,6 +91,7 @@ describe.skipIf(!databaseUrl)("ticket commands", () => {
 
   afterAll(async () => {
     await db?.drop();
+    await rm(directory, { recursive: true, force: true });
   });
 
   it("shows tickets, their runs and history, without control characters", async () => {
@@ -86,6 +104,54 @@ describe.skipIf(!databaseUrl)("ticket commands", () => {
     await nightmill("show", "a-1");
     expect(output).toContain("change: https://example.com/pull/7");
     expect(output).toContain("change.published");
+  });
+
+  it("shows what the agent did in a run", async () => {
+    const id = await ticket("l-1");
+    await expect(nightmill("logs", "l-1")).rejects.toThrow(/no such run/);
+    const addRun = async (attempt: number, agent: string, location: string | null) =>
+      db.pool.query(
+        `insert into runs (org_id, ticket_id, stage, attempt, agent_runtime, log_uri)
+         values ($1, $2, 'implement', $3, $4, $5)`,
+        [orgId, id, attempt, agent, location],
+      );
+    const log = await logs.open("run-l1");
+    const say = (type: string, content: unknown[]) =>
+      log.write("stdout", JSON.stringify({ type, message: { content } }));
+    await say("assistant", [{ type: "text", text: "Looking\u001b[2J\naround" }]);
+    await say("assistant", [{ type: "tool_use", name: "Bash", input: { command: "npm test" } }]);
+    await say("user", [{ type: "tool_result", is_error: true, content: "exit code 1" }]);
+    await log.write("stderr", "oops \u009b2J");
+    await log.write("nightmill", "the run ended: exit code 1");
+    await log.close();
+    await addRun(1, "developer", log.location);
+
+    await nightmill("logs", "l-1");
+    expect(output.replace(/^\d\d:\d\d:\d\d/gm, "time")).toBe(`shop/l-1, run 1 of implement
+
+time  Looking [2J
+          around
+time  [Bash] {"command":"npm test"}
+time  The tool failed: exit code 1
+time  stderr: oops  2J
+time  nightmill: the run ended: exit code 1
+`);
+    output = "";
+    await nightmill("logs", "l-1", "--raw");
+    const raw = output.trim().split("\n");
+    expect(raw).toHaveLength(5);
+    expect(output).not.toContain("\u009b");
+    expect(JSON.parse(raw[3] as string)).toMatchObject({ stream: "stderr", line: "oops \u009b2J" });
+
+    await addRun(2, "gone", null);
+    await addRun(3, "gone", "file:deleted.ndjson");
+    await expect(nightmill("logs", "l-1")).rejects.toThrow(/run 3 of implement was deleted/);
+    await expect(nightmill("logs", "l-1", "--run", "2")).rejects.toThrow(/has no log/);
+    await expect(nightmill("logs", "l-1", "--run", "x")).rejects.toThrow(/needs a number/);
+    await expect(nightmill("logs", "l-1", "--stage", "nope")).rejects.toThrow(/no such run/);
+    output = "";
+    await nightmill("logs", "l-1", "--run", "1");
+    expect(output).toContain("npm test");
   });
 
   it("approves, rejects with a reason, and cancels", async () => {

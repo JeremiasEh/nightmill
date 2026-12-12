@@ -1,12 +1,16 @@
 import { parseArgs } from "node:util";
 import type { FactoryConfig, TicketEvent } from "@nightmill/core";
-import { TicketStore } from "@nightmill/server";
+import type { AgentEvent, AgentRuntime } from "@nightmill/sdk";
+import { type RunLogs, TicketStore } from "@nightmill/server";
 import type { Pool } from "pg";
 
 export const USAGE = `usage: nightmill <command>
 
   status [--all]            tickets in progress; with --all, finished ones too
   show <ticket>             a ticket's runs and history
+  logs <ticket> [--run <n>] [--stage <stage>] [--raw]
+                            what the agent did in the last run, or in run <n>;
+                            with --raw, its full output as JSON lines
   approve <ticket>          approve the stage the ticket waits at
   reject <ticket> <reason>  send the stage back with a comment
   retry <ticket>            run a blocked stage again
@@ -23,6 +27,9 @@ export class UsageError extends Error {}
 export interface CommandEnvironment {
   pool: Pool;
   configFor: (projectId: string) => Promise<FactoryConfig>;
+  logs: RunLogs;
+  /** The agent that made a run, to read its output. */
+  agent: (name: string) => Promise<AgentRuntime | undefined>;
   write: (text: string) => void;
 }
 
@@ -153,6 +160,75 @@ async function show({ pool, write }: CommandEnvironment, reference: string): Pro
   );
 }
 
+/** Like `plain`, for text of several lines. */
+function block(text: string): string {
+  return text.trim().split("\n").map(plain).join("\n          ");
+}
+
+function describeEvent(event: AgentEvent): string | undefined {
+  switch (event.type) {
+    case "message":
+    case "log":
+      return block(event.text);
+    case "tool":
+      return `[${plain(event.name)}] ${plain(JSON.stringify(event.input) ?? "").slice(0, 300)}`;
+    case "result":
+      return `${event.outcome}: ${block(event.summary)}`;
+    case "usage":
+      return undefined; // `show` has it
+  }
+}
+
+async function logs(
+  { pool, write, logs, agent }: CommandEnvironment,
+  reference: string,
+  options: { run?: string | undefined; stage?: string | undefined; raw: boolean },
+): Promise<void> {
+  if (options.run !== undefined && !/^[1-9]\d{0,5}$/.test(options.run)) {
+    throw new UsageError("--run needs a number, as `nightmill show` lists them");
+  }
+  const ticket = await findTicket(pool, reference);
+  const { rows } = await pool.query<{
+    stage: string;
+    attempt: number;
+    agent: string | null;
+    location: string | null;
+  }>(
+    `select stage, attempt, agent_runtime as agent, log_uri as location from runs
+     where ticket_id = $1 and ($2::int is null or attempt = $2) and ($3::text is null or stage = $3)
+     order by created_at desc limit 1`,
+    [ticket.id, options.run ?? null, options.stage ?? null],
+  );
+  const run = rows[0];
+  if (run === undefined) throw new UsageError("there is no such run");
+  const name = `run ${run.attempt} of ${run.stage}`;
+  if (run.location === null) throw new UsageError(`${name} has no log`);
+  const lines = await logs.read(run.location);
+  if (lines === undefined) throw new UsageError(`the log of ${name} was deleted`);
+
+  if (options.raw) {
+    for await (const line of lines) {
+      const json = JSON.stringify(line).replace(
+        /[\u007f-\u009f]/g,
+        (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`,
+      );
+      write(`${json}\n`);
+    }
+    return;
+  }
+  const runtime = run.agent === null ? undefined : await agent(run.agent);
+  write(`${ticket.project}/${plain(ticket.externalId)}, ${name}\n\n`);
+  for await (const { time, stream, line } of lines) {
+    const texts =
+      stream === "stdout" && runtime !== undefined
+        ? runtime.parseLine(line).map(describeEvent)
+        : [stream === "stdout" ? plain(line) : `${stream}: ${plain(line)}`];
+    for (const text of texts) {
+      if (text) write(`${plain(time).slice(11, 19)}  ${text}\n`);
+    }
+  }
+}
+
 async function act(
   { pool, configFor, write }: CommandEnvironment,
   reference: string,
@@ -176,7 +252,12 @@ export async function runTicketCommand(args: string[], env: CommandEnvironment):
   const [command, ...rest] = args;
   const { values, positionals } = parseArgs({
     args: rest,
-    options: { all: { type: "boolean", default: false } },
+    options: {
+      all: { type: "boolean", default: false },
+      raw: { type: "boolean", default: false },
+      run: { type: "string" },
+      stage: { type: "string" },
+    },
     allowPositionals: true,
   });
   const [ticket, ...reason] = positionals;
@@ -185,6 +266,8 @@ export async function runTicketCommand(args: string[], env: CommandEnvironment):
   switch (command) {
     case "show":
       return show(env, ticket);
+    case "logs":
+      return logs(env, ticket, values);
     case "approve":
       return act(env, ticket, (stage) => ({
         type: "gate.decided",

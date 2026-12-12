@@ -212,6 +212,9 @@ importers:
       '@nightmill/core':
         specifier: workspace:*
         version: link:../core
+      '@nightmill/sdk':
+        specifier: workspace:*
+        version: link:../sdk
       '@nightmill/server':
         specifier: workspace:*
         version: link:../server
@@ -219,6 +222,9 @@ importers:
         specifier: ^8.23.1
         version: 8.23.1
     devDependencies:
+      '@nightmill/agent-claude-code':
+        specifier: workspace:*
+        version: link:../agent-claude-code
       '@nightmill/db':
         specifier: workspace:*
         version: link:../db

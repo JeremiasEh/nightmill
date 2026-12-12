@@ -86,6 +86,12 @@ export class ConfiguredProjects implements Projects {
     return agents;
   }
 
+  /** The agent with this name, if it is (still) configured. */
+  async agent(name: string): Promise<AgentRuntime | undefined> {
+    this.#agents ??= this.#createAgents();
+    return (await this.#agents).get(name);
+  }
+
   /** Records the configured projects in the database, and checks the plugins' settings. */
   async prepare(): Promise<void> {
     const { config, pool } = this.#options;

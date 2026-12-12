@@ -51,12 +51,14 @@ services:
         "${NIGHTMILL_UID}:${NIGHTMILL_GID}",
         /volumes/git,
         /volumes/bundles,
+        /volumes/logs,
         /volumes/runner,
         /volumes/egress,
       ]
     volumes:
       - git:/volumes/git
       - bundles:/volumes/bundles
+      - logs:/volumes/logs
       - runner-socket:/volumes/runner
       - egress-socket:/volumes/egress
 
@@ -101,6 +103,7 @@ services:
       - ./secrets/server:/run/secrets:ro
       - runner-socket:/run/nightmill
       - git:/var/lib/nightmill/git
+      - logs:/var/lib/nightmill/logs
       - bundles:/var/lib/nightmill/bundles
     networks: [database, server]
     depends_on:
@@ -117,5 +120,6 @@ volumes:
   postgres:
   git:
   bundles:
+  logs:
   runner-socket:
   egress-socket:
