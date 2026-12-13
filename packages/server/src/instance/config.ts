@@ -9,6 +9,8 @@ const Name = z
   .regex(/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/, "use lowercase letters, digits and dashes");
 const PluginSettings = z.record(z.string(), z.unknown());
 
+const Price = z.number().nonnegative();
+
 const ProjectConfig = z.strictObject({
   slug: Name,
   name: z.string().min(1).optional(),
@@ -108,6 +110,19 @@ export const InstanceConfig = z
     /** The agents a `factory.yaml` can name, such as `developer`. */
     agents: z
       .record(Name, z.strictObject({ plugin: z.string(), with: PluginSettings.default({}) }))
+      .default({}),
+    /** US dollars per million tokens, by `<provider>/<model>`. For runs that end early. */
+    prices: z
+      .record(
+        z.string().regex(/^[^/\s]+\/\S+$/, "use `<provider>/<model>`"),
+        z.strictObject({
+          input: Price,
+          output: Price,
+          cacheRead: Price.optional(),
+          cacheWrite: Price.optional(),
+          cacheWriteLong: Price.optional(),
+        }),
+      )
       .default({}),
     /** Network profiles: name and the hosts a stage with it may reach. */
     networks: z

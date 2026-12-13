@@ -65,6 +65,7 @@ async function main(): Promise<void> {
     logs,
     logger,
     run: { isolation, limits },
+    prices: config.prices,
     ...(config.http.publicUrl === undefined ? {} : { publicUrl: config.http.publicUrl }),
   });
   const engine: Engine = new Engine({

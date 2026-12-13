@@ -1,4 +1,5 @@
 import type { Duplex } from "node:stream";
+import type { ModelUsage, UsageMeter } from "@nightmill/sdk";
 
 export interface Registration {
   runId: string;
@@ -13,11 +14,21 @@ export interface RunSummary {
   denied: number;
   bytesSent: number;
   bytesReceived: number;
+  /** Tokens by model, as `<provider>/<model>`. */
+  usage: ModelUsage[];
 }
 
 export class RegisteredRun {
-  readonly summary: RunSummary = { requests: 0, denied: 0, bytesSent: 0, bytesReceived: 0 };
+  readonly summary: RunSummary = {
+    requests: 0,
+    denied: 0,
+    bytesSent: 0,
+    bytesReceived: 0,
+    usage: [],
+  };
   readonly #sockets = new Set<Duplex>();
+  /** Answers that are still coming in, and their provider. */
+  readonly #meters = new Map<UsageMeter, string>();
 
   constructor(readonly registration: Registration) {}
 
@@ -32,7 +43,32 @@ export class RegisteredRun {
     socket.once("close", () => this.#sockets.delete(socket));
   }
 
+  /** Adds what the answer used once it is settled, or when the run ends. */
+  meter(provider: string, meter: UsageMeter): void {
+    this.#meters.set(meter, provider);
+  }
+
+  settle(meter: UsageMeter): void {
+    const provider = this.#meters.get(meter);
+    if (provider === undefined) return;
+    this.#meters.delete(meter);
+    const used = meter.usage();
+    if (used === undefined) return;
+    const model = `${provider}/${used.model}`;
+    const total = this.summary.usage.find((entry) => entry.model === model);
+    if (total === undefined) {
+      this.summary.usage.push({ ...used, model });
+      return;
+    }
+    total.inputTokens += used.inputTokens;
+    total.outputTokens += used.outputTokens;
+    total.cacheReadTokens += used.cacheReadTokens;
+    total.cacheWriteTokens += used.cacheWriteTokens;
+    total.cacheWriteLongTokens += used.cacheWriteLongTokens;
+  }
+
   closeAll(): void {
+    for (const meter of [...this.#meters.keys()]) this.settle(meter);
     for (const socket of this.#sockets) socket.destroy();
     this.#sockets.clear();
   }

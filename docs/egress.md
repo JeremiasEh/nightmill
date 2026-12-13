@@ -40,6 +40,10 @@ Each run may have 64 open connections. A tunnel without traffic for 10 minutes
 is closed. When a run ends, the runner unregisters it, which closes all its
 connections, and disconnects the proxy from the run's network.
 
+## Counting tokens
+
+The proxy reads along with the answers of a model provider and adds up the tokens by model: input, output, and what was read from and written to the cache. For that it asks the provider for uncompressed answers. When the run ends, the runner gets the sums with the rest of the run's traffic, also if the run was stopped in the middle of an answer. The server turns them into a [cost](deployment.md#prices). A model plugin does the counting (`ModelProvider.meter`); without it, only the agent says what a run cost.
+
 ## Logging
 
 Every decision is logged as a JSON line with run, target, decision, reason,
@@ -67,11 +71,11 @@ with `allowSubscription: true`.
 The runner registers runs over a unix socket that only it shares with the
 proxy. Every request needs `Authorization: Bearer <token>`.
 
-| Method | Path           | Does                                          |
-| ------ | -------------- | --------------------------------------------- |
-| GET    | `/v1/health`   | Model providers the proxy has credentials for |
-| PUT    | `/v1/runs/:id` | Registers a run: address, hosts, models       |
-| DELETE | `/v1/runs/:id` | Unregisters it and returns its traffic        |
+| Method | Path           | Does                                              |
+| ------ | -------------- | ------------------------------------------------- |
+| GET    | `/v1/health`   | Model providers the proxy has credentials for     |
+| PUT    | `/v1/runs/:id` | Registers a run: address, hosts, models           |
+| DELETE | `/v1/runs/:id` | Unregisters it and returns its traffic and tokens |
 
 Registrations are kept in memory. If the proxy restarts, active runs lose their
 way out, which fails closed.

@@ -13,6 +13,7 @@
  *
  * Every request carries `Authorization: Bearer <token>`.
  */
+import { ModelUsageSchema } from "@nightmill/egress/client";
 import {
   type ImageBuildSpec,
   ISOLATIONS,
@@ -72,6 +73,7 @@ export const RunnerEventSchema: z.ZodType<RunnerEvent> = z.discriminatedUnion("t
     exitCode: z.number().int().optional(),
     resultBundle: z.string().optional(),
     image: z.string().optional(),
+    usage: z.array(ModelUsageSchema).optional(),
     message: z.string().optional(),
   }),
 ]) as z.ZodType<RunnerEvent>;

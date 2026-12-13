@@ -11,6 +11,7 @@ import {
   openMirror,
   openPool,
   openRunLogs,
+  priceOf,
   readInstanceConfig,
 } from "@nightmill/server";
 import type { Pool } from "pg";
@@ -38,9 +39,19 @@ async function check(config: InstanceConfig, pool: Pool): Promise<void> {
     const projects = new ConfiguredProjects({ config, pool, mirror, logger });
     await projects.prepare();
     let failed = 0;
+    const unpriced = new Set<string>();
     for (const [slug, id] of projects.slugs()) {
       try {
         const project = await projects.load(id);
+        for (const stage of [
+          ...project.config.stages,
+          ...project.config.tasks.map(({ stage }) => stage),
+        ]) {
+          if (stage.kind !== "agent") continue;
+          for (const model of [stage.model, stage.agentReview?.model]) {
+            if (model !== undefined && !priceOf(config.prices, model)) unpriced.add(model);
+          }
+        }
         const tickets = await project.tracker.listTickets();
         const stages = project.config.stages.map((stage) => stage.name).join(" → ");
         write(`ok      ${slug}: ${stages}; ${tickets.length} open tickets\n`);
@@ -50,6 +61,9 @@ async function check(config: InstanceConfig, pool: Pool): Promise<void> {
       }
     }
     if (projects.slugs().size === 0) write("No projects are configured.\n");
+    for (const model of unpriced) {
+      write(`note    no price for ${model}: runs that end early count as $0 (see \`prices\`)\n`);
+    }
     if (failed > 0) process.exitCode = 1;
   } finally {
     await rm(gitDirectory, { recursive: true, force: true });

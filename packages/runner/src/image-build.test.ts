@@ -149,6 +149,7 @@ describe("image builds and the disk", () => {
         docker: docker as unknown as DockerClient,
         egress: {
           attach: async () => ({ env: {}, hosts: {} }),
+          close: async () => [],
           detach: async () => {},
         },
       },
