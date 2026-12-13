@@ -66,6 +66,10 @@ export class ClaudeCodeRuntime implements AgentRuntime {
     this.#settings = ClaudeCodeSettings.parse(settings);
   }
 
+  get image(): string {
+    return this.#settings.image;
+  }
+
   invocation(task: AgentTask): AgentInvocation {
     const { home, credential, gitAuthor, maxBudgetUsd, image } = this.#settings;
     const dir = posix.join(home, ".nightmill");

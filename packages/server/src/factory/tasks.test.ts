@@ -6,11 +6,12 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { Project } from "./projects.js";
 import { TaskWatcher } from "./tasks.js";
 
-/** `tasks` maps names to what they are `on`. */
+/** `tasks` maps names to what they are `on`. Those called `test` run a command. */
 function configWith(tasks: Record<string, string>): FactoryConfig {
-  const lines = Object.entries(tasks).map(
-    ([name, on]) => `  ${name}: { on: ${on}, agent: developer, prompt: "repo://x.md" }\n`,
-  );
+  const lines = Object.entries(tasks).map(([name, on]) => {
+    const what = name === "test" ? "command: x" : 'agent: developer, prompt: "repo://x.md"';
+    return `  ${name}: { on: ${on}, ${what} }\n`;
+  });
   const result = parseFactoryYaml(
     `version: 1\nmodels: { default: a/b }\nstages: { build: { agent: developer } }\ntasks:\n${lines.join("") || "  {}"}`,
   );
@@ -214,6 +215,13 @@ describe.skipIf(!databaseUrl)("TaskWatcher", () => {
     );
     changes = [change(1), change(2)];
     expect(await look(tasks)).toEqual(["review #2"]);
+
+    // A command makes no commits: it checks nightmill's, too, and those from the default
+    // branch, and those that were there before.
+    changes = [change(1), change(6, { head: "main" }), change(4, { fromFork: true })];
+    const checking = { test: '{ pullRequest: updated, authors: ["*"] }' };
+    expect(await look(checking)).toEqual(["test #1", "test #6"]);
+    expect(await look(checking)).toEqual([]);
   });
 
   it("starts on failed checks, also old ones, and does not ask again for passed ones", async () => {

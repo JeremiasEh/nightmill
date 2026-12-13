@@ -69,6 +69,8 @@ export type AgentEvent =
   | { type: "log"; text: string };
 
 export interface AgentRuntime {
+  /** Image with the CLI, pinned by digest. Commands of a project run in it as well. */
+  readonly image: string;
   invocation(task: AgentTask): AgentInvocation;
   /**
    * Reads one line of the CLI's standard output. A line may carry several

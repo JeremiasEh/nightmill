@@ -188,7 +188,9 @@ export class TaskWatcher {
         for (const { name, sha } of tags) {
           if (known.has(name) || !matchesGlob(name, on.pattern)) continue;
           const about = `There is a new tag \`${name}\` at commit ${sha}.`;
-          const cause = { key: `tag:${name}:${sha}`, group: "", label: name, about, sha };
+          // A command is run for each tag, an agent has one thing to do at a time.
+          const group = task.stage.kind === "command" ? `tag:${name}` : "";
+          const cause = { key: `tag:${name}:${sha}`, group, label: name, about, sha };
           if (!(await start(cause))) left.add(name);
         }
         return { tags: all.filter((name) => !left.has(name)) };
@@ -217,8 +219,10 @@ export class TaskWatcher {
   }): Promise<Seen> {
     const { project, task, on, seen, changes, start, now } = input;
     const version = (change: ChangeRequest) => `${change.id}:${change.headSha}`;
-    // Failed checks are a state, not a moment: they count also if they failed earlier.
-    const moment = on.event !== "checks-failed";
+    const isCommand = task.stage.kind === "command";
+    // Failed checks are a state, not a moment: they count also if they failed earlier. So is a
+    // command's result, which a pull request may need before it can be merged.
+    const moment = on.event !== "checks-failed" && !isCommand;
     const all = moment ? { changes: changes.map(version) } : {};
     if (moment && seen.changes === undefined) return all;
     const known = new Set(
@@ -232,7 +236,7 @@ export class TaskWatcher {
           // Whoever can push a branch here may write to the repository anyway; a fork is anyone's.
           !change.fromFork &&
           // The agent pushes to the branch: never to the default one, without a pull request.
-          change.head !== main &&
+          (isCommand || change.head !== main) &&
           !known.has(on.event === "opened" ? change.id : version(change)) &&
           (authors.has("*") || authors.has(change.author.toLowerCase())) &&
           (on.branches.length === 0 ||
@@ -250,11 +254,13 @@ export class TaskWatcher {
       [project.id, task.name, candidates.map(({ key }) => key)],
     );
     // An agent that reacts to its own commits would never stop.
-    const { rows: own } = await pool.query<{ sha: string }>(
-      `select r.result_commit as sha from runs r join tickets t on t.id = r.ticket_id
-       where t.project_id = $1 and r.result_commit = any($2)`,
-      [project.id, candidates.map(({ change }) => change.headSha)],
-    );
+    const { rows: own } = isCommand
+      ? { rows: [] }
+      : await pool.query<{ sha: string }>(
+          `select r.result_commit as sha from runs r join tickets t on t.id = r.ticket_id
+           where t.project_id = $1 and r.result_commit = any($2)`,
+          [project.id, candidates.map(({ change }) => change.headSha)],
+        );
     const skip = new Set([...handled.map(({ key }) => key), ...own.map(({ sha }) => sha)]);
     const left = new Set<string>();
     for (const { change, key } of candidates) {

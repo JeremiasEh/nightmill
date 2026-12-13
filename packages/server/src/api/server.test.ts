@@ -432,6 +432,7 @@ describe.skipIf(!databaseUrl)("API", () => {
           next: expect.stringMatching(/T0[45]:00:00.000Z$/),
           startable: true,
           problem: null,
+          busy: false,
           last: null,
         },
       ]);

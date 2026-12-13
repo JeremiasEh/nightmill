@@ -52,7 +52,18 @@ export interface ManualStage extends StageBase {
   kind: "manual";
 }
 
-export type Stage = AgentStage | TestStage | DeployStage | ManualStage;
+/**
+ * A command in the project's sandbox, without an agent. Only tasks have it. It
+ * passes or fails and changes nothing, so there is nothing for a gate to decide.
+ */
+export interface CommandStage {
+  kind: "command";
+  name: string;
+  command: string;
+  network: string[];
+}
+
+export type Stage = AgentStage | TestStage | DeployStage | ManualStage | CommandStage;
 
 /** Work nightmill starts by itself. Each time it gets a ticket whose pipeline is just `stage`. */
 export interface Task {
@@ -60,7 +71,7 @@ export interface Task {
   description?: string;
   on: Trigger;
   /** Named like the task. */
-  stage: AgentStage;
+  stage: AgentStage | CommandStage;
 }
 
 export interface FactoryConfig {
@@ -154,13 +165,16 @@ function normalizeTrigger(on: NonNullable<ValidInput["tasks"]>[string]["on"]): T
 function normalizeTask(
   input: ValidInput,
   name: string,
-  { description, on, ...stage }: NonNullable<ValidInput["tasks"]>[string],
+  { description, on, command, ...stage }: NonNullable<ValidInput["tasks"]>[string],
 ): Task {
   return {
     name,
     ...optional("description", description),
     on: normalizeTrigger(on),
-    stage: normalizeStage(input, name, stage) as AgentStage,
+    stage:
+      command === undefined
+        ? (normalizeStage(input, name, stage) as AgentStage)
+        : { kind: "command", name, command, network: list(stage.network) },
   };
 }
 

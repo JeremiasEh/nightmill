@@ -3,6 +3,7 @@ import {
   type ChangeRequest,
   type ChangeRequestInput,
   type ChangeRequestState,
+  type CheckReport,
   type CheckResults,
   type GitRemote,
   type RepoRef,
@@ -46,7 +47,12 @@ const TOKEN_PERMISSIONS = { contents: "write", pull_requests: "write", metadata:
  * permission that the app does not have, and most projects do not need these.
  */
 const CHECKS_PERMISSIONS = { checks: "read", statuses: "read" };
+const REPORT_PERMISSIONS = { statuses: "write" };
 type Permissions = Record<string, string>;
+
+const REPORT_STATES = { pending: "pending", passed: "success", failed: "failure" };
+/** GitHub refuses longer ones. */
+const MAX_DESCRIPTION = 140;
 
 const FAILED = new Set(["failure", "timed_out", "error"]);
 
@@ -147,7 +153,7 @@ export class GitHubAppHost implements ScmHost {
   }
 
   #tokenKey({ path }: RepoRef, permissions: Permissions): string {
-    return `${path.toLowerCase()} ${Object.keys(permissions).join()}`;
+    return `${path.toLowerCase()} ${JSON.stringify(permissions)}`;
   }
 
   /** An installation token for one repository. */
@@ -338,6 +344,19 @@ export class GitHubAppHost implements ScmHost {
     if (results.length === 0) return { state: "none", failures };
     if (results.some(({ state }) => state === "pending")) return { state: "pending", failures };
     return { state: failures.length > 0 ? "failed" : "passed", failures };
+  }
+
+  async reportCheck(repo: RepoRef, sha: string, check: CheckReport): Promise<void> {
+    const { owner, name } = this.#repo(repo);
+    if (!/^[0-9a-f]{40,64}$/.test(sha)) throw new Error(`not a commit id: ${sha}`);
+    const token = await this.#token(repo, REPORT_PERMISSIONS);
+    const path = `/repos/${owner}/${name}/statuses/${sha}`;
+    await this.#request("POST", path, `token ${token.reveal()}`, {
+      state: REPORT_STATES[check.state],
+      context: check.name,
+      description: check.description.slice(0, MAX_DESCRIPTION),
+      ...(check.url === undefined ? {} : { target_url: check.url }),
+    });
   }
 
   async getChangeRequest(repo: RepoRef, id: string): Promise<ChangeRequest> {

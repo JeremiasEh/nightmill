@@ -1,5 +1,6 @@
 export {
   type AgentStage,
+  type CommandStage,
   DEFAULT_GATE,
   type DeployStage,
   type FactoryConfig,

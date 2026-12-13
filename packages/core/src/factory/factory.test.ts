@@ -249,6 +249,30 @@ tasks:
     expect(pipelineOf(config, "gone").stages).toEqual([]);
   });
 
+  it("reads tasks that run a command", () => {
+    const task = (fields: string) => {
+      const result = parseFactoryYaml(
+        withStages(
+          `  build: { agent: developer }\ntasks:\n  e2e: { on: { push: true }, ${fields} }\n`,
+        ),
+      );
+      return result.ok ? result.config.tasks[0]?.stage : result.errors.map((e) => e.message);
+    };
+    expect(task('command: "pnpm e2e", network: npm')).toEqual({
+      kind: "command",
+      name: "e2e",
+      command: "pnpm e2e",
+      network: ["npm"],
+    });
+    expect(task("network: npm")).toEqual(["needs either an `agent` or a `command`"]);
+    expect(task('agent: developer, prompt: "repo://x.md", command: x')).toHaveLength(1);
+    expect(task("agent: developer")).toEqual(["needs a `prompt` for its agent"]);
+    expect(task("command: x, gate: auto, model: a/b")).toEqual([
+      "`model` needs an `agent`",
+      "`gate` needs an `agent`",
+    ]);
+  });
+
   it("reads the events that start a task", () => {
     const on = (trigger: string) => {
       const result = parseFactoryYaml(

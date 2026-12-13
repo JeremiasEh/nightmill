@@ -277,10 +277,14 @@ describe("tasks", () => {
       next: AT,
       startable: true,
       problem: null,
+      busy: false,
       last: null,
     };
     const last = { id: "t9", externalId: "a11y-3", status: "waiting", createdAt: AT };
-    answers["GET /tasks"] = () => [200, { tasks: [update, { ...update, name: "a11y", last }] }];
+    answers["GET /tasks"] = () => [
+      200,
+      { tasks: [update, { ...update, name: "a11y", busy: true, last }] },
+    ];
     answers["POST /projects/shop/tasks/update/start"] = () => [409, { error: "still open" }];
     const { router } = open("/tasks");
     const item = async (name: string) =>

@@ -168,6 +168,7 @@ function enter(
   feedback: Feedback[],
 ): Transition {
   switch (stage.kind) {
+    case "command":
     case "agent": {
       // Rework continues the stage's numbering: events of earlier runs stay stale.
       const attempt = (before.stage === stage.name ? before.attempt : 0) + 1;
@@ -241,7 +242,8 @@ export function decide(
       if (state.phase !== "running" || !isCurrent(state, event)) {
         return ignore(state, "not the current run");
       }
-      if (state.tries < options.maxAttempts) {
+      // A command that failed has given its answer; an agent may do better the next time.
+      if (state.tries < options.maxAttempts && stage?.kind !== "command") {
         const attempt = state.attempt + 1;
         return to(state, { ...state, attempt, tries: state.tries + 1 }, [
           { type: "start-run", stage: event.stage, attempt, feedback: state.feedback ?? [] },

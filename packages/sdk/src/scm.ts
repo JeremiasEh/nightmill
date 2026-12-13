@@ -49,6 +49,15 @@ export interface ChangeRequest {
   fromFork: boolean;
 }
 
+/** A check nightmill did itself. A later report with the same name replaces the earlier one. */
+export interface CheckReport {
+  name: string;
+  state: "pending" | "passed" | "failed";
+  /** One short line. Everyone who can see the repository can read it. */
+  description: string;
+  url?: string;
+}
+
 /** What CI and other services say about a commit. */
 export interface CheckResults {
   /** `none`: no checks. `pending`: some are not through yet. `failed`: all are, and one has failed. */
@@ -102,6 +111,8 @@ export interface ScmHost {
   listChangeRequests(repo: RepoRef): Promise<ChangeRequest[]>;
   /** The results for a commit. May need more rights than the rest. */
   checks(repo: RepoRef, sha: string): Promise<CheckResults>;
+  /** Shows the state of a check at a commit. May need more rights than the rest. */
+  reportCheck(repo: RepoRef, sha: string, check: CheckReport): Promise<void>;
   getChangeRequest(repo: RepoRef, id: string): Promise<ChangeRequest>;
   updateChangeRequest(
     repo: RepoRef,

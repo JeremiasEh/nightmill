@@ -274,7 +274,13 @@
             "additionalProperties": false,
             "description": "What starts the task: one of `schedule`, `push`, `tag` or `pullRequest`."
           },
+          "command": {
+            "description": "Shell script to run in the project's sandbox instead of an agent. Fails if a command in it does. Changes nothing in the repository.",
+            "type": "string",
+            "minLength": 1
+          },
           "agent": {
+            "description": "The agent role that does this stage, e.g. `developer` or `architect`.",
             "type": "string",
             "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
           },
@@ -293,6 +299,7 @@
             ]
           },
           "prompt": {
+            "description": "Prompt for the agent, as `repo://<path>` in the repository.",
             "type": "string",
             "pattern": "^repo:\\/\\/\\S+$"
           },
@@ -333,9 +340,7 @@
           }
         },
         "required": [
-          "on",
-          "agent",
-          "prompt"
+          "on"
         ],
         "additionalProperties": false,
         "description": "Work that nightmill starts by itself, again and again."

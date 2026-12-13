@@ -13,16 +13,17 @@ tasks:
     gate: review
 ```
 
-| Field         | Required | Description                                                                                        |
-| ------------- | -------- | -------------------------------------------------------------------------------------------------- |
-| `on`          | yes      | What starts it, see [below](#what-starts-a-task)                                                   |
-| `agent`       | yes      | The agent that does it                                                                             |
-| `prompt`      | yes      | What to do, as `repo://<path>` of a file in the repository                                         |
-| `description` | no       | A few words; becomes the title of the ticket and the pull request, with the date or event          |
-| `model`       | no       | A model alias or `<provider>/<model>`. Default: `models.default`                                   |
-| `network`     | no       | Network profiles the agent may use                                                                 |
-| `gate`        | no       | `review` (default): wait for approval. `auto`: done once there is a pull request. It is not merged |
-| `approvers`   | no       | Who may approve                                                                                    |
+| Field         | Required          | Description                                                                                              |
+| ------------- | ----------------- | -------------------------------------------------------------------------------------------------------- |
+| `on`          | yes               | What starts it, see [below](#what-starts-a-task)                                                         |
+| `agent`       | this or `command` | The agent that does it                                                                                   |
+| `prompt`      | with `agent`      | What to do, as `repo://<path>` of a file in the repository                                               |
+| `command`     | this or `agent`   | A shell script to run instead, see [below](#commands). Only `description`, `on` and `network` go with it |
+| `description` | no                | A few words; becomes the title of the ticket and the pull request, with the date or event                |
+| `model`       | no                | A model alias or `<provider>/<model>`. Default: `models.default`                                         |
+| `network`     | no                | Network profiles the agent or command may use                                                            |
+| `gate`        | no                | `review` (default): wait for approval. `auto`: done once there is a pull request. It is not merged       |
+| `approvers`   | no                | Who may approve                                                                                          |
 
 ## What starts a task
 
@@ -64,6 +65,32 @@ With `pullRequest` the agent works on that pull request: its branch is checked o
 
 The agent starts from the default branch as usual, and is told the commits or the tag. If you merge a pull request of a `push` task, that is a push again: the prompt must make clear when there is nothing to do.
 
+## Commands
+
+Some checks need no agent: end-to-end tests before a release, a nightly accessibility scan. `command` runs a shell script in the project's [sandbox](project-images.md), without a model, so it costs nothing but time.
+
+```yaml
+tasks:
+  e2e:
+    description: End-to-end tests
+    on: { pullRequest: updated, authors: ["*"], branches: "release/*" }
+    command: |
+      pnpm install --frozen-lockfile
+      pnpm test:e2e
+    network: npm
+```
+
+- It runs at the commit that started it: the pull request's, the pushed one, or the tag's. On a schedule, or by hand, at the default branch's.
+- It passes if it exits with 0. The script stops at the first command that fails. `CI` is set to `true`.
+- **If it fails**, the ticket is blocked and shows the last lines of the output; the log has all of it. Retry it there, for example if the network was down. It is not retried by itself.
+- **A newer start replaces** the ticket of an older one that failed, and for the same pull request or branch also one that still runs.
+- It changes nothing: files and commits it makes are thrown away.
+- With `pullRequest`, it also runs for pull requests that were open before the task existed, for nightmill's own, and for those from the default branch.
+
+Started by an event, its result is shown at the commit as the check `nightmill/<task>`. Require that check in GitHub's branch protection to keep a release from being merged before it passed. This needs one more [permission](scm-github.md) of the GitHub App. Without it, the command runs all the same, and nightmill's log says that it could not report.
+
+An agent and a command go well together: a task on `checks-failed` also starts if `nightmill/e2e` failed.
+
 ## What happens
 
 When a task is due, it gets a ticket, such as `dependencies-3`. From there everything is as for other tickets: [budget](deployment.md#budgets), sandbox, pull request, review, inbox, logs and costs. Its branch is `nightmill/tasks/dependencies-3`, unless it works on a pull request.
@@ -75,7 +102,7 @@ When a task is due, it gets a ticket, such as `dependencies-3`. From there every
 - **Problems**, such as a missing permission, are on the Tasks page.
 - **From the default branch only.** Like the rest of `factory.yaml`, a task or prompt counts once it is merged.
 
-Every start costs money, also one that finds nothing to do. Set a budget before you start something often.
+Every start of an agent costs money, also one that finds nothing to do. Set a budget before you start something often.
 
 ## Writing a prompt
 

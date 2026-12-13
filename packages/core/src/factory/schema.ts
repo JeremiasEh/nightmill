@@ -179,9 +179,19 @@ export const TaskInput = z
       description: "What the task is for, in a few words. Titles of its pull requests use it.",
     }),
     on: Trigger,
-    agent: StageInput.shape.agent.unwrap(),
+    command: z
+      .string()
+      .trim()
+      .min(1)
+      .optional()
+      .meta({
+        description:
+          "Shell script to run in the project's sandbox instead of an agent. Fails if a command in " +
+          "it does. Changes nothing in the repository.",
+      }),
+    agent: StageInput.shape.agent,
     model: StageInput.shape.model,
-    prompt: StageInput.shape.prompt.unwrap(),
+    prompt: StageInput.shape.prompt,
     gate: z
       .enum(["auto", "review"])
       .optional()
@@ -237,8 +247,19 @@ export const FactoryInput = z
       checkStage(config, ["stages", name], stage, ctx);
     }
     for (const [name, task] of Object.entries(config.tasks ?? {})) {
-      const { description: _, on, ...stage } = task;
-      checkStage(config, ["tasks", name], stage, ctx);
+      const { description: _, on, command, ...stage } = task;
+      const issue = (path: string[], message: string) =>
+        ctx.addIssue({ code: "custom", path: ["tasks", name, ...path], message });
+      if ((command === undefined) === (stage.agent === undefined)) {
+        issue([], "needs either an `agent` or a `command`");
+      } else if (command !== undefined) {
+        for (const field of ["model", "prompt", "gate", "approvers"] as const) {
+          if (stage[field] !== undefined) issue([field], `\`${field}\` needs an \`agent\``);
+        }
+      } else {
+        if (stage.prompt === undefined) issue([], "needs a `prompt` for its agent");
+        checkStage(config, ["tasks", name], stage, ctx);
+      }
       checkTrigger(["tasks", name, "on"], on, ctx);
     }
   })

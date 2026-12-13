@@ -25,6 +25,7 @@ const agent = definePlugin({
   manifest: { kind: "agent-runtime", name: "echo-agent", sdkVersion: SDK_VERSION },
   async create(): Promise<AgentRuntime> {
     return {
+      image: "sha256:fake",
       invocation: (task) => ({
         image: `sha256:${"a".repeat(64)}`,
         command: ["echo", task.prompt],
@@ -80,6 +81,7 @@ const scm = definePlugin({
       },
       listChangeRequests: async () => [...open.values()],
       checks: async () => ({ state: "none", failures: [] }),
+      reportCheck: async () => {},
       getChangeRequest: async (_repo, id) => {
         const found = [...open.values()].find((request) => request.id === id);
         if (found === undefined) throw new Error(`no change request ${id}`);

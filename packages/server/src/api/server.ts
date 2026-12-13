@@ -312,7 +312,10 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
         throw new ApiError(409, "the ticket has moved on; look at its current state first");
       }
       const definition = config.stages.find((candidate) => candidate.name === stage);
-      if (definition === undefined) throw new ApiError(409, `there is no stage \`${stage}\` now`);
+      // A task may have been changed from an agent to a command, which has no gate.
+      if (definition === undefined || definition.kind === "command") {
+        throw new ApiError(409, `there is no stage \`${stage}\` to decide now`);
+      }
       // A deploy stage has approvers per environment, but is decided as a whole.
       const gates =
         "gate" in definition

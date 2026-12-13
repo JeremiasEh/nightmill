@@ -36,7 +36,7 @@ function describe(event: TicketEventView["event"]): [title: string, detail?: str
       return ["nightmill picked up the ticket"];
     case "run.succeeded":
       return event.unchanged
-        ? [`${event.stage}: nothing to do`, event.summary]
+        ? [`${event.stage}: done, nothing to change`, event.summary]
         : [`${event.stage}: run ${event.attempt} finished`];
     case "run.failed":
       return [`${event.stage}: run ${event.attempt} failed`, event.reason];
