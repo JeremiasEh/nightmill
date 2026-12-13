@@ -105,3 +105,6 @@ git rebase --signoff main
 ```
 
 A CI check verifies the sign-off on every pull request.
+
+nightmill also works on its own repository. Its commits carry no sign-off, because an agent cannot
+certify anything; the maintainer who merges its pull request takes responsibility for the change.

@@ -1,7 +1,7 @@
 # Agent image for the `claude-code` runtime: Claude Code with git and the usual
 # tools for working on a repository. It runs as uid 1000 in the sandbox, with
 # no credentials and no network but the egress proxy.
-FROM node:24-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8
+FROM node:24-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7
 
 # Pinned; update deliberately.
 ARG CLAUDE_CODE_VERSION=2.1.341

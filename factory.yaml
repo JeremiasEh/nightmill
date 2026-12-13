@@ -1,0 +1,15 @@
+# yaml-language-server: $schema=./schemas/factory.schema.json
+#
+# nightmill works on itself: open tickets in .nightmill/tickets become pull
+# requests, and a human reviews and merges each one.
+version: 1
+models:
+  default: anthropic/claude-opus-5-5
+sandbox:
+  dockerfile: repo://.nightmill/sandbox/Dockerfile
+  network: [debian, npm]
+stages:
+  implementation: { agent: developer, network: npm, gate: review }
+principles:
+  - repo://CONTRIBUTING.md
+  - repo://.nightmill/principles.md
