@@ -41,6 +41,7 @@ Agents work in nightmill's agent image: Node.js, git and the agent's CLI. A proj
 - **Install outside of home and `/tmp`.** A run gets an empty home directory and `/tmp`, runs as uid 1000 and cannot write to the rest of the image. `USER`, `CMD`, `ENTRYPOINT` and `WORKDIR` have no effect; `ENV` does.
 - **No secrets.** Everything in the Dockerfile and its directory ends up in an image the agent can read.
 - **When it is built:** before a run, if the directory, the agent's image or the allowed hosts have changed. Expect several minutes, even for a small Dockerfile; after that the image is reused. Each build replaces the project's earlier image.
+- **One at a time, with enough disk space.** Builds wait for each other. A build needs about four times the size of the agent's image for a while, some 4 GB, on Docker's disk. If less is free, it fails right away instead of filling the disk.
 - **When it fails:** the run fails with the last lines of the output. `nightmill logs <ticket>` has all of it.
 
 ## Security

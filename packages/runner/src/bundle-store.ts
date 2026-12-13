@@ -2,13 +2,15 @@
  * Where git bundles live between the control plane and the runner. A bundle
  * location is opaque to the runner; it only reads and writes bytes.
  */
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, statfs, writeFile } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
 
 export interface BundleStore {
   read(location: string): Promise<Buffer>;
   /** Stores the result of a run and returns its location. */
   write(runId: string, bundle: Buffer): Promise<string>;
+  /** Free space where the bundles are, if that can be known. */
+  freeBytes?(): Promise<number>;
 }
 
 const SCHEME = "file:";
@@ -43,6 +45,11 @@ export class DirectoryBundleStore implements BundleStore {
 
   async write(runId: string, bundle: Buffer): Promise<string> {
     return this.#put(runId, "result.bundle", bundle);
+  }
+
+  async freeBytes(): Promise<number> {
+    const { bavail, bsize } = await statfs(this.#root);
+    return bavail * bsize;
   }
 
   /** Stores a run's input, for the control plane; returns its location. */

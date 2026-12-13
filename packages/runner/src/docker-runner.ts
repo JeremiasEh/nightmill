@@ -60,6 +60,8 @@ export interface DockerRunnerDependencies {
 const silent: Logger = { debug() {}, info() {}, warn() {}, error() {} };
 
 const MAX_ENV_BYTES = 1024 * 1024;
+/** The base image is copied, unpacked, flattened and imported, each time in full. */
+const BUILD_SPACE_FACTOR = 4;
 
 type Stop = "timeout" | "cancelled";
 type Labelled = { Labels: Record<string, string>; [field: string]: unknown };
@@ -82,8 +84,8 @@ export class DockerRunner implements Runner, ImageBuilder {
   readonly #egress: EgressGateway;
   readonly #logger: Logger;
   readonly #active = new Map<string, ActiveRun>();
-  /** Builds of the same image wait for each other. */
-  readonly #builds = new Map<string, Promise<unknown>>();
+  /** Builds wait for each other: each needs much disk space for a while. */
+  #lastBuild: Promise<unknown> = Promise.resolve();
 
   constructor(settings: DockerRunnerSettingsInput, dependencies: DockerRunnerDependencies) {
     this.#settings = DockerRunnerSettings.parse(settings);
@@ -191,20 +193,16 @@ export class DockerRunner implements Runner, ImageBuilder {
     try {
       const base = await this.#docker.inspectImage(spec.base);
       const key = imageKey(spec, base.Id);
-      const before = this.#builds.get(key) ?? Promise.resolve();
-      const build = before.then(async () => {
+      const build = this.#lastBuild.then(async () => {
         if (run.stop !== undefined) return { type: "end", reason: run.stop } as const;
         const [found] = await this.#docker.listImages(`${LABEL_IMAGE}=${key}`);
         if (found) return { type: "end", reason: "exited", exitCode: 0, image: found.Id } as const;
+        await this.#removeOrphanedImages();
+        await this.#checkDiskSpace(base.Size);
         return this.#build(spec, run, base.Id, base.Config.Env ?? []);
       });
-      const settled = build.catch(() => {});
-      this.#builds.set(key, settled);
-      try {
-        end = await build;
-      } finally {
-        if (this.#builds.get(key) === settled) this.#builds.delete(key);
-      }
+      this.#lastBuild = build.catch(() => {});
+      end = await build;
     } catch (error) {
       this.#logger.error("image build failed", { buildId: spec.buildId, error: String(error) });
       end = { type: "end", reason: run.stop ?? "error", message: describe(error) };
@@ -306,13 +304,43 @@ export class DockerRunner implements Runner, ImageBuilder {
     }
   }
 
+  /**
+   * A full disk stops everything on this host, the database included. The
+   * bundles are on Docker's disk if they are in a volume, as in the deployment.
+   */
+  async #checkDiskSpace(baseSize: number): Promise<void> {
+    const free = await this.#bundles.freeBytes?.();
+    const needed = baseSize * BUILD_SPACE_FACTOR;
+    if (free === undefined || free >= needed) return;
+    const gb = (bytes: number) => `${(bytes / 1e9).toFixed(1)} GB`;
+    throw new Error(
+      `not enough disk space to build the image: ${gb(free)} free, needs about ${gb(needed)}. ` +
+        "`docker builder prune` and `docker image prune` may free some",
+    );
+  }
+
+  /** Images of any project whose base image is gone, as after an update: no run can use them. */
+  async #removeOrphanedImages(): Promise<void> {
+    const gone = new Map<string, boolean>();
+    for (const image of await this.#docker.listImages(LABEL_BASE)) {
+      const base = image.Labels?.[LABEL_BASE];
+      if (base === undefined) continue;
+      if (!gone.has(base)) gone.set(base, !(await this.#docker.hasImage(base)));
+      if (gone.get(base)) await this.#removeImage(image.Id);
+    }
+  }
+
+  async #removeImage(id: string): Promise<void> {
+    await this.#docker.removeImage(id).catch((error: unknown) => {
+      this.#logger.warn("cannot remove an old image", { image: id, error: String(error) });
+    });
+  }
+
   /** Images the project no longer needs; one that a run uses stays until the next build. */
   async #removeOtherImages(spec: ImageBuildSpec, baseId: string, current: string): Promise<void> {
     for (const image of await this.#docker.listImages(`${LABEL_PROJECT}=${spec.project}`)) {
       if (image.Id === current || image.Labels?.[LABEL_BASE] !== baseId) continue;
-      await this.#docker.removeImage(image.Id).catch((error: unknown) => {
-        this.#logger.warn("cannot remove an old image", { image: image.Id, error: String(error) });
-      });
+      await this.#removeImage(image.Id);
     }
   }
 

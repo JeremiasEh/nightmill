@@ -3,8 +3,17 @@ import { buffer } from "node:stream/consumers";
 import type { ImageBuildSpec } from "@nightmill/sdk";
 import { describe, expect, it } from "vitest";
 import { DirectoryBundleStore } from "./bundle-store.js";
+import type { DockerClient } from "./docker/client.js";
 import { DockerRunner } from "./docker-runner.js";
-import { buildContainer, imageConfig, imageKey, LABEL_PROJECT, limitBytes } from "./image-build.js";
+import {
+  buildContainer,
+  imageConfig,
+  imageKey,
+  LABEL_BASE,
+  LABEL_IMAGE,
+  LABEL_PROJECT,
+  limitBytes,
+} from "./image-build.js";
 import { DockerRunnerSettings } from "./options.js";
 
 const image = `sha256:${"a".repeat(64)}`;
@@ -97,5 +106,72 @@ describe("image builds", () => {
         .checkBuild({ ...local, isolation: "container-insecure" })
         .join(),
     ).toMatch(/separate kernel/);
+  });
+});
+
+describe("image builds and the disk", () => {
+  /** A Docker that lets a build get as far as its volume, and no further. */
+  function setUp(free: number) {
+    const images = new Map([
+      [image, {}],
+      ["current", { [LABEL_BASE]: image }],
+      ["orphan", { [LABEL_BASE]: "sha256:gone" }],
+    ]);
+    let building = 0;
+    let most = 0;
+    let builds = 0;
+    const docker = {
+      inspectImage: async () => ({ Id: image, Size: 1e9, Config: {} }),
+      hasImage: async (id: string) => images.has(id),
+      listImages: async (label: string) =>
+        label.startsWith(LABEL_IMAGE)
+          ? []
+          : [...images]
+              .filter(([, labels]) => LABEL_BASE in labels)
+              .map(([Id, Labels]) => ({ Id, Labels })),
+      removeImage: async (id: string) => void images.delete(id),
+      createVolume: async () => {
+        builds++;
+        most = Math.max(most, ++building);
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        building--;
+        throw new Error("stop here");
+      },
+    };
+    const runner = new DockerRunner(
+      { helperImage: image, builderImage: image },
+      {
+        bundles: {
+          read: () => Promise.reject(new Error("unused")),
+          write: () => Promise.reject(new Error("unused")),
+          freeBytes: async () => free,
+        },
+        docker: docker as unknown as DockerClient,
+        egress: {
+          attach: async () => ({ env: {}, hosts: {} }),
+          detach: async () => {},
+        },
+      },
+    );
+    const build = async (buildId: string) => {
+      const handle = await runner.buildImage({ ...spec, buildId, project: buildId });
+      for await (const event of handle.events()) if (event.type === "end") return event.message;
+      return undefined;
+    };
+    return { build, images, seen: () => ({ most, builds }) };
+  }
+
+  it("builds one image at a time, also after one failed, and removes those without a base", async () => {
+    const { build, images, seen } = setUp(5e9);
+    const ends = await Promise.all([build("shop"), build("blog"), build("wiki")]);
+    expect(ends).toEqual(["stop here", "stop here", "stop here"]);
+    expect(seen()).toEqual({ most: 1, builds: 3 });
+    expect([...images.keys()]).toEqual([image, "current"]);
+  });
+
+  it("does not start without enough space", async () => {
+    const { build, seen } = setUp(3.5e9);
+    expect(await build("shop")).toContain("3.5 GB free, needs about 4.0 GB");
+    expect(seen().builds).toBe(0);
   });
 });
