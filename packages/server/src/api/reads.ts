@@ -1,16 +1,29 @@
 import type { TicketEvent, TicketState, TicketStatus } from "@nightmill/core";
 import type { AgentEvent, AgentRuntime } from "@nightmill/sdk";
 import type { Pool } from "pg";
+import {
+  type Budget,
+  type BudgetPeriod,
+  budgetStatus,
+  periodStart,
+  spentIn,
+} from "../factory/budget.js";
 import type { RunLogs } from "../factory/run-logs.js";
-import type { LogEntry, RunLogView, TicketEventView } from "./types.js";
+import type { CostView, LogEntry, ProjectView, RunLogView, TicketEventView } from "./types.js";
 
 /** Tool calls can contain whole files. */
 const MAX_INPUT = 4000;
 
 // Every query takes the organizations of whoever asks, and returns only what belongs to them.
 
-export async function readProjects(pool: Pool, orgIds: string[]) {
-  const { rows } = await pool.query(
+export async function readProjects(
+  pool: Pool,
+  orgIds: string[],
+  budgetOf: (slug: string) => Budget | undefined,
+): Promise<ProjectView[]> {
+  const { rows } = await pool.query<
+    Omit<ProjectView, "budgets"> & { spent: Record<BudgetPeriod, number> }
+  >(
     `select p.slug, p.name,
        (select r.url from repositories r
         where r.project_id = p.id and r.factory_path is not null) as "repositoryUrl",
@@ -18,8 +31,37 @@ export async function readProjects(pool: Pool, orgIds: string[]) {
          (select t.status, count(*) as n from tickets t where t.project_id = p.id group by 1) c
        ) as tickets,
        (select coalesce(sum(r.cost_microusd), 0)::float8 from runs r
-        join tickets t on t.id = r.ticket_id where t.project_id = p.id) as "costMicroUsd"
+        join tickets t on t.id = r.ticket_id where t.project_id = p.id) as "costMicroUsd",
+       jsonb_build_object('day', ${spentIn("day", "p.id")}, 'month', ${spentIn("month", "p.id")})
+         as spent
      from projects p where p.org_id = any($1) order by p.slug`,
+    [orgIds],
+  );
+  return rows.map(({ spent, ...project }) => ({
+    ...project,
+    budgets: budgetStatus(budgetOf(project.slug), spent),
+  }));
+}
+
+/** By project, stage and model; runs count in the period in which they ended. */
+export async function readCosts(
+  pool: Pool,
+  orgIds: string[],
+  period: BudgetPeriod | "all",
+): Promise<CostView[]> {
+  const { rows } = await pool.query<CostView>(
+    `select p.slug as project, r.stage, r.model, count(*)::int as runs,
+       sum(r.input_tokens)::float8 as "inputTokens",
+       sum(r.output_tokens)::float8 as "outputTokens",
+       sum(r.cost_microusd)::float8 as "costMicroUsd"
+     from runs r
+     join tickets t on t.id = r.ticket_id
+     join projects p on p.id = t.project_id
+     -- Without a start: held or cancelled before there was anything to pay for.
+     where p.org_id = any($1) and r.started_at is not null
+       and ${period === "all" ? "r.finished_at is not null" : `r.finished_at >= ${periodStart(period)}`}
+     group by 1, 2, 3
+     order by 1, "costMicroUsd" desc, 2, 3`,
     [orgIds],
   );
   return rows;

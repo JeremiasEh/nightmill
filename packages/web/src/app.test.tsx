@@ -1,5 +1,6 @@
 import type {
   LogEntry,
+  ProjectView,
   RunLogView,
   RunView,
   TicketDetailView,
@@ -18,6 +19,15 @@ let answers: Record<string, Answer>;
 const USER = { user: { id: "u1", email: "jo@example.com", name: "Jo" } };
 const AT = "2026-01-02T12:00:00.000Z";
 
+const project = (fields: Partial<ProjectView> = {}): ProjectView => ({
+  slug: "shop",
+  name: "Shop",
+  repositoryUrl: null,
+  tickets: {},
+  costMicroUsd: 2_000_000,
+  budgets: [],
+  ...fields,
+});
 const ticket = (fields: Partial<TicketView> = {}): TicketView => ({
   id: "t1",
   project: "shop",
@@ -84,8 +94,8 @@ beforeEach(() => {
       200,
       {
         projects: [
-          { slug: "shop", name: "Shop", repositoryUrl: null, tickets: {}, costMicroUsd: 2_000_000 },
-          { slug: "blog", name: "Blog", repositoryUrl: null, tickets: {}, costMicroUsd: 1_000_000 },
+          project({ budgets: [{ period: "month", limitMicroUsd: 5e6, spentMicroUsd: 6e6 }] }),
+          project({ slug: "blog", name: "Blog", costMicroUsd: 1_000_000 }),
         ],
       },
     ],
@@ -216,6 +226,42 @@ describe("board", () => {
     await screen.findByText("$1.00 so far");
     expect(router.state.location.search).toEqual({ project: "blog" });
     await waitFor(() => expect([...asked]).toEqual([null, "blog"]));
+  });
+});
+
+describe("costs", () => {
+  it("shows budgets and what stages and models cost in the chosen period", async () => {
+    const cost = { project: "shop", model: "m-1", runs: 3, inputTokens: 1200, outputTokens: 300 };
+    answers["GET /costs"] = ({ url }) => [
+      200,
+      {
+        costs:
+          url.searchParams.get("period") === "month"
+            ? [
+                { ...cost, stage: "implement", costMicroUsd: 4e6 },
+                { ...cost, stage: "plan", costMicroUsd: 2e6 },
+              ]
+            : [],
+      },
+    ];
+    const { router } = open("/costs");
+    const shop = within(await screen.findByRole("region", { name: "Shop" }));
+    await shop.findByText("$6.00 of $5.00 this month");
+    expect(shop.getByText("Used up")).toBeTruthy();
+    const rows = await shop.findAllByRole("row");
+    expect(rows.map((row) => row.textContent)).toEqual([
+      "StageModelRunsTokens in / outCost",
+      "implementm-131.2K / 300$4.00",
+      "planm-131.2K / 300$2.00",
+      "Total$6.00",
+    ]);
+    const blog = within(screen.getByRole("region", { name: "Blog" }));
+    expect(blog.getByText("No budget set.")).toBeTruthy();
+    expect(blog.getByText("No finished runs in this period.")).toBeTruthy();
+
+    await userEvent.selectOptions(screen.getByLabelText("Period"), "all");
+    await waitFor(() => expect(shop.queryByRole("table")).toBeNull());
+    expect(router.state.location.search).toEqual({ period: "all" });
   });
 });
 

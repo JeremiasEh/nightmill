@@ -120,6 +120,7 @@ describe.skipIf(!databaseUrl)("API", () => {
       agent: async (name) => (name === "developer" ? agent : undefined),
       approvers: { "role:architect": ["octocat", "Ada@example.com"] },
       isConfigured: (slug) => slug === "shop",
+      budgetOf: (slug) => (slug === "shop" ? { monthUsd: 20 } : undefined),
       publicUrl: "http://localhost:7080",
       logger: {
         ...silent,
@@ -146,6 +147,7 @@ describe.skipIf(!databaseUrl)("API", () => {
       for (const [method, url] of [
         ["GET", "/session"],
         ["GET", "/projects"],
+        ["GET", "/costs"],
         ["GET", "/tickets"],
         ["GET", `/tickets/${id}`],
         ["GET", `/runs/${id}/log`],
@@ -324,6 +326,48 @@ describe.skipIf(!databaseUrl)("API", () => {
         expect((await call("GET", `/tickets?${query}`)).statusCode, query).toBe(400);
       }
       expect((await call("GET", "/tickets/not-a-uuid")).statusCode).toBe(400);
+    });
+
+    it("adds up costs by project, stage and model, and shows what is left of a budget", async () => {
+      await db.pool.query("delete from runs");
+      const mine = await ticket();
+      const foreign = await ticket(ids.otherProject, ids.otherOrg);
+      let attempt = 0;
+      const spend = (org: string, id: string, stage: string, usd: number, ended: string | null) =>
+        db.pool.query(
+          `insert into runs (org_id, ticket_id, stage, attempt, model, cost_microusd, input_tokens, started_at, finished_at)
+           values ($1, $2, $3, $4, 'm', $5, 10, '2020-01-01', ${ended})`,
+          [org, id, stage, ++attempt, usd * 1e6],
+        );
+      const month = "date_trunc('month', now(), 'UTC')";
+      await spend(ids.org, mine, "implement", 2, "now()");
+      await spend(ids.org, mine, "implement", 3, month);
+      await spend(ids.org, mine, "design", 4, month);
+      await spend(ids.org, mine, "design", 5, `${month} - interval '1 second'`);
+      await spend(ids.org, mine, "design", 0, null); // still going on
+      await spend(ids.otherOrg, foreign, "implement", 100, "now()");
+
+      const costs = async (query = "") => (await call("GET", `/costs${query}`)).json().costs;
+      expect(await costs()).toEqual([
+        {
+          project: "shop",
+          stage: "implement",
+          model: "m",
+          runs: 2,
+          inputTokens: 20,
+          outputTokens: 0,
+          costMicroUsd: 5e6,
+        },
+        expect.objectContaining({ stage: "design", runs: 1, costMicroUsd: 4e6 }),
+      ]);
+      expect(await costs("?period=all")).toMatchObject([
+        { stage: "design", runs: 2, costMicroUsd: 9e6 },
+        { stage: "implement", runs: 2, costMicroUsd: 5e6 },
+      ]);
+      expect((await call("GET", "/costs?period=week")).statusCode).toBe(400);
+      expect((await call("GET", "/projects")).json().projects[0].budgets).toEqual([
+        { period: "month", limitMicroUsd: 20e6, spentMicroUsd: 9e6 },
+      ]);
     });
 
     it("shows what there is to decide, and since when", async () => {

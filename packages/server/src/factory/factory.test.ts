@@ -30,6 +30,7 @@ import type {
 } from "@nightmill/sdk";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { Engine } from "../engine/engine.js";
+import type { Budget } from "./budget.js";
 import { branchSegment, Factory, type InputBundles } from "./factory.js";
 import type { Project } from "./projects.js";
 import { RunLogs } from "./run-logs.js";
@@ -304,6 +305,7 @@ describe.skipIf(!databaseUrl)("Factory", () => {
     behaviour: Behaviour,
     config = factoryConfig("stages:\n  implement: { agent: developer, gate: review }\n"),
     files: Record<string, string> = {},
+    budget?: Budget,
   ) {
     dir = await mkdtemp(path.join(tmpdir(), "nightmill-factory-"));
     const origin = path.join(dir, "origin.git");
@@ -354,6 +356,7 @@ describe.skipIf(!databaseUrl)("Factory", () => {
       trackerName: "fake",
       networks: { registry: ["registry.npmjs.org"] },
       approvers: { "role:architect": ["alice"] },
+      ...(budget === undefined ? {} : { budget }),
       agent: (name) => {
         if (name !== "developer") throw new Error(`no agent ${name}`);
         return agent;
@@ -395,7 +398,7 @@ describe.skipIf(!databaseUrl)("Factory", () => {
       e.store.state(await ticketId(externalId)) as Promise<TicketState>;
     const submit = (id: string, event: TicketEvent) =>
       e.store.submit(id, event, { type: "user", id: "test" });
-    return { submit, origin, scm, tracker, agent, runner, logs, poll, ticketId, state };
+    return { submit, project, origin, scm, tracker, agent, runner, logs, poll, ticketId, state };
   }
 
   it("takes a ticket to a pull request, reworks it on review, and finishes when approved", async () => {
@@ -658,6 +661,68 @@ stages:
     expect(() =>
       git(t.origin, "rev-parse", "--verify", "--quiet", "refs/heads/nightmill/f-1"),
     ).toThrow();
+  });
+
+  it("holds runs once the budget is used up, and goes on when there is budget again", async () => {
+    // Only what this test spends counts.
+    await db.pool.query(
+      "update runs set finished_at = now() - interval '40 days', started_at = null",
+    );
+    // A run costs $0.0015: the first one may start, and uses it up.
+    const t = await setUp(
+      commitFile("a.txt", "a\n"),
+      undefined,
+      {},
+      { dayUsd: 100, monthUsd: 0.001 },
+    );
+    const add = (externalId: string) =>
+      t.tracker.tickets.push({ externalId, title: externalId, body: "", labels: [] });
+    add("B-1");
+    await t.poll();
+    await until(
+      () => t.state("B-1"),
+      (s) => s.phase === "gate",
+    );
+    add("B-2");
+    await t.poll();
+    const held = await until(
+      () => t.state("B-2"),
+      (s) => s.phase === "blocked",
+    );
+    expect(held).toMatchObject({ held: true, tries: 0 });
+    expect(held.reason).toMatch(/budget for this month is used up: \$0\.00 of \$0\.00/);
+    expect(t.runner.specs).toHaveLength(1);
+
+    // Nothing changes while it is used up.
+    await t.poll();
+    expect(await t.state("B-2")).toEqual(held);
+
+    // A new month: what was spent before does not count any more.
+    await db.pool.query(
+      `update runs set started_at = null, finished_at = date_trunc('month', now(), 'UTC') - interval '1 second'
+       where ticket_id = $1`,
+      [await t.ticketId("B-1")],
+    );
+    await t.poll();
+    await until(
+      () => t.state("B-2"),
+      (s) => s.phase === "gate",
+    );
+    expect(t.runner.specs).toHaveLength(2);
+
+    // Used up again by B-2, until the limit is gone.
+    add("B-3");
+    await t.poll();
+    await until(
+      () => t.state("B-3"),
+      (s) => s.held === true,
+    );
+    delete t.project.budget;
+    await t.poll();
+    await until(
+      () => t.state("B-3"),
+      (s) => s.phase === "gate",
+    );
   });
 
   it("refuses a result that rewrote history", async () => {

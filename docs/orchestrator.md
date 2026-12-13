@@ -36,6 +36,11 @@ events (`replay`) after a crash.
 - **A failed run** is tried again up to `maxAttempts` (default 2) per round,
   then the ticket is blocked. A retry by a human runs the stage again; if publishing
   failed, it only publishes again.
+- **Every run of a round** gets the review comments that started it, also when
+  it is tried again.
+- **A held run** (`run.held`) did not fail but may not start yet, because the
+  project's budget is used up. The ticket is `blocked`, marked as `held`; it
+  does not count as a try, and the factory retries it once there is budget.
 - **A merged change request** ends the ticket as done; a closed one cancels
   it. Cancelling stops the active run.
 - **Test and deploy stages** are not automated yet; they wait for a human, who
@@ -51,10 +56,11 @@ events (`replay`) after a crash.
 | ------------------------------------------- | ------------------------------------------------------- |
 | `ticket.imported`                           | The tracker                                             |
 | `run.succeeded`, `run.failed`               | The runner                                              |
+| `run.held`                                  | The factory, when the budget is used up                 |
 | `change.published`, `change.publish_failed` | Pushing and the change request                          |
 | `gate.decided`                              | A review in the change request, or a human in nightmill |
 | `change.merged`, `change.closed`            | The SCM host                                            |
-| `ticket.retried`, `ticket.cancelled`        | A human                                                 |
+| `ticket.retried`, `ticket.cancelled`        | A human; `ticket.retried` also the factory              |
 
 | Command      | Does                                                         |
 | ------------ | ------------------------------------------------------------ |

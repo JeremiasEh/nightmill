@@ -89,6 +89,7 @@ async function main(): Promise<void> {
     agent: (name) => projects.agent(name),
     approvers: config.approvers,
     isConfigured: (slug) => projects.slugs().has(slug),
+    budgetOf: (slug) => config.projects.find((project) => project.slug === slug)?.budget,
     publicUrl: config.http.publicUrl,
     pages,
     logger,

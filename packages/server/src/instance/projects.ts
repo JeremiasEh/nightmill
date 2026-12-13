@@ -221,6 +221,7 @@ export class ConfiguredProjects implements Projects {
       trackerName: project.tracker.plugin,
       networks,
       approvers,
+      ...(project.budget === undefined ? {} : { budget: project.budget }),
       agent: (name) => {
         const agent = agents.get(name);
         if (agent === undefined) throw new Error(`no agent \`${name}\` is configured`);

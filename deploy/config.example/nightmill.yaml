@@ -26,3 +26,4 @@ projects: []
 # projects:
 #   - slug: shop
 #     repository: github.com/acme/shop
+#     budget: { monthUsd: 100 } # no new runs once this is spent

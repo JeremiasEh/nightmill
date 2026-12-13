@@ -17,6 +17,7 @@ import {
 import type { Pool } from "pg";
 import type { CommandContext, CommandHandlers } from "../engine/engine.js";
 import type { Actor, TicketStore } from "../engine/store.js";
+import { budgetUsedUp } from "./budget.js";
 import type { Project, Projects } from "./projects.js";
 import { repoPath, resolveApprovers, resolveHosts, resolvePrinciples } from "./resolve.js";
 import { decideFromReviews } from "./reviews.js";
@@ -220,6 +221,18 @@ export class Factory {
       }
       context.logger.info("following a run started before a restart", { runId: run.id });
       await this.#follow(context, project, agent, ref, ticket, run.id, run.baseCommit, handle);
+      return;
+    }
+
+    const { pool } = this.#options;
+    const usedUp = await budgetUsedUp(pool, project.id, project.budget);
+    if (usedUp !== undefined) {
+      await pool.query(
+        "update runs set status = 'cancelled', error = $2, finished_at = now() where id = $1",
+        [run.id, usedUp],
+      );
+      context.logger.info("holding a run: the budget is used up", { ticketId: context.ticketId });
+      await context.submit({ type: "run.held", ...ref, reason: usedUp }, SYSTEM);
       return;
     }
 
@@ -590,14 +603,16 @@ export class Factory {
   }
 
   /**
-   * The periodic work: imports new tickets from each project's tracker, and
-   * reads the change requests of tickets that wait at a review gate.
+   * The periodic work: imports new tickets from each project's tracker, reads
+   * the change requests of tickets that wait at a review gate, and goes on
+   * with tickets that were waiting for the budget.
    */
   async poll(store: TicketStore): Promise<void> {
     for (const project of await this.#options.projects.list()) {
       try {
         await this.#importTickets(store, project);
         await this.#readReviews(store, project);
+        await this.#resumeHeld(store, project);
       } catch (error) {
         this.#options.logger.error("polling a project failed", {
           projectId: project.id,
@@ -616,6 +631,21 @@ export class Factory {
         ticket,
       });
     }
+  }
+
+  async #resumeHeld(store: TicketStore, project: Project): Promise<void> {
+    const { pool } = this.#options;
+    const { rows } = await pool.query<{ id: string }>(
+      `select t.id from tickets t
+       where t.project_id = $1 and t.status = 'waiting'
+         and (select e.payload->'state'->>'held' from ticket_events e
+              where e.ticket_id = t.id and e.payload ? 'state' order by e.id desc limit 1) = 'true'
+       order by t.created_at`,
+      [project.id],
+    );
+    if (rows.length === 0) return;
+    if ((await budgetUsedUp(pool, project.id, project.budget)) !== undefined) return;
+    for (const { id } of rows) await store.submit(id, { type: "ticket.retried" }, SYSTEM);
   }
 
   async #readReviews(store: TicketStore, project: Project): Promise<void> {

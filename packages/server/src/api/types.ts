@@ -6,6 +6,9 @@ import type {
   TicketEvent,
   TicketStatus,
 } from "@nightmill/core";
+import type { BudgetStatus } from "../factory/budget.js";
+
+export type { BudgetStatus };
 
 export interface SessionView {
   user: { id: string; email: string; name: string };
@@ -17,6 +20,19 @@ export interface ProjectView {
   repositoryUrl: string | null;
   /** Number of tickets per status; statuses without tickets are left out. */
   tickets: Partial<Record<TicketStatus, number>>;
+  costMicroUsd: number;
+  /** The project's limits; empty without any. */
+  budgets: BudgetStatus[];
+}
+
+/** What the runs of a stage with a model cost in a period. */
+export interface CostView {
+  project: string;
+  stage: string;
+  model: string | null;
+  runs: number;
+  inputTokens: number;
+  outputTokens: number;
   costMicroUsd: number;
 }
 

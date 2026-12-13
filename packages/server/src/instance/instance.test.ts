@@ -29,6 +29,10 @@ describe("InstanceConfig", () => {
     refused({ networks: { npm: ["https://registry.npmjs.org"] } });
     refused({ approvers: { "role:architect": [] } });
     refused({ run: { timeoutSeconds: 20_000 } });
+    const scm = { github: {} };
+    refused({ scm, projects: [{ ...project, budget: {} }] });
+    refused({ scm, projects: [{ ...project, budget: { monthUsd: 0 } }] });
+    refused({ scm, projects: [{ ...project, budget: { weekUsd: 5 } }] });
     expect(InstanceConfig.safeParse({ scm: { github: {} }, projects: [project] }).success).toBe(
       true,
     );
