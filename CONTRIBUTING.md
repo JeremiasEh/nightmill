@@ -54,6 +54,19 @@ The Claude Code adapter's image test needs the agent image as well:
 export NIGHTMILL_TEST_AGENT_IMAGE=$(docker build --quiet images/agent-claude-code)
 ```
 
+### Web interface
+
+`packages/web` is built with Vite, and `server` serves the result. To work on it, start a
+[deployment](docs/deployment.md) and the development server, which passes API requests on to
+`localhost:7080`:
+
+```sh
+pnpm --filter @nightmill/web dev   # http://localhost:5173
+```
+
+Its packages are all `devDependencies`: they end up in the built files, and the nightmill image
+does without them. Components in `src/components/ui` follow [shadcn/ui](https://ui.shadcn.com).
+
 ### Changing the factory.yaml schema
 
 The schema is defined with Zod in `packages/core/src/factory/schema.ts`. The JSON Schema for

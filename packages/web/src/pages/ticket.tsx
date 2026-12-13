@@ -1,0 +1,166 @@
+import type { RunView, TicketDetailView } from "@nightmill/server/api";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { getRouteApi, Link } from "@tanstack/react-router";
+import { useCallback } from "react";
+import { ExternalLink } from "../components/external-link.js";
+import { History } from "../components/history.js";
+import { Message } from "../components/message.js";
+import { RunLog } from "../components/run-log.js";
+import { RunStatus, TicketStatus } from "../components/status.js";
+import { Card } from "../components/ui/card.js";
+import { ApiError, sessionQuery, ticketQuery } from "../lib/api.js";
+import { formatCost, formatCount, formatDateTime, formatDuration } from "../lib/format.js";
+import { useNow } from "../lib/use-now.js";
+import { cn } from "../lib/utils.js";
+
+const route = getRouteApi("/tickets/$id");
+
+export function TicketPage() {
+  const { id } = route.useParams();
+  const { data: ticket, error } = useQuery(ticketQuery(id));
+  if (ticket === undefined) {
+    if (error === null) return <Message>Loading…</Message>;
+    const missing = error instanceof ApiError && (error.status === 404 || error.status === 400);
+    return <Message error>{missing ? "There is no such ticket." : error.message}</Message>;
+  }
+  return <Ticket ticket={ticket} error={error} />;
+}
+
+function Ticket({ ticket, error }: { ticket: TicketDetailView; error: Error | null }) {
+  const { run: wanted } = route.useSearch();
+  const client = useQueryClient();
+  const onUnauthorized = useCallback(
+    () => client.setQueryData(sessionQuery.queryKey, null),
+    [client],
+  );
+  // Without a choice the latest run, so that the page moves on with the ticket.
+  const run = ticket.runs.find(({ id }) => id === wanted) ?? ticket.runs.at(-1);
+  const { change } = ticket;
+  return (
+    <>
+      <title>{`${ticket.title} · nightmill`}</title>
+      <nav className="mb-3 text-sm">
+        <Link to="/" className="text-muted-foreground hover:underline">
+          ← Board
+        </Link>
+      </nav>
+      <div className="flex flex-wrap items-center gap-3">
+        <h1 className="min-w-0 break-words font-semibold text-xl">{ticket.title}</h1>
+        <TicketStatus ticket={ticket} />
+      </div>
+      <p className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-muted-foreground text-sm">
+        <span>{ticket.project}</span>
+        {ticket.url ? (
+          <ExternalLink href={ticket.url}>{ticket.externalId}</ExternalLink>
+        ) : (
+          <span>{ticket.externalId}</span>
+        )}
+        {change && <ExternalLink href={change.url}>Pull request #{change.id}</ExternalLink>}
+        {ticket.stage && <span>Stage: {ticket.stage}</span>}
+        <span>{formatCost(ticket.costMicroUsd)}</span>
+      </p>
+      {error && <Message error>Not up to date: {error.message}</Message>}
+      {ticket.reason && (
+        <Card className="mt-4 whitespace-pre-wrap break-words p-3 text-sm">{ticket.reason}</Card>
+      )}
+      <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+        <div className="min-w-0 space-y-6">
+          <section>
+            <h2 className="mb-2 font-medium">Runs</h2>
+            {run === undefined ? (
+              <Message>No run has started yet.</Message>
+            ) : (
+              <RunTable runs={ticket.runs} selected={run.id} ticketId={ticket.id} />
+            )}
+          </section>
+          {run && (
+            <section>
+              <h2 className="mb-2 font-medium">
+                Log of {run.stage}, run {run.attempt}
+              </h2>
+              {run.error && (
+                <p className="mb-2 whitespace-pre-wrap break-words text-destructive text-sm">
+                  {run.error}
+                </p>
+              )}
+              <RunLog key={run.id} runId={run.id} onUnauthorized={onUnauthorized} />
+            </section>
+          )}
+        </div>
+        <section>
+          <h2 className="mb-2 font-medium">History</h2>
+          <History events={ticket.history} />
+        </section>
+      </div>
+    </>
+  );
+}
+
+function RunTable({
+  runs,
+  selected,
+  ticketId,
+}: {
+  runs: readonly RunView[];
+  selected: string;
+  ticketId: string;
+}) {
+  const cell = "px-3 py-2 text-left whitespace-nowrap";
+  return (
+    <Card className="overflow-x-auto">
+      <table className="w-full text-sm">
+        <thead className="border-b text-muted-foreground text-xs">
+          <tr>
+            {["Run", "Status", "Started", "Time", "Model", "Tokens in / out", "Cost"].map(
+              (title) => (
+                <th key={title} scope="col" className={cn(cell, "font-medium")}>
+                  {title}
+                </th>
+              ),
+            )}
+          </tr>
+        </thead>
+        <tbody>
+          {runs.map((run) => (
+            <tr
+              key={run.id}
+              className={cn("border-b last:border-0", run.id === selected && "bg-muted")}
+            >
+              <td className={cell}>
+                <Link
+                  to="/tickets/$id"
+                  params={{ id: ticketId }}
+                  search={{ run: run.id }}
+                  resetScroll={false}
+                  aria-current={run.id === selected ? "true" : undefined}
+                  className="text-primary underline underline-offset-4"
+                >
+                  {run.stage} #{run.attempt}
+                </Link>
+              </td>
+              <td className={cell}>
+                <RunStatus status={run.status} />
+              </td>
+              <td className={cell}>{run.startedAt ? formatDateTime(run.startedAt) : "–"}</td>
+              <td className={cn(cell, "tabular-nums")}>
+                <RunTime run={run} />
+              </td>
+              <td className={cell}>{run.model ?? "–"}</td>
+              <td className={cn(cell, "tabular-nums")}>
+                {formatCount(run.inputTokens)} / {formatCount(run.outputTokens)}
+              </td>
+              <td className={cn(cell, "tabular-nums")}>{formatCost(run.costMicroUsd)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </Card>
+  );
+}
+
+function RunTime({ run: { startedAt, finishedAt } }: { run: RunView }) {
+  const now = useNow(1000);
+  if (startedAt === null) return "–";
+  const end = finishedAt === null ? now : Date.parse(finishedAt);
+  return formatDuration(end - Date.parse(startedAt));
+}

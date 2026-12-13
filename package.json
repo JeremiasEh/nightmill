@@ -9,8 +9,8 @@
     "node": ">=24"
   },
   "scripts": {
-    "build": "tsc --build",
-    "typecheck": "tsc -p tsconfig.check.json",
+    "build": "tsc --build && pnpm --filter @nightmill/web build",
+    "typecheck": "tsc -p tsconfig.check.json && tsc -p packages/web/tsconfig.json",
     "lint": "biome check .",
     "format": "biome check --write .",
     "test": "vitest run",

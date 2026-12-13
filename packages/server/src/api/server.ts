@@ -13,6 +13,7 @@ import type { TicketStore } from "../engine/store.js";
 import { resolveApprovers } from "../factory/resolve.js";
 import type { RunLogs } from "../factory/run-logs.js";
 import { type Account, type Accounts, BusyError } from "./accounts.js";
+import { type Pages, servePages } from "./pages.js";
 import { type AgentOf, readProjects, readRunLog, readTicket, readTickets } from "./reads.js";
 import type { SessionView } from "./types.js";
 
@@ -36,6 +37,8 @@ export interface ApiOptions {
   approvers: Readonly<Record<string, readonly string[]>>;
   /** Whether a project is still in `nightmill.yaml`. */
   isConfigured: (slug: string) => boolean;
+  /** The built web interface; without it there is only the API. */
+  pages?: Pages | undefined;
   /** The address people open in their browser. */
   publicUrl: string;
   logger: Logger;
@@ -269,6 +272,12 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       }
     }),
   );
+
+  // Whatever is not a route of the API needs a login to find out, and is not a page either.
+  app.get("/api/*", async () => {
+    throw new ApiError(404, "not found");
+  });
+  if (options.pages) servePages(app, options.pages);
 
   return app;
 }

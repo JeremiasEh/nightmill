@@ -31,6 +31,9 @@ for _ in $(seq 60); do
       -d "{\"email\":\"smoke@example.com\",\"password\":\"$password\"}" "$api/session"
     curl -fsS -b "$cookies" "$api/projects"
     echo
+    script=$(curl -fsS http://localhost:7080/ | sed -n 's/.*src="\(\/assets\/[^"]*\)".*/\1/p')
+    [ -n "$script" ] # the web interface is in the image
+    curl -fsS -o /dev/null "http://localhost:7080$script"
     docker compose up -d --wait --wait-timeout 90 server # healthy
     echo "the deployment works"
     exit 0

@@ -1,0 +1,141 @@
+import {
+  QueryCache,
+  QueryClient,
+  QueryClientProvider,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import {
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Link,
+  Outlet,
+  type RouterHistory,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { Message } from "./components/message.js";
+import { Button } from "./components/ui/button.js";
+import { ApiError, logout, sessionQuery } from "./lib/api.js";
+import { BoardPage } from "./pages/board.js";
+import { LoginPage } from "./pages/login.js";
+import { TicketPage } from "./pages/ticket.js";
+
+const text = (value: unknown) => (typeof value === "string" && value !== "" ? value : undefined);
+
+const root = createRootRoute({
+  component: Layout,
+  notFoundComponent: () => <Message error>There is no such page.</Message>,
+  errorComponent: ({ error }) => (
+    <Message error>Something broke: {error instanceof Error ? error.message : "unknown"}</Message>
+  ),
+});
+const board = createRoute({
+  getParentRoute: () => root,
+  path: "/",
+  validateSearch: (search: Record<string, unknown>): { project?: string } => {
+    const project = text(search.project);
+    return project === undefined ? {} : { project };
+  },
+  component: BoardPage,
+});
+const ticket = createRoute({
+  getParentRoute: () => root,
+  path: "/tickets/$id",
+  validateSearch: (search: Record<string, unknown>): { run?: string } => {
+    const run = text(search.run);
+    return run === undefined ? {} : { run };
+  },
+  component: TicketPage,
+});
+
+const routeTree = root.addChildren([board, ticket]);
+const makeRouter = (history?: RouterHistory) =>
+  createRouter({ routeTree, scrollRestoration: true, ...(history && { history }) });
+
+declare module "@tanstack/react-router" {
+  interface Register {
+    router: ReturnType<typeof makeRouter>;
+  }
+}
+
+function makeQueryClient(): QueryClient {
+  const client: QueryClient = new QueryClient({
+    queryCache: new QueryCache({
+      onError: (error) => {
+        // The session ended: shows the login, at the same address.
+        if (error instanceof ApiError && error.status === 401) {
+          client.setQueryData(sessionQuery.queryKey, null);
+        }
+      },
+    }),
+    defaultOptions: {
+      queries: {
+        // Asking again does not help if the server has understood the question.
+        retry: (count, error) => !(error instanceof ApiError && error.status < 500) && count < 2,
+      },
+    },
+  });
+  return client;
+}
+
+/** What the app keeps while the page is open. Tests give it a history of their own. */
+export const createAppState = (history?: RouterHistory) => ({
+  client: makeQueryClient(),
+  router: makeRouter(history),
+});
+
+export function App({ client, router }: ReturnType<typeof createAppState>) {
+  return (
+    <QueryClientProvider client={client}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>
+  );
+}
+
+function Layout() {
+  const session = useQuery(sessionQuery);
+  const client = useQueryClient();
+  const leave = useMutation({
+    mutationFn: logout,
+    onSuccess: () => {
+      // Nothing of this account may stay behind for the next one.
+      client.removeQueries({ predicate: ({ queryKey }) => queryKey[0] !== "session" });
+      client.setQueryData(sessionQuery.queryKey, null);
+    },
+  });
+  if (session.data === null) return <LoginPage />;
+  if (session.data === undefined) {
+    return (
+      <main className="p-6">
+        {session.isError ? (
+          <Message error>Cannot reach nightmill: {session.error.message}</Message>
+        ) : (
+          <Message>Loading…</Message>
+        )}
+      </main>
+    );
+  }
+  return (
+    <>
+      <header className="border-b bg-card">
+        <div className="mx-auto flex h-14 max-w-[100rem] items-center justify-between gap-4 px-4">
+          <Link to="/" className="font-semibold">
+            nightmill
+          </Link>
+          <div className="flex min-w-0 items-center gap-3 text-sm">
+            <span className="truncate text-muted-foreground">{session.data.user.name}</span>
+            <Button variant="ghost" onClick={() => leave.mutate()} disabled={leave.isPending}>
+              Log out
+            </Button>
+          </div>
+        </div>
+      </header>
+      <main className="mx-auto max-w-[100rem] p-4">
+        {leave.isError && <Message error>Cannot log out: {leave.error.message}</Message>}
+        <Outlet />
+      </main>
+    </>
+  );
+}
