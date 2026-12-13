@@ -125,6 +125,7 @@ A budget is a brake, not an exact cap:
 - **Run logs:** the full output of every run is kept in the `logs` volume; read it with `nightmill logs`. It holds whatever the agent read and printed, so parts of your code too, but never nightmill's credentials: a run does not have them.
 - **Project images:** a project can bring [its own tools](project-images.md). Its image takes one to several GB in Docker, and a build needs about four times that for a while.
 - **Restarts:** a run goes on while `server` restarts and is followed again afterwards. Stopping `runner` cancels active runs; their tickets get another try.
-- **Updating:** `git pull && ./setup.sh && docker compose up -d`. The database is migrated at start.
+- **Updating:** `git pull && ./setup.sh && docker compose up -d`. The database is migrated at start. Then `docker image prune -f` and `docker builder prune -f` free what the old version and the build leave behind, several GB each time. Both affect all of the host's Docker, not only nightmill.
+- **Disk space:** keep 10 GB free on Docker's disk. The database is there too, and stops when it is full.
 - **Backup:** the `postgres` and `logs` volumes, `config/` and `secrets/`. The git copies are fetched again when missing.
 - **One instance:** a second `server` on the same database refuses to start.

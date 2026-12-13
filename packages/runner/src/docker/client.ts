@@ -270,8 +270,17 @@ export class DockerClient {
     });
   }
 
-  async inspectImage(id: string): Promise<{ Id: string; Config: { Env?: string[] | null } }> {
+  async inspectImage(
+    id: string,
+  ): Promise<{ Id: string; Size: number; Config: { Env?: string[] | null } }> {
     return this.#json("GET", `/images/${encodeURIComponent(id)}/json`);
+  }
+
+  async hasImage(id: string): Promise<boolean> {
+    const path = `/images/${encodeURIComponent(id)}/json`;
+    const { status, body } = await this.#request("GET", path, { accept: [404] });
+    await readAll(body);
+    return status !== 404;
   }
 
   /** Does nothing if the image is gone or in use. */
