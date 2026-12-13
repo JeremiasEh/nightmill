@@ -238,6 +238,25 @@ describe("GitHubAppHost", () => {
     expect((await github.checks(repo, sha)).state).toBe("passed");
   });
 
+  it("reports a check as a commit status", async () => {
+    const sha = "c".repeat(40);
+    routes[`POST /repos/acme/shop/statuses/${sha}`] = (_request, response) =>
+      json(response, 201, {});
+    await host().reportCheck(repo, sha, {
+      name: "nightmill/e2e",
+      state: "passed",
+      description: "x".repeat(200),
+      url: "https://nightmill.example.com/tickets/1",
+    });
+    expect(requests.at(-2)?.body).toMatchObject({ permissions: { statuses: "write" } });
+    expect(requests.at(-1)?.body).toEqual({
+      state: "success",
+      context: "nightmill/e2e",
+      description: "x".repeat(140),
+      target_url: "https://nightmill.example.com/tickets/1",
+    });
+  });
+
   it("says which permissions the app lacks", async () => {
     routes["POST /app/installations/77/access_tokens"] = (_request, response) =>
       json(response, 422, { message: "The permissions requested are not granted" });

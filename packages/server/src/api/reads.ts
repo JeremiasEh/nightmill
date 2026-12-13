@@ -63,6 +63,12 @@ export interface ProjectTask {
   task: Task;
 }
 
+/** As `TicketStore.startTask` decides it: a command that failed gives way. */
+function isBusy(kind: Task["stage"]["kind"], last: TicketStatus | undefined): boolean {
+  if (last === undefined || last === "done" || last === "cancelled") return false;
+  return kind !== "command" || last !== "waiting";
+}
+
 export async function readTasks(
   pool: Pool,
   orgIds: string[],
@@ -90,7 +96,7 @@ export async function readTasks(
   return rows.flatMap(({ id, slug, lasts, problems }) =>
     tasks
       .filter(({ projectId }) => projectId === id)
-      .map(({ task: { name, description, on } }) => ({
+      .map(({ task: { name, description, on, stage } }) => ({
         project: slug,
         name,
         description: description ?? null,
@@ -98,6 +104,7 @@ export async function readTasks(
         next: on.type === "schedule" ? (nextTime(on, now)?.toISOString() ?? null) : null,
         startable: on.type !== "pull-request",
         problem: problems[name] ?? null,
+        busy: isBusy(stage.kind, lasts[name]?.status),
         last: lasts[name] ?? null,
       })),
   );
@@ -118,7 +125,8 @@ export async function readCosts(
      join tickets t on t.id = r.ticket_id
      join projects p on p.id = t.project_id
      -- Without a start: held or cancelled before there was anything to pay for.
-     where p.org_id = any($1) and r.started_at is not null
+     -- Commands have no model, and cost nothing.
+     where p.org_id = any($1) and r.started_at is not null and r.model is not null
        and ${period === "all" ? "r.finished_at is not null" : `r.finished_at >= ${periodStart(period)}`}
      group by 1, 2, 3
      order by 1, "costMicroUsd" desc, 2, 3`,

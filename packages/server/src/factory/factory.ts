@@ -2,6 +2,7 @@ import path from "node:path/posix";
 import {
   type AgentStage,
   type Cause,
+  type CommandStage,
   type Feedback,
   type PublishedChange,
   pipelineOf,
@@ -10,7 +11,9 @@ import {
 import type { GitMirror } from "@nightmill/git";
 import {
   type AgentEvent,
+  type AgentInvocation,
   type AgentRuntime,
+  type CheckReport,
   type ImageBuilder,
   type Isolation,
   type Logger,
@@ -51,6 +54,8 @@ export interface FactoryOptions {
   run: { isolation: Isolation; limits: RunLimits };
   /** Branches nightmill works on: `<prefix><ticket id>`. Default `nightmill/`. */
   branchPrefix?: string;
+  /** Where people open the web interface; checks link to it. */
+  publicUrl?: string;
 }
 
 const WORKSPACE = "/workspace";
@@ -58,6 +63,9 @@ const WORKSPACE = "/workspace";
 const BUILD_TIMEOUT_SECONDS = 1800;
 /** How much of a failed build's output goes into the ticket's history; the run's log has all. */
 const BUILD_ERROR_LINES = 5;
+/** The same for a command that failed. */
+const COMMAND_ERROR_LINES = 20;
+const MAX_ERROR_LINE = 500;
 const AGENT: Actor = { type: "agent" };
 const SYSTEM: Actor = { type: "system", id: "factory" };
 
@@ -169,25 +177,36 @@ export class Factory {
 
   #branch(ticket: TicketRow): string {
     if (ticket.cause?.change !== undefined) return ticket.cause.change.branch;
+    return this.#ownBranch(ticket);
+  }
+
+  #ownBranch(ticket: TicketRow): string {
     // Apart from the tracker's tickets, which may have the same id.
     const directory = ticket.task === null ? "" : "tasks/";
     return `${this.#prefix}${directory}${branchSegment(ticket.externalId)}`;
   }
 
-  #stage(project: Project, ticket: TicketRow, name: string): AgentStage {
+  #stage(project: Project, ticket: TicketRow, name: string): AgentStage | CommandStage {
     const { stages } = pipelineOf(project.config, ticket.task);
     const stage = stages.find((candidate) => candidate.name === name);
-    if (stage?.kind !== "agent") throw new Error(`stage ${name} is not an agent stage`);
+    if (stage?.kind !== "agent" && stage?.kind !== "command") {
+      throw new Error(`stage ${name} has nothing to run`);
+    }
     return stage;
   }
 
   /** The run's row, created the first time. */
-  async #runRow(context: CommandContext, stage: AgentStage, attempt: number): Promise<RunRow> {
+  async #runRow(
+    context: CommandContext,
+    stage: AgentStage | CommandStage,
+    attempt: number,
+  ): Promise<RunRow> {
+    const by = stage.kind === "agent" ? stage : undefined;
     await this.#options.pool.query(
       `insert into runs (org_id, ticket_id, stage, attempt, agent_runtime, model)
        values ($1, $2, $3, $4, $5, $6)
        on conflict (ticket_id, stage, attempt) do nothing`,
-      [context.orgId, context.ticketId, stage.name, attempt, stage.agent, stage.model],
+      [context.orgId, context.ticketId, stage.name, attempt, by?.agent ?? null, by?.model ?? null],
     );
     return this.#findRun(context.ticketId, { stage: stage.name, attempt }) as Promise<RunRow>;
   }
@@ -257,7 +276,7 @@ export class Factory {
       await context.submit({ type: "run.failed", ...ref, reason: run.error ?? run.status }, AGENT);
       return;
     }
-    const agent = project.agent(stage.agent);
+    const agent = stage.kind === "agent" ? project.agent(stage.agent) : undefined;
     if (run.status === "running") {
       const handle = await this.#options.runner.attach?.(run.id).catch(() => undefined);
       if (handle === undefined || run.baseCommit === null) {
@@ -273,7 +292,7 @@ export class Factory {
     }
 
     const { pool } = this.#options;
-    const usedUp = await budgetUsedUp(pool, project.id, project.budget);
+    const usedUp = agent && (await budgetUsedUp(pool, project.id, project.budget));
     if (usedUp !== undefined) {
       await pool.query(
         "update runs set status = 'cancelled', error = $2, finished_at = now() where id = $1",
@@ -284,38 +303,56 @@ export class Factory {
       return;
     }
 
-    const branch = this.#branch(ticket);
+    // What a command leaves behind goes nowhere, so its branch is only a name.
+    const branch = agent ? this.#branch(ticket) : this.#ownBranch(ticket);
     const { mirror, bundles, runner } = this.#options;
     await mirror.sync(project.repo, await project.scm.remote(project.repo));
     // Rework continues the branch the change request shows; a first run starts from the default branch.
     const main = await mirror.head(project.repo, await project.scm.defaultBranch(project.repo));
     if (main === undefined) throw new Error("the repository has no default branch to start from");
     if (await this.#changeIsOver(project, ticket, context)) return;
-    const existing = await mirror.head(project.repo, branch);
-    if (existing === undefined && ticket.cause?.change !== undefined) {
-      throw new Error(`the pull request's branch ${branch} does not exist`);
+    let base = ticket.cause?.sha ?? main;
+    if (agent) {
+      const existing = await mirror.head(project.repo, branch);
+      if (existing === undefined && ticket.cause?.change !== undefined) {
+        throw new Error(`the pull request's branch ${branch} does not exist`);
+      }
+      base = existing ?? main;
     }
-    const base = existing ?? main;
     const bundle = await bundles.writeInput(
       run.id,
       await mirror.bundle(project.repo, { at: base, branch }),
     );
 
-    const [provider] = stage.model.split("/") as [string];
-    const invocation = agent.invocation({
-      runId: run.id,
-      stage: stage.name,
-      model: stage.model,
-      modelEndpoint: modelEndpoint(provider),
-      prompt: await this.#prompt(project, ticket, stage, main),
-      principles: resolvePrinciples(
-        project.config.principles,
-        project.config.principles.length === 0 ? [] : await mirror.files(project.repo, base),
-      ),
-      feedback: command.feedback,
-      mcpServers: [],
-      workspace: WORKSPACE,
-    });
+    const models: string[] = [];
+    let invocation: AgentInvocation;
+    if (stage.kind === "agent") {
+      const [provider] = stage.model.split("/") as [string];
+      models.push(provider);
+      invocation = project.agent(stage.agent).invocation({
+        runId: run.id,
+        stage: stage.name,
+        model: stage.model,
+        modelEndpoint: modelEndpoint(provider),
+        prompt: await this.#prompt(project, ticket, stage, main),
+        principles: resolvePrinciples(
+          project.config.principles,
+          project.config.principles.length === 0 ? [] : await mirror.files(project.repo, base),
+        ),
+        feedback: command.feedback,
+        mcpServers: [],
+        workspace: WORKSPACE,
+      });
+    } else {
+      invocation = {
+        image: project.image,
+        command: ["/bin/sh", "-e", "-c", stage.command],
+        env: { CI: "true" },
+        files: [],
+        egress: [],
+      };
+      await this.#reportCheck(context, ref, { state: "pending", description: "Running" });
+    }
     let { image } = invocation;
     if (project.config.sandbox !== undefined) {
       const built = await this.#sandboxImage(context, project, run.id, main, image);
@@ -335,7 +372,7 @@ export class Factory {
       egress: [
         ...new Set([...resolveHosts(stage.network, project.networks), ...invocation.egress]),
       ],
-      models: [provider],
+      models,
       isolation: this.#options.run.isolation,
       limits: this.#options.run.limits,
     };
@@ -439,7 +476,8 @@ export class Factory {
   async #follow(
     context: CommandContext,
     project: Project,
-    agent: AgentRuntime,
+    /** Undefined for a command. */
+    agent: AgentRuntime | undefined,
     ref: RunRef,
     ticket: TicketRow,
     runId: string,
@@ -452,6 +490,7 @@ export class Factory {
       | { reason: string; exitCode?: number; resultBundle?: string; message?: string }
       | undefined;
 
+    const last: string[] = [];
     const log = await this.#options.logs.open(runId);
     try {
       await this.#options.pool.query("update runs set log_uri = $2 where id = $1", [
@@ -465,6 +504,11 @@ export class Factory {
           break;
         }
         await log.write(event.stream, event.line);
+        if (agent === undefined) {
+          last.push(event.line.slice(0, MAX_ERROR_LINE));
+          if (last.length > COMMAND_ERROR_LINES) last.shift();
+          continue;
+        }
         if (event.stream !== "stdout") continue;
         for (const parsed of agent.parseLine(event.line)) {
           if (parsed.type === "usage") {
@@ -493,11 +537,18 @@ export class Factory {
       return;
     }
     if (end.reason !== "exited" || end.exitCode !== 0) {
+      const how = describeEnd(end);
       await this.#finish(context, runId, ref, {
         ok: false,
-        reason: `the agent stopped: ${describeEnd(end)}`,
+        reason: agent
+          ? `the agent stopped: ${how}`
+          : [`the command failed: ${how}`, ...last].join("\n"),
         cancelled: end.reason === "cancelled",
       });
+      return;
+    }
+    if (agent === undefined) {
+      await this.#finish(context, runId, ref, { ok: true, summary: "The command succeeded." });
       return;
     }
     if (result?.outcome !== "succeeded") {
@@ -565,6 +616,11 @@ export class Factory {
       ],
     );
     await this.#options.bundles.remove?.(runId).catch(() => {});
+    await this.#reportCheck(context, ref, {
+      state: outcome.ok ? "passed" : "failed",
+      // Only the first line: the rest may be output, and everyone can read this.
+      description: outcome.ok ? "Passed" : (outcome.reason.split("\n")[0] ?? ""),
+    });
     if (outcome.ok) {
       await context.submit(
         {
@@ -577,6 +633,34 @@ export class Factory {
       );
     } else {
       await context.submit({ type: "run.failed", ...ref, reason: outcome.reason }, AGENT);
+    }
+  }
+
+  /**
+   * Shows the result of a command at the commit that started it, so that a
+   * pull request can wait for it. Must not keep the ticket from going on.
+   */
+  async #reportCheck(
+    context: CommandContext,
+    ref: RunRef,
+    report: Pick<CheckReport, "state" | "description">,
+  ): Promise<void> {
+    try {
+      const ticket = await this.#ticket(context.ticketId);
+      if (ticket.cause === null) return;
+      const project = await this.#options.projects.get(context.projectId);
+      if (this.#stage(project, ticket, ref.stage).kind !== "command") return;
+      const { publicUrl } = this.#options;
+      await project.scm.reportCheck(project.repo, ticket.cause.sha, {
+        name: `nightmill/${ref.stage}`,
+        ...report,
+        ...(publicUrl && { url: new URL(`/tickets/${context.ticketId}`, publicUrl).href }),
+      });
+    } catch (error) {
+      context.logger.warn("cannot report the result of a command at its commit", {
+        ticketId: context.ticketId,
+        reason: errorMessage(error),
+      });
     }
   }
 

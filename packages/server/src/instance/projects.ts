@@ -220,7 +220,14 @@ export class ConfiguredProjects implements Projects {
         : project.tracker.with,
       this.#context(project.tracker.plugin),
     );
+    // Commands get the same tools as the project's agents.
+    const stages = [...factory.config.stages, ...factory.config.tasks.map(({ stage }) => stage)];
+    const agentStage = stages.find((stage) => stage.kind === "agent");
+    const runtime = agentStage ? agents.get(agentStage.agent) : [...agents.values()][0];
+    if (runtime === undefined) throw new Error("no agent is configured");
+
     const loaded: Project = {
+      image: runtime.image,
       id: projectId,
       orgId,
       config: factory.config,

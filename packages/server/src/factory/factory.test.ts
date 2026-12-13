@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -16,6 +16,7 @@ import type {
   AgentRuntime,
   AgentTask,
   ChangeRequest,
+  CheckReport,
   CheckResults,
   ImageBuilder,
   ImageBuildSpec,
@@ -122,6 +123,10 @@ class FakeScm implements ScmHost {
   async checks() {
     return this.results;
   }
+  reports: (CheckReport & { sha: string })[] = [];
+  async reportCheck(_repo: unknown, sha: string, check: CheckReport) {
+    this.reports.push({ sha, ...check });
+  }
   async getChangeRequest(_repo: unknown, id: string) {
     return this.changes.find((change) => change.id === id) as ChangeRequest;
   }
@@ -172,6 +177,7 @@ type Behaviour = (work: string, task: AgentTask) => Promise<"succeeded" | "faile
 
 /** An agent runtime whose "CLI" is the fake runner below. */
 class FakeAgent implements AgentRuntime {
+  readonly image = "sha256:fake";
   tasks: AgentTask[] = [];
   invocation(task: AgentTask) {
     this.tasks.push(task);
@@ -242,6 +248,15 @@ class FakeRunner implements Runner, ImageBuilder {
         const input = path.join(dir, `in-${spec.runId}.bundle`);
         await writeFile(input, await bundles.read(spec.workspace.bundle));
         git(dir, "clone", "--quiet", "--branch", spec.workspace.branch, "--", input, work);
+        const [program, ...args] = spec.command;
+        if (program === "/bin/sh") {
+          const { status, stdout } = spawnSync(program, args, { cwd: work, encoding: "utf8" });
+          for (const line of stdout.split("\n").filter(Boolean)) {
+            yield { type: "output", stream: "stdout", line };
+          }
+          yield { type: "end", reason: "exited", exitCode: status ?? 1 };
+          return;
+        }
         const outcome = await behaviour(work, task);
         yield {
           type: "output",
@@ -371,6 +386,7 @@ describe.skipIf(!databaseUrl)("Factory", () => {
       trackerName: "fake",
       networks: { registry: ["registry.npmjs.org"] },
       approvers: { "role:architect": ["alice"] },
+      image: agent.image,
       ...(budget === undefined ? {} : { budget }),
       agent: (name) => {
         if (name !== "developer") throw new Error(`no agent ${name}`);
@@ -386,6 +402,7 @@ describe.skipIf(!databaseUrl)("Factory", () => {
       bundles,
       mirror: new GitMirror({ root: path.join(dir, "mirrors"), protocols: ["file"] }),
       logger: silent,
+      publicUrl: "https://nightmill.example.com",
       run: {
         isolation: "gvisor",
         limits: { cpus: 1, memoryMb: 1024, pids: 256, timeoutSeconds: 600 },
@@ -892,6 +909,102 @@ stages:
     opened.state = "closed";
     await sync();
     expect((await t.state("repair-2")).status).toBe("cancelled");
+  });
+
+  it("runs a command at the commit that started it, and reports the result there", async () => {
+    const config = factoryConfig(
+      "stages:\n  implement: { agent: developer }\ntasks:\n  e2e:\n" +
+        "    on: { pullRequest: updated, authors: ['*'] }\n    network: registry\n" +
+        '    command: |\n      echo "checking $(cat version.txt)"\n      test "$(cat version.txt)" = good\n      echo fine\n',
+    );
+    const [task] = config.tasks;
+    if (task === undefined) throw new Error("no task");
+    // Spends nothing, so a used-up budget does not matter.
+    const t = await setUp(async () => "failed", config, {}, { dayUsd: 0.000001 });
+    const seed = path.join(dir, "seed");
+    const push = async (content: string) => {
+      await writeFile(path.join(seed, "version.txt"), content);
+      git(seed, "add", ".");
+      git(seed, "commit", "--quiet", "-m", content);
+      git(seed, "push", "--quiet", "origin", "HEAD:release");
+      const sha = git(seed, "rev-parse", "HEAD");
+      const cause = {
+        key: `pr:9:${sha}`,
+        group: "pr:9",
+        label: "#9",
+        about: "",
+        sha,
+        change: { id: "1", url: "https://example.com/pull/1", branch: "release" },
+      };
+      await t.store.startTask({ orgId, projectId, task, cause }, { type: "system", id: "tasks" });
+      return sha;
+    };
+    await t.scm.openChangeRequest(undefined, {
+      head: "release",
+      base: "main",
+      title: "",
+      body: "",
+    });
+
+    const bad = await push("bad");
+    const blocked = await until(
+      () => t.state("e2e-1"),
+      (s) => s.phase === "blocked",
+    );
+    // One run: the answer would be the same again.
+    expect(blocked.attempt).toBe(1);
+    expect(blocked.reason).toBe("run 1 failed: the command failed: exit code 1\nchecking bad");
+    const url = `https://nightmill.example.com/tickets/${await t.ticketId("e2e-1")}`;
+    const report = { sha: bad, name: "nightmill/e2e", url };
+    expect(t.scm.reports).toEqual([
+      { ...report, state: "pending", description: "Running" },
+      // Without output, which may not be for everyone.
+      { ...report, state: "failed", description: "the command failed: exit code 1" },
+    ]);
+    expect(t.runner.specs[0]).toMatchObject({
+      image: "sha256:fake",
+      models: [],
+      egress: ["registry.npmjs.org"],
+      env: { CI: "true" },
+    });
+
+    // New commits: the old result does not matter any more.
+    const good = await push("good");
+    expect((await t.state("e2e-1")).status).toBe("cancelled");
+    await until(
+      () => t.state("e2e-2"),
+      (s) => s.status === "done",
+    );
+    expect(t.scm.reports.at(-1)).toMatchObject({ sha: good, state: "passed" });
+    expect(git(t.origin, "for-each-ref", "--format=%(refname)")).toBe(
+      "refs/heads/main\nrefs/heads/release",
+    );
+  });
+
+  it("starts a command again after a failure, but not while it runs", async () => {
+    const config = factoryConfig(
+      "stages:\n  implement: { agent: developer }\ntasks:\n" +
+        "  a11y: { on: { schedule: '0 4 * * *' }, command: 'sleep 1; exit 3' }\n",
+    );
+    const [task] = config.tasks;
+    if (task === undefined) throw new Error("no task");
+    const t = await setUp(async () => "failed", config);
+    const start = () =>
+      t.store.startTask({ orgId, projectId, task }, { type: "system", id: "tasks" });
+    expect(await start()).toMatchObject({ externalId: "a11y-1", started: true });
+    expect(await start()).toMatchObject({ externalId: "a11y-1", started: false });
+    await until(
+      () => t.state("a11y-1"),
+      (s) => s.phase === "blocked",
+    );
+    // No event, no commit to report at.
+    expect(t.scm.reports).toEqual([]);
+    expect(await start()).toMatchObject({ externalId: "a11y-2", started: true });
+    expect((await t.state("a11y-1")).status).toBe("cancelled");
+    await until(
+      () => t.state("a11y-2"),
+      (s) => s.phase === "blocked",
+    );
   });
 
   it("refuses a result that rewrote history", async () => {

@@ -19,6 +19,8 @@ export interface Project {
   approvers: Offer["approvers"];
   /** Without one, nothing limits what the project spends. */
   budget?: Budget;
+  /** The image commands run in, or the one the project's sandbox builds on. */
+  image: string;
   /** The agent runtime a stage names. */
   agent(name: string): AgentRuntime;
 }

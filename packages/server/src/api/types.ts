@@ -38,6 +38,8 @@ export interface TaskView {
   startable: boolean;
   /** Why nightmill cannot tell whether it is due. */
   problem: string | null;
+  /** Its last ticket has to end before it can start again. */
+  busy: boolean;
   /** Its latest ticket. */
   last: { id: string; externalId: string; status: TicketStatus; createdAt: string } | null;
 }

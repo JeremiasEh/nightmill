@@ -162,7 +162,9 @@ export class TicketStore {
   /**
    * Makes a ticket for a task and starts it. Not if there is one already: an
    * open one of the same group, or any for the same event. Then that is the
-   * answer, and nothing happens.
+   * answer, and nothing happens. But a command's result is only worth something
+   * until the next one: an open ticket gives way if it failed, or is about
+   * something older.
    */
   async startTask(
     input: { orgId: string; projectId: string; task: Task; cause?: Cause },
@@ -176,20 +178,27 @@ export class TicketStore {
         id: string;
         externalId: string;
         open: boolean;
+        waiting: boolean;
         key: string | null;
         group: string;
       }>(
         `select id, external_id as "externalId", status not in ('done', 'cancelled') as open,
-           cause->>'key' as key, coalesce(cause->>'group', '') as group
+           status = 'waiting' as waiting, cause->>'key' as key, coalesce(cause->>'group', '') as group
          from tickets where project_id = $1 and task = $2 order by created_at, id`,
         [projectId, task.name],
       );
-      const existing = rows.find(
-        ({ open, key, group }) =>
-          (open && group === (cause?.group ?? "")) || (cause !== undefined && key === cause.key),
-      );
-      if (existing !== undefined) {
-        return { ticketId: existing.id, externalId: existing.externalId, started: false };
+      const found = ({ id, externalId }: { id: string; externalId: string }) => ({
+        ticketId: id,
+        externalId,
+        started: false,
+      });
+      const same = cause && rows.find(({ key }) => key === cause.key);
+      if (same !== undefined) return found(same);
+      for (const ticket of rows) {
+        if (!ticket.open || ticket.group !== (cause?.group ?? "")) continue;
+        const outdated = task.stage.kind === "command" && (ticket.waiting || cause !== undefined);
+        if (!outdated) return found(ticket);
+        await this.#apply(client, ticket.id, { type: "ticket.cancelled" }, actor);
       }
       // Tickets are never deleted, so the number is free.
       const externalId = `${task.name}-${rows.length + 1}`;

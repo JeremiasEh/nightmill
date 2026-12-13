@@ -33,7 +33,7 @@ export function TasksPage() {
 }
 
 function Task({ task }: { task: TaskView }) {
-  const { project, name, description, trigger, next, startable, problem, last } = task;
+  const { project, name, description, trigger, next, startable, busy, problem, last } = task;
   const navigate = useNavigate();
   const client = useQueryClient();
   const start = useMutation({
@@ -41,7 +41,6 @@ function Task({ task }: { task: TaskView }) {
     onSuccess: ({ id }) => navigate({ to: "/tickets/$id", params: { id } }),
     onSettled: () => client.invalidateQueries(tasksQuery),
   });
-  const open = last !== null && last.status !== "done" && last.status !== "cancelled";
   return (
     <Card className="flex flex-wrap items-start justify-between gap-3 p-4">
       <div className="min-w-0 space-y-1 text-sm">
@@ -78,8 +77,8 @@ function Task({ task }: { task: TaskView }) {
         <Button
           variant="outline"
           onClick={() => start.mutate()}
-          disabled={open || start.isPending}
-          title={open ? "Its last ticket is still open" : undefined}
+          disabled={busy || start.isPending}
+          title={busy ? "Its last ticket is still open" : undefined}
         >
           Start now
         </Button>
