@@ -12,6 +12,8 @@ what reviewers look for.
   All tests take about five minutes, so give the command a timeout of ten.
 - The runner and image tests need Docker and are skipped. CI runs them on the pull request. If your
   change affects them, say in your summary that you could not run them.
+- If a test fails that has nothing to do with your change, name it and quote its error in your
+  summary. That it passes alone does not explain the failure.
 - `.github/workflows` cannot be changed from here. If a change needs it, describe it in your summary.
 
 ## The change
