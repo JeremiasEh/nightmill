@@ -145,6 +145,43 @@ describe.skipIf(!databaseUrl)("Engine", () => {
     expect(reports.at(-1)?.status).toBe("done");
   });
 
+  it("loses no job when a worker takes the one it replaces at the same moment", async () => {
+    // Not started: the test plays the worker.
+    const idle = newEngine(happyHandlers());
+    await idle.migrate();
+    const { ticketId } = await importTicket(idle);
+    const worker = await db.pool.connect();
+    try {
+      await worker.query("begin");
+      const taken = await worker.query(
+        "update graphile_worker._private_jobs set locked_at = now(), locked_by = 'test' where key = $1",
+        [`${ticketId}:report`],
+      );
+      expect(taken.rowCount).toBe(1);
+      const submitted = idle.store.submit(ticketId, { type: "ticket.cancelled" }, { type: "user" });
+      // The new report now waits for the worker's transaction.
+      await until(
+        async () =>
+          (
+            await db.pool.query(
+              "select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'",
+            )
+          ).rowCount,
+        (waiting) => waiting === 1,
+      );
+      await worker.query("commit");
+      await submitted;
+    } finally {
+      worker.release();
+    }
+    const { rows } = await db.pool.query(
+      "select payload->'command'->>'status' as status from graphile_worker._private_jobs where key = $1",
+      [`${ticketId}:report`],
+    );
+    expect(rows).toEqual([{ status: "cancelled" }]);
+    await db.pool.query("delete from graphile_worker._private_jobs");
+  });
+
   it("takes a ticket to its review gate, and to done when approved", async () => {
     engine = newEngine(happyHandlers());
     await engine.start({ recover: false });
