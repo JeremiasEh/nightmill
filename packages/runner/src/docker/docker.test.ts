@@ -1,8 +1,11 @@
 import { execFileSync } from "node:child_process";
+import { once } from "node:events";
 import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { DockerClient } from "./client.js";
 import { Demuxer, LineSplitter } from "./stream.js";
 import { packTar, unpackTar } from "./tar.js";
 
@@ -86,5 +89,28 @@ describe("tar", () => {
   it("rejects truncated archives", () => {
     const archive = packTar([{ name: "a", content: Buffer.alloc(2000) }]);
     expect(() => unpackTar(archive.subarray(0, 1024))).toThrow("truncated");
+  });
+});
+
+describe("DockerClient", () => {
+  it("takes a container that is not connected to the network as disconnected", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "nightmill-docker-"));
+    const socket = join(directory, "docker.sock");
+    let message = "container abc is not connected to network run-1";
+    const docker = createServer((_request, response) => {
+      response.writeHead(500, { "content-type": "application/json" });
+      response.end(JSON.stringify({ message }));
+    });
+    try {
+      docker.listen(socket);
+      await once(docker, "listening");
+      const client = new DockerClient(socket);
+      await client.disconnectNetwork("run-1", "abc");
+      message = "out of memory";
+      await expect(client.disconnectNetwork("run-1", "abc")).rejects.toThrow("out of memory");
+    } finally {
+      docker.close();
+      rmSync(directory, { recursive: true, force: true });
+    }
   });
 });

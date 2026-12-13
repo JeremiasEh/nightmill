@@ -126,10 +126,15 @@ export class DockerClient {
 
   /** Does nothing if the network or the container is gone, or they are not connected. */
   async disconnectNetwork(network: string, container: string): Promise<void> {
-    await this.#json("POST", `/networks/${encodeURIComponent(network)}/disconnect`, {
-      body: { Container: container, Force: true },
-      accept: [403, 404],
-    });
+    try {
+      await this.#json("POST", `/networks/${encodeURIComponent(network)}/disconnect`, {
+        body: { Container: container, Force: true },
+        accept: [403, 404],
+      });
+    } catch (error) {
+      // Some versions of Docker answer 500 here, so that only the text tells.
+      if (!(error instanceof DockerError && /is not connected to/.test(error.message))) throw error;
+    }
   }
 
   async listNetworks(label: string): Promise<{ Id: string; Labels: Record<string, string> }[]> {
