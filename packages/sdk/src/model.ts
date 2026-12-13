@@ -18,6 +18,26 @@ export type ModelCredential =
 export const MODEL_CREDENTIAL_TYPES = ["api-key", "oauth"] as const;
 export type ModelCredentialType = (typeof MODEL_CREDENTIAL_TYPES)[number];
 
+/** The tokens a model used, each counted once. */
+export interface ModelUsage {
+  /** As the provider names it; with the provider in front (`<provider>/<model>`) outside the proxy. */
+  model: string;
+  /** Input that was neither read from nor written to a cache. */
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  /** Written to a cache that is kept longer, at a price of its own. */
+  cacheWriteLongTokens: number;
+}
+
+/** Reads along with one answer of a model provider. Must not throw. */
+export interface UsageMeter {
+  write(chunk: Buffer): void;
+  /** So far; undefined if the answer says nothing about tokens. */
+  usage(): ModelUsage | undefined;
+}
+
 export interface ModelProvider {
   /** The prefix of model ids in `factory.yaml`, such as `anthropic` in `anthropic/claude-opus-5-5`. */
   readonly provider: string;
@@ -27,4 +47,9 @@ export interface ModelProvider {
   credential(): Promise<ModelCredential>;
   /** Headers the proxy sets on a forwarded request. */
   authHeaders(credential: ModelCredential): Record<string, Secret>;
+  /**
+   * Counts the tokens of a successful answer, which arrives uncompressed.
+   * Without it, only the agent itself says what a run has cost.
+   */
+  meter?(contentType: string): UsageMeter;
 }

@@ -34,7 +34,8 @@ its output.
 | Anything that is not JSON    | `log`                            |
 
 `usage` has input, output, cache read and cache write tokens, and the cost
-Claude Code reports. A result other than `success` is `failed`, such as a
+Claude Code reports at the end of a run. What a run that ends early has used is
+[counted by the proxy](egress.md#counting-tokens). A result other than `success` is `failed`, such as a
 reached budget.
 
 ## Settings

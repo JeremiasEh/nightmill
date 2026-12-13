@@ -19,10 +19,12 @@ import {
   type ImageBuilder,
   type Isolation,
   type Logger,
+  type ModelUsage,
   modelEndpoint,
   type RunHandle,
   type RunLimits,
   type Runner,
+  type RunnerEvent,
   RunRejectedError,
   type RunSpec,
 } from "@nightmill/sdk";
@@ -37,6 +39,7 @@ import {
   reviewPrompt,
 } from "./agent-review.js";
 import { budgetUsedUp } from "./budget.js";
+import { costOf, type Prices } from "./prices.js";
 import type { Project, Projects } from "./projects.js";
 import { repoPath, resolveApprovers, resolveHosts, resolvePrinciples } from "./resolve.js";
 import { decideFromReviews } from "./reviews.js";
@@ -63,6 +66,8 @@ export interface FactoryOptions {
   run: { isolation: Isolation; limits: RunLimits };
   /** Branches nightmill works on: `<prefix><ticket id>`. Default `nightmill/`. */
   branchPrefix?: string;
+  /** What models cost; for runs whose agent did not get to say it. */
+  prices?: Prices;
   /** Where people open the web interface; checks link to it. */
   publicUrl?: string;
 }
@@ -549,9 +554,7 @@ export class Factory {
   ): Promise<void> {
     const usage = { input: 0, output: 0, cost: 0 };
     let result: Extract<AgentEvent, { type: "result" }> | undefined;
-    let end:
-      | { reason: string; exitCode?: number; resultBundle?: string; message?: string }
-      | undefined;
+    let end: Extract<RunnerEvent, { type: "end" }> | undefined;
 
     const last: string[] = [];
     const log = await this.#options.logs.open(runId);
@@ -587,6 +590,26 @@ export class Factory {
     } finally {
       await log.close();
     }
+    // An agent that was stopped has not reported anything. What it used counts all the same.
+    const used = end?.usage ?? [];
+    const counted = costOf(this.#options.prices ?? {}, used);
+    if (counted.unpriced.length > 0 && usage.cost === 0) {
+      context.logger.warn("the run's cost is not complete: set `prices` for its models", {
+        runId,
+        models: counted.unpriced,
+      });
+    }
+    const sum = (of: (entry: ModelUsage) => number) =>
+      used.reduce((total, entry) => total + of(entry), 0);
+    usage.input = Math.max(
+      usage.input,
+      sum((u) => u.inputTokens + u.cacheReadTokens + u.cacheWriteTokens + u.cacheWriteLongTokens),
+    );
+    usage.output = Math.max(
+      usage.output,
+      sum((u) => u.outputTokens),
+    );
+    usage.cost = Math.max(usage.cost, counted.microUsd);
     await this.#options.pool.query(
       "update runs set input_tokens = $2, output_tokens = $3, cost_microusd = $4 where id = $1",
       [runId, usage.input, usage.output, Math.round(usage.cost)],

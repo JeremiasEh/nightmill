@@ -184,6 +184,8 @@ class FakeAgent implements AgentRuntime {
   tasks: AgentTask[] = [];
   /** What agents that only look answer, one after the other. */
   answers: string[] = [];
+  /** Set: the run ends like this instead, without a word from the agent. */
+  ends: (RunnerEvent & { type: "end" }) | undefined;
   invocation(task: AgentTask) {
     this.tasks.push(task);
     return {
@@ -260,6 +262,10 @@ class FakeRunner implements Runner, ImageBuilder {
             yield { type: "output", stream: "stdout", line };
           }
           yield { type: "end", reason: "exited", exitCode: status ?? 1 };
+          return;
+        }
+        if (agent.ends !== undefined) {
+          yield agent.ends;
           return;
         }
         const answer = task.readOnly ? agent.answers.shift() : undefined;
@@ -409,6 +415,7 @@ describe.skipIf(!databaseUrl)("Factory", () => {
       mirror: new GitMirror({ root: path.join(dir, "mirrors"), protocols: ["file"] }),
       logger: silent,
       publicUrl: "https://nightmill.example.com",
+      prices: { "a/m": { input: 4, output: 20, cacheRead: 0.2 } },
       run: {
         isolation: "gvisor",
         limits: { cpus: 1, memoryMb: 1024, pids: 256, timeoutSeconds: 600 },
@@ -685,6 +692,32 @@ stages:
     );
     expect(state.reason).toBe("run 2 failed: the run changed nothing");
     expect(t.scm.changes).toHaveLength(0);
+  });
+
+  it("counts what a run has used that was stopped before its agent reported it", async () => {
+    const t = await setUp(commitFile("a.txt", "a\n"));
+    const none = { cacheWriteTokens: 0, cacheWriteLongTokens: 0 };
+    t.agent.ends = {
+      type: "end",
+      reason: "timeout",
+      exitCode: 137,
+      usage: [
+        { model: "a/m", inputTokens: 1000, outputTokens: 500, cacheReadTokens: 10_000, ...none },
+        { model: "a/other", inputTokens: 10, outputTokens: 1, cacheReadTokens: 0, ...none },
+      ],
+    };
+    t.tracker.tickets.push({ externalId: "U-1", title: "Use", body: "", labels: [] });
+    await t.poll();
+    await until(
+      () => t.state("U-1"),
+      (s) => s.phase === "blocked",
+    );
+    const { rows } = await db.pool.query(
+      `select input_tokens::int as input, output_tokens::int as output, cost_microusd::int as cost
+       from runs where ticket_id = $1 limit 1`,
+      [await t.ticketId("U-1")],
+    );
+    expect(rows).toEqual([{ input: 11_010, output: 501, cost: 4000 + 10_000 + 2000 }]);
   });
 
   it("has an agent review the work, send it back once, and then asks a human", async () => {

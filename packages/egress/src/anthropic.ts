@@ -6,6 +6,7 @@ import {
   Secret,
 } from "@nightmill/sdk";
 import { z } from "zod";
+import { AnthropicMeter } from "./anthropic-meter.js";
 
 export const ANTHROPIC_UPSTREAM = "https://api.anthropic.com";
 
@@ -28,6 +29,7 @@ export function anthropicProvider(options: {
         ? { "x-api-key": credential.key }
         : { authorization: new Secret(`Bearer ${credential.accessToken.reveal()}`) };
     },
+    meter: (contentType) => new AnthropicMeter(contentType),
   };
 }
 

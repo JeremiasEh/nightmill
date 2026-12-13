@@ -8,6 +8,7 @@
  * bundle and the logs remain.
  */
 import type { SandboxFile } from "./agent.js";
+import type { ModelUsage } from "./model.js";
 
 /**
  * - `gvisor`, `microvm`: a separate kernel boundary. Production-ready.
@@ -67,6 +68,8 @@ export type RunnerEvent =
       resultBundle?: string;
       /** Id (`sha256:...`) of the image, if this was an image build that succeeded. */
       image?: string;
+      /** Tokens the run used, by model (`<provider>/<model>`), as counted on its way out. */
+      usage?: ModelUsage[];
       /** Why the run ended this way, for `error` in particular. Never contains credentials. */
       message?: string;
     };

@@ -23,11 +23,23 @@ export const RunRegistrationSchema = z.strictObject({
 });
 export type RunRegistration = z.infer<typeof RunRegistrationSchema>;
 
+const tokens = z.number().int().nonnegative();
+
+export const ModelUsageSchema = z.strictObject({
+  model: z.string(),
+  inputTokens: tokens,
+  outputTokens: tokens,
+  cacheReadTokens: tokens,
+  cacheWriteTokens: tokens,
+  cacheWriteLongTokens: tokens,
+});
+
 export const RunSummarySchema = z.strictObject({
   requests: z.number(),
   denied: z.number(),
   bytesSent: z.number(),
   bytesReceived: z.number(),
+  usage: z.array(ModelUsageSchema),
 });
 
 export const AdminHealthSchema = z.strictObject({ providers: z.array(z.string()) });

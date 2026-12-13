@@ -14,6 +14,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { EgressAdminClient, EgressAdminError } from "./admin/client.js";
 import { AdminServer } from "./admin/server.js";
 import anthropic, { AnthropicSettings, anthropicProvider } from "./anthropic.js";
+import { AnthropicMeter } from "./anthropic-meter.js";
 import { EgressConfig } from "./config.js";
 import { isPublicAddress } from "./policy.js";
 import { EgressProxy } from "./proxy.js";
@@ -82,6 +83,7 @@ function call(
           response.on("data", (chunk: string) => {
             text += chunk;
           });
+          response.on("error", reject);
           response.on("end", () =>
             resolve({ status: response.statusCode ?? 0, headers: response.headers, body: text }),
           );
@@ -116,6 +118,18 @@ describe("EgressProxy", () => {
       });
       request.on("end", () => {
         seen.push({ path: request.url ?? "", headers: request.headers, body });
+        if (body === "hang") {
+          response.writeHead(200, { "content-type": "text/event-stream" });
+          response.write(
+            'data: {"type":"message_start","message":{"model":"m","usage":{"input_tokens":7,"output_tokens":1}}}\n\n',
+          );
+          return;
+        }
+        if (body === "count") {
+          response.writeHead(200, { "content-type": "application/json" });
+          response.end('{"model":"m","usage":{"input_tokens":10,"output_tokens":20}}');
+          return;
+        }
         response.writeHead(200, { "content-type": "application/json", "set-cookie": "a=b" });
         response.end('{"ok":true}');
       });
@@ -148,6 +162,7 @@ describe("EgressProxy", () => {
       },
       authHeaders: (credential) =>
         credential.type === "api-key" ? { "X-Api-Key": credential.key } : {},
+      meter: (contentType) => new AnthropicMeter(contentType),
     };
     const logger: Logger = {
       debug() {},
@@ -295,6 +310,22 @@ describe("EgressProxy", () => {
       expect(forwarded?.headers["anthropic-version"]).toBe("2023-06-01");
     });
 
+    it("counts tokens, also of an answer that is still coming in when the run ends", async () => {
+      const path = "/model/fake/v1/messages";
+      const headers = { "accept-encoding": "gzip, br" };
+      await call(RUN, proxyPort, path, headers, "count");
+      await call(RUN, proxyPort, path, headers, "count");
+      expect(seen[0]?.headers["accept-encoding"]).toBe("identity");
+      const cut = call(RUN, proxyPort, path, headers, "hang").catch((error: Error) => error);
+      await expect.poll(() => seen.length).toBe(3);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      const none = { cacheReadTokens: 0, cacheWriteTokens: 0, cacheWriteLongTokens: 0 };
+      expect(registry.unregister("run-1")?.usage).toEqual([
+        { model: "fake/m", inputTokens: 27, outputTokens: 41, ...none },
+      ]);
+      expect(await cut).toBeInstanceOf(Error);
+    });
+
     it("accepts the absolute form for its own name only", async () => {
       const own = await call(RUN, proxyPort, "http://nightmill-egress:3128/model/fake/v1/x");
       expect(own.status).toBe(200);
@@ -373,6 +404,7 @@ describe("AdminServer", () => {
       denied: 0,
       bytesSent: 0,
       bytesReceived: 0,
+      usage: [],
     });
     expect(await client.unregister("run-1")).toBeUndefined();
   });

@@ -180,6 +180,7 @@ describe("DockerRunner checks", () => {
   it("lets runs ask for egress when a gateway is configured", () => {
     const gateway: EgressGateway = {
       attach: async () => ({ env: {}, hosts: {} }),
+      close: async () => [],
       detach: async () => {},
     };
     const withEgress = new DockerRunner({ helperImage: digest }, { bundles, egress: gateway });

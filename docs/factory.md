@@ -42,7 +42,7 @@ tracker ──poll──▶ ticket.imported
   - it changes at least one file. A [task](tasks.md) may also find nothing to do.
 
   Anything else is a failed run, with the reason recorded. The orchestrator tries again or blocks the ticket.
-- **Recorded per run** in `runs`: tokens, cost, start commit and result commit.
+- **Recorded per run** in `runs`: tokens, cost, start commit and result commit. Tokens and cost are the higher of what the agent reports and what the [egress proxy counted](egress.md#counting-tokens).
 - **After a restart**, each step finds what was done already:
   - A run that already finished reports its outcome again.
   - A run still going is followed again, if the runner supports it (the runner service does).

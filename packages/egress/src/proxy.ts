@@ -13,7 +13,7 @@ import {
 import { Agent as HttpsAgent, request as httpsRequest } from "node:https";
 import { connect as netConnect, type Socket } from "node:net";
 import type { Duplex } from "node:stream";
-import { EGRESS_HOSTNAME, type Logger, type ModelProvider } from "@nightmill/sdk";
+import { EGRESS_HOSTNAME, type Logger, type ModelProvider, type UsageMeter } from "@nightmill/sdk";
 import { hostAllowed, isPublicAddress, normalizeHost, plainAddress } from "./policy.js";
 import type { RegisteredRun, Registry } from "./registry.js";
 
@@ -294,11 +294,15 @@ export class EgressProxy {
       headers[header.toLowerCase()] = value.reveal();
     }
 
+    // Only a plain answer can be read along.
+    if (provider.meter !== undefined) headers["accept-encoding"] = "identity";
+
     const secure = target.protocol === "https:";
     const send = secure ? httpsRequest : httpRequest;
     let bytesSent = 0;
     let bytesReceived = 0;
     let status = 0;
+    let meter: UsageMeter | undefined;
     const outgoing = send(target, {
       method: request.method,
       headers,
@@ -307,8 +311,13 @@ export class EgressProxy {
     outgoing.on("response", (answer) => {
       status = answer.statusCode ?? 502;
       response.writeHead(status, responseHeaders(answer.headers));
+      if (status >= 200 && status < 300) {
+        meter = provider.meter?.(answer.headers["content-type"] ?? "");
+        if (meter !== undefined) run.meter(name, meter);
+      }
       answer.on("data", (chunk: Buffer) => {
         bytesReceived += chunk.length;
+        meter?.write(chunk);
       });
       answer.pipe(response);
     });
@@ -322,6 +331,7 @@ export class EgressProxy {
     request.pipe(outgoing);
     response.on("close", () => {
       if (!response.writableFinished) outgoing.destroy();
+      if (meter !== undefined) run.settle(meter);
       if (status === 0) return;
       run.summary.bytesSent += bytesSent;
       run.summary.bytesReceived += bytesReceived;

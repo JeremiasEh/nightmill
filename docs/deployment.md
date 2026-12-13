@@ -84,6 +84,7 @@ Whoever may use Docker on the host may use all of them.
 | ------------------------------------------- | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | `scm.<plugin>`                              | none                    | SCM host and its settings, such as [`github`](scm-github.md)                                                                  |
 | `agents.<name>`                             | none                    | An agent `factory.yaml` can name: `plugin` and its settings in `with`, such as [`claude-code`](agent-claude-code.md#settings) |
+| `prices.<model>`                            | none                    | What a model costs; see [Prices](#prices)                                                                                     |
 | `networks.<name>`                           | none                    | A network profile: the hosts a stage with it may reach                                                                        |
 | `approvers."role:<name>"`, `"group:<name>"` | none                    | The logins behind an approver in `factory.yaml`                                                                               |
 | `projects[].slug`                           | required                | Short name                                                                                                                    |
@@ -119,8 +120,24 @@ Once a project has spent this much, nightmill starts no new runs for it. A ticke
 A budget is a brake, not an exact cap:
 
 - **Runs that are going on finish**, and their cost counts when they end. Spending can exceed the limit by what those runs cost. Limit a single run with the agent's [`maxBudgetUsd`](agent-claude-code.md#settings).
-- **Only what the agent reports counts.** Claude Code reports its cost at the end, so a run that is cancelled, times out or crashes counts as $0. For a hard cap, also set a spending limit with your model provider.
+- **Runs that end early count too**, if [`prices`](#prices) has their model. For a hard cap, also set a spending limit with your model provider.
 - **With a subscription** the costs are estimates of what the API would charge.
+
+### Prices
+
+Claude Code reports what a run cost, but only at its end. A run that is cancelled, times out or crashes never gets there. So the egress proxy counts the tokens of every answer, and nightmill multiplies them by your prices:
+
+```yaml
+prices: # US dollars per million tokens
+  anthropic/claude-opus-5-5:
+    { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5, cacheWriteLong: 8 }
+```
+
+- **Where they are:** the [example configuration](../deploy/config.example/nightmill.yaml) has Anthropic's prices of December 2026. nightmill does not look for new ones; compare them with [the current list](https://platform.claude.com/docs/en/about-claude/pricing) from time to time.
+- **Which models:** every model in your `factory.yaml` files, and the small one Claude Code uses on the side (a Haiku). `nightmill check` names the models of your projects that have no price. Without one, a run that ends early counts as $0, and the server logs a warning.
+- **Cache prices** may be left out. `cacheRead` and `cacheWrite` are then as high as `input`, and `cacheWriteLong` (kept for an hour) as high as `cacheWrite`.
+- **If both are known**, the higher cost counts: the one Claude Code reports or the one from your prices.
+- **Not exact:** if an answer is cut off in the middle, its output is estimated from the text that had arrived. Hidden thinking is missing from that. If the egress proxy restarts during a run, what it had counted is lost.
 
 ## Operating it
 

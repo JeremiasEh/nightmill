@@ -8,6 +8,7 @@ import {
   type ImageBuildSpec,
   type Isolation,
   type Logger,
+  type ModelUsage,
   type RunEndReason,
   type RunHandle,
   type Runner,
@@ -487,7 +488,8 @@ export class DockerRunner implements Runner, ImageBuilder {
       end = { type: "end", reason: "error", message: describe(error) };
     }
 
-    const cleanupProblems = await this.#cleanup(spec.runId, network, created);
+    const { problems: cleanupProblems, usage } = await this.#cleanup(spec.runId, network, created);
+    if (usage.length > 0) end.usage = usage;
     if (cleanupProblems.length > 0) {
       end.message = [end.message, `cleanup failed: ${cleanupProblems.join("; ")}`]
         .filter(Boolean)
@@ -584,8 +586,9 @@ export class DockerRunner implements Runner, ImageBuilder {
     runId: string,
     network: string,
     created: { containers: string[]; network: boolean; volumes: string[] },
-  ): Promise<string[]> {
+  ): Promise<{ problems: string[]; usage: ModelUsage[] }> {
     const problems: string[] = [];
+    let usage: ModelUsage[] = [];
     const attempt = async (what: string, action: () => Promise<void>) => {
       try {
         await action();
@@ -598,13 +601,16 @@ export class DockerRunner implements Runner, ImageBuilder {
       await attempt("container", () => this.#docker.removeContainer(id));
     }
     if (created.network) {
+      await attempt("usage", async () => {
+        usage = await this.#egress.close(runId);
+      });
       await attempt("egress", () => this.#egress.detach(runId, network));
       await attempt("network", () => this.#docker.removeNetwork(network));
     }
     for (const name of created.volumes) {
       await attempt("volume", () => this.#docker.removeVolume(name));
     }
-    return problems;
+    return { problems, usage };
   }
 }
 

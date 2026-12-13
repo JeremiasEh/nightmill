@@ -1,5 +1,5 @@
 import { EgressAdminClient } from "@nightmill/egress/client";
-import { EGRESS_HOSTNAME, type Logger, type Secret } from "@nightmill/sdk";
+import { EGRESS_HOSTNAME, type Logger, type ModelUsage, type Secret } from "@nightmill/sdk";
 import type { DockerClient } from "./docker/client.js";
 import {
   type EgressAttachment,
@@ -53,9 +53,13 @@ export class ProxyEgressGateway implements EgressGateway {
     return { env: proxyEnv(), hosts: { [EGRESS_HOSTNAME]: address } };
   }
 
-  async detach(runId: string, network: string): Promise<void> {
+  async close(runId: string): Promise<ModelUsage[]> {
     const summary = await this.#admin.unregister(runId);
     if (summary !== undefined) this.#logger.info("egress of run", { runId, ...summary });
+    return summary?.usage ?? [];
+  }
+
+  async detach(_runId: string, network: string): Promise<void> {
     await this.#docker.disconnectNetwork(network, this.#container);
   }
 }

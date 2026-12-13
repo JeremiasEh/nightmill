@@ -13,6 +13,21 @@ agents:
       credential: api-key # or `oauth`, together with config/egress.json
       maxBudgetUsd: 5 # per run
 
+# What models cost, in US dollars per million tokens (December 2026). Counts for runs
+# that end before the agent has reported its cost.
+prices:
+  anthropic/claude-fable-5-2:
+    { input: 8, output: 40, cacheRead: 0.2, cacheWrite: 10, cacheWriteLong: 16 }
+  anthropic/claude-opus-5-5:
+    { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5, cacheWriteLong: 8 }
+  anthropic/claude-sonnet-5-5:
+    { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5, cacheWriteLong: 4 }
+  # Prompts of more than 100,000 tokens cost five times as much.
+  anthropic/claude-haiku-5-5:
+    { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125, cacheWriteLong: 0.2 }
+  anthropic/claude-haiku-4-5:
+    { input: 1, output: 5, cacheRead: 0.1, cacheWrite: 1.25, cacheWriteLong: 2 }
+
 # Network profiles a factory.yaml can name. Without one, a stage reaches only its model.
 networks:
   npm: [registry.npmjs.org]
