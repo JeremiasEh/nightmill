@@ -42,3 +42,11 @@ projects: []
 #   - slug: shop
 #     repository: github.com/acme/shop
 #     budget: { monthUsd: 100 } # no new runs once this is spent
+
+# Login to the web interface through your own provider; see docs/login.md.
+# login:
+#   oidc:
+#     name: Keycloak
+#     issuer: https://login.example.com/realms/acme
+#     clientId: nightmill # its secret goes into secrets/server/oidc_client_secret
+#     roles: { admin: ["group:nightmill-admins"], reviewer: ["group:developers"] }

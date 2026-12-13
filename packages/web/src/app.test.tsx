@@ -3,6 +3,7 @@ import type {
   ProjectView,
   RunLogView,
   RunView,
+  SessionView,
   TicketDetailView,
   TicketView,
 } from "@nightmill/server/api";
@@ -16,7 +17,11 @@ type Answer = (request: { url: URL; body: unknown }) => [status: number, body?: 
 /** What the server answers, by `METHOD path`. */
 let answers: Record<string, Answer>;
 
-const USER = { user: { id: "u1", email: "jo@example.com", name: "Jo" } };
+const USER: SessionView = {
+  user: { id: "u1", email: "jo@example.com", name: "Jo" },
+  role: "admin",
+  hasPassword: true,
+};
 const AT = "2026-01-02T12:00:00.000Z";
 
 const project = (fields: Partial<ProjectView> = {}): ProjectView => ({
@@ -135,6 +140,39 @@ describe("login", () => {
     await screen.findByRole("heading", { name: "Add a cart" });
   });
 
+  it("offers the login of a provider, and says why it did not work", async () => {
+    answers["GET /session"] = () => [401, { error: "log in first" }];
+    answers["GET /login"] = () => [200, { oidc: { name: "Keycloak" } }];
+    window.history.replaceState(null, "", "/?login=role");
+    open("/");
+    const link = await screen.findByRole("link", { name: "Log in with Keycloak" });
+    expect(link.getAttribute("href")).toBe("/api/v1/login/oidc");
+    expect(screen.getByRole("alert").textContent).toContain("You have no access");
+    cleanup();
+    window.history.replaceState(null, "", "/?login=toString");
+    open("/");
+    await screen.findByRole("link", { name: "Log in with Keycloak" });
+    expect(screen.queryByRole("alert")).toBeNull();
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("offers only what a role may do", async () => {
+    const waiting = ticket({ status: "waiting", phase: "gate" });
+    answers["GET /tickets/t1"] = () => [200, detail(waiting)];
+    answers["GET /runs/r1/log"] = () => [200, log([])];
+    const buttons = async (role: SessionView["role"]) => {
+      answers["GET /session"] = () => [200, { ...USER, role }];
+      open("/tickets/t1");
+      await screen.findByRole("heading", { name: "Add a cart" });
+      const names = screen.getAllByRole("button").map(({ textContent }) => textContent);
+      cleanup();
+      return names.filter((name) => name?.endsWith("…"));
+    };
+    expect(await buttons("viewer")).toEqual([]);
+    expect(await buttons("reviewer")).toEqual(["Approve…", "Request changes…"]);
+    expect(await buttons("admin")).toEqual(["Approve…", "Request changes…", "Cancel ticket…"]);
+  });
+
   it("asks again when the session has ended", async () => {
     answers["GET /tickets"] = () => [401, { error: "log in first" }];
     open("/");
@@ -152,7 +190,7 @@ describe("login", () => {
     await userEvent.click(screen.getByRole("button", { name: "Log out" }));
     await screen.findByLabelText("Password");
     const kept = client.getQueryCache().getAll();
-    expect(kept.map(({ queryKey }) => queryKey)).toEqual([["session"]]);
+    expect(kept.map(({ queryKey }) => queryKey)).toEqual([["session"], ["login"]]);
   });
 
   it("says so if the server cannot be reached, instead of asking for a login", async () => {

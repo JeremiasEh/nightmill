@@ -4,7 +4,7 @@ Shows what nightmill is working on and what waits for you. `server` serves it at
 
 ## Opening it
 
-1. Create an account; nightmill shows its password once:
+1. Create an account; nightmill shows its password once. For several people, see [Accounts and login](login.md):
 
    ```sh
    docker compose exec server nightmill user add you@example.com --name "Your Name"
@@ -34,9 +34,9 @@ Everything that waits for a human, longest first, with the pull request, why it 
 | Try again       | Repeats what failed, for a ticket that is blocked                                                    |
 | Cancel ticket   | Stops the ticket for good, also a run that is going on. A pull request stays open                    |
 
-You decide about the run you saw: if the ticket has moved on in the meantime, nightmill refuses. Reviews in the pull request and the [command line](deployment.md#command-line) work as before. The inbox also lists gates that only other [approvers](api.md#accounts) may decide; nightmill refuses there too.
+You decide about the run you saw: if the ticket has moved on in the meantime, nightmill refuses. Reviews in the pull request and the [command line](deployment.md#command-line) work as before. The inbox also lists gates that only other [approvers](login.md#roles) may decide; nightmill refuses there too.
 
-The same actions are on the ticket's page.
+The same actions are on the ticket's page. You only see those your [role](login.md#roles) allows.
 
 ## Tasks
 
@@ -48,7 +48,7 @@ What finished runs cost today, this month or in total, by project, stage and mod
 
 ## Account
 
-Click your name to change your password. It needs at least 15 characters; a sentence or a password manager works well. Everywhere else you are logged in, the session ends.
+Click your name to see your role and change your password. It needs at least 15 characters; a sentence or a password manager works well. Everywhere else you are logged in, the session ends.
 
 ## Ticket page
 

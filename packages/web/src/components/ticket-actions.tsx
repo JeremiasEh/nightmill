@@ -1,6 +1,7 @@
 import type { TicketView } from "@nightmill/server/api";
+import { useQuery } from "@tanstack/react-query";
 import { type FormEvent, useId, useState } from "react";
-import type { TicketAction } from "../lib/api.js";
+import { sessionQuery, type TicketAction } from "../lib/api.js";
 import { useTicketAction } from "../lib/use-ticket-action.js";
 import { Button } from "./ui/button.js";
 import { Textarea } from "./ui/textarea.js";
@@ -30,6 +31,7 @@ export function TicketActions({
 }) {
   const [started, setStarted] = useState<Started | null>(null);
   const action = useTicketAction(ticket.id);
+  const role = useQuery(sessionQuery).data?.role;
   const { phase, stage, attempt, status } = ticket;
 
   const start = (kind: Kind) => {
@@ -65,11 +67,14 @@ export function TicketActions({
       </div>
     );
   }
-  if (status === "done" || status === "cancelled") return null;
+  // The server checks this again.
+  const admin = role === "admin";
+  const decides = (admin || role === "reviewer") && (phase === "gate" || phase === "manual");
+  if (status === "done" || status === "cancelled" || (!admin && !decides)) return null;
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap gap-2">
-        {phase === "gate" && (
+        {decides && phase === "gate" && (
           <>
             <Button onClick={() => start("approve")}>Approve…</Button>
             <Button variant="outline" onClick={() => start("reject")}>
@@ -77,15 +82,19 @@ export function TicketActions({
             </Button>
           </>
         )}
-        {phase === "manual" && <Button onClick={() => start("approve")}>Approve…</Button>}
-        {phase === "blocked" && (
+        {decides && phase === "manual" && (
+          <Button onClick={() => start("approve")}>Approve…</Button>
+        )}
+        {admin && phase === "blocked" && (
           <Button onClick={() => submit({ type: "retry" })} disabled={action.isPending}>
             Try again
           </Button>
         )}
-        <Button variant="ghost" onClick={() => start("cancel")}>
-          Cancel ticket…
-        </Button>
+        {admin && (
+          <Button variant="ghost" onClick={() => start("cancel")}>
+            Cancel ticket…
+          </Button>
+        )}
       </div>
       {error}
     </div>

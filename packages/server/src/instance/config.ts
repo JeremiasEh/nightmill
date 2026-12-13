@@ -9,6 +9,35 @@ const Name = z
   .regex(/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/, "use lowercase letters, digits and dashes");
 const PluginSettings = z.record(z.string(), z.unknown());
 
+const RoleRule = z
+  .string()
+  .regex(/^(group:.+|user:[^\s@]+@[^\s@]+|everyone)$/, "use `group:`, `user:` or `everyone`");
+
+const LOCAL = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+const OidcConfig = z.strictObject({
+  /** What the button on the login page says. */
+  name: z.string().min(1).max(50).default("single sign-on"),
+  issuer: z.url({ protocol: /^https?$/ }).refine((text) => {
+    const { protocol, hostname } = new URL(text);
+    return protocol === "https:" || LOCAL.has(hostname);
+  }, "must be an https address"),
+  clientId: z.string().min(1),
+  /** A client without a secret; otherwise it is in the secret file `oidc_client_secret`. */
+  publicClient: z.boolean().default(false),
+  scopes: z.array(z.string().min(1)).default(["openid", "email", "profile"]),
+  groupsClaim: z.string().min(1).default("groups"),
+  /** Takes the e-mail address as it comes, for providers that do not say whether they checked it. */
+  trustEmail: z.boolean().default(false),
+  roles: z
+    .strictObject({
+      viewer: z.array(RoleRule).optional(),
+      reviewer: z.array(RoleRule).optional(),
+      admin: z.array(RoleRule).optional(),
+    })
+    .refine((roles) => Object.values(roles).some((rules) => rules?.length), "give someone a role"),
+});
+
 const Price = z.number().nonnegative();
 
 const ProjectConfig = z.strictObject({
@@ -77,6 +106,8 @@ export const InstanceConfig = z
           .default("http://localhost:7080"),
       })
       .prefault({}),
+    /** Login to the web interface, besides local accounts. */
+    login: z.strictObject({ oidc: OidcConfig.optional() }).prefault({}),
     runner: z
       .strictObject({
         socket: z.string().min(1).default("/run/nightmill/runner.sock"),

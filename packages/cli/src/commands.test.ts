@@ -136,7 +136,10 @@ describe.skipIf(!databaseUrl)("ticket commands", () => {
     const password = /only now: (\S+)\n/;
     const first = password.exec(await user("add", "jo@example.com", "--name", "Jo"))?.[1];
     expect(first).toMatch(/^[0-9a-z-]{29}$/);
-    expect(await user("list")).toMatch(/jo@example\.com\s+Jo\s+-/);
+    expect(await user("list")).toMatch(/jo@example\.com\s+Jo\s+admin\s+password\s+-/);
+    expect(await user("role", "jo@example.com", "viewer")).toContain("is viewer now");
+    expect(await user("list")).toMatch(/Jo\s+viewer/);
+    await expect(user("role", "jo@example.com", "boss")).rejects.toThrow(/viewer, reviewer, admin/);
     expect(password.exec(await user("password", "jo@example.com"))?.[1]).not.toBe(first);
     expect(await user("remove", "jo@example.com")).toContain("no access");
     expect(await user("list")).toBe("No accounts.\n");

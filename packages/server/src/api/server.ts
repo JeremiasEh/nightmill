@@ -6,7 +6,7 @@ import {
   type TicketState,
 } from "@nightmill/core";
 import type { Logger } from "@nightmill/sdk";
-import fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
+import fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
 import type { Pool } from "pg";
 import { z } from "zod";
 import type { TicketStore } from "../engine/store.js";
@@ -14,6 +14,7 @@ import { BUDGET_PERIODS, type Budget } from "../factory/budget.js";
 import { resolveApprovers } from "../factory/resolve.js";
 import type { RunLogs } from "../factory/run-logs.js";
 import { type Account, AccountError, type Accounts, BusyError } from "./accounts.js";
+import { LoginError, type Oidc } from "./oidc.js";
 import { type Pages, servePages } from "./pages.js";
 import {
   type AgentOf,
@@ -25,12 +26,15 @@ import {
   readTicket,
   readTickets,
 } from "./reads.js";
-import type { SessionView } from "./types.js";
+import { includesRole, type Role } from "./roles.js";
+import type { LoginProblem, LoginView, SessionView } from "./types.js";
 
 declare module "fastify" {
   interface FastifyContextConfig {
     /** Answers without a login. Everything else needs one. */
     public?: boolean;
+    /** The role it takes. A route that changes something has to name one. */
+    role?: Role;
   }
   interface FastifyRequest {
     account: Account | null;
@@ -41,6 +45,8 @@ export interface ApiOptions {
   pool: Pool;
   store: TicketStore;
   accounts: Accounts;
+  /** Login at an OpenID Connect provider, if there is one. */
+  oidc?: Oidc | undefined;
   logs: RunLogs;
   agent: AgentOf;
   /** The logins behind `role:` and `group:`, as in `nightmill.yaml`. */
@@ -57,6 +63,21 @@ export interface ApiOptions {
   publicUrl: string;
   logger: Logger;
 }
+
+/** Where the provider sends the browser back to. */
+export const OIDC_CALLBACK = "/api/v1/login/oidc/callback";
+const OidcTransaction = z
+  .string()
+  .max(1000)
+  .transform((text, context) => {
+    try {
+      return JSON.parse(text) as unknown;
+    } catch {
+      context.addIssue({ code: "custom", message: "not JSON" });
+      return z.NEVER;
+    }
+  })
+  .pipe(z.strictObject({ state: z.string(), nonce: z.string(), verifier: z.string() }));
 
 class ApiError extends Error {
   constructor(
@@ -129,6 +150,12 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
   await app.register(cookie);
   app.removeContentTypeParser("text/plain"); // JSON only
   app.decorateRequest("account", null);
+  app.addHook("onRoute", ({ method, url, config }) => {
+    const changes = [method].flat().some((each) => each !== "GET" && each !== "HEAD");
+    if (changes && !config?.public && config?.role === undefined) {
+      throw new Error(`${method} ${url} does not say which role may use it`);
+    }
+  });
 
   /**
    * Keeps other websites in the user's browser out, also those that point
@@ -161,6 +188,10 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
     const token = request.cookies[cookieName];
     request.account = token ? ((await accounts.authenticate(token)) ?? null) : null;
     if (request.account === null) throw new ApiError(401, "log in first");
+    const { role } = request.routeOptions.config;
+    if (role !== undefined && !includesRole(request.account.role, role)) {
+      throw new ApiError(403, `this takes the role ${role}; yours is ${request.account.role}`);
+    }
   });
 
   app.setErrorHandler((error: Error & { statusCode?: number }, request, reply) => {
@@ -181,7 +212,11 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
     if (request.account === null) throw new ApiError(401, "log in first");
     return request.account;
   };
-  const session = ({ id, email, name }: Account): SessionView => ({ user: { id, email, name } });
+  const session = ({ id, email, name, role, hasPassword }: Account): SessionView => ({
+    user: { id, email, name },
+    role,
+    hasPassword,
+  });
 
   app.get("/api/v1/health", { config: { public: true } }, async () => ({ status: "ok" }));
 
@@ -204,14 +239,64 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
     reply.setCookie(cookieName, token, { ...cookieOptions, maxAge: 30 * 24 * 3600 });
     return session(account);
   });
+
+  const { oidc } = options;
+  app.get(
+    "/api/v1/login",
+    { config: { public: true } },
+    async (): Promise<LoginView> => ({ oidc: oidc ? { name: oidc.name } : null }),
+  );
+  if (oidc !== undefined) {
+    // The browser comes back from another website, so this one cannot be `strict`.
+    const transactionName = `${cookieName}-oidc`;
+    const transactionOptions = { ...cookieOptions, sameSite: "lax" } as const;
+    const fail = (reply: FastifyReply, error: unknown) => {
+      if (!(error instanceof LoginError)) throw error;
+      logger.warn("login at the provider failed", { reason: error.message });
+      return reply.redirect(`/?login=${error.problem satisfies LoginProblem}`, 303);
+    };
+    app.get("/api/v1/login/oidc", { config: { public: true } }, async (request, reply) => {
+      // The provider sends the browser back to nightmill's own address; the cookie must be there.
+      if (request.headers.host !== publicUrl.host) {
+        return reply.redirect(`${publicUrl.origin}/api/v1/login/oidc`, 303);
+      }
+      try {
+        const { url, transaction } = await oidc.begin();
+        reply.setCookie(transactionName, JSON.stringify(transaction), {
+          ...transactionOptions,
+          maxAge: 600,
+        });
+        return reply.redirect(url.href, 303);
+      } catch (error) {
+        return fail(reply, error);
+      }
+    });
+    app.get(OIDC_CALLBACK, { config: { public: true } }, async (request, reply) => {
+      const kept = OidcTransaction.safeParse(request.cookies[transactionName]);
+      reply.clearCookie(transactionName, transactionOptions);
+      try {
+        if (!kept.success) throw new LoginError("failed", "it was not started in this browser");
+        const { search } = new URL(request.url, publicUrl);
+        const result = await accounts.loginWith(await oidc.finish(search, kept.data));
+        if ("problem" in result) throw new LoginError(result.problem, `refused: ${result.problem}`);
+        const account = await accounts.authenticate(result.token);
+        logger.info("login", { userId: account?.id, oidc: true });
+        reply.setCookie(cookieName, result.token, { ...cookieOptions, maxAge: 24 * 3600 });
+        return reply.redirect("/", 303);
+      } catch (error) {
+        return fail(reply, error);
+      }
+    });
+  }
+
   app.get("/api/v1/session", async (request) => session(accountOf(request)));
-  app.delete("/api/v1/session", async (request, reply) => {
+  app.delete("/api/v1/session", { config: { role: "viewer" } }, async (request, reply) => {
     await accounts.logout(request.cookies[cookieName] as string);
     reply.clearCookie(cookieName, cookieOptions);
     return reply.code(204).send();
   });
 
-  app.post("/api/v1/password", async (request, reply) => {
+  app.post("/api/v1/password", { config: { role: "viewer" } }, async (request, reply) => {
     const { current, password } = parse(PasswordChange, request.body);
     const { id, email } = accountOf(request);
     const token = request.cookies[cookieName] as string;
@@ -242,28 +327,32 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
   app.get("/api/v1/tasks", async (request) => ({
     tasks: await readTasks(pool, accountOf(request).orgIds, await options.tasks()),
   }));
-  app.post("/api/v1/projects/:slug/tasks/:name/start", async (request) => {
-    const { slug, name } = parse(TaskParams, request.params);
-    const { id, orgIds } = accountOf(request);
-    const { rows } = await pool.query<{ id: string; orgId: string }>(
-      `select id, org_id as "orgId" from projects where slug = $1 and org_id = any($2)`,
-      [slug, orgIds],
-    );
-    const project = rows[0];
-    const found = (await options.tasks()).find(
-      ({ projectId, task }) => projectId === project?.id && task.name === name,
-    );
-    if (project === undefined || found === undefined) throw new ApiError(404, "no such task");
-    if (found.task.on.type === "pull-request") {
-      throw new ApiError(409, "this task needs a pull request to work on; it starts by itself");
-    }
-    const { started, ticketId, externalId } = await store.startTask(
-      { orgId: project.orgId, projectId: project.id, task: found.task },
-      { type: "user", id },
-    );
-    if (!started) throw new ApiError(409, `${externalId} of this task is still open`);
-    return readTicket(pool, orgIds, ticketId);
-  });
+  app.post(
+    "/api/v1/projects/:slug/tasks/:name/start",
+    { config: { role: "admin" } },
+    async (request) => {
+      const { slug, name } = parse(TaskParams, request.params);
+      const { id, orgIds } = accountOf(request);
+      const { rows } = await pool.query<{ id: string; orgId: string }>(
+        `select id, org_id as "orgId" from projects where slug = $1 and org_id = any($2)`,
+        [slug, orgIds],
+      );
+      const project = rows[0];
+      const found = (await options.tasks()).find(
+        ({ projectId, task }) => projectId === project?.id && task.name === name,
+      );
+      if (project === undefined || found === undefined) throw new ApiError(404, "no such task");
+      if (found.task.on.type === "pull-request") {
+        throw new ApiError(409, "this task needs a pull request to work on; it starts by itself");
+      }
+      const { started, ticketId, externalId } = await store.startTask(
+        { orgId: project.orgId, projectId: project.id, task: found.task },
+        { type: "user", id },
+      );
+      if (!started) throw new ApiError(409, `${externalId} of this task is still open`);
+      return readTicket(pool, orgIds, ticketId);
+    },
+  );
   app.get("/api/v1/tickets", async (request) =>
     readTickets(pool, accountOf(request).orgIds, parse(TicketQuery, request.query)),
   );
@@ -300,7 +389,7 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
     return ticketOf(request);
   };
 
-  app.post("/api/v1/tickets/:id/decision", async (request) => {
+  app.post("/api/v1/tickets/:id/decision", { config: { role: "reviewer" } }, async (request) => {
     const { stage, attempt, decision, comment } = parse(Decision, request.body);
     const { email, name } = accountOf(request);
     const feedback = decision === "rejected" ? [{ author: name, body: comment }] : [];
@@ -329,12 +418,12 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       }
     });
   });
-  app.post("/api/v1/tickets/:id/retry", async (request) =>
+  app.post("/api/v1/tickets/:id/retry", { config: { role: "admin" } }, async (request) =>
     act(request, { type: "ticket.retried" }, (state) => {
       if (state.phase !== "blocked") throw new ApiError(409, "the ticket is not blocked");
     }),
   );
-  app.post("/api/v1/tickets/:id/cancel", async (request) =>
+  app.post("/api/v1/tickets/:id/cancel", { config: { role: "admin" } }, async (request) =>
     act(request, { type: "ticket.cancelled" }, (state) => {
       if (state.status === "done" || state.status === "cancelled") {
         throw new ApiError(409, `the ticket is ${state.status} already`);

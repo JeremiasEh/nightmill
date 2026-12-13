@@ -7,12 +7,29 @@ import type {
   TicketStatus,
 } from "@nightmill/core";
 import type { BudgetStatus } from "../factory/budget.js";
+import type { Role } from "./roles.js";
 
-export type { BudgetStatus };
+export type { BudgetStatus, Role };
 
 export interface SessionView {
   user: { id: string; email: string; name: string };
+  role: Role;
+  /** Without one, the account only logs in through the OpenID Connect provider. */
+  hasPassword: boolean;
 }
+
+/** How one can log in, besides e-mail address and password. */
+export interface LoginView {
+  oidc: { name: string } | null;
+}
+
+/**
+ * Why a login at the provider did not work, as `?login=` in the address:
+ * - `email`: no address, or not verified
+ * - `role`: known, but without any access here
+ * - `taken`: the address belongs to somebody else's account
+ */
+export type LoginProblem = "failed" | "unavailable" | "email" | "role" | "taken";
 
 export interface ProjectView {
   slug: string;

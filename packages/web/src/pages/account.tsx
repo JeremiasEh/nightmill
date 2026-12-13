@@ -1,3 +1,4 @@
+import type { Role } from "@nightmill/server/api";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 import { Button } from "../components/ui/button.js";
@@ -7,6 +8,12 @@ import { ApiError, changePassword, sessionQuery } from "../lib/api.js";
 
 /** The server checks this too. */
 const MIN_LENGTH = 15;
+
+const ROLES: Record<Role, string> = {
+  viewer: "You are a viewer: you see everything, but change nothing.",
+  reviewer: "You are a reviewer: you see everything and decide what waits for review.",
+  admin: "You are an administrator: you may do everything.",
+};
 
 export function AccountPage() {
   const { data: session } = useQuery(sessionQuery);
@@ -43,35 +50,43 @@ export function AccountPage() {
       <title>Your account · nightmill</title>
       <h1 className="font-semibold text-xl">Your account</h1>
       <p className="mt-1 mb-4 break-words text-muted-foreground text-sm">{email}</p>
-      <Card className="max-w-sm p-4">
-        <h2 className="mb-3 font-medium">Change password</h2>
-        <form onSubmit={submit} className="space-y-4">
-          {/* Tells password managers which account this is. */}
-          <input type="text" autoComplete="username" value={email} readOnly hidden />
-          <Field name="current" label="Current password" autoComplete="current-password" />
-          <Field
-            name="next"
-            label="New password"
-            autoComplete="new-password"
-            minLength={MIN_LENGTH}
-            hint={`At least ${MIN_LENGTH} characters, such as a sentence.`}
-          />
-          <Field name="again" label="New password again" autoComplete="new-password" />
-          {error !== undefined && (
-            <p role="alert" className="text-destructive text-sm">
-              {error}
-            </p>
-          )}
-          {change.isSuccess && !different && (
-            <p role="status" className="text-sm">
-              Your password is changed. Everywhere else you were logged in, you are logged out.
-            </p>
-          )}
-          <Button type="submit" disabled={change.isPending}>
-            Change password
-          </Button>
-        </form>
-      </Card>
+      {session && <p className="mb-4 max-w-xl text-sm">{ROLES[session.role]}</p>}
+      {session?.hasPassword === false ? (
+        <p className="max-w-xl text-muted-foreground text-sm">
+          You log in through your organization's login service. Your password and your role are
+          managed there.
+        </p>
+      ) : (
+        <Card className="max-w-sm p-4">
+          <h2 className="mb-3 font-medium">Change password</h2>
+          <form onSubmit={submit} className="space-y-4">
+            {/* Tells password managers which account this is. */}
+            <input type="text" autoComplete="username" value={email} readOnly hidden />
+            <Field name="current" label="Current password" autoComplete="current-password" />
+            <Field
+              name="next"
+              label="New password"
+              autoComplete="new-password"
+              minLength={MIN_LENGTH}
+              hint={`At least ${MIN_LENGTH} characters, such as a sentence.`}
+            />
+            <Field name="again" label="New password again" autoComplete="new-password" />
+            {error !== undefined && (
+              <p role="alert" className="text-destructive text-sm">
+                {error}
+              </p>
+            )}
+            {change.isSuccess && !different && (
+              <p role="status" className="text-sm">
+                Your password is changed. Everywhere else you were logged in, you are logged out.
+              </p>
+            )}
+            <Button type="submit" disabled={change.isPending}>
+              Change password
+            </Button>
+          </form>
+        </Card>
+      )}
     </>
   );
 }
