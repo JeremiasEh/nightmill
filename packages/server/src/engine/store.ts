@@ -130,7 +130,12 @@ export class TicketStore {
       `insert into tickets (org_id, project_id, tracker, external_id, external_url, title)
        values ($1, $2, $3, $4, $5, $6)
        on conflict (project_id, tracker, external_id)
-       do update set title = excluded.title, external_url = excluded.external_url, updated_at = now()
+       do update set title = excluded.title, external_url = excluded.external_url,
+         -- Trackers report every ticket again and again.
+         updated_at = case
+           when (tickets.title, tickets.external_url) is distinct from
+             (excluded.title, excluded.external_url) then now()
+           else tickets.updated_at end
        returning id, (xmax = 0) as created,
          exists (select 1 from ticket_events e where e.ticket_id = tickets.id) as started`,
       [

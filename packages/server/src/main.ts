@@ -2,13 +2,15 @@
 /**
  * The control plane: `nightmill-server [nightmill.yaml]`, or the config file
  * in NIGHTMILL_CONFIG. Holds the SCM credentials; has no Docker socket and no
- * model credentials. Serves the API for the web interface.
+ * model credentials. Serves the web interface and its API.
  */
+import { fileURLToPath } from "node:url";
 import { runMigrations } from "@nightmill/db";
 import { DirectoryBundleStore } from "@nightmill/runner";
 import { RemoteRunner } from "@nightmill/runner/client";
 import type { Pool } from "pg";
 import { Accounts } from "./api/accounts.js";
+import { readPages } from "./api/pages.js";
 import { createApi } from "./api/server.js";
 import { Engine } from "./engine/engine.js";
 import { Factory } from "./factory/factory.js";
@@ -76,6 +78,9 @@ async function main(): Promise<void> {
   await engine.start({ recover: true });
 
   const accounts = new Accounts(pool);
+  // Built by the package next to this one.
+  const pages = await readPages(fileURLToPath(new URL("../../web/dist", import.meta.url)));
+  if (pages === undefined) logger.warn("the web interface is not built; there is only the API");
   const api = await createApi({
     pool,
     store: engine.store,
@@ -85,6 +90,7 @@ async function main(): Promise<void> {
     approvers: config.approvers,
     isConfigured: (slug) => projects.slugs().has(slug),
     publicUrl: config.http.publicUrl,
+    pages,
     logger,
   });
   await api.listen({ host: config.http.host, port: config.http.port });

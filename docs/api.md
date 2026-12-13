@@ -1,6 +1,6 @@
 # API
 
-`server` has an HTTP API to follow tickets and runs and to decide gates. The web interface will be built on it. It is not stable yet.
+`server` has an HTTP API to follow tickets and runs and to decide gates. The [web interface](web.md) is built on it. It is not stable yet.
 
 ## Accounts
 
@@ -45,7 +45,7 @@ Approving here does not merge the pull request, just like an approval on GitHub.
 
 ## Security
 
-- **Closed by default.** Every route needs a login, except `/health` and the login itself.
+- **Closed by default.** Every route needs a login, except `/health`, the login itself and the files of the web interface, which hold no data.
 - **Other websites stay out.** The session cookie is `HttpOnly` and `SameSite=Strict`. Requests must be addressed to nightmill (against DNS rebinding), and changes must not come from pages of another origin.
 - **Sessions** end after 30 days, or 7 days without use. The database holds only hashes of passwords and session tokens.
 - **Guessing passwords** is hopeless: they are random, with 125 bits. nightmill checks only a few at once, so that attempts do not tie up the server.

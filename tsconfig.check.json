@@ -7,5 +7,6 @@
     "noEmit": true,
     "customConditions": ["source"]
   },
-  "include": ["packages/*/src/**/*.ts", "packages/*/vitest.config.ts", "vitest.config.ts"]
+  "include": ["packages/*/src/**/*.ts", "packages/*/vitest.config.ts", "vitest.config.ts"],
+  "exclude": ["packages/web"]
 }

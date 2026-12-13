@@ -1,0 +1,128 @@
+import type { TicketView } from "@nightmill/server/api";
+import { useQuery } from "@tanstack/react-query";
+import { getRouteApi, Link } from "@tanstack/react-router";
+import { Message } from "../components/message.js";
+import { TicketStatus } from "../components/status.js";
+import { Card } from "../components/ui/card.js";
+import { projectsQuery, ticketsQuery } from "../lib/api.js";
+import { formatAge, formatCost } from "../lib/format.js";
+import { useNow } from "../lib/use-now.js";
+
+const COLUMNS: { title: string; status: TicketView["status"][]; empty: string }[] = [
+  { title: "Waiting for you", status: ["waiting"], empty: "Nothing needs you." },
+  { title: "In progress", status: ["running"], empty: "No agent is working." },
+  { title: "Open", status: ["open"], empty: "No tickets in the queue." },
+  { title: "Recently finished", status: ["done", "cancelled"], empty: "Nothing finished yet." },
+];
+const ACTIVE_LIMIT = 200;
+const FINISHED_LIMIT = 20;
+
+const route = getRouteApi("/");
+
+export function BoardPage() {
+  const { project } = route.useSearch();
+  const navigate = route.useNavigate();
+  const projects = useQuery(projectsQuery);
+  const active = useQuery(
+    ticketsQuery({ project, status: "open,running,waiting", limit: ACTIVE_LIMIT }),
+  );
+  const finished = useQuery(
+    ticketsQuery({ project, status: "done,cancelled", limit: FINISHED_LIMIT }),
+  );
+  const now = useNow(30_000);
+
+  const all = projects.data?.projects ?? [];
+  const selected = all.filter(({ slug }) => project === undefined || slug === project);
+  const cost = selected.reduce((sum, { costMicroUsd }) => sum + costMicroUsd, 0);
+  const error = active.error ?? finished.error ?? projects.error;
+  const ended = finished.data?.tickets ?? [];
+  // A ticket that has just finished can be in both answers.
+  const ids = new Set(ended.map(({ id }) => id));
+  const tickets = [...(active.data?.tickets ?? []).filter(({ id }) => !ids.has(id)), ...ended];
+
+  return (
+    <>
+      <title>Board · nightmill</title>
+      <div className="mb-4 flex flex-wrap items-center gap-x-6 gap-y-2">
+        <h1 className="font-semibold text-xl">Board</h1>
+        <label className="flex items-center gap-2 text-sm">
+          Project
+          <select
+            value={project ?? ""}
+            onChange={({ target }) =>
+              navigate({ search: target.value === "" ? {} : { project: target.value } })
+            }
+            className="h-9 rounded-md border bg-card px-2"
+          >
+            <option value="">All</option>
+            {/* Keeps the choice visible if the project is gone, or not loaded yet. */}
+            {project !== undefined && selected.length === 0 && (
+              <option value={project}>{project}</option>
+            )}
+            {all.map(({ slug, name }) => (
+              <option key={slug} value={slug}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </label>
+        {projects.data && (
+          <span className="text-muted-foreground text-sm">{formatCost(cost)} so far</span>
+        )}
+      </div>
+      {error && <Message error>Cannot load everything: {error.message}</Message>}
+      {active.data?.more && (
+        <Message>Only the {ACTIVE_LIMIT} active tickets that changed last are shown.</Message>
+      )}
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+        {COLUMNS.map(({ title, status, empty }) => {
+          const source = status.includes("done") ? finished : active;
+          const column = tickets.filter((ticket) => status.includes(ticket.status));
+          return (
+            <section key={title} aria-label={title} className="min-w-0">
+              <h2 className="mb-2 font-medium text-muted-foreground text-sm">
+                {title}
+                {source.data && column.length > 0 && ` · ${column.length}`}
+                {source === finished && finished.data?.more && "+"}
+              </h2>
+              <ul className="space-y-2">
+                {column.map((ticket) => (
+                  <li key={ticket.id}>
+                    <TicketCard ticket={ticket} now={now} />
+                  </li>
+                ))}
+              </ul>
+              {column.length === 0 && (
+                <p className="rounded-lg border border-dashed p-4 text-muted-foreground text-sm">
+                  {source.data ? empty : source.isError ? "Not available." : "Loading…"}
+                </p>
+              )}
+            </section>
+          );
+        })}
+      </div>
+    </>
+  );
+}
+
+function TicketCard({ ticket, now }: { ticket: TicketView; now: number }) {
+  return (
+    <Link to="/tickets/$id" params={{ id: ticket.id }} className="block rounded-lg">
+      <Card className="space-y-2 p-3 hover:border-primary/50">
+        <div className="flex items-start justify-between gap-2">
+          <span className="min-w-0 break-words font-medium text-sm">{ticket.title}</span>
+          <TicketStatus ticket={ticket} />
+        </div>
+        {ticket.reason && (
+          <p className="line-clamp-2 break-words text-muted-foreground text-xs">{ticket.reason}</p>
+        )}
+        <p className="flex flex-wrap gap-x-2 text-muted-foreground text-xs">
+          <span>{ticket.project}</span>
+          {ticket.stage && <span>· {ticket.stage}</span>}
+          <span>· {formatCost(ticket.costMicroUsd)}</span>
+          <span>· {formatAge(ticket.updatedAt, now)}</span>
+        </p>
+      </Card>
+    </Link>
+  );
+}

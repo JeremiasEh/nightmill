@@ -9,7 +9,7 @@ nightmill runs on one Linux host with Docker Compose.
 | `egress`   | The only way out of a run; calls the model     | The model credentials | Docker, the database      |
 | `postgres` | Tickets, history and the job queue             | The data              | The internet              |
 
-Only `server` publishes a port, for its [API](api.md), and only to the host itself (`127.0.0.1:7080`). The nightmill services run as your user, without capabilities and with a read-only file system. Access to the Docker socket amounts to root on the host, which is why only `runner` has it, behind a [narrow API](runner.md#runner-service).
+Only `server` publishes a port, for the [web interface](web.md) and its [API](api.md), and only to the host itself (`127.0.0.1:7080`). The nightmill services run as your user, without capabilities and with a read-only file system. Access to the Docker socket amounts to root on the host, which is why only `runner` has it, behind a [narrow API](runner.md#runner-service).
 
 ## Setting it up
 
@@ -43,7 +43,7 @@ cd nightmill/deploy
    docker compose exec server nightmill check
    ```
 
-Now commit a [ticket](tracker-git.md) to the default branch. Within a minute nightmill picks it up.
+Now commit a [ticket](tracker-git.md) to the default branch. Within a minute nightmill picks it up. To watch it, create an account and open the [web interface](web.md).
 
 `config/` and `secrets/` are ignored by git. Keep the secrets readable for your user only.
 
@@ -67,7 +67,7 @@ Whether a subscription may be used for automated runs depends on the provider's 
 | `reject <ticket> <reason>`                                  | Sends the stage back with a comment                                                                                             |
 | `retry <ticket>`                                            | Runs a blocked stage again                                                                                                      |
 | `cancel <ticket>`                                           | Stops working on a ticket                                                                                                       |
-| `user add <email> [--name <name>]`                          | Creates an account for the [API](api.md) and prints its password                                                                |
+| `user add <email> [--name <name>]`                          | Creates an account for the [web interface](web.md) and prints its password                                                      |
 | `user list`, `user password <email>`, `user remove <email>` | Lists accounts, sets a new password, takes away access                                                                          |
 | `check`                                                     | Checks access, `factory.yaml` and tickets of every project                                                                      |
 | `validate <factory.yaml>`                                   | Checks a local file                                                                                                             |

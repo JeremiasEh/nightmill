@@ -1,0 +1,91 @@
+import type {
+  ProjectView,
+  RunLogView,
+  SessionView,
+  TicketDetailView,
+  TicketView,
+} from "@nightmill/server/api";
+import { queryOptions } from "@tanstack/react-query";
+
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+async function request<T>(method: string, path: string, options: RequestOptions = {}): Promise<T> {
+  const { body, signal } = options;
+  const response = await fetch(`/api/v1${path}`, {
+    method,
+    signal: signal ?? null,
+    ...(body === undefined
+      ? {}
+      : { body: JSON.stringify(body), headers: { "content-type": "application/json" } }),
+  });
+  if (response.status === 204) return undefined as T;
+  // A proxy in between may answer with something other than JSON.
+  const answer = await response.json().catch(() => undefined);
+  if (response.ok && answer !== undefined) return answer as T;
+  throw new ApiError(response.status, answer?.error ?? `the server answered ${response.status}`);
+}
+
+interface RequestOptions {
+  body?: unknown;
+  signal?: AbortSignal;
+}
+
+export const login = (email: string, password: string) =>
+  request<SessionView>("POST", "/session", { body: { email, password } });
+export const logout = () => request<void>("DELETE", "/session");
+export const getRunLog = (runId: string, after: number, signal: AbortSignal) =>
+  request<RunLogView>("GET", `/runs/${encodeURIComponent(runId)}/log?after=${after}`, { signal });
+
+/** `null` without a login. */
+export const sessionQuery = queryOptions({
+  queryKey: ["session"],
+  queryFn: async ({ signal }) => {
+    try {
+      return await request<SessionView>("GET", "/session", { signal });
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) return null;
+      throw error;
+    }
+  },
+  staleTime: Number.POSITIVE_INFINITY,
+});
+
+export const projectsQuery = queryOptions({
+  queryKey: ["projects"],
+  queryFn: ({ signal }) => request<{ projects: ProjectView[] }>("GET", "/projects", { signal }),
+  refetchInterval: 15_000,
+});
+
+export interface TicketFilter {
+  project?: string | undefined;
+  /** Comma-separated. */
+  status: string;
+  limit: number;
+}
+export const ticketsQuery = ({ project, status, limit }: TicketFilter) =>
+  queryOptions({
+    queryKey: ["tickets", { project, status, limit }],
+    queryFn: ({ signal }) => {
+      const query = new URLSearchParams({ status, limit: String(limit) });
+      if (project !== undefined) query.set("project", project);
+      return request<{ tickets: TicketView[]; more: boolean }>("GET", `/tickets?${query}`, {
+        signal,
+      });
+    },
+    refetchInterval: 5000,
+  });
+
+export const ticketQuery = (id: string) =>
+  queryOptions({
+    queryKey: ["ticket", id],
+    queryFn: ({ signal }) =>
+      request<TicketDetailView>("GET", `/tickets/${encodeURIComponent(id)}`, { signal }),
+    refetchInterval: 3000,
+  });

@@ -145,6 +145,21 @@ describe.skipIf(!databaseUrl)("Engine", () => {
     expect(reports.at(-1)?.status).toBe("done");
   });
 
+  it("keeps the time of a ticket's last change when the tracker reports it again", async () => {
+    const idle = newEngine(happyHandlers());
+    await idle.migrate();
+    const ticket = { externalId: "T-again", title: "Same", body: "", labels: [] };
+    const updatedAt = async (title = ticket.title) => {
+      const input = { orgId, projectId, tracker: "git", ticket: { ...ticket, title } };
+      const { ticketId } = await idle.store.importTicket(input);
+      const sql = "select updated_at from tickets where id = $1";
+      return (await db.pool.query<{ updated_at: Date }>(sql, [ticketId])).rows[0]?.updated_at;
+    };
+    const first = await updatedAt();
+    expect(await updatedAt()).toEqual(first);
+    expect(await updatedAt("New title")).not.toEqual(first);
+  });
+
   it("loses no job when a worker takes the one it replaces at the same moment", async () => {
     // Not started: the test plays the worker.
     const idle = newEngine(happyHandlers());
