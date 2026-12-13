@@ -45,7 +45,7 @@ This is the latest [release](https://github.com/JeremiasEh/nightmill/releases), 
    docker compose exec server nightmill check
    ```
 
-Now commit a [ticket](tracker-git.md) to the default branch. Within a minute nightmill picks it up. To watch it, create an account and open the [web interface](web.md).
+Now commit a [ticket](tracker-git.md) to the default branch, or use [GitHub Issues](tracker-github.md). Within a minute nightmill picks it up. To watch it, create an account and open the [web interface](web.md).
 
 `config/` and `secrets/` are ignored by git. Keep the secrets readable for your user only.
 
@@ -89,7 +89,7 @@ Whoever may use Docker on the host may use all of them.
 | `projects[].slug`                           | required                | Short name                                                                                                                    |
 | `projects[].repository`                     | required                | Such as `github.com/acme/shop`                                                                                                |
 | `projects[].scm`                            | the only one            | Which host under `scm`                                                                                                        |
-| `projects[].tracker`                        | the git tracker         | `plugin` and its settings in `with`                                                                                           |
+| `projects[].tracker`                        | the git tracker         | `plugin` (`git` or [`github`](tracker-github.md)) and its settings in `with`                                                  |
 | `projects[].factory`                        | `factory.yaml`          | Path of the pipeline definition                                                                                               |
 | `projects[].budget.dayUsd`, `.monthUsd`     | no limit                | What the project may spend on models; see [Budgets](#budgets)                                                                 |
 | `orchestrator.maxAttempts`                  | `2`                     | Runs per round before a ticket is blocked                                                                                     |

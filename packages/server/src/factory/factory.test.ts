@@ -170,6 +170,9 @@ class FakeTracker implements Tracker {
     this.progress.push({ externalId, status: progress.status });
   }
   async comment() {}
+  closes(externalId: string) {
+    return `Closes ${externalId}`;
+  }
 }
 
 /** What the fake agent does in a run, by the run's prompt. */
@@ -469,6 +472,7 @@ describe.skipIf(!databaseUrl)("Factory", () => {
       { id: "1", head: branch, base: "main", title: "Add the feature" },
     ]);
     expect(t.scm.bodies.get("1")).toContain("[SHOP-1](https://tracker/SHOP-1)");
+    expect(t.scm.bodies.get("1")).toContain("Closes SHOP-1");
     expect(t.scm.bodies.get("1")).toContain("Did it");
     // The run got the ticket and nothing to reach but the model.
     expect(t.agent.tasks[0]?.prompt).toContain("# Ticket SHOP-1: Add the feature");
@@ -678,6 +682,19 @@ stages:
     );
     expect(state.reason).toBe("run 2 failed: the run changed nothing");
     expect(t.scm.changes).toHaveLength(0);
+  });
+
+  it("starts no run for a ticket the tracker does not offer any more", async () => {
+    const t = await setUp(commitFile("feature.txt", "v1\n"));
+    t.tracker.tickets.push({ externalId: "G-1", title: "Gone", body: "", labels: [] });
+    t.tracker.getTicket = async () => undefined;
+    await t.poll();
+    const state = await until(
+      () => t.state("G-1"),
+      (s) => s.phase === "blocked",
+    );
+    expect(state.reason).toContain("the tracker does not offer this ticket any more");
+    expect(t.runner.specs).toHaveLength(0);
   });
 
   it("fails a run whose agent reports failure, and publishes nothing of it", async () => {

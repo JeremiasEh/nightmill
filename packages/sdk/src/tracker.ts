@@ -27,7 +27,13 @@ export interface TicketProgress {
 export interface Tracker {
   /** Tickets that are ready for nightmill. */
   listTickets(): Promise<TrackedTicket[]>;
+  /**
+   * Read again right before a run. Undefined if it is no ticket for nightmill
+   * (any more); no run starts then.
+   */
   getTicket(externalId: string): Promise<TrackedTicket | undefined>;
+  /** A line for the change request that makes its merge close the ticket, such as `Closes #42`. */
+  closes?(externalId: string): string;
   reportProgress(externalId: string, progress: TicketProgress): Promise<void>;
   comment(externalId: string, body: string): Promise<void>;
 }
