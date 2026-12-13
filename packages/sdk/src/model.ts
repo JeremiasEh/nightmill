@@ -13,8 +13,7 @@ import type { Secret } from "./secret.js";
  *   decides and has to enable it explicitly.
  */
 export type ModelCredential =
-  | { type: "api-key"; key: Secret }
-  | { type: "oauth"; accessToken: Secret; expiresAt?: Date };
+  { type: "api-key"; key: Secret } | { type: "oauth"; accessToken: Secret; expiresAt?: Date };
 
 export const MODEL_CREDENTIAL_TYPES = ["api-key", "oauth"] as const;
 export type ModelCredentialType = (typeof MODEL_CREDENTIAL_TYPES)[number];
