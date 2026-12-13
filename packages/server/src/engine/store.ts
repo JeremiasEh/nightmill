@@ -172,8 +172,11 @@ export class TicketStore {
   ): Promise<{ ticketId: string; externalId: string; started: boolean }> {
     const { orgId, projectId, task, cause } = input;
     return this.#transaction(async (client) => {
-      // One at a time, so that two cannot start the same task.
-      await client.query("select 1 from projects where id = $1 for update", [projectId]);
+      // One at a time, so that two cannot start the same task. Not a lock on the project's row:
+      // reading the configuration may write to it, on another connection, and would wait for us.
+      await client.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [
+        `nightmill:task:${projectId}:${task.name}`,
+      ]);
       const { rows } = await client.query<{
         id: string;
         externalId: string;
