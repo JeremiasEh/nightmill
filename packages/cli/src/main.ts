@@ -63,6 +63,10 @@ async function main(): Promise<void> {
     write(USAGE);
     return;
   }
+  if (command === "version" || command === "--version") {
+    write(`${process.env.NIGHTMILL_VERSION ?? "dev"}\n`);
+    return;
+  }
   if (command === "validate") return validate(args[1]);
 
   const path = process.env.NIGHTMILL_CONFIG;

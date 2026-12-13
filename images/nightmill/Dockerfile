@@ -22,6 +22,7 @@ RUN install_command() { printf '#!/bin/sh\nexec node /app/packages/%s "$@"\n' "$
  && install_command nightmill-server server/dist/main.js \
  && install_command nightmill-runner runner/dist/service/main.js \
  && install_command nightmill-egress egress/dist/main.js
-ENV NODE_ENV=production
+ARG NIGHTMILL_VERSION=dev
+ENV NODE_ENV=production NIGHTMILL_VERSION=${NIGHTMILL_VERSION}
 USER 1000:1000
 CMD ["nightmill", "help"]

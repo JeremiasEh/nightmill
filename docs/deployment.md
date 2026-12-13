@@ -16,12 +16,14 @@ Only `server` publishes a port, for the [web interface](web.md) and its [API](ap
 You need Docker with the Compose plugin, [gVisor](runner.md#installing-gvisor), and a [GitHub App](scm-github.md#the-github-app) installed on your repositories.
 
 ```sh
-git clone https://github.com/JeremiasEh/nightmill.git
+curl -fsSL https://github.com/JeremiasEh/nightmill/releases/latest/download/nightmill.tar.gz | tar -xz
 cd nightmill/deploy
 ./setup.sh
 ```
 
-`setup.sh` builds the images, creates the internal passwords and tokens, and copies the example configuration. It says what is still missing. Then:
+This is the latest [release](https://github.com/JeremiasEh/nightmill/releases), for x86-64. To run the current `main` instead, clone the repository; `setup.sh` then builds everything from the source.
+
+`setup.sh` fetches nightmill's images and builds the agent's image. That one is always built on your host, because it contains Claude Code, which only Anthropic may distribute. Then it creates the internal passwords and tokens, and copies the example configuration. It says what is still missing. Then:
 
 1. Store the GitHub App's private key as `secrets/server/github_private_key`.
 2. Store the model credential as `secrets/egress/anthropic_api_key`. For a Claude subscription, see [below](#using-a-claude-subscription).
@@ -72,6 +74,7 @@ Whether a subscription may be used for automated runs depends on the provider's 
 | `user list`, `user password <email>`, `user remove <email>` | Lists accounts, sets a new password, takes away access                                                                          |
 | `check`                                                     | Checks access, `factory.yaml` and tickets of every project                                                                      |
 | `validate <factory.yaml>`                                   | Checks a local file                                                                                                             |
+| `version`                                                   | The version that is running                                                                                                     |
 
 Whoever may use Docker on the host may use all of them.
 
@@ -125,7 +128,8 @@ A budget is a brake, not an exact cap:
 - **Run logs:** the full output of every run is kept in the `logs` volume; read it with `nightmill logs`. It holds whatever the agent read and printed, so parts of your code too, but never nightmill's credentials: a run does not have them.
 - **Project images:** a project can bring [its own tools](project-images.md). Its image takes one to several GB in Docker, and a build needs about four times that for a while.
 - **Restarts:** a run goes on while `server` restarts and is followed again afterwards. Stopping `runner` cancels active runs; their tickets get another try.
-- **Updating:** `git pull && ./setup.sh && docker compose up -d`. The database is migrated at start. Then `docker image prune -f` and `docker builder prune -f` free what the old version and the build leave behind, several GB each time. Both affect all of the host's Docker, not only nightmill.
+- **Updating:** unpack the new release over the old one, in the directory that contains `nightmill/`; in a checkout, `git pull`. Then, in `deploy/`, `./setup.sh && docker compose up -d`. `config/` and `secrets/` stay as they are. The database is migrated at start. Then `docker image prune -f` and `docker builder prune -f` free what the old version and the build leave behind, several GB each time. Both affect all of the host's Docker, not only nightmill.
+- **Where a release comes from:** `gh attestation verify nightmill.tar.gz --repo JeremiasEh/nightmill` proves that the archive was built by this repository's release workflow. It names the images by digest, so they cannot be exchanged later.
 - **Disk space:** keep 10 GB free on Docker's disk. The database is there too, and stops when it is full.
 - **Backup:** the `postgres` and `logs` volumes, `config/` and `secrets/`. The git copies are fetched again when missing.
 - **One instance:** a second `server` on the same database refuses to start.

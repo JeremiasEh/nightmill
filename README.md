@@ -4,15 +4,27 @@
 through a configurable pipeline of AI coding agents — from requirements to a reviewed pull request
 and, eventually, to production. Humans step in exactly where you decide: per project, or per ticket.
 
-> **Status: early development.** Nothing here is usable yet. The current focus is the foundation:
-> monorepo, domain model, database schema and the `factory.yaml` pipeline schema.
+> **Status: early, but it works.** nightmill turns tickets into reviewed pull requests on GitHub,
+> with Claude Code as the agent, and works on its own repository. Configuration may still change
+> between versions, and testing and deploying are not automated yet.
+
+## Try it
+
+You need a Linux host with Docker, [gVisor](docs/runner.md#installing-gvisor), a GitHub App and an
+Anthropic API key.
+
+```sh
+curl -fsSL https://github.com/JeremiasEh/nightmill/releases/latest/download/nightmill.tar.gz | tar -xz
+cd nightmill/deploy && ./setup.sh
+```
+
+[Deployment](docs/deployment.md) explains the rest, step by step.
 
 ## Ideas
 
 - **Pipeline as code.** Each project describes its stages and gates in a versioned `factory.yaml`.
 - **Configurable gates.** Every stage ends in a gate: `auto`, `review` or `manual`.
-- **Bring your own agent.** nightmill orchestrates existing coding CLIs (starting with Claude Code
-  and OpenCode) instead of building its own agent, and works with any model endpoint.
+- **Bring your own agent.** nightmill orchestrates existing coding CLIs (so far Claude Code) instead of building its own agent, and works with any model endpoint.
 - **Agents are untrusted code.** Every run executes in its own isolated, disposable sandbox with
   the network closed by default.
 - **Few moving parts.** Postgres is the only required dependency — the job queue runs in it too.

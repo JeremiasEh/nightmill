@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Prepares a nightmill deployment in this directory: builds the images, creates
+# Prepares a nightmill deployment in this directory: gets the images, creates
 # the internal secrets and copies the example configuration. Safe to run again,
 # for example after an update: it never overwrites configuration or secrets.
 set -euo pipefail
@@ -34,10 +34,25 @@ new_secret secrets/runner/egress_token secrets/egress/egress_token
 
 if [ "$(id -u)" = 0 ]; then chown -R "$uid:$gid" config secrets; fi
 
-echo "building the images; the first time takes a few minutes"
-image=$(docker build --quiet --file ../images/nightmill/Dockerfile ..)
-helper=$(docker build --quiet ../images/git-helper)
-builder=$(docker build --quiet ../images/image-builder)
+# A release comes with release.env, which names its published images by digest.
+# In a git checkout there is none, and the images are built from the source.
+if [ -e release.env ]; then
+  . ./release.env
+  echo "fetching the images of nightmill $NIGHTMILL_VERSION"
+  for pinned in "$NIGHTMILL_IMAGE" "$NIGHTMILL_HELPER_IMAGE" "$NIGHTMILL_BUILDER_IMAGE"; do
+    docker pull --quiet "$pinned" >/dev/null
+  done
+  image=$(docker image inspect --format '{{.Id}}' "$NIGHTMILL_IMAGE")
+  helper=$(docker image inspect --format '{{.Id}}' "$NIGHTMILL_HELPER_IMAGE")
+  builder=$(docker image inspect --format '{{.Id}}' "$NIGHTMILL_BUILDER_IMAGE")
+else
+  echo "building the images; the first time takes a few minutes"
+  image=$(docker build --quiet --file ../images/nightmill/Dockerfile ..)
+  helper=$(docker build --quiet ../images/git-helper)
+  builder=$(docker build --quiet ../images/image-builder)
+fi
+# Always built here: it contains Claude Code, which only Anthropic may distribute.
+echo "building the agent's image"
 agent=$(docker build --quiet ../images/agent-claude-code)
 # Named as well, so that `docker image prune` keeps them.
 docker tag "$image" nightmill/nightmill:local
