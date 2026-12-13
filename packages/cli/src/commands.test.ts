@@ -23,7 +23,7 @@ describe("duration", () => {
 });
 
 const parsed = parseFactoryYaml(
-  "version: 1\nmodels: { default: anthropic/claude-opus-5-5 }\nstages:\n  implement: { agent: developer }\n",
+  "version: 1\nmodels: { default: anthropic/claude-opus-5-5 }\nstages:\n  implement: { agent: developer }\ntasks:\n  update: { on: { schedule: '0 6 * * 1' }, agent: developer, prompt: 'repo://u.md' }\n",
 );
 if (!parsed.ok) throw new Error("invalid test config");
 const { config } = parsed;
@@ -227,6 +227,19 @@ time  nightmill: the run ended: exit code 1
     });
     await nightmill("cancel", "b-2");
     expect((await engine.store.state(rejected)).status).toBe("cancelled");
+  });
+
+  it("lists tasks and starts them", async () => {
+    await nightmill("start", "shop/update");
+    expect(output).toBe("started shop/update-1\n");
+    await expect(nightmill("start", "shop/update")).rejects.toThrow("shop/update-1 is still open");
+    await expect(nightmill("start", "shop/nope")).rejects.toThrow("shop has no task nope");
+    await expect(nightmill("start", "shop")).rejects.toThrow("<project>/<task>");
+    output = "";
+    await nightmill("tasks");
+    expect(output).toMatch(
+      /^shop\/update +0 6 \* \* 1 UTC +\d{4}-\d\d-\d\dT06:00:00.000Z +update-1 \(running\)$/m,
+    );
   });
 
   it("says why nothing was done", async () => {

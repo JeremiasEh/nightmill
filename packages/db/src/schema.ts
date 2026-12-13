@@ -192,6 +192,8 @@ export const tickets = pgTable(
     status: ticketStatus("status").notNull().default("open"),
     /** Name of the stage from `factory.yaml` the ticket is in; null before the first stage. */
     currentStage: text("current_stage"),
+    /** Name of the task from `factory.yaml` that made the ticket; null for a tracker's. */
+    task: text("task"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -204,6 +206,28 @@ export const tickets = pgTable(
     unique("tickets_project_id_tracker_external_id_key").on(t.projectId, t.tracker, t.externalId),
     unique("tickets_id_org_id_key").on(t.id, t.orgId),
     index("tickets_org_id_status_idx").on(t.orgId, t.status),
+    index("tickets_project_id_task_idx").on(t.projectId, t.task).where(sql`${t.task} is not null`),
+  ],
+);
+
+/** Tasks of `factory.yaml` nightmill keeps an eye on. What they do is not stored. */
+export const tasks = pgTable(
+  "tasks",
+  {
+    orgId: uuid("org_id").notNull(),
+    projectId: uuid("project_id").notNull(),
+    name: text("name").notNull(),
+    /** Until when the task's schedule was looked at: what was due before is dealt with. */
+    checkedAt: timestamp("checked_at", { withTimezone: true }).notNull().defaultNow(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.projectId, t.name] }),
+    foreignKey({
+      name: "tasks_project_fk",
+      columns: [t.projectId, t.orgId],
+      foreignColumns: [projects.id, projects.orgId],
+    }),
   ],
 );
 

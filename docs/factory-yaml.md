@@ -27,6 +27,7 @@ are only checked by nightmill itself.
 | `stages`     | yes      | The pipeline. Stages run in the order they are listed.                                                                    |
 | `models`     | no       | Model aliases, e.g. `planner: anthropic/claude-opus`. `default` is the fallback.                                          |
 | `sandbox`    | no       | Tools for the agents' sandbox: `dockerfile` and the `network` its build may use. See [project images](project-images.md). |
+| `tasks`      | no       | Work nightmill starts by itself, such as updating dependencies. See [tasks](tasks.md).                                    |
 | `extends`    | no       | Organization defaults to inherit, e.g. `org://defaults`.                                                                  |
 | `principles` | no       | Guidelines for every agent: `repo://<path or glob>` or `org://<name>`.                                                    |
 

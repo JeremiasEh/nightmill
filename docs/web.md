@@ -38,6 +38,10 @@ You decide about the run you saw: if the ticket has moved on in the meantime, ni
 
 The same actions are on the ticket's page.
 
+## Tasks
+
+The [tasks](tasks.md) of all projects: when they are due, what became of the last ticket, and a button to start one now.
+
 ## Costs
 
 What finished runs cost today, this month or in total, by project, stage and model, and how much of each project's [budget](deployment.md#budgets) is used.

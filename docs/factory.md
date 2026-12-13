@@ -39,7 +39,7 @@ tracker ──poll──▶ ticket.imported
   - the agent exits with code 0 and reports success;
   - it leaves a result;
   - the result passes the checks of the git copy: only its branch, verified objects, building on the run's start;
-  - it changes at least one file.
+  - it changes at least one file. A [task](tasks.md) may also find nothing to do.
 
   Anything else is a failed run, with the reason recorded. The orchestrator tries again or blocks the ticket.
 - **Recorded per run** in `runs`: tokens, cost, start commit and result commit.

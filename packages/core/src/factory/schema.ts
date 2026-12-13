@@ -9,6 +9,7 @@
  */
 import { z } from "zod";
 import { GATE_MODES } from "../domain.js";
+import { isTimeZone, scheduleProblem } from "./schedule.js";
 
 export const FACTORY_SCHEMA_ID =
   "https://raw.githubusercontent.com/JeremiasEh/nightmill/main/schemas/factory.schema.json";
@@ -122,6 +123,43 @@ export const StageInput = z
       "a `manual` stage has none of them.",
   });
 
+const Trigger = z
+  .object({
+    schedule: z.string().meta({
+      description:
+        "When the task is due, as five cron fields: minute, hour, day of month, month, day of " +
+        'week. `"0 6 * * 1"` is every Monday at 6:00.',
+    }),
+    timeZone: z.string().optional().meta({
+      description: "Time zone of the schedule, e.g. `Europe/Berlin`. Default: `UTC`.",
+    }),
+  })
+  .strict()
+  .meta({ description: "What starts the task." });
+
+export const TaskInput = z
+  .object({
+    description: z.string().min(1).max(150).optional().meta({
+      description: "What the task is for, in a few words. Titles of its pull requests use it.",
+    }),
+    on: Trigger,
+    agent: StageInput.shape.agent.unwrap(),
+    model: StageInput.shape.model,
+    prompt: StageInput.shape.prompt.unwrap(),
+    gate: z
+      .enum(["auto", "review"])
+      .optional()
+      .meta({
+        description:
+          "What happens once there is a pull request. `review`: wait for approval. " +
+          "`auto`: the task is done. Default: `review`.",
+      }),
+    approvers: Approvers.optional(),
+    network: NetworkProfiles.optional(),
+  })
+  .strict()
+  .meta({ description: "Work that nightmill starts by itself, again and again." });
+
 export const FactoryInput = z
   .object({
     $schema: z.string().optional(),
@@ -138,6 +176,9 @@ export const FactoryInput = z
     sandbox: Sandbox.optional(),
     stages: z.record(Name, StageInput).meta({
       description: "The pipeline. Stages run in the order they are listed.",
+    }),
+    tasks: z.record(Name, TaskInput).optional().meta({
+      description: "Work that nightmill starts by itself, such as updating dependencies.",
     }),
     principles: z
       .array(
@@ -157,7 +198,12 @@ export const FactoryInput = z
       ctx.addIssue({ code: "custom", path: ["stages"], message: "needs at least one stage" });
     }
     for (const [name, stage] of stages) {
-      checkStage(config, name, stage, ctx);
+      checkStage(config, ["stages", name], stage, ctx);
+    }
+    for (const [name, task] of Object.entries(config.tasks ?? {})) {
+      const { description: _, on, ...stage } = task;
+      checkStage(config, ["tasks", name], stage, ctx);
+      checkTrigger(["tasks", name, "on"], on, ctx);
     }
   })
   .meta({ title: "nightmill factory.yaml" });
@@ -165,14 +211,29 @@ export const FactoryInput = z
 export type FactoryInput = z.input<typeof FactoryInput>;
 export type StageInput = z.input<typeof StageInput>;
 
+function checkTrigger(path: string[], on: z.output<typeof Trigger>, ctx: z.RefinementCtx): void {
+  const issue = (field: string, message: string) =>
+    ctx.addIssue({ code: "custom", path: [...path, field], message });
+  const { schedule, timeZone = "UTC" } = on;
+  if (!isTimeZone(timeZone)) {
+    issue(
+      "timeZone",
+      `there is no time zone \`${timeZone}\`; use a name such as \`Europe/Berlin\``,
+    );
+    return;
+  }
+  const problem = scheduleProblem({ schedule, timeZone });
+  if (problem !== undefined) issue("schedule", problem);
+}
+
 function checkStage(
   config: z.output<typeof FactoryInput>,
-  name: string,
+  path: [section: "stages" | "tasks", name: string],
   stage: z.output<typeof StageInput>,
   ctx: z.RefinementCtx,
 ): void {
   const issue = (field: string, message: string) =>
-    ctx.addIssue({ code: "custom", path: ["stages", name, field], message });
+    ctx.addIssue({ code: "custom", path: [...path, field], message });
 
   const kinds = (["agent", "suites", "environments"] as const).filter(
     (k) => stage[k] !== undefined,
@@ -187,7 +248,7 @@ function checkStage(
   if (kinds.length === 0 && !isManual) {
     ctx.addIssue({
       code: "custom",
-      path: ["stages", name],
+      path: [...path],
       message: "needs `agent`, `suites` or `environments`, or `gate: manual` if a human does it",
     });
   }
@@ -221,7 +282,7 @@ function checkStage(
       if (settings.approvers !== undefined && (settings.gate ?? "review") === "auto") {
         ctx.addIssue({
           code: "custom",
-          path: ["stages", name, "environments", env, "approvers"],
+          path: [...path, "environments", env, "approvers"],
           message: "an `auto` gate has no approvers",
         });
       }

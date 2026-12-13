@@ -3,6 +3,7 @@ import type {
   ProjectView,
   RunLogView,
   SessionView,
+  TaskView,
   TicketDetailView,
   TicketView,
 } from "@nightmill/server/api";
@@ -78,6 +79,17 @@ export const projectsQuery = queryOptions({
   queryKey: ["projects"],
   queryFn: ({ signal }) => request<{ projects: ProjectView[] }>("GET", "/projects", { signal }),
   refetchInterval: 15_000,
+});
+
+export const startTask = ({ project, name }: Pick<TaskView, "project" | "name">) =>
+  request<TicketDetailView>(
+    "POST",
+    `/projects/${encodeURIComponent(project)}/tasks/${encodeURIComponent(name)}/start`,
+  );
+export const tasksQuery = queryOptions({
+  queryKey: ["tasks"],
+  queryFn: ({ signal }) => request<{ tasks: TaskView[] }>("GET", "/tasks", { signal }),
+  refetchInterval: 10_000,
 });
 
 export const COST_PERIODS = ["day", "month", "all"] as const;

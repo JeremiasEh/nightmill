@@ -29,6 +29,13 @@
       "when": 1797150672531,
       "tag": "0003_accounts",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797173839387,
+      "tag": "0004_tasks",
+      "breakpoints": true
     }
   ]
 }

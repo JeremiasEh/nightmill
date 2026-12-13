@@ -6,6 +6,8 @@ import {
   type FactoryConfig,
   INITIAL_STATE,
   type OrchestratorOptions,
+  pipelineOf,
+  type Task,
   type TicketEvent,
   type TicketState,
   type Transition,
@@ -35,6 +37,8 @@ export const COMMAND_TASKS: Record<Command["type"], { task: string; maxAttempts:
 };
 
 const REPORT_QUEUES = 4;
+/** In place of a tracker's name for the tickets that tasks make. */
+export const TASKS = "tasks";
 
 export interface CommandJob extends TicketRef {
   command: Command;
@@ -154,6 +158,48 @@ export class TicketStore {
     return { ticketId: row.id, created: row.created };
   }
 
+  /**
+   * Makes a ticket for a task and starts it, unless its last one is still
+   * open: then the answer is that one, and nothing happens.
+   */
+  async startTask(
+    input: { orgId: string; projectId: string; task: Task },
+    actor: Actor,
+  ): Promise<{ ticketId: string; externalId: string; started: boolean }> {
+    const { orgId, projectId, task } = input;
+    return this.#transaction(async (client) => {
+      // One at a time, so that two cannot start the same task.
+      await client.query("select 1 from projects where id = $1 for update", [projectId]);
+      const { rows } = await client.query<{ id: string; externalId: string; open: boolean }>(
+        `select id, external_id as "externalId", status not in ('done', 'cancelled') as open
+         from tickets where project_id = $1 and task = $2 order by created_at, id`,
+        [projectId, task.name],
+      );
+      const open = rows.find((ticket) => ticket.open);
+      if (open !== undefined) {
+        return { ticketId: open.id, externalId: open.externalId, started: false };
+      }
+      // Tickets are never deleted, so the number is free.
+      const externalId = `${task.name}-${rows.length + 1}`;
+      const day = new Date().toISOString().slice(0, 10);
+      const ticket = await client.query<{ id: string }>(
+        `insert into tickets (org_id, project_id, tracker, external_id, title, task)
+         values ($1, $2, $3, $4, $5, $6) returning id`,
+        [
+          orgId,
+          projectId,
+          TASKS,
+          externalId,
+          `${task.description ?? task.name} (${day})`,
+          task.name,
+        ],
+      );
+      const ticketId = (ticket.rows[0] as { id: string }).id;
+      await this.#apply(client, ticketId, { type: "ticket.imported" }, actor);
+      return { ticketId, externalId, started: true };
+    });
+  }
+
   /** Records an event, applies the orchestrator's rules and queues the commands. */
   async submit(
     ticketId: string,
@@ -162,56 +208,65 @@ export class TicketStore {
     /** Sees the state the event would apply to; nothing can change it meanwhile. Throws to refuse. */
     check?: (state: TicketState, config: FactoryConfig) => void,
   ): Promise<Transition> {
-    return this.#transaction(async (client) => {
-      const ticket = await client.query<{ org_id: string; project_id: string }>(
-        "select org_id, project_id from tickets where id = $1 for update",
-        [ticketId],
-      );
-      const row = ticket.rows[0];
-      if (row === undefined) throw new Error(`unknown ticket ${ticketId}`);
-      const ref: TicketRef = { ticketId, orgId: row.org_id, projectId: row.project_id };
+    return this.#transaction((client) => this.#apply(client, ticketId, event, actor, check));
+  }
 
-      const state = await this.#currentState(client, ticketId);
-      const config = await this.#configFor(ref.projectId);
-      check?.(state, config);
-      const transition = decide(config, state, event, this.#options);
+  async #apply(
+    client: PoolClient,
+    ticketId: string,
+    event: TicketEvent,
+    actor: Actor,
+    check?: (state: TicketState, config: FactoryConfig) => void,
+  ): Promise<Transition> {
+    const ticket = await client.query<{
+      org_id: string;
+      project_id: string;
+      task: string | null;
+    }>("select org_id, project_id, task from tickets where id = $1 for update", [ticketId]);
+    const row = ticket.rows[0];
+    if (row === undefined) throw new Error(`unknown ticket ${ticketId}`);
+    const ref: TicketRef = { ticketId, orgId: row.org_id, projectId: row.project_id };
 
-      await client.query(
-        `insert into ticket_events (org_id, ticket_id, type, stage, actor_type, actor_id, payload)
+    const state = await this.#currentState(client, ticketId);
+    const config = pipelineOf(await this.#configFor(ref.projectId), row.task);
+    check?.(state, config);
+    const transition = decide(config, state, event, this.#options);
+
+    await client.query(
+      `insert into ticket_events (org_id, ticket_id, type, stage, actor_type, actor_id, payload)
          values ($1, $2, $3, $4, $5, $6, $7)`,
-        [
-          ref.orgId,
-          ticketId,
-          event.type,
-          ("stage" in event ? event.stage : state.stage) ?? null,
-          actor.type,
-          actor.id ?? null,
-          JSON.stringify({
-            event,
-            state: transition.state,
-            ...(transition.ignored ? { ignored: transition.ignored } : {}),
-          }),
-        ],
+      [
+        ref.orgId,
+        ticketId,
+        event.type,
+        ("stage" in event ? event.stage : state.stage) ?? null,
+        actor.type,
+        actor.id ?? null,
+        JSON.stringify({
+          event,
+          state: transition.state,
+          ...(transition.ignored ? { ignored: transition.ignored } : {}),
+        }),
+      ],
+    );
+    if (transition.ignored === undefined) {
+      await client.query(
+        "update tickets set status = $2, current_stage = $3, updated_at = now() where id = $1",
+        [ticketId, transition.state.status, transition.state.stage ?? null],
       );
-      if (transition.ignored === undefined) {
-        await client.query(
-          "update tickets set status = $2, current_stage = $3, updated_at = now() where id = $1",
-          [ticketId, transition.state.status, transition.state.stage ?? null],
-        );
-      }
-      for (const command of transition.commands) {
-        const { task, maxAttempts } = COMMAND_TASKS[command.type];
-        const job: CommandJob = { ...ref, command };
-        await this.#addJob(client, [
-          task,
-          JSON.stringify(job),
-          jobKey(ticketId, command),
-          this.#maxAttempts[command.type] ?? maxAttempts,
-          this.#queue(ticketId, command.type),
-        ]);
-      }
-      return transition;
-    });
+    }
+    for (const command of transition.commands) {
+      const { task, maxAttempts } = COMMAND_TASKS[command.type];
+      const job: CommandJob = { ...ref, command };
+      await this.#addJob(client, [
+        task,
+        JSON.stringify(job),
+        jobKey(ticketId, command),
+        this.#maxAttempts[command.type] ?? maxAttempts,
+        this.#queue(ticketId, command.type),
+      ]);
+    }
+    return transition;
   }
 
   /**

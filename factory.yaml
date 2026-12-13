@@ -10,6 +10,13 @@ sandbox:
   network: [debian, npm]
 stages:
   implementation: { agent: developer, network: npm, gate: review }
+tasks:
+  dependencies:
+    description: Update dependencies
+    on: { schedule: "0 5 * * 1", timeZone: Europe/Berlin }
+    agent: developer
+    prompt: repo://.nightmill/tasks/dependencies.md
+    network: npm
 principles:
   - repo://CONTRIBUTING.md
   - repo://.nightmill/principles.md

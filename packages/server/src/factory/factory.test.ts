@@ -398,7 +398,20 @@ describe.skipIf(!databaseUrl)("Factory", () => {
       e.store.state(await ticketId(externalId)) as Promise<TicketState>;
     const submit = (id: string, event: TicketEvent) =>
       e.store.submit(id, event, { type: "user", id: "test" });
-    return { submit, project, origin, scm, tracker, agent, runner, logs, poll, ticketId, state };
+    return {
+      submit,
+      project,
+      store: e.store,
+      origin,
+      scm,
+      tracker,
+      agent,
+      runner,
+      logs,
+      poll,
+      ticketId,
+      state,
+    };
   }
 
   it("takes a ticket to a pull request, reworks it on review, and finishes when approved", async () => {
@@ -723,6 +736,65 @@ stages:
       () => t.state("B-3"),
       (s) => s.phase === "gate",
     );
+  });
+
+  it("works on a task like on a ticket, but accepts that there is nothing to do", async () => {
+    const config = factoryConfig(
+      "stages:\n  implement: { agent: developer }\ntasks:\n  update:\n    description: Update dependencies\n" +
+        "    on: { schedule: '0 6 * * 1' }\n    agent: developer\n    prompt: repo://tasks/update.md\n    network: registry\n",
+    );
+    const files = { "tasks/update.md": "Update all dependencies." };
+    let behaviour: Behaviour = async () => "succeeded";
+    const t = await setUp((work, task) => behaviour(work, task), config, files);
+    const [task] = config.tasks;
+    if (task === undefined) throw new Error("no task");
+    const start = () =>
+      t.store.startTask({ orgId, projectId, task }, { type: "system", id: "schedule" });
+
+    expect(await start()).toMatchObject({ externalId: "update-1", started: true });
+    await until(
+      () => t.state("update-1"),
+      (s) => s.status === "done",
+    );
+    expect(t.scm.changes).toHaveLength(0);
+    expect(t.agent.tasks[0]?.prompt).toMatch(
+      /^# Task `update`\n\nUpdate all dependencies\.\n\nIf there is nothing to do,/,
+    );
+    expect(t.runner.specs[0]?.egress).toEqual(["registry.npmjs.org"]);
+
+    // With changes: a pull request that can be reworked. Then "nothing" is no answer any more.
+    behaviour = commitFile("lock.txt", "new\n");
+    expect(await start()).toMatchObject({ externalId: "update-2", started: true });
+    expect(await start()).toMatchObject({ externalId: "update-2", started: false });
+    await until(
+      () => t.state("update-2"),
+      (s) => s.phase === "gate",
+    );
+    expect(t.scm.changes).toMatchObject([{ head: "nightmill/tasks/update-2" }]);
+    expect(t.scm.changes[0]?.title).toMatch(/^Update dependencies \(/);
+    behaviour = async () => "succeeded";
+    await t.submit(await t.ticketId("update-2"), {
+      type: "gate.decided",
+      stage: "update",
+      decision: "rejected",
+      feedback: [{ author: "ada", body: "Not this one." }],
+    });
+    const blocked = await until(
+      () => t.state("update-2"),
+      (s) => s.phase === "blocked",
+    );
+    expect(blocked.reason).toContain("the run changed nothing");
+    t.scm.review("1", {
+      author: "ada",
+      verdict: "approved",
+      body: "",
+      commitSha: git(t.origin, "rev-parse", "refs/heads/nightmill/tasks/update-2"),
+    });
+    (t.scm.changes[0] as ChangeRequest).state = "merged";
+    await t.submit(await t.ticketId("update-2"), { type: "change.merged" });
+    expect((await t.state("update-2")).status).toBe("done");
+    // The tracker has no such tickets.
+    expect(t.tracker.progress).toEqual([]);
   });
 
   it("refuses a result that rewrote history", async () => {

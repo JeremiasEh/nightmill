@@ -24,7 +24,7 @@ and, eventually, to production. Humans step in exactly where you decide: per pro
 | `packages/core`              | Domain model and orchestrator                              |
 | `packages/db`                | Postgres schema, migrations and database access            |
 | `packages/server`            | HTTP API, webhooks and job workers                         |
-| `packages/web`               | Web interface: board, inbox, costs and ticket pages        |
+| `packages/web`               | Web interface: board, inbox, tasks, costs, tickets         |
 | `packages/runner`            | Executes runs in isolated sandboxes                        |
 | `packages/egress`            | Egress proxy: allowlists and model credentials             |
 | `packages/agent-claude-code` | Agent runtime for Claude Code                              |
@@ -49,11 +49,12 @@ pnpm lint && pnpm typecheck && pnpm build && pnpm test
 
 - [factory.yaml](docs/factory-yaml.md) — the pipeline definition, with an
   [example](examples/factory.yaml) and a [JSON Schema](schemas/factory.schema.json) for editors
+- [Tasks](docs/tasks.md) — work nightmill starts by itself on a schedule
 - [Project images](docs/project-images.md) — how a project brings its own tools
 - [Data model](docs/data-model.md) — how run state is stored in Postgres
 - [Orchestrator](docs/orchestrator.md) — how a ticket moves through its stages
 - [Deployment](docs/deployment.md) — running nightmill with Docker Compose, and the command line
-- [Web interface](docs/web.md) — the board, inbox, costs and ticket pages, and how to open them
+- [Web interface](docs/web.md) — the board, inbox, tasks, costs and ticket pages, and how to open them
 - [API](docs/api.md) — the HTTP API, accounts, and how to reach it safely
 - [Factory](docs/factory.md) — from ticket to pull request: runs, publishing and reviews
 - [Plugins](docs/plugins.md) — the plugin contracts and the security rules every run must meet

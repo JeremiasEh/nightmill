@@ -234,6 +234,9 @@ importers:
 
   packages/core:
     dependencies:
+      croner:
+        specifier: ^11.1.0
+        version: 11.1.0
       yaml:
         specifier: ^2.9.1
         version: 2.9.1
@@ -1567,6 +1570,10 @@ packages:
     peerDependenciesMeta:
       typescript:
         optional: true
+
+  croner@11.1.0:
+    resolution: {integrity: sha512-M22AqGQpnUb35pzV2lu0VNH4M0DzUrcqzkI71K8u6OtbVmkIWH4Jkb+2jwqi1kAooaNezm5AbErJizspj6k4qw==}
+    engines: {node: '>=18.0'}
 
   csstype@3.2.4:
     resolution: {integrity: sha512-PoKaoPzQapnEoqUSnHx1u6W6ku8CVEgKsnpmmzU3m1nwkidpPBQ8V/Zq2+bWNrsOKoKLwTGdbx6xF7BXP1zLVQ==}
@@ -3158,6 +3165,8 @@ snapshots:
       path-type: 4.0.0
     optionalDependencies:
       typescript: 7.0.2
+
+  croner@11.1.0: {}
 
   csstype@3.2.4: {}
 

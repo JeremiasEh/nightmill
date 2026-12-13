@@ -16,6 +16,13 @@ import type { RunLogView, TicketDetailView, TicketView } from "./types.js";
 const parsed = parseFactoryYaml(`
 version: 1
 models: { default: anthropic/claude-opus-5-5 }
+tasks:
+  update:
+    description: Update dependencies
+    on: { schedule: "0 6 * * 1", timeZone: Europe/Berlin }
+    agent: developer
+    prompt: repo://update.md
+    approvers: ["user:boss@example.com"]
 stages:
   implement: { agent: developer }
   design: { agent: developer, approvers: [role:architect] }
@@ -120,6 +127,10 @@ describe.skipIf(!databaseUrl)("API", () => {
       agent: async (name) => (name === "developer" ? agent : undefined),
       approvers: { "role:architect": ["octocat", "Ada@example.com"] },
       isConfigured: (slug) => slug === "shop",
+      tasks: async () =>
+        [ids.project, ids.otherProject].flatMap((projectId) =>
+          config.tasks.map((task) => ({ projectId, task })),
+        ),
       budgetOf: (slug) => (slug === "shop" ? { monthUsd: 20 } : undefined),
       publicUrl: "http://localhost:7080",
       logger: {
@@ -148,6 +159,8 @@ describe.skipIf(!databaseUrl)("API", () => {
         ["GET", "/session"],
         ["GET", "/projects"],
         ["GET", "/costs"],
+        ["GET", "/tasks"],
+        ["POST", "/projects/shop/tasks/update/start"],
         ["POST", "/password"],
         ["GET", "/tickets"],
         ["GET", `/tickets/${id}`],
@@ -406,6 +419,46 @@ describe.skipIf(!databaseUrl)("API", () => {
       expect((await call("GET", "/projects")).json().projects[0].budgets).toEqual([
         { period: "month", limitMicroUsd: 20e6, spentMicroUsd: 9e6 },
       ]);
+    });
+
+    it("lists tasks and starts them by hand, but not twice", async () => {
+      const list = async () => (await call("GET", "/tasks")).json().tasks;
+      expect(await list()).toEqual([
+        {
+          project: "shop",
+          name: "update",
+          description: "Update dependencies",
+          schedule: "0 6 * * 1",
+          timeZone: "Europe/Berlin",
+          next: expect.stringMatching(/T0[45]:00:00.000Z$/),
+          last: null,
+        },
+      ]);
+      const start = (path: string) => call("POST", `/projects/${path}/start`);
+      for (const path of ["shop/tasks/nope", "secret/tasks/update", "nope/tasks/update"]) {
+        expect((await start(path)).statusCode, path).toBe(404);
+      }
+      const { statusCode, ...response } = await start("shop/tasks/update");
+      expect(statusCode).toBe(200);
+      const started = response.json();
+      expect(started).toMatchObject({
+        externalId: "update-1",
+        title: expect.stringMatching(/^Update dependencies \(\d{4}-\d\d-\d\d\)$/),
+        stage: "update",
+        phase: "running",
+        history: [{ actor: { name: "Jo" } }],
+      });
+      expect((await list())[0].last).toMatchObject({ id: started.id, status: "running" });
+      const again = await start("shop/tasks/update");
+      expect(again.statusCode).toBe(409);
+      expect(again.json().error).toContain("update-1");
+
+      // The task's own gate applies, not one of the pipeline's.
+      await toGate(started.id, "update");
+      const decided = await call("POST", `/tickets/${started.id}/decision`, approve("update"));
+      expect(decided.json()).toEqual({ error: "only the approvers of `update` may decide this" });
+      await call("POST", `/tickets/${started.id}/cancel`);
+      expect((await start("shop/tasks/update")).json().externalId).toBe("update-2");
     });
 
     it("shows what there is to decide, and since when", async () => {

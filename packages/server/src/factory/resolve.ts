@@ -85,8 +85,11 @@ export function checkOffer(config: FactoryConfig, offer: Offer): string[] {
   if (sandbox !== undefined) {
     attempt("sandbox.network", () => resolveHosts(sandbox.network, offer.networks));
   }
-  for (const stage of config.stages) {
-    const where = `stages.${stage.name}`;
+  const stages = [
+    ...config.stages.map((stage) => ({ where: `stages.${stage.name}`, stage })),
+    ...config.tasks.map(({ name, stage }) => ({ where: `tasks.${name}`, stage })),
+  ];
+  for (const { where, stage } of stages) {
     attempt(`${where}.network`, () => resolveHosts(stage.network, offer.networks));
     if ("gate" in stage) {
       attempt(`${where}.approvers`, () => resolveApprovers(stage.gate.approvers, offer.approvers));

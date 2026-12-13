@@ -29,5 +29,13 @@ stages:
       staging: { gate: auto }
       production: { gate: manual }
 
+tasks:
+  dependencies:
+    description: Update dependencies
+    on: { schedule: "0 6 * * 1", timeZone: Europe/Berlin } # Mondays at 6:00
+    agent: developer
+    prompt: repo://.nightmill/tasks/dependencies.md
+    network: npm
+
 principles:
   - repo://docs/principles/*.md

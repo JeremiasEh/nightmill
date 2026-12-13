@@ -5,6 +5,7 @@
  */
 import type { z } from "zod";
 import type { GateMode } from "../domain.js";
+import type { Schedule } from "./schedule.js";
 import type { FactoryInput } from "./schema.js";
 
 /** Applies when a stage or environment does not set `gate`: a human looks before anything continues. */
@@ -53,6 +54,15 @@ export interface ManualStage extends StageBase {
 
 export type Stage = AgentStage | TestStage | DeployStage | ManualStage;
 
+/** Work nightmill starts by itself. Each time it gets a ticket whose pipeline is just `stage`. */
+export interface Task {
+  name: string;
+  description?: string;
+  on: Schedule;
+  /** Named like the task. */
+  stage: AgentStage;
+}
+
 export interface FactoryConfig {
   version: 1;
   extends?: string;
@@ -61,7 +71,19 @@ export interface FactoryConfig {
   sandbox?: { dockerfile: string; network: string[] };
   /** In pipeline order. */
   stages: Stage[];
+  tasks: Task[];
   principles: string[];
+}
+
+/**
+ * The configuration as it applies to a ticket: the project's pipeline, or the
+ * single stage of the task that made the ticket. A task that is gone leaves no
+ * stages, so its ticket can only be cancelled or end with its change request.
+ */
+export function pipelineOf(config: FactoryConfig, task: string | null): FactoryConfig {
+  if (task === null) return config;
+  const found = config.tasks.find(({ name }) => name === task);
+  return { ...config, stages: found === undefined ? [] : [found.stage] };
 }
 
 type ValidInput = z.output<typeof FactoryInput>;
@@ -117,6 +139,19 @@ function normalizeStage(input: ValidInput, name: string, stage: ValidStage): Sta
   return { ...withGate, kind: "manual" };
 }
 
+function normalizeTask(
+  input: ValidInput,
+  name: string,
+  { description, on, ...stage }: NonNullable<ValidInput["tasks"]>[string],
+): Task {
+  return {
+    name,
+    ...optional("description", description),
+    on: { schedule: on.schedule, timeZone: on.timeZone ?? "UTC" },
+    stage: normalizeStage(input, name, stage) as AgentStage,
+  };
+}
+
 /** Turns input that passed `FactoryInput` validation into a `FactoryConfig`. */
 export function normalizeFactory(input: ValidInput): FactoryConfig {
   return {
@@ -131,6 +166,9 @@ export function normalizeFactory(input: ValidInput): FactoryConfig {
       },
     ),
     stages: Object.entries(input.stages).map(([name, stage]) => normalizeStage(input, name, stage)),
+    tasks: Object.entries(input.tasks ?? {}).map(([name, task]) =>
+      normalizeTask(input, name, task),
+    ),
     principles: input.principles ?? [],
   };
 }
