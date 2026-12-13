@@ -19,8 +19,16 @@ import type { ReactNode } from "react";
 import { Message } from "./components/message.js";
 import { Badge } from "./components/ui/badge.js";
 import { Button } from "./components/ui/button.js";
-import { ApiError, inboxQuery, logout, sessionQuery } from "./lib/api.js";
+import {
+  ApiError,
+  COST_PERIODS,
+  type CostPeriod,
+  inboxQuery,
+  logout,
+  sessionQuery,
+} from "./lib/api.js";
 import { BoardPage } from "./pages/board.js";
+import { CostsPage } from "./pages/costs.js";
 import { InboxPage } from "./pages/inbox.js";
 import { LoginPage } from "./pages/login.js";
 import { TicketPage } from "./pages/ticket.js";
@@ -54,8 +62,17 @@ const ticket = createRoute({
 });
 
 const inbox = createRoute({ getParentRoute: () => root, path: "/inbox", component: InboxPage });
+const costs = createRoute({
+  getParentRoute: () => root,
+  path: "/costs",
+  validateSearch: (search: Record<string, unknown>): { period?: CostPeriod } => {
+    const period = COST_PERIODS.find((candidate) => candidate === search.period);
+    return period === undefined ? {} : { period };
+  },
+  component: CostsPage,
+});
 
-const routeTree = root.addChildren([board, inbox, ticket]);
+const routeTree = root.addChildren([board, inbox, costs, ticket]);
 const makeRouter = (history?: RouterHistory) =>
   createRouter({ routeTree, scrollRestoration: true, ...(history && { history }) });
 
@@ -132,6 +149,7 @@ function Layout() {
             <NavLink to="/inbox">
               Inbox <InboxCount />
             </NavLink>
+            <NavLink to="/costs">Costs</NavLink>
           </nav>
           <div className="flex min-w-0 items-center gap-3 text-sm">
             <span className="truncate text-muted-foreground">{session.data.user.name}</span>
@@ -149,7 +167,7 @@ function Layout() {
   );
 }
 
-function NavLink({ to, children }: { to: "/" | "/inbox"; children: ReactNode }) {
+function NavLink({ to, children }: { to: "/" | "/inbox" | "/costs"; children: ReactNode }) {
   return (
     <Link
       to={to}

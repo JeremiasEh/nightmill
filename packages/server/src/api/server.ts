@@ -10,11 +10,19 @@ import fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
 import type { Pool } from "pg";
 import { z } from "zod";
 import type { TicketStore } from "../engine/store.js";
+import { BUDGET_PERIODS, type Budget } from "../factory/budget.js";
 import { resolveApprovers } from "../factory/resolve.js";
 import type { RunLogs } from "../factory/run-logs.js";
 import { type Account, type Accounts, BusyError } from "./accounts.js";
 import { type Pages, servePages } from "./pages.js";
-import { type AgentOf, readProjects, readRunLog, readTicket, readTickets } from "./reads.js";
+import {
+  type AgentOf,
+  readCosts,
+  readProjects,
+  readRunLog,
+  readTicket,
+  readTickets,
+} from "./reads.js";
 import type { SessionView } from "./types.js";
 
 declare module "fastify" {
@@ -37,6 +45,8 @@ export interface ApiOptions {
   approvers: Readonly<Record<string, readonly string[]>>;
   /** Whether a project is still in `nightmill.yaml`. */
   isConfigured: (slug: string) => boolean;
+  /** A project's budget in `nightmill.yaml`, if it has one. */
+  budgetOf: (slug: string) => Budget | undefined;
   /** The built web interface; without it there is only the API. */
   pages?: Pages | undefined;
   /** The address people open in their browser. */
@@ -68,6 +78,7 @@ const TicketQuery = z.strictObject({
     .pipe(z.array(z.enum(TICKET_STATUSES))),
   limit: z.coerce.number().int().min(1).max(500).default(200),
 });
+const CostQuery = z.strictObject({ period: z.enum([...BUDGET_PERIODS, "all"]).default("month") });
 const LogQuery = z.strictObject({ after: z.coerce.number().int().min(0).default(0) });
 /** Names the run it is about: what is decided must be what the human has seen. */
 const Decision = z
@@ -196,8 +207,12 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
   });
 
   app.get("/api/v1/projects", async (request) => ({
-    projects: await readProjects(pool, accountOf(request).orgIds),
+    projects: await readProjects(pool, accountOf(request).orgIds, options.budgetOf),
   }));
+  app.get("/api/v1/costs", async (request) => {
+    const { period } = parse(CostQuery, request.query);
+    return { costs: await readCosts(pool, accountOf(request).orgIds, period) };
+  });
   app.get("/api/v1/tickets", async (request) =>
     readTickets(pool, accountOf(request).orgIds, parse(TicketQuery, request.query)),
   );

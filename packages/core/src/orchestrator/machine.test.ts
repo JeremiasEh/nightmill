@@ -98,6 +98,43 @@ describe("the Phase 1 pipeline: ticket to pull request", () => {
     expect(blocked.state).toMatchObject({ phase: "blocked", reason: "run 4 failed: timeout" });
   });
 
+  it("gives every run of a rework round the review comments", () => {
+    const feedback = [{ author: "alice", body: "Use 204." }];
+    const starts = (events: TicketEvent[]) =>
+      run(phase1, [
+        { type: "ticket.imported" },
+        { type: "run.succeeded", ...ref(1) },
+        { type: "change.published", ...ref(1) },
+        { type: "gate.decided", stage: "implement", decision: "rejected", feedback },
+        ...events,
+      ]).commands.flatMap((c) => (c.type === "start-run" ? [c.feedback] : []));
+    // Tried again by itself, and after that by a human.
+    const failed = (attempt: number): TicketEvent => ({
+      type: "run.failed",
+      ...ref(attempt),
+      reason: "x",
+    });
+    expect(starts([failed(2), failed(3), { type: "ticket.retried" }])).toEqual([
+      [],
+      feedback,
+      feedback,
+      feedback,
+    ]);
+    expect(
+      starts([{ type: "run.held", ...ref(2), reason: "no budget" }, { type: "ticket.retried" }]),
+    ).toEqual([[], feedback, feedback]);
+    // The next round has its own.
+    const other = [{ author: "bob", body: "Rename it." }];
+    expect(
+      starts([
+        { type: "run.succeeded", ...ref(2) },
+        { type: "change.published", ...ref(2) },
+        { type: "gate.decided", stage: "implement", decision: "rejected", feedback: other },
+        failed(3),
+      ]),
+    ).toEqual([[], feedback, other, other]);
+  });
+
   it("stops reworking after the limit and leaves it to a human", () => {
     const round = (attempt: number): TicketEvent[] => [
       { type: "run.succeeded", ...ref(attempt) },
@@ -140,6 +177,31 @@ describe("the Phase 1 pipeline: ticket to pull request", () => {
     expect(retried.commands[0]).toEqual({ type: "start-run", ...ref(3), feedback: [] });
     expect(retried.state).toMatchObject({ phase: "running", attempt: 3 });
     expect(retried.state.reason).toBeUndefined();
+  });
+
+  it("holds a run that may not start, without counting it as a try", () => {
+    const held = run(phase1, [
+      { type: "ticket.imported" },
+      { type: "run.held", ...ref(1), reason: "no budget" },
+    ]);
+    expect(held.state).toMatchObject({
+      phase: "blocked",
+      status: "waiting",
+      held: true,
+      tries: 0,
+      reason: "no budget",
+    });
+    expect(held.commands.filter((c) => c.type === "start-run")).toHaveLength(1);
+
+    const resumed = run(phase1, [{ type: "ticket.retried" }], held.state);
+    expect(resumed.commands[0]).toEqual({ type: "start-run", ...ref(2), feedback: [] });
+    expect(resumed.state.held).toBeUndefined();
+    // Still has both of its tries.
+    const failed = run(phase1, [{ type: "run.failed", ...ref(2), reason: "x" }], resumed.state);
+    expect(failed.state).toMatchObject({ phase: "running", attempt: 3 });
+    expect(
+      decide(phase1, resumed.state, { type: "run.held", ...ref(1), reason: "late" }).ignored,
+    ).toBe("not the current run");
   });
 
   it("publishes again, without a new run, when a human retries a failed publication", () => {
@@ -275,6 +337,7 @@ describe("event names", () => {
       "ticket.imported",
       "run.succeeded",
       "run.failed",
+      "run.held",
       "change.published",
       "change.publish_failed",
       "gate.decided",

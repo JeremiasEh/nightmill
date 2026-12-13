@@ -31,7 +31,8 @@ All are under `/api/v1` and speak JSON. The answers' types are in [`types.ts`](.
 | POST   | `/session`              | Logs in with `email` and `password`; sets a cookie                                                                              |
 | GET    | `/session`              | Who is logged in                                                                                                                |
 | DELETE | `/session`              | Logs out                                                                                                                        |
-| GET    | `/projects`             | Projects with their cost and number of tickets per status                                                                       |
+| GET    | `/projects`             | Projects with their cost, number of tickets per status, and how much of each budget is used                                     |
+| GET    | `/costs`                | Cost, tokens and number of finished runs by project, stage and model. `period`: `day`, `month` (default) or `all`               |
 | GET    | `/tickets`              | Tickets in progress, latest change first, with what there is to decide. `project`, `status` (comma-separated or `all`), `limit` |
 | GET    | `/tickets/:id`          | A ticket with its pull request, runs and history                                                                                |
 | POST   | `/tickets/:id/decision` | Decides a gate: `stage`, `attempt`, `decision` (`approved` or `rejected`), `comment`                                            |

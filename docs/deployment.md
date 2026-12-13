@@ -87,6 +87,7 @@ Whoever may use Docker on the host may use all of them.
 | `projects[].scm`                            | the only one            | Which host under `scm`                                                                                                        |
 | `projects[].tracker`                        | the git tracker         | `plugin` and its settings in `with`                                                                                           |
 | `projects[].factory`                        | `factory.yaml`          | Path of the pipeline definition                                                                                               |
+| `projects[].budget.dayUsd`, `.monthUsd`     | no limit                | What the project may spend on models; see [Budgets](#budgets)                                                                 |
 | `orchestrator.maxAttempts`                  | `2`                     | Runs per round before a ticket is blocked                                                                                     |
 | `orchestrator.maxReworkRounds`              | `3`                     | Times a review may send a stage back                                                                                          |
 | `run.cpus`, `run.memoryMb`, `run.pids`      | `2`, `4096`, `512`      | Limits of a run                                                                                                               |
@@ -99,6 +100,23 @@ Whoever may use Docker on the host may use all of them.
 After a change, run `docker compose restart server`. A change to a `factory.yaml` needs no restart: it is read from the default branch every minute. If it is broken, or asks for something this instance does not offer, nightmill logs why and goes on with the last good version it has read.
 
 Not supported yet, and refused rather than ignored: `extends`, `org://` principles and `mcp`. Test and deploy stages wait for a human.
+
+## Budgets
+
+```yaml
+projects:
+  - slug: shop
+    repository: github.com/acme/shop
+    budget: { dayUsd: 10, monthUsd: 100 } # or only one of them
+```
+
+Once a project has spent this much, nightmill starts no new runs for it. A ticket that needs one waits, with the reason, and goes on by itself when the next day or month begins (in UTC) or the limit is raised. Approving and publishing work as before.
+
+A budget is a brake, not an exact cap:
+
+- **Runs that are going on finish**, and their cost counts when they end. Spending can exceed the limit by what those runs cost. Limit a single run with the agent's [`maxBudgetUsd`](agent-claude-code.md#settings).
+- **Only what the agent reports counts.** Claude Code reports its cost at the end, so a run that is cancelled, times out or crashes counts as $0. For a hard cap, also set a spending limit with your model provider.
+- **With a subscription** the costs are estimates of what the API would charge.
 
 ## Operating it
 

@@ -38,6 +38,10 @@ You decide about the run you saw: if the ticket has moved on in the meantime, ni
 
 The same actions are on the ticket's page.
 
+## Costs
+
+What finished runs cost today, this month or in total, by project, stage and model, and how much of each project's [budget](deployment.md#budgets) is used.
+
 ## Ticket page
 
 Links to the pull request, every run with its time, tokens and cost, the ticket's history, and the log of the selected run: what the agent said and did. While a run goes on, the log follows it. Scroll up to stop following, and back to the end to go on.

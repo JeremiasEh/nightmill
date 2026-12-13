@@ -1,5 +1,6 @@
 import type { FactoryConfig } from "@nightmill/core";
 import type { AgentRuntime, RepoRef, ScmHost, Tracker } from "@nightmill/sdk";
+import type { Budget } from "./budget.js";
 import type { Offer } from "./resolve.js";
 
 /** A project with everything resolved that the factory needs to work on it. */
@@ -16,6 +17,8 @@ export interface Project {
   networks: Offer["networks"];
   /** Logins behind the `role:` and `group:` principals a gate may name. */
   approvers: Offer["approvers"];
+  /** Without one, nothing limits what the project spends. */
+  budget?: Budget;
   /** The agent runtime a stage names. */
   agent(name: string): AgentRuntime;
 }

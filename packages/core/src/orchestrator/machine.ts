@@ -44,10 +44,14 @@ export interface TicketState {
   tries: number;
   /** Times the current stage was sent back by its gate. */
   rework: number;
+  /** What the gate asked to change in this round; every run of the round gets it. */
+  feedback?: Feedback[];
   /** Why the ticket waits or stopped, for humans. */
   reason?: string;
   /** In `blocked`: the phase that failed, which a retry repeats. */
   failed?: "running" | "publishing";
+  /** In `blocked`: nothing failed, the run only has to wait. nightmill retries it by itself. */
+  held?: true;
 }
 
 export const INITIAL_STATE: TicketState = { status: "open", attempt: 0, tries: 0, rework: 0 };
@@ -69,6 +73,8 @@ export type TicketEvent =
   | { type: "ticket.imported" }
   | ({ type: "run.succeeded"; summary?: string } & RunRef)
   | ({ type: "run.failed"; reason: string } & RunRef)
+  /** The run may not start for now, such as when the project's budget is used up. */
+  | ({ type: "run.held"; reason: string } & RunRef)
   | ({ type: "change.published"; change?: PublishedChange } & RunRef)
   | ({ type: "change.publish_failed"; reason: string } & RunRef)
   | { type: "gate.decided"; stage: string; decision: "approved" | "rejected"; feedback: Feedback[] }
@@ -139,13 +145,18 @@ function inPhase(stage: string, phase: StagePhase, extra: Partial<TicketState>):
   return { attempt: 0, tries: 0, rework: 0, ...extra, stage, phase, status: PHASE_STATUS[phase] };
 }
 
+/** What stays the same within a round, however often a run or publication is tried. */
+function round({ attempt, tries, rework, feedback }: TicketState): Partial<TicketState> {
+  return { attempt, tries, rework, ...(feedback === undefined ? {} : { feedback }) };
+}
+
 function blocked(
   state: TicketState,
   failed: "running" | "publishing",
   reason: string,
 ): TicketState {
-  const { stage, attempt, tries, rework } = state;
-  return { ...inPhase(stage as string, "blocked", { attempt, tries, rework }), reason, failed };
+  const { stage } = state;
+  return { ...inPhase(stage as string, "blocked", round(state)), reason, failed };
 }
 
 /** Starts a stage from scratch, or again for rework. */
@@ -159,7 +170,12 @@ function enter(
     case "agent": {
       // Rework continues the stage's numbering: events of earlier runs stay stale.
       const attempt = (before.stage === stage.name ? before.attempt : 0) + 1;
-      const after = inPhase(stage.name, "running", { attempt, tries: 1, rework });
+      const after = inPhase(stage.name, "running", {
+        attempt,
+        tries: 1,
+        rework,
+        ...(feedback.length === 0 ? {} : { feedback }),
+      });
       return to(before, after, [{ type: "start-run", stage: stage.name, attempt, feedback }]);
     }
     case "manual":
@@ -226,7 +242,7 @@ export function decide(
       if (state.tries < options.maxAttempts) {
         const attempt = state.attempt + 1;
         return to(state, { ...state, attempt, tries: state.tries + 1 }, [
-          { type: "start-run", stage: event.stage, attempt, feedback: [] },
+          { type: "start-run", stage: event.stage, attempt, feedback: state.feedback ?? [] },
         ]);
       }
       return to(
@@ -236,6 +252,14 @@ export function decide(
       );
     }
 
+    case "run.held": {
+      if (state.phase !== "running" || !isCurrent(state, event)) {
+        return ignore(state, "not the current run");
+      }
+      // It never started, so it is not one of the round's tries.
+      const before = { ...state, tries: Math.max(0, state.tries - 1) };
+      return to(state, { ...blocked(before, "running", event.reason), held: true }, []);
+    }
     case "change.published": {
       if (state.phase !== "publishing" || !isCurrent(state, event) || stage === undefined) {
         return ignore(state, "not the current publication");
@@ -284,18 +308,14 @@ export function decide(
       if (state.phase !== "blocked" || stage === undefined) {
         return ignore(state, "the ticket is not blocked");
       }
-      const { attempt, tries, rework } = state;
       if (state.failed === "publishing") {
-        const after = inPhase(stage.name, "publishing", { attempt, tries, rework });
-        return to(state, after, [{ type: "publish", stage: stage.name, attempt }]);
+        const after = inPhase(stage.name, "publishing", round(state));
+        return to(state, after, [{ type: "publish", stage: stage.name, attempt: state.attempt }]);
       }
-      const after = inPhase(stage.name, "running", {
-        attempt: attempt + 1,
-        tries: tries + 1,
-        rework,
-      });
-      return to(state, after, [
-        { type: "start-run", stage: stage.name, attempt: attempt + 1, feedback: [] },
+      const attempt = state.attempt + 1;
+      const again = { ...round(state), attempt, tries: state.tries + 1 };
+      return to(state, inPhase(stage.name, "running", again), [
+        { type: "start-run", stage: stage.name, attempt, feedback: state.feedback ?? [] },
       ]);
     }
 

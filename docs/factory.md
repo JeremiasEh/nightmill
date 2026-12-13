@@ -24,6 +24,7 @@ tracker ──poll──▶ ticket.imported
 
 ## Runs
 
+- **Budget first:** if the project's [budget](deployment.md#budgets) is used up, the run is held before anything is prepared. Every minute the factory checks whether held tickets can go on.
 - **The branch** is `nightmill/<ticket id>`.
   - The first run starts from the default branch.
   - A rework run starts from the branch as the pull request shows it, so its commits come on top of the reviewed ones.

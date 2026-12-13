@@ -1,4 +1,5 @@
 import type {
+  CostView,
   ProjectView,
   RunLogView,
   SessionView,
@@ -76,6 +77,16 @@ export const projectsQuery = queryOptions({
   queryFn: ({ signal }) => request<{ projects: ProjectView[] }>("GET", "/projects", { signal }),
   refetchInterval: 15_000,
 });
+
+export const COST_PERIODS = ["day", "month", "all"] as const;
+export type CostPeriod = (typeof COST_PERIODS)[number];
+export const costsQuery = (period: CostPeriod) =>
+  queryOptions({
+    queryKey: ["costs", period],
+    queryFn: ({ signal }) =>
+      request<{ costs: CostView[] }>("GET", `/costs?period=${period}`, { signal }),
+    refetchInterval: 15_000,
+  });
 
 export interface TicketFilter {
   project?: string | undefined;
