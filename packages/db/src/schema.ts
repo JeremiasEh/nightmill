@@ -99,6 +99,36 @@ export const memberships = pgTable(
   ],
 );
 
+/** Passwords of local accounts. A user without one cannot log in with a password. */
+export const userPasswords = pgTable("user_passwords", {
+  userId: uuid("user_id")
+    .primaryKey()
+    .references(() => users.id),
+  /** scrypt, with its parameters and salt. */
+  hash: text("hash").notNull(),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
+/** Logins to the web interface. Deleted on logout and some time after they expire. */
+export const sessions = pgTable(
+  "sessions",
+  {
+    /** SHA-256 of the token in the browser's cookie, so that the table gives no access. */
+    tokenSha256: text("token_sha256").primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id),
+    createdAt: createdAt(),
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    index("sessions_user_id_idx").on(t.userId),
+    check("sessions_token_sha256_format", sql`${t.tokenSha256} ~ '^[0-9a-f]{64}$'`),
+  ],
+);
+
 export const projects = pgTable(
   "projects",
   {

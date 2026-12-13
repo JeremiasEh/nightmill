@@ -2,12 +2,14 @@
 /**
  * The control plane: `nightmill-server [nightmill.yaml]`, or the config file
  * in NIGHTMILL_CONFIG. Holds the SCM credentials; has no Docker socket and no
- * model credentials, and listens on no port.
+ * model credentials. Serves the API for the web interface.
  */
 import { runMigrations } from "@nightmill/db";
 import { DirectoryBundleStore } from "@nightmill/runner";
 import { RemoteRunner } from "@nightmill/runner/client";
 import type { Pool } from "pg";
+import { Accounts } from "./api/accounts.js";
+import { createApi } from "./api/server.js";
 import { Engine } from "./engine/engine.js";
 import { Factory } from "./factory/factory.js";
 import { readInstanceConfig } from "./instance/config.js";
@@ -72,14 +74,28 @@ async function main(): Promise<void> {
     everyMinute: () => factory.poll(engine.store),
   });
   await engine.start({ recover: true });
+
+  const accounts = new Accounts(pool);
+  const api = await createApi({
+    pool,
+    store: engine.store,
+    accounts,
+    logs,
+    agent: (name) => projects.agent(name),
+    approvers: config.approvers,
+    isConfigured: (slug) => projects.slugs().has(slug),
+    publicUrl: config.http.publicUrl,
+    logger,
+  });
+  await api.listen({ host: config.http.host, port: config.http.port });
   logger.info("nightmill is running", { projects: [...projects.slugs().keys()] });
 
-  const pruneLogs = () =>
-    logs.prune().catch((error: Error) => {
-      logger.warn("cannot delete old run logs", { reason: error.message });
+  const prune = () =>
+    Promise.all([logs.prune(), accounts.prune()]).catch((error: Error) => {
+      logger.warn("cannot delete old run logs or sessions", { reason: error.message });
     });
-  void pruneLogs();
-  setInterval(pruneLogs, 3600 * 1000).unref();
+  void prune();
+  setInterval(prune, 3600 * 1000).unref();
 
   let stopping = false;
   const stop = (signal: string) => {
@@ -90,7 +106,7 @@ async function main(): Promise<void> {
     });
     // Jobs that follow a run may take an hour: do not wait for them.
     const patience = new Promise((resolve) => setTimeout(resolve, 5000));
-    Promise.race([engine.stop(), patience]).then(
+    Promise.race([Promise.all([api.close(), engine.stop()]), patience]).then(
       () => process.exit(0),
       () => process.exit(1),
     );

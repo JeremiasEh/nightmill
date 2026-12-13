@@ -23,7 +23,8 @@ Stages are not stored as rows: they are defined in `factory.yaml` and referenced
 ## Tables
 
 ```
-organizations ─┬─ memberships ── users
+organizations ─┬─ memberships ── users ─┬─ user_passwords
+               │                        └─ sessions
                └─ projects ─┬─ repositories
                             └─ tickets ─┬─ runs ─┐
                                         ├─ ticket_events   (may reference a run)
@@ -31,6 +32,8 @@ organizations ─┬─ memberships ── users
                                         └─ artifacts       (may reference a run)
 ```
 
+- **`user_passwords`**, **`sessions`** — local accounts and their logins. Only hashes are stored,
+  of passwords (scrypt) and of session tokens (SHA-256).
 - **`tickets`** — `status` is the overall state (`open`, `running`, `waiting`, `done`,
   `cancelled`); `current_stage` is the stage name. A tracker ticket is imported once per project.
 - **`runs`** — a retry, replay or rework round is a new run with the next `attempt`. Token

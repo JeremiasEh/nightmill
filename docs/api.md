@@ -1,0 +1,52 @@
+# API
+
+`server` has an HTTP API to follow tickets and runs and to decide gates. The web interface will be built on it. It is not stable yet.
+
+## Accounts
+
+There is no sign-up and no default password. Create an account on the command line:
+
+```sh
+docker compose exec server nightmill user add you@example.com --name "Your Name"
+```
+
+nightmill picks the password and shows it once. `user password` sets a new one and logs the account out everywhere; `user remove` takes away all access.
+
+Every account is an admin: it sees all projects and may retry, cancel and decide. One exception: if a gate in `factory.yaml` names `approvers`, only they may decide it. Add the account's e-mail address there, as `user:you@example.com`, or behind a `role:` in `nightmill.yaml`.
+
+## Reaching it
+
+The API listens on `http://localhost:7080`, for the host itself only. For another port, run `NIGHTMILL_PORT=8000 ./setup.sh` and set `http.publicUrl` to match.
+
+- **From another computer**, the simplest way is an SSH tunnel: `ssh -L 7080:localhost:7080 <host>`, then open `http://localhost:7080` there.
+- **For several people**, put a reverse proxy with HTTPS in front, on the same host, and set `http.publicUrl` to its address, such as `https://nightmill.example.com`. The proxy has to pass on the `Host` header. Without HTTPS, passwords would cross the network in the clear.
+
+## Endpoints
+
+All are under `/api/v1` and speak JSON. The answers' types are in [`types.ts`](../packages/server/src/api/types.ts).
+
+| Method | Path                    | Does                                                                                              |
+| ------ | ----------------------- | ------------------------------------------------------------------------------------------------- |
+| GET    | `/health`               | Says that the server runs; needs no login                                                         |
+| POST   | `/session`              | Logs in with `email` and `password`; sets a cookie                                                |
+| GET    | `/session`              | Who is logged in                                                                                  |
+| DELETE | `/session`              | Logs out                                                                                          |
+| GET    | `/projects`             | Projects with their cost and number of tickets per status                                         |
+| GET    | `/tickets`              | Tickets in progress, latest change first. `project`, `status` (comma-separated or `all`), `limit` |
+| GET    | `/tickets/:id`          | A ticket with its pull request, runs and history                                                  |
+| POST   | `/tickets/:id/decision` | Decides a gate: `stage`, `attempt`, `decision` (`approved` or `rejected`), `comment`              |
+| POST   | `/tickets/:id/retry`    | Runs a blocked stage again                                                                        |
+| POST   | `/tickets/:id/cancel`   | Stops working on a ticket                                                                         |
+| GET    | `/runs/:id/log`         | What the agent did. `after`: go on from the `next` of the last answer                             |
+
+Errors come as `{"error": "…"}`. A decision names the run it is about: if the ticket has moved on meanwhile, the answer is 409 and nothing happens.
+
+Approving here does not merge the pull request, just like an approval on GitHub.
+
+## Security
+
+- **Closed by default.** Every route needs a login, except `/health` and the login itself.
+- **Other websites stay out.** The session cookie is `HttpOnly` and `SameSite=Strict`. Requests must be addressed to nightmill (against DNS rebinding), and changes must not come from pages of another origin.
+- **Sessions** end after 30 days, or 7 days without use. The database holds only hashes of passwords and session tokens.
+- **Guessing passwords** is hopeless: they are random, with 125 bits. nightmill checks only a few at once, so that attempts do not tie up the server.
+- **Run logs** can contain parts of your code. Whoever has an account can read them.

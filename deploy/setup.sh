@@ -45,6 +45,9 @@ docker tag "$helper" nightmill/git-helper:local
 docker tag "$builder" nightmill/image-builder:local
 docker tag "$agent" nightmill/agent-claude-code:local
 
+# Kept from the last time, unless it is set anew.
+port=${NIGHTMILL_PORT:-$(sed -n 's/^NIGHTMILL_PORT=//p' .env 2>/dev/null || true)}
+
 cat > .env <<ENV
 # Written by setup.sh; run it again instead of editing this file.
 NIGHTMILL_UID=$uid
@@ -55,6 +58,7 @@ NIGHTMILL_IMAGE=$image
 NIGHTMILL_HELPER_IMAGE=$helper
 NIGHTMILL_BUILDER_IMAGE=$builder
 NIGHTMILL_CLAUDE_CODE_IMAGE=$agent
+NIGHTMILL_PORT=${port:-7080}
 ENV
 
 echo

@@ -107,6 +107,18 @@ services:
       - logs:/var/lib/nightmill/logs
       - bundles:/var/lib/nightmill/bundles
     networks: [database, server]
+    ports: ["127.0.0.1:${NIGHTMILL_PORT:-7080}:8080"] # only from this host; see docs/api.md
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - |
+          fetch("http://localhost:8080/api/v1/health")
+            .then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
     depends_on:
       postgres: { condition: service_healthy }
       runner: { condition: service_started }

@@ -9,7 +9,7 @@ nightmill runs on one Linux host with Docker Compose.
 | `egress`   | The only way out of a run; calls the model     | The model credentials | Docker, the database      |
 | `postgres` | Tickets, history and the job queue             | The data              | The internet              |
 
-No service publishes a port. The nightmill services run as your user, without capabilities and with a read-only file system. Access to the Docker socket amounts to root on the host, which is why only `runner` has it, behind a [narrow API](runner.md#runner-service).
+Only `server` publishes a port, for its [API](api.md), and only to the host itself (`127.0.0.1:7080`). The nightmill services run as your user, without capabilities and with a read-only file system. Access to the Docker socket amounts to root on the host, which is why only `runner` has it, behind a [narrow API](runner.md#runner-service).
 
 ## Setting it up
 
@@ -58,40 +58,43 @@ Whether a subscription may be used for automated runs depends on the provider's 
 
 `docker compose exec server nightmill <command>`:
 
-| Command                    | Does                                                                                                                            |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `status [--all]`           | Lists tickets with stage and cost; `--all`: finished ones too                                                                   |
-| `show <ticket>`            | Runs, errors, pull request and history of a ticket                                                                              |
-| `logs <ticket>`            | What the agent did in the last run; `--run <n>` and `--stage <stage>` pick another, `--raw` gives the full output as JSON lines |
-| `approve <ticket>`         | Approves the stage the ticket waits at                                                                                          |
-| `reject <ticket> <reason>` | Sends the stage back with a comment                                                                                             |
-| `retry <ticket>`           | Runs a blocked stage again                                                                                                      |
-| `cancel <ticket>`          | Stops working on a ticket                                                                                                       |
-| `check`                    | Checks access, `factory.yaml` and tickets of every project                                                                      |
-| `validate <factory.yaml>`  | Checks a local file                                                                                                             |
+| Command                                                     | Does                                                                                                                            |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `status [--all]`                                            | Lists tickets with stage and cost; `--all`: finished ones too                                                                   |
+| `show <ticket>`                                             | Runs, errors, pull request and history of a ticket                                                                              |
+| `logs <ticket>`                                             | What the agent did in the last run; `--run <n>` and `--stage <stage>` pick another, `--raw` gives the full output as JSON lines |
+| `approve <ticket>`                                          | Approves the stage the ticket waits at                                                                                          |
+| `reject <ticket> <reason>`                                  | Sends the stage back with a comment                                                                                             |
+| `retry <ticket>`                                            | Runs a blocked stage again                                                                                                      |
+| `cancel <ticket>`                                           | Stops working on a ticket                                                                                                       |
+| `user add <email> [--name <name>]`                          | Creates an account for the [API](api.md) and prints its password                                                                |
+| `user list`, `user password <email>`, `user remove <email>` | Lists accounts, sets a new password, takes away access                                                                          |
+| `check`                                                     | Checks access, `factory.yaml` and tickets of every project                                                                      |
+| `validate <factory.yaml>`                                   | Checks a local file                                                                                                             |
 
 Whoever may use Docker on the host may use all of them.
 
 ## `nightmill.yaml`
 
-| Setting                                     | Default            | Meaning                                                                                                                       |
-| ------------------------------------------- | ------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
-| `scm.<plugin>`                              | none               | SCM host and its settings, such as [`github`](scm-github.md)                                                                  |
-| `agents.<name>`                             | none               | An agent `factory.yaml` can name: `plugin` and its settings in `with`, such as [`claude-code`](agent-claude-code.md#settings) |
-| `networks.<name>`                           | none               | A network profile: the hosts a stage with it may reach                                                                        |
-| `approvers."role:<name>"`, `"group:<name>"` | none               | The logins behind an approver in `factory.yaml`                                                                               |
-| `projects[].slug`                           | required           | Short name                                                                                                                    |
-| `projects[].repository`                     | required           | Such as `github.com/acme/shop`                                                                                                |
-| `projects[].scm`                            | the only one       | Which host under `scm`                                                                                                        |
-| `projects[].tracker`                        | the git tracker    | `plugin` and its settings in `with`                                                                                           |
-| `projects[].factory`                        | `factory.yaml`     | Path of the pipeline definition                                                                                               |
-| `orchestrator.maxAttempts`                  | `2`                | Runs per round before a ticket is blocked                                                                                     |
-| `orchestrator.maxReworkRounds`              | `3`                | Times a review may send a stage back                                                                                          |
-| `run.cpus`, `run.memoryMb`, `run.pids`      | `2`, `4096`, `512` | Limits of a run                                                                                                               |
-| `run.timeoutSeconds`                        | `3600`             | Time limit of a run, at most three hours                                                                                      |
-| `logs.maxMegabytesPerRun`                   | `20`               | A longer run log loses its middle; the beginning and the last lines are kept                                                  |
-| `logs.keepDays`                             | `90`               | Days until a run's log is deleted                                                                                             |
-| `runner.maxConcurrentRuns`                  | `4`                | Runs at once; not more than in `config/runner.json`                                                                           |
+| Setting                                     | Default                 | Meaning                                                                                                                       |
+| ------------------------------------------- | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `scm.<plugin>`                              | none                    | SCM host and its settings, such as [`github`](scm-github.md)                                                                  |
+| `agents.<name>`                             | none                    | An agent `factory.yaml` can name: `plugin` and its settings in `with`, such as [`claude-code`](agent-claude-code.md#settings) |
+| `networks.<name>`                           | none                    | A network profile: the hosts a stage with it may reach                                                                        |
+| `approvers."role:<name>"`, `"group:<name>"` | none                    | The logins behind an approver in `factory.yaml`                                                                               |
+| `projects[].slug`                           | required                | Short name                                                                                                                    |
+| `projects[].repository`                     | required                | Such as `github.com/acme/shop`                                                                                                |
+| `projects[].scm`                            | the only one            | Which host under `scm`                                                                                                        |
+| `projects[].tracker`                        | the git tracker         | `plugin` and its settings in `with`                                                                                           |
+| `projects[].factory`                        | `factory.yaml`          | Path of the pipeline definition                                                                                               |
+| `orchestrator.maxAttempts`                  | `2`                     | Runs per round before a ticket is blocked                                                                                     |
+| `orchestrator.maxReworkRounds`              | `3`                     | Times a review may send a stage back                                                                                          |
+| `run.cpus`, `run.memoryMb`, `run.pids`      | `2`, `4096`, `512`      | Limits of a run                                                                                                               |
+| `run.timeoutSeconds`                        | `3600`                  | Time limit of a run, at most three hours                                                                                      |
+| `http.publicUrl`                            | `http://localhost:7080` | The address people open in their browser; see [API](api.md#reaching-it)                                                       |
+| `logs.maxMegabytesPerRun`                   | `20`                    | A longer run log loses its middle; the beginning and the last lines are kept                                                  |
+| `logs.keepDays`                             | `90`                    | Days until a run's log is deleted                                                                                             |
+| `runner.maxConcurrentRuns`                  | `4`                     | Runs at once; not more than in `config/runner.json`                                                                           |
 
 After a change, run `docker compose restart server`. A change to a `factory.yaml` needs no restart: it is read from the default branch every minute. If it is broken, or asks for something this instance does not offer, nightmill logs why and goes on with the last good version it has read.
 

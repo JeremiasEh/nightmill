@@ -1,0 +1,468 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { claudeCodePlugin } from "@nightmill/agent-claude-code";
+import { parseFactoryYaml } from "@nightmill/core";
+import { runMigrations } from "@nightmill/db";
+import { createTestDatabase, databaseUrl, type TestDatabase } from "@nightmill/db/testing";
+import type { FastifyInstance, InjectOptions } from "fastify";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { Engine } from "../engine/engine.js";
+import { RunLogs } from "../factory/run-logs.js";
+import { Accounts } from "./accounts.js";
+import { type ApiOptions, createApi } from "./server.js";
+import type { RunLogView, TicketDetailView } from "./types.js";
+
+const parsed = parseFactoryYaml(`
+version: 1
+models: { default: anthropic/claude-opus-5-5 }
+stages:
+  implement: { agent: developer }
+  design: { agent: developer, approvers: [role:architect] }
+  release:
+    environments:
+      staging: {}
+      production: { gate: manual, approvers: ["user:boss@example.com"] }
+`);
+if (!parsed.ok) throw new Error(JSON.stringify(parsed.errors));
+const { config } = parsed;
+
+const silent = { debug() {}, info() {}, warn() {}, error() {} };
+const HOST = "localhost:7080";
+
+describe.skipIf(!databaseUrl)("API", () => {
+  let db: TestDatabase;
+  let engine: Engine;
+  let logs: RunLogs;
+  let directory: string;
+  let options: ApiOptions;
+  let app: FastifyInstance;
+  let accounts: Accounts;
+  let password: string;
+  let cookie: string;
+  let counter = 0;
+  const ids = { org: "", project: "", otherOrg: "", otherProject: "" };
+  const secrets: string[] = [];
+
+  const call = (
+    method: "GET" | "POST" | "DELETE",
+    url: string,
+    { body, ...rest }: { body?: unknown; headers?: Record<string, string> } = {},
+    api = app,
+  ) =>
+    api.inject({
+      method,
+      url: `/api/v1${url}`,
+      headers: { host: HOST, cookie, ...rest.headers },
+      ...(body === undefined ? {} : { payload: body as object }),
+    } satisfies InjectOptions);
+
+  const login = async (email: string, secret: string) => {
+    const response = await call("POST", "/session", {
+      body: { email, password: secret },
+      headers: { cookie: "" },
+    });
+    return { response, cookie: String(response.headers["set-cookie"] ?? "").split(";")[0] ?? "" };
+  };
+
+  async function ticket(project = ids.project, org = ids.org) {
+    const externalId = `t-${++counter}`;
+    const { ticketId } = await engine.store.importTicket({
+      orgId: org,
+      projectId: project,
+      tracker: "git",
+      ticket: { externalId, title: `Title ${externalId}`, body: "", labels: [] },
+    });
+    return ticketId;
+  }
+  async function toGate(id: string, stage = "implement", attempt = 1) {
+    const run = { stage, attempt };
+    const change = { id: "7", url: "https://example.com/pull/7", sha: "a".repeat(40) };
+    await engine.store.submit(id, { type: "run.succeeded", ...run }, { type: "agent" });
+    await engine.store.submit(id, { type: "change.published", ...run, change }, { type: "system" });
+  }
+  const approve = (stage: string, attempt = 1) => ({
+    body: { stage, attempt, decision: "approved" },
+  });
+
+  beforeAll(async () => {
+    db = await createTestDatabase();
+    await runMigrations(db.pool);
+    const insert = async (text: string, values: unknown[]) =>
+      (await db.pool.query(`${text} returning id`, values)).rows[0].id as string;
+    const org = "insert into organizations (slug, name) values ($1, $1)";
+    const project = "insert into projects (org_id, slug, name) values ($1, $2, $2)";
+    ids.org = await insert(org, ["default"]);
+    ids.otherOrg = await insert(org, ["other"]);
+    ids.project = await insert(project, [ids.org, "shop"]);
+    ids.otherProject = await insert(project, [ids.otherOrg, "secret"]);
+
+    // Not started: the tests play the workers.
+    engine = new Engine({
+      pool: db.pool,
+      configFor: async () => config,
+      handlers: {} as never,
+      logger: silent,
+    });
+    await engine.migrate();
+    directory = await mkdtemp(join(tmpdir(), "nightmill-api-"));
+    logs = new RunLogs({ directory, logger: silent });
+    accounts = new Accounts(db.pool);
+    const agent = await claudeCodePlugin.create(
+      { image: `sha256:${"a".repeat(64)}` },
+      { logger: silent, secret: () => Promise.reject(new Error("unused")) },
+    );
+    options = {
+      pool: db.pool,
+      store: engine.store,
+      accounts,
+      logs,
+      agent: async (name) => (name === "developer" ? agent : undefined),
+      approvers: { "role:architect": ["octocat", "Ada@example.com"] },
+      isConfigured: (slug) => slug === "shop",
+      publicUrl: "http://localhost:7080",
+      logger: {
+        ...silent,
+        warn: (message, fields) => secrets.push(message + JSON.stringify(fields)),
+      },
+    };
+    app = await createApi(options);
+    password = await accounts.add("Jo@example.com", "Jo");
+  }, 60_000);
+
+  beforeEach(async () => {
+    cookie = (await login("jo@example.com", password)).cookie;
+  });
+
+  afterAll(async () => {
+    await app?.close();
+    await db?.drop();
+    if (directory) await rm(directory, { recursive: true, force: true });
+  });
+
+  describe("login", () => {
+    it("needs a session for everything but health and login", async () => {
+      const id = await ticket();
+      for (const [method, url] of [
+        ["GET", "/session"],
+        ["GET", "/projects"],
+        ["GET", "/tickets"],
+        ["GET", `/tickets/${id}`],
+        ["GET", `/runs/${id}/log`],
+        ["POST", `/tickets/${id}/decision`],
+        ["POST", `/tickets/${id}/retry`],
+        ["POST", `/tickets/${id}/cancel`],
+        ["DELETE", "/session"],
+        ["GET", "/unknown"],
+      ] as const) {
+        for (const value of ["", "nightmill=", "nightmill=wrong"]) {
+          const response = await call(method, url, { headers: { cookie: value } });
+          expect(response.statusCode, `${method} ${url} ${value}`).toBe(401);
+        }
+      }
+      expect((await call("GET", "/health", { headers: { cookie: "" } })).json()).toEqual({
+        status: "ok",
+      });
+      expect((await call("GET", "/unknown")).statusCode).toBe(404);
+    });
+
+    it("logs in, says who it is, and logs out", async () => {
+      const { response, cookie: mine } = await login("JO@example.com", password);
+      expect(response.json()).toMatchObject({ user: { email: "Jo@example.com", name: "Jo" } });
+      const set = String(response.headers["set-cookie"]);
+      expect(set).toMatch(/HttpOnly/);
+      expect(set).toMatch(/SameSite=Strict/);
+      const headers = { cookie: mine };
+      expect((await call("GET", "/session", { headers })).json().user.name).toBe("Jo");
+      const stored = await db.pool.query("select token_sha256 from sessions");
+      expect(JSON.stringify(stored.rows)).not.toContain(mine.split("=")[1]);
+
+      expect((await call("DELETE", "/session", { headers })).statusCode).toBe(204);
+      expect((await call("GET", "/session", { headers })).statusCode).toBe(401);
+      // Only this one.
+      expect((await call("GET", "/session")).statusCode).toBe(200);
+    });
+
+    it("gives the same answer for a wrong password and an unknown address", async () => {
+      const wrong = await login("jo@example.com", "pass-wrong");
+      const unknown = await login("nobody@example.com", password);
+      expect(wrong.response.statusCode).toBe(401);
+      expect(unknown.response.statusCode).toBe(401);
+      expect(unknown.response.json()).toEqual(wrong.response.json());
+      expect(wrong.cookie).toBe("");
+      expect(secrets.join()).not.toMatch(/pass-wrong|example\.com/);
+      expect((await call("POST", "/session", { body: { email: "x" } })).statusCode).toBe(400);
+    });
+
+    it("checks only a few passwords at once", async () => {
+      const results = await Promise.all(
+        Array.from({ length: 8 }, () => login("jo@example.com", "wrong")),
+      );
+      const codes = results.map(({ response }) => response.statusCode);
+      expect(new Set(codes)).toEqual(new Set([401, 429]));
+      expect((await login("jo@example.com", password)).response.statusCode).toBe(200);
+    });
+
+    it("ends sessions that are old, unused, or lost their account", async () => {
+      const valid = async () => (await call("GET", "/session")).statusCode === 200;
+      const age = (change: string) => db.pool.query(`update sessions set ${change}`);
+      expect(await valid()).toBe(true);
+      await age("last_seen_at = now() - interval '8 days'");
+      expect(await valid()).toBe(false);
+      await age("last_seen_at = now() - interval '6 days'");
+      expect(await valid()).toBe(true); // and that counts as seen
+      const { rows } = await db.pool.query(
+        "select count(*)::int as n from sessions where last_seen_at > now() - interval '1 minute'",
+      );
+      expect(rows[0].n).toBe(1);
+      await age("expires_at = now() - interval '1 second'");
+      expect(await valid()).toBe(false);
+      await accounts.prune();
+      expect((await db.pool.query("select 1 from sessions")).rowCount).toBe(0);
+
+      const first = await accounts.add("temp@example.com");
+      cookie = (await login("temp@example.com", first)).cookie;
+      expect(await valid()).toBe(true);
+      const second = await accounts.resetPassword("temp@example.com");
+      expect(await valid()).toBe(false);
+      expect((await login("temp@example.com", first)).response.statusCode).toBe(401);
+      cookie = (await login("temp@example.com", second)).cookie;
+      expect(await valid()).toBe(true);
+      await accounts.remove("temp@example.com");
+      expect(await valid()).toBe(false);
+      expect((await login("temp@example.com", second)).response.statusCode).toBe(401);
+      // The same address can come back, with a new password.
+      await expect(accounts.add("temp@example.com")).resolves.not.toBe(second);
+      await expect(accounts.add("temp@example.com")).rejects.toThrow(/already/);
+      await accounts.remove("temp@example.com");
+    });
+  });
+
+  describe("other websites", () => {
+    it("refuses addresses that are not nightmill's (DNS rebinding)", async () => {
+      for (const host of ["evil.example", "localhost.evil.example:7080", "192.168.1.5:7080"]) {
+        const response = await call("GET", "/health", { headers: { host } });
+        expect(response.statusCode, host).toBe(421);
+      }
+      for (const host of ["localhost:9999", "127.0.0.1:7080", "[::1]:7080"]) {
+        expect((await call("GET", "/health", { headers: { host } })).statusCode, host).toBe(200);
+      }
+    });
+
+    it("refuses changes from pages of other origins, also on the same host", async () => {
+      const id = await ticket();
+      for (const origin of ["https://evil.example", "http://localhost:3000", "null"]) {
+        const response = await call("POST", `/tickets/${id}/cancel`, { headers: { origin } });
+        expect(response.statusCode, origin).toBe(403);
+      }
+      const own = { headers: { origin: `http://${HOST}` } };
+      expect((await call("POST", `/tickets/${id}/cancel`, own)).statusCode).toBe(200);
+    });
+
+    it("takes JSON only", async () => {
+      const response = await app.inject({
+        method: "POST",
+        url: "/api/v1/session",
+        headers: { host: HOST, "content-type": "text/plain" },
+        payload: JSON.stringify({ email: "jo@example.com", password }),
+      });
+      expect(response.statusCode).toBe(415);
+    });
+
+    it("works behind a proxy with HTTPS, with a cookie for HTTPS only", async () => {
+      const api = await createApi({ ...options, publicUrl: "https://mill.example.com" });
+      try {
+        const headers = { host: "mill.example.com", origin: "https://mill.example.com" };
+        const body = { email: "jo@example.com", password };
+        const response = await call("POST", "/session", { body, headers }, api);
+        expect(response.statusCode).toBe(200);
+        expect(response.headers["set-cookie"]).toMatch(/^__Host-nightmill=.*Secure/);
+        const plain = { ...headers, origin: "http://mill.example.com" };
+        expect((await call("POST", "/session", { body, headers: plain }, api)).statusCode).toBe(
+          403,
+        );
+      } finally {
+        await api.close();
+      }
+    });
+  });
+
+  describe("reading", () => {
+    it("lists projects and tickets, but nothing of other organizations", async () => {
+      const id = await ticket();
+      const foreign = await ticket(ids.otherProject, ids.otherOrg);
+      await db.pool.query(
+        `insert into runs (org_id, ticket_id, stage, attempt, cost_microusd) values ($1, $2, 'implement', 1, 1500000)`,
+        [ids.org, id],
+      );
+      const { projects } = (await call("GET", "/projects")).json();
+      expect(projects.map((project: { slug: string }) => project.slug)).toEqual(["shop"]);
+      expect(projects[0].costMicroUsd).toBe(1500000);
+      expect(projects[0].tickets.running).toBeGreaterThanOrEqual(1);
+
+      const { tickets } = (await call("GET", "/tickets")).json();
+      const found = tickets.find((candidate: { id: string }) => candidate.id === id);
+      expect(found).toMatchObject({
+        project: "shop",
+        status: "running",
+        stage: "implement",
+        phase: "running",
+        attempt: 1,
+        costMicroUsd: 1500000,
+      });
+      expect(JSON.stringify(tickets)).not.toContain(foreign);
+      expect((await call("GET", "/tickets?project=secret&status=all")).json().tickets).toEqual([]);
+      for (const url of [`/tickets/${foreign}`, `/tickets/${ids.org}`]) {
+        expect((await call("GET", url)).statusCode).toBe(404);
+      }
+      expect((await call("POST", `/tickets/${foreign}/cancel`)).statusCode).toBe(404);
+
+      const limited = (await call("GET", "/tickets?limit=1&status=all")).json();
+      expect(limited.tickets).toHaveLength(1);
+      expect(limited.more).toBe(true);
+      for (const query of ["status=nope", "limit=0", "unknown=1"]) {
+        expect((await call("GET", `/tickets?${query}`)).statusCode, query).toBe(400);
+      }
+      expect((await call("GET", "/tickets/not-a-uuid")).statusCode).toBe(400);
+    });
+
+    it("follows a run's log, and keeps other organizations' logs closed", async () => {
+      const insert = async (org: string, ticketId: string) =>
+        (
+          await db.pool.query(
+            `insert into runs (org_id, ticket_id, stage, attempt, agent_runtime)
+             values ($1, $2, 'implement', 1, 'developer') returning id`,
+            [org, ticketId],
+          )
+        ).rows[0].id as string;
+      const run = await insert(ids.org, await ticket());
+      const read = async (after: number, id = run) =>
+        (await call("GET", `/runs/${id}/log?after=${after}`)).json() as RunLogView;
+      expect(await read(0)).toMatchObject({ entries: [], ended: false, deleted: false });
+
+      const log = await logs.open(run);
+      await db.pool.query("update runs set log_uri = $2 where id = $1", [run, log.location]);
+      const say = (content: object) =>
+        log.write("stdout", JSON.stringify({ type: "assistant", message: { content: [content] } }));
+      await log.write("nightmill", "[image] STEP 1");
+      await say({ type: "text", text: "Hello" });
+      const first = await read(0);
+      expect(first.entries).toMatchObject([
+        { kind: "output", stream: "nightmill", text: "[image] STEP 1" },
+        { kind: "message", text: "Hello" },
+      ]);
+      expect((await read(first.next)).entries).toEqual([]);
+      await say({ type: "tool_use", name: "Bash", input: { command: "x".repeat(9000) } });
+      await log.close();
+      await db.pool.query("update runs set finished_at = now() where id = $1", [run]);
+      const second = await read(first.next);
+      expect(second).toMatchObject({ start: first.next, more: false, ended: true });
+      expect(second.entries).toMatchObject([{ kind: "tool", name: "Bash" }]);
+      expect(JSON.stringify(second).length).toBeLessThan(5000);
+      // A position that is none: from the beginning.
+      expect((await read(first.next + 3)).start).toBe(0);
+
+      await rm(join(directory, `${run}.ndjson`));
+      expect(await read(0)).toMatchObject({ entries: [], deleted: true });
+
+      const foreign = await insert(ids.otherOrg, await ticket(ids.otherProject, ids.otherOrg));
+      expect((await call("GET", `/runs/${foreign}/log`)).statusCode).toBe(404);
+    });
+  });
+
+  describe("deciding", () => {
+    it("approves what was seen, and records who did", async () => {
+      const id = await ticket();
+      const decide = (body: object) => call("POST", `/tickets/${id}/decision`, { body });
+      expect((await decide(approve("implement").body)).statusCode).toBe(409); // still running
+      await toGate(id);
+      expect((await decide({ ...approve("implement").body, attempt: 2 })).statusCode).toBe(409);
+      expect((await decide({ ...approve("design").body })).statusCode).toBe(409);
+      expect((await decide({ stage: "implement", attempt: 1, decision: "rejected" })).statusCode) //
+        .toBe(400); // without a comment
+
+      const response = await decide({
+        stage: "implement",
+        attempt: 1,
+        decision: "rejected",
+        comment: "Add a test.",
+      });
+      const rejected = response.json() as TicketDetailView;
+      expect(rejected).toMatchObject({ status: "running", attempt: 2, change: { id: "7" } });
+      expect(rejected.history.at(-1)).toMatchObject({
+        actor: { type: "user", name: "Jo" },
+        event: { decision: "rejected", feedback: [{ author: "Jo", body: "Add a test." }] },
+      });
+      // Refused decisions left no trace.
+      expect(rejected.history.filter(({ event }) => event.type === "gate.decided")).toHaveLength(1);
+      await toGate(id, "implement", 2);
+      expect((await decide(approve("implement").body)).statusCode).toBe(409); // run 1 was decided
+      expect((await decide(approve("implement", 2).body)).json()).toMatchObject({
+        stage: "design",
+        status: "running",
+      });
+    });
+
+    it("leaves a gate with approvers to them, per environment too", async () => {
+      const id = await ticket();
+      await toGate(id);
+      const decide = (stage: string) => call("POST", `/tickets/${id}/decision`, approve(stage));
+      await decide("implement");
+      await toGate(id, "design");
+      expect((await decide("design")).statusCode).toBe(403);
+      const jo = cookie;
+      cookie = (await login("ada@example.com", await accounts.add("ada@example.com"))).cookie;
+      const next = await decide("design");
+      expect(next.json()).toMatchObject({ stage: "release", phase: "manual" });
+      const release = { body: { ...approve("release").body, attempt: next.json().attempt } };
+      for (const who of [cookie, jo]) {
+        const headers = { cookie: who };
+        const response = await call("POST", `/tickets/${id}/decision`, { ...release, headers });
+        expect(response.statusCode).toBe(403);
+      }
+      cookie = (await login("boss@example.com", await accounts.add("boss@example.com"))).cookie;
+      const done = await call("POST", `/tickets/${id}/decision`, release);
+      expect(done.json()).toMatchObject({ status: "done" });
+    });
+
+    it("retries blocked tickets and cancels open ones", async () => {
+      const id = await ticket();
+      const post = async (action: string) => {
+        const response = await call("POST", `/tickets/${id}/${action}`);
+        return response.statusCode === 200 ? response.json().status : response.statusCode;
+      };
+      expect(await post("retry")).toBe(409);
+      for (const attempt of [1, 2]) {
+        const event = {
+          type: "run.failed",
+          stage: "implement",
+          attempt,
+          reason: "broken",
+        } as const;
+        await engine.store.submit(id, event, { type: "system" });
+      }
+      const blocked = (await call("GET", `/tickets/${id}`)).json();
+      expect(blocked).toMatchObject({ status: "waiting", phase: "blocked" });
+      expect(blocked.reason).toContain("broken");
+      expect(await post("retry")).toBe("running");
+      expect(await post("cancel")).toBe("cancelled");
+      expect(await post("cancel")).toBe(409);
+    });
+
+    it("does nothing in a project that is no longer configured", async () => {
+      const api = await createApi({ ...options, isConfigured: () => false });
+      const response = await call("POST", `/tickets/${await ticket()}/cancel`, {}, api);
+      expect(response.statusCode).toBe(409);
+      await api.close();
+    });
+  });
+
+  it("keeps internal errors to itself", async () => {
+    const broken = { ...options, pool: { query: () => Promise.reject(new Error("secret host")) } };
+    const api = await createApi(broken as never);
+    const response = await call("GET", "/projects", {}, api);
+    expect(response.statusCode).toBe(500);
+    expect(response.json()).toEqual({ error: "internal error" });
+    await api.close();
+  });
+});

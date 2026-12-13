@@ -1,7 +1,7 @@
 import { parseArgs } from "node:util";
 import type { FactoryConfig, TicketEvent } from "@nightmill/core";
 import type { AgentEvent, AgentRuntime } from "@nightmill/sdk";
-import { type RunLogs, TicketStore } from "@nightmill/server";
+import { AccountError, Accounts, type RunLogs, TicketStore } from "@nightmill/server";
 import type { Pool } from "pg";
 
 export const USAGE = `usage: nightmill <command>
@@ -15,6 +15,11 @@ export const USAGE = `usage: nightmill <command>
   reject <ticket> <reason>  send the stage back with a comment
   retry <ticket>            run a blocked stage again
   cancel <ticket>           stop working on a ticket
+  user add <email> [--name <name>]
+                            create an account for the web interface; prints its password
+  user list                 accounts and when they were last seen
+  user password <email>     set a new password, and log the account out
+  user remove <email>       take away an account's access
   check                     check every project: access, factory.yaml, tickets
   validate <factory.yaml>   check a local file
 
@@ -258,6 +263,50 @@ async function act(
   write(
     `${ticket.project}/${plain(ticket.externalId)} is ${state.status}${state.phase ? `: ${state.stage} (${state.phase})` : ""}\n`,
   );
+}
+
+/** Runs `nightmill user …`. */
+export async function runUserCommand(
+  args: string[],
+  { pool, write }: Pick<CommandEnvironment, "pool" | "write">,
+): Promise<void> {
+  const { values, positionals } = parseArgs({
+    args,
+    options: { name: { type: "string" } },
+    allowPositionals: true,
+  });
+  const [command, email, ...rest] = positionals;
+  const accounts = new Accounts(pool);
+  const password = (text: string) =>
+    write(`password of ${email}, shown only now: ${text}\nKeep it in a password manager.\n`);
+  try {
+    if (command === "list") {
+      const rows = (await accounts.list()).map(({ email, name, lastSeenAt }) => [
+        plain(email),
+        plain(name),
+        lastSeenAt?.toISOString() ?? "-",
+      ]);
+      return write(
+        rows.length === 0 ? "No accounts.\n" : table([["EMAIL", "NAME", "LAST SEEN"], ...rows]),
+      );
+    }
+    if (email === undefined || rest.length > 0)
+      throw new UsageError("use: nightmill user add|password|remove <email>, or user list");
+    switch (command) {
+      case "add":
+        return password(await accounts.add(email, values.name));
+      case "password":
+        return password(await accounts.resetPassword(email));
+      case "remove":
+        await accounts.remove(email);
+        return write(`${email} has no access any more\n`);
+      default:
+        throw new UsageError(`unknown command user ${command}`);
+    }
+  } catch (error) {
+    if (error instanceof AccountError) throw new UsageError(error.message);
+    throw error;
+  }
 }
 
 /** Runs a command that works on the tickets in the database. */

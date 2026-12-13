@@ -6,7 +6,9 @@ cd "$(dirname "$0")/../deploy"
 for existing in .env config secrets; do
   [ ! -e "$existing" ] || { echo "deploy/$existing exists; not touching it" >&2; exit 1; }
 done
+cookies=$(mktemp)
 cleanup() {
+  rm -f "$cookies"
   docker compose down --volumes >/dev/null 2>&1 || true
   rm -rf config secrets .env
 }
@@ -22,6 +24,14 @@ for _ in $(seq 60); do
   if docker compose logs --no-log-prefix server | grep -q '"nightmill is running"'; then
     docker compose exec -T server nightmill status
     docker compose exec -T server nightmill check
+    password=$(docker compose exec -T server nightmill user add smoke@example.com | sed -n 's/.*only now: //p')
+    api=http://localhost:7080/api/v1
+    [ "$(curl -s -o /dev/null -w '%{http_code}' "$api/projects")" = 401 ]
+    curl -fsS -c "$cookies" -H 'content-type: application/json' \
+      -d "{\"email\":\"smoke@example.com\",\"password\":\"$password\"}" "$api/session"
+    curl -fsS -b "$cookies" "$api/projects"
+    echo
+    docker compose up -d --wait --wait-timeout 90 server # healthy
     echo "the deployment works"
     exit 0
   fi
