@@ -7,7 +7,20 @@ import { runMigrations } from "@nightmill/db";
 import { createTestDatabase, databaseUrl, type TestDatabase } from "@nightmill/db/testing";
 import { Engine, RunLogs } from "@nightmill/server";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { runTicketCommand, UsageError } from "./commands.js";
+import { duration, runTicketCommand, UsageError } from "./commands.js";
+
+describe("duration", () => {
+  it("writes how long a run took, short", () => {
+    expect(duration(null)).toBe("-");
+    expect(duration(0)).toBe("0s");
+    expect(duration(45.9)).toBe("45s");
+    expect(duration(60)).toBe("1m 00s");
+    expect(duration(245)).toBe("4m 05s");
+    expect(duration(3599)).toBe("59m 59s");
+    expect(duration(3720)).toBe("1h 02m");
+    expect(duration(30 * 3600 + 5 * 60)).toBe("30h 05m");
+  });
+});
 
 const parsed = parseFactoryYaml(
   "version: 1\nmodels: { default: anthropic/claude-opus-5-5 }\nstages:\n  implement: { agent: developer }\n",
@@ -104,6 +117,22 @@ describe.skipIf(!databaseUrl)("ticket commands", () => {
     await nightmill("show", "a-1");
     expect(output).toContain("change: https://example.com/pull/7");
     expect(output).toContain("change.published");
+  });
+
+  it("shows how long each run took", async () => {
+    const id = await ticket("d-1");
+    await db.pool.query(
+      `insert into runs (org_id, ticket_id, stage, attempt, status, started_at, finished_at) values
+         ($1, $2, 'implement', 1, 'succeeded', now() - interval '1 hour', now() - interval '56 minutes 55 seconds'),
+         ($1, $2, 'implement', 2, 'running', now() - interval '62 minutes 30 seconds', null),
+         ($1, $2, 'implement', 3, 'queued', null, null)`,
+      [orgId, id],
+    );
+    await nightmill("show", "d-1");
+    expect(output).toMatch(/STATUS\s+TIME\s+MODEL/);
+    expect(output).toMatch(/implement\s+1\s+succeeded\s+3m 05s\s/);
+    expect(output).toMatch(/implement\s+2\s+running\s+1h 02m\s/);
+    expect(output).toMatch(/implement\s+3\s+queued\s+-\s/);
   });
 
   it("shows what the agent did in a run", async () => {

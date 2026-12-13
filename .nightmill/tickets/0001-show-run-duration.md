@@ -1,6 +1,7 @@
 ---
 title: Show how long each run took
 labels: [cli]
+state: closed
 ---
 
 `nightmill show <ticket>` lists a ticket's runs with their tokens and cost, but not how long they
