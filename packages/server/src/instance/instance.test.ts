@@ -86,7 +86,8 @@ describe.skipIf(!databaseUrl)("ConfiguredProjects", () => {
     await rm(dir, { recursive: true, force: true });
   });
 
-  it("reads projects from their default branch, and keeps the last good version", async () => {
+  /** With the repository above as SCM host `local`. */
+  function localPlugins() {
     const plugins = builtinPlugins();
     plugins.register(
       definePlugin({
@@ -99,6 +100,11 @@ describe.skipIf(!databaseUrl)("ConfiguredProjects", () => {
         },
       }),
     );
+    return plugins;
+  }
+
+  it("reads projects from their default branch, and keeps the last good version", async () => {
+    const plugins = localPlugins();
     const errors: unknown[] = [];
     const config = InstanceConfig.parse({
       scm: { local: {} },
@@ -143,5 +149,50 @@ describe.skipIf(!databaseUrl)("ConfiguredProjects", () => {
     const again = open();
     await again.prepare();
     expect(again.slugs()).toEqual(projects.slugs());
+  });
+
+  it("makes a digest of other projects, if its settings name them", async () => {
+    await commit({
+      "factory.yaml":
+        "version: 1\nmodels: { default: anthropic/claude-opus-5-5 }\nstages:\n  write: { agent: developer }\n",
+    });
+    const errors: unknown[] = [];
+    const digest = (slug: string, settings: object) => ({
+      ...project,
+      slug,
+      tracker: { plugin: "digest", with: settings },
+    });
+    const projects = new ConfiguredProjects({
+      config: InstanceConfig.parse({
+        scm: { local: {} },
+        agents: {
+          developer: { plugin: "claude-code", with: { image: `sha256:${"a".repeat(64)}` } },
+        },
+        projects: [
+          // Before the project it is about.
+          digest("news", { of: ["shop"] }),
+          project,
+          digest("typo", { of: ["shpo"] }),
+          digest("self", { of: ["self"] }),
+          digest("early", { of: ["shop"], at: "25:00" }),
+        ],
+      }),
+      pool: db.pool,
+      mirror: new GitMirror({ root: path.join(dir, "git-digest"), protocols: ["file"] }),
+      logger: { debug() {}, info() {}, warn() {}, error: (_, fields) => errors.push(fields) },
+      plugins: localPlugins(),
+    });
+    await projects.prepare();
+    const [news, ...others] = await projects.list();
+    expect(others).toHaveLength(1);
+    expect(errors).toMatchObject([
+      { project: "typo", reason: expect.stringContaining("no project shpo") },
+      { project: "self", reason: expect.stringContaining("its own project") },
+      { project: "early", reason: expect.stringContaining("at: use a time") },
+    ]);
+    // Nothing happened before the repository's first commit, today.
+    expect(await news?.tracker.listTickets()).toEqual([]);
+    const tomorrow = new Date(Date.now() + 24 * 3600 * 1000).toISOString().slice(0, 10);
+    expect((await news?.tracker.getTicket(tomorrow))?.body).toContain("## Project shop");
   });
 });

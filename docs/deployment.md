@@ -85,7 +85,7 @@ Whoever may use Docker on the host may use all of them.
 | `projects[].slug`                           | required                | Short name                                                                                                                    |
 | `projects[].repository`                     | required                | Such as `github.com/acme/shop`                                                                                                |
 | `projects[].scm`                            | the only one            | Which host under `scm`                                                                                                        |
-| `projects[].tracker`                        | the git tracker         | `plugin` and its settings in `with`                                                                                           |
+| `projects[].tracker`                        | the git tracker         | `plugin` and its settings in `with`: [`git`](tracker-git.md) or [`digest`](tracker-digest.md)                                 |
 | `projects[].factory`                        | `factory.yaml`          | Path of the pipeline definition                                                                                               |
 | `projects[].budget.dayUsd`, `.monthUsd`     | no limit                | What the project may spend on models; see [Budgets](#budgets)                                                                 |
 | `orchestrator.maxAttempts`                  | `2`                     | Runs per round before a ticket is blocked                                                                                     |

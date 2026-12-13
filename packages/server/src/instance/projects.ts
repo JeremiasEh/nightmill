@@ -10,12 +10,14 @@ import {
   PluginRegistry,
   type RepoRef,
   type ScmHost,
+  type Tracker,
 } from "@nightmill/sdk";
 import { gitTrackerPlugin } from "@nightmill/tracker-git";
 import type { Pool } from "pg";
 import type { Project, Projects } from "../factory/projects.js";
 import { checkOffer, repoPath } from "../factory/resolve.js";
 import type { InstanceConfig, ProjectConfig } from "./config.js";
+import { DigestSettings, DigestTracker } from "./digest.js";
 
 /** The plugins that come with nightmill. */
 export function builtinPlugins(): PluginRegistry {
@@ -164,6 +166,52 @@ export class ConfiguredProjects implements Projects {
     return projects;
   }
 
+  async #tracker(project: ProjectConfig, repository: string, branch: string): Promise<Tracker> {
+    const { plugin: name, with: settings } = project.tracker;
+    // Not a plugin: it reads nightmill's own records, which plugins must not.
+    if (name === "digest") return this.#digest(project);
+    return this.#plugins
+      .get("tracker", name)
+      .create(
+        name === "git" ? { repository, ref: `refs/heads/${branch}`, ...settings } : settings,
+        this.#context(name),
+      );
+  }
+
+  #digest(project: ProjectConfig): Tracker {
+    const parsed = DigestSettings.safeParse(project.tracker.with);
+    if (!parsed.success) {
+      const problems = parsed.error.issues.map(
+        (issue) => `${issue.path.join(".")}: ${issue.message}`,
+      );
+      throw new Error(`the digest tracker's settings: ${problems.join("; ")}`);
+    }
+    const sources = parsed.data.of.map((slug) => {
+      const id = this.slugs().get(slug);
+      if (id === undefined) throw new Error(`the digest tracker: there is no project ${slug}`);
+      if (slug === project.slug) throw new Error("a digest cannot be about its own project");
+      return { slug, id };
+    });
+    const { pool, mirror } = this.#options;
+    return new DigestTracker({
+      settings: parsed.data,
+      pool,
+      sources: () =>
+        Promise.all(
+          sources.map(async ({ slug, id }) => {
+            const { repo, scm } = await this.get(id);
+            const head = await mirror.head(repo, await scm.defaultBranch(repo));
+            return {
+              slug,
+              id,
+              commits: async (period) =>
+                head === undefined ? [] : mirror.commitsBetween(repo, head, period),
+            };
+          }),
+        ),
+    });
+  }
+
   /** Reads a project. With `sync: false`, from the git copy as it is. */
   async load(projectId: string, options: { sync?: boolean } = {}): Promise<Project> {
     const entry = this.#entries.get(projectId);
@@ -201,16 +249,7 @@ export class ConfiguredProjects implements Projects {
         throw new Error(`${project.factory}: sandbox: ${dockerfile} does not exist on ${branch}`);
     }
 
-    const tracker = await this.#plugins.get("tracker", project.tracker.plugin).create(
-      project.tracker.plugin === "git"
-        ? {
-            repository: mirror.directory(repo),
-            ref: `refs/heads/${branch}`,
-            ...project.tracker.with,
-          }
-        : project.tracker.with,
-      this.#context(project.tracker.plugin),
-    );
+    const tracker = await this.#tracker(project, mirror.directory(repo), branch);
     const loaded: Project = {
       id: projectId,
       orgId,

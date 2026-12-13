@@ -61,6 +61,7 @@ pnpm lint && pnpm typecheck && pnpm build && pnpm test
 - [Egress proxy](docs/egress.md) — the only way out of a run, and where model credentials live
 - [Claude Code](docs/agent-claude-code.md) — how nightmill runs Claude Code in a sandbox
 - [Git tracker](docs/tracker-git.md) — tickets as Markdown files in the repository
+- [Digest tracker](docs/tracker-digest.md) — a daily ticket about what happened in other projects
 - [GitHub and git](docs/scm-github.md) — the GitHub App, its permissions, and how run results reach a branch
 
 ## Contributing

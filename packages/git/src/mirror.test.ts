@@ -79,6 +79,41 @@ describe.each(["sha1", "sha256"])("GitMirror, %s repository", (format) => {
     expect(await mirror.head(repo, "main")).toBe(main);
   });
 
+  it("lists what a branch got in a period, by when it was merged", async () => {
+    const seed = path.join(dir, "seed");
+    const at = (time: string, ...args: string[]) =>
+      execFileSync("git", args, {
+        cwd: seed,
+        env: { ...env, GIT_AUTHOR_DATE: time, GIT_COMMITTER_DATE: time },
+      });
+    const commit = (time: string, message: string) =>
+      at(time, "commit", "--quiet", "--allow-empty", "-m", message);
+    at("2030-01-01T10:00:00Z", "checkout", "--quiet", "-b", "feature");
+    commit("2030-01-01T10:00:00Z", "Written on day 1\n\nWith a reason.");
+    at("2030-01-01T10:00:00Z", "checkout", "--quiet", "main");
+    commit("2030-01-01T12:00:00Z", "Day 1");
+    at("2030-01-02T12:00:00Z", "merge", "--quiet", "--no-ff", "-m", "Merge it", "feature");
+    commit("2030-01-03T00:00:00Z", "Day 3");
+    git(seed, "push", "--quiet", "origin", "HEAD:main");
+    await mirror.sync(repo, remote);
+    const head = (await mirror.head(repo, "main")) as string;
+
+    const day = async (n: number) => {
+      const [from, to] = [new Date(Date.UTC(2030, 0, n)), new Date(Date.UTC(2030, 0, n + 1))];
+      return (await mirror.commitsBetween(repo, head, { from, to })).map((c) => c.message);
+    };
+    expect(await day(1)).toEqual(["Day 1"]);
+    expect(await day(2)).toEqual(["Written on day 1\n\nWith a reason."]);
+    expect(await day(3)).toEqual(["Day 3"]);
+    expect(await day(4)).toEqual([]);
+    // From before the first commit on.
+    const all = { from: new Date(0), to: new Date(Date.UTC(2030, 0, 2)) };
+    expect(await mirror.commitsBetween(repo, head, all)).toEqual([
+      { sha: main, author: "Test", message: "Initial" },
+      expect.objectContaining({ message: "Day 1" }),
+    ]);
+  });
+
   it("mirrors a repository, runs on a bundle of it and pushes the result", async () => {
     await mirror.sync(repo, remote);
     expect(mirror.directory(repo)).toBe(path.join(dir, "mirrors/github.com/acme/shop.git"));

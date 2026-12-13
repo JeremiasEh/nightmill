@@ -1,1 +1,1 @@
-export { GitError, GitMirror, type GitMirrorOptions } from "./mirror.js";
+export { type Commit, GitError, GitMirror, type GitMirrorOptions } from "./mirror.js";

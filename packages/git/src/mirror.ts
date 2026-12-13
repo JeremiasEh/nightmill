@@ -28,6 +28,14 @@ const SEGMENT = /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/;
 const SHA = /^[0-9a-f]{40}([0-9a-f]{24})?$/;
 const BRANCH = /^[A-Za-z0-9_][A-Za-z0-9_./-]*$/;
 
+export interface Commit {
+  sha: string;
+  author: string;
+  message: string;
+}
+/** More than that nobody reads, and one import can bring thousands. */
+const MAX_COMMITS = 200;
+
 /** Prefix of the refs that hold run results until they are pushed. */
 const RESULTS = "refs/nightmill/results";
 
@@ -336,6 +344,50 @@ export class GitMirror {
     } finally {
       await rm(file, { force: true });
     }
+  }
+
+  /**
+   * What a branch got between two moments, oldest first: the commits its head
+   * `commit` has now, as far as they arrived then. A commit counts when it was
+   * merged, not when it was written. Merges themselves are left out.
+   */
+  async commitsBetween(
+    repo: RepoRef,
+    commit: string,
+    period: { from: Date; to: Date },
+  ): Promise<Commit[]> {
+    if (!SHA.test(commit)) throw new Error(`not a commit id: ${commit}`);
+    const gitDir = this.directory(repo);
+    /** The head just before a moment. */
+    const headAt = async (time: Date) => {
+      // Git counts whole seconds, and includes the one it is given.
+      const before = `--before=${Math.ceil(time.getTime() / 1000) - 1} +0000`;
+      const args = ["rev-list", "--first-parent", "--max-count=1", before, commit, "--"];
+      return (await this.#run(args, { gitDir })).trim();
+    };
+    const [from, to] = await Promise.all([headAt(period.from), headAt(period.to)]);
+    if (to === "" || from === to) return [];
+    const output = await this.#run(
+      [
+        "log",
+        "-z",
+        "--reverse",
+        "--no-merges",
+        `--max-count=${MAX_COMMITS}`,
+        "--format=%H%x00%an%x00%B",
+        to,
+        ...(from === "" ? [] : [`^${from}`]),
+        "--",
+      ],
+      { gitDir },
+    );
+    const fields = output.split("\0");
+    const commits: Commit[] = [];
+    for (let i = 0; i + 2 < fields.length; i += 3) {
+      const [sha, author, message] = fields.slice(i, i + 3) as [string, string, string];
+      commits.push({ sha, author, message: message.trim() });
+    }
+    return commits;
   }
 
   /** Files that differ between two commits. */
