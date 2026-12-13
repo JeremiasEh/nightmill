@@ -1,0 +1,98 @@
+/** What the API answers. Times are ISO 8601, costs millionths of a US dollar. */
+import type {
+  PublishedChange,
+  RunStatus,
+  StagePhase,
+  TicketEvent,
+  TicketStatus,
+} from "@nightmill/core";
+
+export interface SessionView {
+  user: { id: string; email: string; name: string };
+}
+
+export interface ProjectView {
+  slug: string;
+  name: string;
+  repositoryUrl: string | null;
+  /** Number of tickets per status; statuses without tickets are left out. */
+  tickets: Partial<Record<TicketStatus, number>>;
+  costMicroUsd: number;
+}
+
+export interface TicketView {
+  id: string;
+  project: string;
+  /** The ticket's id in its tracker. */
+  externalId: string;
+  url: string | null;
+  title: string;
+  status: TicketStatus;
+  stage: string | null;
+  phase: StagePhase | null;
+  /** Number of the current run of the stage. A decision must name it. */
+  attempt: number;
+  /** Why the ticket waits or stopped. */
+  reason: string | null;
+  costMicroUsd: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RunView {
+  id: string;
+  stage: string;
+  attempt: number;
+  status: RunStatus;
+  agent: string | null;
+  model: string | null;
+  inputTokens: number;
+  outputTokens: number;
+  costMicroUsd: number;
+  error: string | null;
+  createdAt: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+}
+
+export interface TicketEventView {
+  id: number;
+  at: string;
+  actor: { type: string; name: string };
+  stage: string | null;
+  event: TicketEvent;
+  /** Why the event changed nothing. */
+  ignored?: string;
+}
+
+export interface TicketDetailView extends TicketView {
+  change: PublishedChange | null;
+  runs: RunView[];
+  history: TicketEventView[];
+}
+
+export type LogEntry = { at: string } & (
+  | { kind: "message"; text: string }
+  | { kind: "tool"; name: string; input: string }
+  | { kind: "result"; outcome: string; text: string }
+  /** Output that is not an event of the agent, and remarks of nightmill. */
+  | { kind: "output"; stream: "stdout" | "stderr" | "nightmill"; text: string }
+);
+
+export interface RunLogView {
+  entries: LogEntry[];
+  /** Where these entries start. Not what was asked for if the log was started again: show it anew. */
+  start: number;
+  /** Ask with `after=<next>` for what follows. */
+  next: number;
+  /** There is more to read right now. */
+  more: boolean;
+  /** The run is over: without `more`, this is the end of the log. */
+  ended: boolean;
+  /** The log was deleted because of its age. */
+  deleted: boolean;
+}
+
+export interface ErrorView {
+  error: string;
+}

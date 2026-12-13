@@ -1,0 +1,153 @@
+import type { PublishedChange, TicketEvent, TicketState, TicketStatus } from "@nightmill/core";
+import type { AgentEvent, AgentRuntime } from "@nightmill/sdk";
+import type { Pool } from "pg";
+import type { RunLogs } from "../factory/run-logs.js";
+import type { LogEntry, RunLogView, TicketEventView } from "./types.js";
+
+/** Tool calls can contain whole files. */
+const MAX_INPUT = 4000;
+
+// Every query takes the organizations of whoever asks, and returns only what belongs to them.
+
+export async function readProjects(pool: Pool, orgIds: string[]) {
+  const { rows } = await pool.query(
+    `select p.slug, p.name,
+       (select r.url from repositories r
+        where r.project_id = p.id and r.factory_path is not null) as "repositoryUrl",
+       (select coalesce(jsonb_object_agg(c.status, c.n), '{}') from
+         (select t.status, count(*) as n from tickets t where t.project_id = p.id group by 1) c
+       ) as tickets,
+       (select coalesce(sum(r.cost_microusd), 0)::float8 from runs r
+        join tickets t on t.id = r.ticket_id where t.project_id = p.id) as "costMicroUsd"
+     from projects p where p.org_id = any($1) order by p.slug`,
+    [orgIds],
+  );
+  return rows;
+}
+
+const TICKETS = `
+  select t.id, p.slug as project, t.external_id as "externalId", t.external_url as url, t.title,
+    t.status, t.current_stage as stage, s.state->>'phase' as phase,
+    coalesce((s.state->>'attempt')::int, 0) as attempt, s.state->>'reason' as reason,
+    (select coalesce(sum(r.cost_microusd), 0)::float8 from runs r where r.ticket_id = t.id)
+      as "costMicroUsd",
+    t.created_at as "createdAt", t.updated_at as "updatedAt"
+  from tickets t
+  join projects p on p.id = t.project_id
+  left join lateral (
+    select e.payload->'state' as state from ticket_events e
+    where e.ticket_id = t.id and e.payload ? 'state' order by e.id desc limit 1
+  ) s on true`;
+
+export async function readTickets(
+  pool: Pool,
+  orgIds: string[],
+  filter: { project?: string | undefined; status: readonly TicketStatus[]; limit: number },
+) {
+  const { rows } = await pool.query(
+    `${TICKETS}
+     where t.org_id = any($1) and t.status::text = any($2) and ($3::text is null or p.slug = $3)
+     order by t.updated_at desc, t.id limit $4`,
+    [orgIds, filter.status, filter.project ?? null, filter.limit + 1],
+  );
+  return { tickets: rows.slice(0, filter.limit), more: rows.length > filter.limit };
+}
+
+export async function readTicket(pool: Pool, orgIds: string[], id: string) {
+  const { rows } = await pool.query(`${TICKETS} where t.org_id = any($1) and t.id = $2`, [
+    orgIds,
+    id,
+  ]);
+  if (rows.length === 0) return undefined;
+  const runs = await pool.query(
+    `select id, stage, attempt, status, agent_runtime as agent, model,
+       input_tokens::float8 as "inputTokens", output_tokens::float8 as "outputTokens",
+       cost_microusd::float8 as "costMicroUsd", error,
+       created_at as "createdAt", started_at as "startedAt", finished_at as "finishedAt"
+     from runs where ticket_id = $1 order by created_at, attempt`,
+    [id],
+  );
+  const events = await pool.query<{
+    id: string;
+    stage: string | null;
+    actorType: string;
+    actorId: string | null;
+    name: string | null;
+    payload: { event: TicketEvent; state: TicketState; ignored?: string };
+    at: Date;
+  }>(
+    `select e.id, e.stage, e.actor_type as "actorType", e.actor_id as "actorId",
+       u.display_name as name, e.payload, e.created_at as at
+     from ticket_events e
+     left join users u on e.actor_type = 'user' and u.id::text = e.actor_id
+     where e.ticket_id = $1 order by e.id`,
+    [id],
+  );
+  let change: PublishedChange | null = null;
+  const history = events.rows.map(({ payload, ...row }): TicketEventView => {
+    const { event, ignored } = payload;
+    if (event.type === "change.published" && event.change) change = event.change;
+    return {
+      id: Number(row.id),
+      at: row.at.toISOString(),
+      actor: { type: row.actorType, name: row.name ?? row.actorId ?? row.actorType },
+      stage: row.stage,
+      event,
+      ...(ignored === undefined ? {} : { ignored }),
+    };
+  });
+  return { ...rows[0], change, runs: runs.rows, history };
+}
+
+function describe(at: string, event: AgentEvent): LogEntry[] {
+  switch (event.type) {
+    case "message":
+      return [{ at, kind: "message", text: event.text }];
+    case "log":
+      return [{ at, kind: "output", stream: "stdout", text: event.text }];
+    case "tool": {
+      const input = JSON.stringify(event.input) ?? "";
+      const cut = input.length > MAX_INPUT ? `${input.slice(0, MAX_INPUT)}…` : input;
+      return [{ at, kind: "tool", name: event.name, input: cut }];
+    }
+    case "result":
+      return [{ at, kind: "result", outcome: event.outcome, text: event.summary }];
+    case "usage":
+      return []; // The run has it.
+  }
+}
+
+export async function readRunLog(
+  { pool, logs, agent }: { pool: Pool; logs: RunLogs; agent: AgentOf },
+  orgIds: string[],
+  runId: string,
+  after: number,
+): Promise<RunLogView | undefined> {
+  // Before the log: if the run was over by now, the log is complete.
+  const { rows } = await pool.query<{
+    agent: string | null;
+    location: string | null;
+    ended: boolean;
+  }>(
+    `select agent_runtime as agent, log_uri as location, finished_at is not null as ended
+     from runs where id = $1 and org_id = any($2)`,
+    [runId, orgIds],
+  );
+  const run = rows[0];
+  if (run === undefined) return undefined;
+  const { ended } = run;
+  const empty = { entries: [], start: 0, next: 0, more: false, ended };
+  if (run.location === null) return { ...empty, deleted: false };
+  const part = await logs.readFrom(run.location, after);
+  if (part === undefined) return { ...empty, deleted: true };
+  const runtime = run.agent === null ? undefined : await agent(run.agent);
+  const entries = part.lines.flatMap(({ time, stream, line }): LogEntry[] =>
+    stream === "stdout" && runtime !== undefined
+      ? runtime.parseLine(line).flatMap((event) => describe(time, event))
+      : [{ at: time, kind: "output", stream, text: line }],
+  );
+  return { entries, start: part.start, next: part.next, more: part.more, ended, deleted: false };
+}
+
+/** The agent that made a run, if it is still configured. */
+export type AgentOf = (name: string) => Promise<AgentRuntime | undefined>;

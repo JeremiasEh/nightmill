@@ -7,7 +7,7 @@ import { runMigrations } from "@nightmill/db";
 import { createTestDatabase, databaseUrl, type TestDatabase } from "@nightmill/db/testing";
 import { Engine, RunLogs } from "@nightmill/server";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { duration, runTicketCommand, UsageError } from "./commands.js";
+import { duration, runTicketCommand, runUserCommand, UsageError } from "./commands.js";
 
 describe("duration", () => {
   it("writes how long a run took, short", () => {
@@ -117,6 +117,28 @@ describe.skipIf(!databaseUrl)("ticket commands", () => {
     await nightmill("show", "a-1");
     expect(output).toContain("change: https://example.com/pull/7");
     expect(output).toContain("change.published");
+  });
+
+  it("manages accounts for the web interface", async () => {
+    await db.pool.query(
+      "insert into organizations (slug, name) values ('default', 'Default') on conflict do nothing",
+    );
+    const user = async (...args: string[]) => {
+      output = "";
+      await runUserCommand(args, { pool: db.pool, write: (text) => (output += text) });
+      return output;
+    };
+    expect(await user("list")).toBe("No accounts.\n");
+    const password = /only now: (\S+)\n/;
+    const first = password.exec(await user("add", "jo@example.com", "--name", "Jo"))?.[1];
+    expect(first).toMatch(/^[0-9a-z-]{29}$/);
+    expect(await user("list")).toMatch(/jo@example\.com\s+Jo\s+-/);
+    expect(password.exec(await user("password", "jo@example.com"))?.[1]).not.toBe(first);
+    expect(await user("remove", "jo@example.com")).toContain("no access");
+    expect(await user("list")).toBe("No accounts.\n");
+    for (const args of [["add"], ["add", "jo"], ["remove", "jo@example.com"], ["promote", "x"]]) {
+      await expect(user(...args), args.join(" ")).rejects.toThrow(UsageError);
+    }
   });
 
   it("shows how long each run took", async () => {

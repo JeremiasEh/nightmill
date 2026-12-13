@@ -53,6 +53,18 @@ export const InstanceConfig = z
         keepDays: z.int().positive().default(90),
       })
       .prefault({}),
+    /** The API. Who may reach it is up to the deployment: by default only the host itself. */
+    http: z
+      .strictObject({
+        host: z.string().min(1).default("0.0.0.0"),
+        port: z.int().min(1).max(65535).default(8080),
+        /** The address people open in their browser. */
+        publicUrl: z
+          .url({ protocol: /^https?$/ })
+          .refine((url) => new URL(url).pathname === "/", "leave out the path")
+          .default("http://localhost:7080"),
+      })
+      .prefault({}),
     runner: z
       .strictObject({
         socket: z.string().min(1).default("/run/nightmill/runner.sock"),

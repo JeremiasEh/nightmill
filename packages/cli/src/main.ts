@@ -14,7 +14,7 @@ import {
   readInstanceConfig,
 } from "@nightmill/server";
 import type { Pool } from "pg";
-import { runTicketCommand, USAGE, UsageError } from "./commands.js";
+import { runTicketCommand, runUserCommand, USAGE, UsageError } from "./commands.js";
 
 const write = (text: string) => {
   process.stdout.write(text);
@@ -72,6 +72,7 @@ async function main(): Promise<void> {
   const pool = await openPool(config, logger);
   try {
     if (command === "check") return await check(config, pool);
+    if (command === "user") return await runUserCommand(args.slice(1), { pool, write });
     const projects = new ConfiguredProjects({
       config,
       pool,

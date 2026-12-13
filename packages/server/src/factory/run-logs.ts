@@ -29,6 +29,7 @@ export interface RunLogWriter {
 }
 
 const LOCATION = /^file:([A-Za-z0-9_-]+\.ndjson)$/;
+const NEWLINE = 0x0a;
 const FILE = /^[A-Za-z0-9_-]+\.ndjson$/;
 
 /**
@@ -130,6 +131,50 @@ export class RunLogs {
       throw error;
     }
     return lines(file);
+  }
+
+  /**
+   * The complete lines from a position on, at least one if there is one, and
+   * the position to go on from. A position that does not fit the file, because
+   * the log was started again, counts as the beginning.
+   */
+  async readFrom(
+    location: string,
+    position: number,
+    maxBytes = 512 * 1024,
+  ): Promise<{ start: number; lines: RunLogLine[]; next: number; more: boolean } | undefined> {
+    const name = LOCATION.exec(location)?.[1];
+    if (name === undefined) throw new Error(`unsupported log location: ${location}`);
+    let file: FileHandle;
+    try {
+      file = await open(path.join(this.#options.directory, name), "r");
+    } catch (error) {
+      if ((error as { code?: string }).code === "ENOENT") return undefined;
+      throw error;
+    }
+    try {
+      const { size } = await file.stat();
+      const readAt = async (at: number, length: number) => {
+        const buffer = Buffer.alloc(Math.max(0, Math.min(length, size - at)));
+        const { bytesRead } = await file.read(buffer, 0, buffer.length, at);
+        return buffer.subarray(0, bytesRead);
+      };
+      const fits =
+        position === 0 || (position <= size && (await readAt(position - 1, 1))[0] === NEWLINE);
+      const start = fits ? position : 0;
+      let length = maxBytes;
+      let chunk = await readAt(start, length);
+      while (!chunk.includes(NEWLINE) && start + length < size) {
+        length *= 2;
+        chunk = await readAt(start, length);
+      }
+      const complete = chunk.subarray(0, chunk.lastIndexOf(NEWLINE) + 1);
+      const next = start + complete.length;
+      const texts = complete.toString("utf8").split("\n").slice(0, -1);
+      return { start, lines: texts.flatMap(parse), next, more: complete.length > 0 && next < size };
+    } finally {
+      await file.close();
+    }
   }
 
   /** Deletes the logs that are older than `keepDays`. */

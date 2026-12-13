@@ -16,6 +16,7 @@
     "dist"
   ],
   "dependencies": {
+    "@fastify/cookie": "^11.1.5",
     "@nightmill/agent-claude-code": "workspace:*",
     "@nightmill/core": "workspace:*",
     "@nightmill/db": "workspace:*",
@@ -25,6 +26,7 @@
     "@nightmill/sdk": "workspace:*",
     "@nightmill/tracker-git": "workspace:*",
     "drizzle-orm": "^0.45.4",
+    "fastify": "^5.12.9",
     "graphile-worker": "^0.18.1",
     "pg": "^8.23.1",
     "yaml": "^2.9.1",

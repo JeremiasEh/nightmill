@@ -114,4 +114,29 @@ describe("RunLogs", () => {
     await expect(logs.read("file:../secret.ndjson")).rejects.toThrow(/unsupported/);
     await expect(logs.open("../x")).rejects.toThrow(/bad run id/);
   });
+
+  it("reads on from a position, in parts of complete lines", async () => {
+    const logs = new RunLogs({ directory: dir, logger });
+    const log = await logs.open("parts");
+    const long = "ü".repeat(500);
+    for (const line of ["a", long, "b"]) await log.write("stdout", line);
+    await log.close();
+    const read: string[] = [];
+    let position = 0;
+    let parts = 0;
+    for (let more = true; more; parts++) {
+      const part = await logs.readFrom(log.location, position, 100);
+      if (part === undefined) throw new Error("no log");
+      expect(part.start).toBe(position);
+      read.push(...part.lines.map(({ line }) => line));
+      position = part.next;
+      more = part.more;
+    }
+    expect(read).toEqual(["a", long, "b"]);
+    expect(parts).toBeGreaterThan(1);
+    expect(await logs.readFrom(log.location, position)).toMatchObject({ lines: [], more: false });
+    // The log was started again and is shorter now.
+    expect(await logs.readFrom(log.location, position + 50)).toMatchObject({ start: 0 });
+    expect(await logs.readFrom("file:gone.ndjson", 0)).toBeUndefined();
+  });
 });

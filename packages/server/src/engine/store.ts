@@ -150,7 +150,13 @@ export class TicketStore {
   }
 
   /** Records an event, applies the orchestrator's rules and queues the commands. */
-  async submit(ticketId: string, event: TicketEvent, actor: Actor): Promise<Transition> {
+  async submit(
+    ticketId: string,
+    event: TicketEvent,
+    actor: Actor,
+    /** Sees the state the event would apply to; nothing can change it meanwhile. Throws to refuse. */
+    check?: (state: TicketState, config: FactoryConfig) => void,
+  ): Promise<Transition> {
     return this.#transaction(async (client) => {
       const ticket = await client.query<{ org_id: string; project_id: string }>(
         "select org_id, project_id from tickets where id = $1 for update",
@@ -162,6 +168,7 @@ export class TicketStore {
 
       const state = await this.#currentState(client, ticketId);
       const config = await this.#configFor(ref.projectId);
+      check?.(state, config);
       const transition = decide(config, state, event, this.#options);
 
       await client.query(
