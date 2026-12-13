@@ -15,10 +15,13 @@ import {
   type RouterHistory,
   RouterProvider,
 } from "@tanstack/react-router";
+import type { ReactNode } from "react";
 import { Message } from "./components/message.js";
+import { Badge } from "./components/ui/badge.js";
 import { Button } from "./components/ui/button.js";
-import { ApiError, logout, sessionQuery } from "./lib/api.js";
+import { ApiError, inboxQuery, logout, sessionQuery } from "./lib/api.js";
 import { BoardPage } from "./pages/board.js";
+import { InboxPage } from "./pages/inbox.js";
 import { LoginPage } from "./pages/login.js";
 import { TicketPage } from "./pages/ticket.js";
 
@@ -50,7 +53,9 @@ const ticket = createRoute({
   component: TicketPage,
 });
 
-const routeTree = root.addChildren([board, ticket]);
+const inbox = createRoute({ getParentRoute: () => root, path: "/inbox", component: InboxPage });
+
+const routeTree = root.addChildren([board, inbox, ticket]);
 const makeRouter = (history?: RouterHistory) =>
   createRouter({ routeTree, scrollRestoration: true, ...(history && { history }) });
 
@@ -121,9 +126,13 @@ function Layout() {
     <>
       <header className="border-b bg-card">
         <div className="mx-auto flex h-14 max-w-[100rem] items-center justify-between gap-4 px-4">
-          <Link to="/" className="font-semibold">
-            nightmill
-          </Link>
+          <nav className="flex items-center gap-5 text-sm">
+            <span className="hidden font-semibold text-base sm:inline">nightmill</span>
+            <NavLink to="/">Board</NavLink>
+            <NavLink to="/inbox">
+              Inbox <InboxCount />
+            </NavLink>
+          </nav>
           <div className="flex min-w-0 items-center gap-3 text-sm">
             <span className="truncate text-muted-foreground">{session.data.user.name}</span>
             <Button variant="ghost" onClick={() => leave.mutate()} disabled={leave.isPending}>
@@ -137,5 +146,29 @@ function Layout() {
         <Outlet />
       </main>
     </>
+  );
+}
+
+function NavLink({ to, children }: { to: "/" | "/inbox"; children: ReactNode }) {
+  return (
+    <Link
+      to={to}
+      activeOptions={{ exact: true, includeSearch: false }}
+      className="text-muted-foreground hover:text-foreground aria-[current=page]:font-medium aria-[current=page]:text-foreground"
+    >
+      {children}
+    </Link>
+  );
+}
+
+function InboxCount() {
+  const { data } = useQuery(inboxQuery);
+  const count = data?.tickets.filter(({ status }) => status === "waiting").length ?? 0;
+  if (count === 0) return null;
+  return (
+    <Badge tone="warning" className="ml-0.5">
+      {count}
+      {data?.more && "+"}
+    </Badge>
   );
 }

@@ -120,7 +120,7 @@ function TicketCard({ ticket, now }: { ticket: TicketView; now: number }) {
           <span>{ticket.project}</span>
           {ticket.stage && <span>· {ticket.stage}</span>}
           <span>· {formatCost(ticket.costMicroUsd)}</span>
-          <span>· {formatAge(ticket.updatedAt, now)}</span>
+          <span>· {formatAge(ticket.since, now)}</span>
         </p>
       </Card>
     </Link>

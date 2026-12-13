@@ -43,6 +43,20 @@ export const logout = () => request<void>("DELETE", "/session");
 export const getRunLog = (runId: string, after: number, signal: AbortSignal) =>
   request<RunLogView>("GET", `/runs/${encodeURIComponent(runId)}/log?after=${after}`, { signal });
 
+export interface DecisionInput {
+  stage: string;
+  attempt: number;
+  decision: "approved" | "rejected";
+  comment: string;
+}
+/** What a human can do to a ticket. Answers with the ticket as it is afterwards. */
+export type TicketAction =
+  | ({ type: "decision" } & DecisionInput)
+  | { type: "retry" }
+  | { type: "cancel" };
+export const actOn = (id: string, { type, ...body }: TicketAction) =>
+  request<TicketDetailView>("POST", `/tickets/${encodeURIComponent(id)}/${type}`, { body });
+
 /** `null` without a login. */
 export const sessionQuery = queryOptions({
   queryKey: ["session"],
@@ -81,6 +95,9 @@ export const ticketsQuery = ({ project, status, limit }: TicketFilter) =>
     },
     refetchInterval: 5000,
   });
+
+/** Everything that waits for a human. */
+export const inboxQuery = ticketsQuery({ status: "waiting", limit: 200 });
 
 export const ticketQuery = (id: string) =>
   queryOptions({

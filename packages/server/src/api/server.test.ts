@@ -2,7 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { claudeCodePlugin } from "@nightmill/agent-claude-code";
-import { parseFactoryYaml } from "@nightmill/core";
+import { parseFactoryYaml, type TicketEvent } from "@nightmill/core";
 import { runMigrations } from "@nightmill/db";
 import { createTestDatabase, databaseUrl, type TestDatabase } from "@nightmill/db/testing";
 import type { FastifyInstance, InjectOptions } from "fastify";
@@ -11,7 +11,7 @@ import { Engine } from "../engine/engine.js";
 import { RunLogs } from "../factory/run-logs.js";
 import { Accounts } from "./accounts.js";
 import { type ApiOptions, createApi } from "./server.js";
-import type { RunLogView, TicketDetailView } from "./types.js";
+import type { RunLogView, TicketDetailView, TicketView } from "./types.js";
 
 const parsed = parseFactoryYaml(`
 version: 1
@@ -324,6 +324,33 @@ describe.skipIf(!databaseUrl)("API", () => {
         expect((await call("GET", `/tickets?${query}`)).statusCode, query).toBe(400);
       }
       expect((await call("GET", "/tickets/not-a-uuid")).statusCode).toBe(400);
+    });
+
+    it("shows what there is to decide, and since when", async () => {
+      const id = await ticket();
+      const read = async () => {
+        const { tickets } = (await call("GET", "/tickets")).json() as { tickets: TicketView[] };
+        return tickets.find((candidate) => candidate.id === id) as TicketView;
+      };
+      expect(await read()).toMatchObject({ change: null, summary: null });
+      const run = { stage: "implement", attempt: 1 };
+      const change = { id: "7", url: "https://example.com/pull/7", sha: "a".repeat(40) };
+      const submit = (event: TicketEvent) => engine.store.submit(id, event, { type: "system" });
+      await submit({ type: "run.succeeded", ...run, summary: "Added it." });
+      expect((await read()).summary).toBeNull(); // not published yet
+      await submit({ type: "change.published", ...run, change });
+      const waiting = await read();
+      expect(waiting).toMatchObject({ change, summary: "Added it.", phase: "gate" });
+
+      // An event that changes nothing does not make it wait anew, nor replace the summary.
+      await submit({ type: "run.succeeded", ...run, summary: "Late." });
+      expect(await read()).toMatchObject({ since: waiting.since, summary: "Added it." });
+
+      const again = { type: "gate.decided", stage: "implement", decision: "rejected" } as const;
+      await submit({ ...again, feedback: [{ author: "Jo", body: "No." }] });
+      const reworked = await read();
+      expect(reworked).toMatchObject({ change, summary: null, status: "running" });
+      expect(Date.parse(reworked.since)).toBeGreaterThan(Date.parse(waiting.since));
     });
 
     it("follows a run's log, and keeps other organizations' logs closed", async () => {

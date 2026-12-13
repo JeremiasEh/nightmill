@@ -34,6 +34,12 @@ export interface TicketView {
   attempt: number;
   /** Why the ticket waits or stopped. */
   reason: string | null;
+  /** The pull request with the latest work. */
+  change: PublishedChange | null;
+  /** At a gate: what the agent says about the work to decide on. */
+  summary: string | null;
+  /** When the ticket got into its current state. */
+  since: string;
   costMicroUsd: number;
   createdAt: string;
   updatedAt: string;
@@ -66,7 +72,6 @@ export interface TicketEventView {
 }
 
 export interface TicketDetailView extends TicketView {
-  change: PublishedChange | null;
   runs: RunView[];
   history: TicketEventView[];
 }

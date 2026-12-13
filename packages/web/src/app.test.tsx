@@ -29,6 +29,9 @@ const ticket = (fields: Partial<TicketView> = {}): TicketView => ({
   phase: "running",
   attempt: 1,
   reason: null,
+  change: null,
+  summary: null,
+  since: AT,
   costMicroUsd: 500_000,
   createdAt: AT,
   updatedAt: AT,
@@ -52,7 +55,6 @@ const run = (fields: Partial<RunView> = {}): RunView => ({
 });
 const detail = (fields: Partial<TicketDetailView> = {}): TicketDetailView => ({
   ...ticket(),
-  change: null,
   runs: [run()],
   history: [],
   ...fields,
@@ -271,6 +273,122 @@ describe("ticket", () => {
   it("says when there is no such ticket", async () => {
     open("/tickets/nope");
     expect((await screen.findByRole("alert")).textContent).toBe("There is no such ticket.");
+  });
+});
+
+describe("deciding", () => {
+  const gate = (fields: Partial<TicketView> = {}) =>
+    ticket({ status: "waiting", phase: "gate", attempt: 2, summary: "Added the cart.", ...fields });
+  /** The server's tickets; what is posted is recorded, and changes the first one to `after`. */
+  const serve = (tickets: TicketView[], after: Partial<TicketView> = {}) => {
+    const posted: { action: string; body: unknown }[] = [];
+    answers["GET /tickets"] = ({ url }) => {
+      const status = url.searchParams.get("status")?.split(",") ?? [];
+      return [200, { tickets: tickets.filter((t) => status.includes(t.status)), more: false }];
+    };
+    for (const action of ["decision", "retry", "cancel"]) {
+      answers[`POST /tickets/t1/${action}`] = ({ body }) => {
+        posted.push({ action, body });
+        tickets[0] = { ...(tickets[0] as TicketView), ...after };
+        return [200, { ...detail(), ...tickets[0] }];
+      };
+    }
+    return { posted, tickets };
+  };
+  const button = (name: string) => screen.getByRole("button", { name });
+
+  it("lists what waits, longest first, and counts it", async () => {
+    serve([
+      gate({ since: "2026-01-02T12:00:00.000Z" }),
+      ticket({
+        id: "t2",
+        title: "Stuck",
+        status: "waiting",
+        phase: "blocked",
+        reason: "run 2 failed",
+        since: "2026-01-01T12:00:00.000Z",
+      }),
+      ticket({ id: "t3", title: "Busy" }),
+    ]);
+    open("/inbox");
+    await screen.findByText("Stuck");
+    const titles = screen.getAllByRole("heading", { level: 2 }).map((e) => e.textContent);
+    expect(titles).toEqual(["Stuck", "Add a cart"]);
+    expect(screen.getByRole("link", { name: "Inbox 2" })).toBeTruthy();
+    expect(screen.getByText("Added the cart.")).toBeTruthy();
+  });
+
+  it("approves the run that was shown, after asking", async () => {
+    const { posted } = serve([gate()], { status: "done", stage: null, phase: null });
+    open("/inbox");
+    await userEvent.click(await screen.findByRole("button", { name: "Approve…" }));
+    expect(screen.getByText(/does not merge the pull request/)).toBeTruthy();
+    expect(posted).toEqual([]);
+    await userEvent.click(button("Approve"));
+    await screen.findByText("Nothing waits for you.");
+    const body = { stage: "implementation", attempt: 2, decision: "approved", comment: "" };
+    expect(posted).toEqual([{ action: "decision", body }]);
+    expect(screen.getByRole("link", { name: "Inbox" })).toBeTruthy();
+  });
+
+  it("asks for changes only with a comment", async () => {
+    const { posted } = serve([gate()], { status: "running", phase: "running", attempt: 3 });
+    open("/inbox");
+    await userEvent.click(await screen.findByRole("button", { name: "Request changes…" }));
+    await userEvent.type(screen.getByLabelText("What should change?"), "  ");
+    expect(button("Request changes").hasAttribute("disabled")).toBe(true);
+    await userEvent.type(screen.getByLabelText("What should change?"), "Add a test.");
+    await userEvent.click(button("Request changes"));
+    await screen.findByText("Nothing waits for you.");
+    expect(posted[0]?.body).toMatchObject({ decision: "rejected", comment: "Add a test." });
+  });
+
+  it("keeps the comment, but decides nothing, if the ticket moves on meanwhile", async () => {
+    const { posted, tickets } = serve([gate()]);
+    const { client } = open("/inbox");
+    await userEvent.click(await screen.findByRole("button", { name: "Request changes…" }));
+    await userEvent.type(screen.getByLabelText("What should change?"), "Add a test.");
+    // A new run was made for someone else's review.
+    tickets[0] = gate({ attempt: 3 });
+    await client.invalidateQueries();
+    await screen.findByText(/has moved on/);
+    expect(button("Request changes").hasAttribute("disabled")).toBe(true);
+    // Merged: it is not in the inbox any more.
+    tickets[0] = gate({ status: "done", stage: null, phase: null });
+    await client.invalidateQueries();
+    await screen.findByRole("link", { name: "Inbox" });
+    expect(screen.getByDisplayValue("Add a test.")).toBeTruthy();
+    expect(screen.getByText(/has moved on/)).toBeTruthy();
+    await userEvent.click(button("Back"));
+    await screen.findByText("Nothing waits for you.");
+    expect(posted).toEqual([]);
+  });
+
+  it("shows why the server refused", async () => {
+    serve([gate()]);
+    answers["POST /tickets/t1/decision"] = () => [403, { error: "only the approvers may" }];
+    open("/inbox");
+    await userEvent.click(await screen.findByRole("button", { name: "Approve…" }));
+    await userEvent.click(button("Approve"));
+    expect((await screen.findByRole("alert")).textContent).toBe("only the approvers may");
+    expect(button("Approve")).toBeTruthy();
+  });
+
+  it("tries a blocked ticket again, and cancels after asking, on the ticket's page", async () => {
+    const { posted, tickets } = serve([gate({ phase: "blocked", reason: "run 2 failed" })], {
+      status: "running",
+      phase: "running",
+      reason: null,
+    });
+    answers["GET /tickets/t1"] = () => [200, { ...detail({ runs: [] }), ...tickets[0] }];
+    open("/tickets/t1");
+    await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    await screen.findByText("Working");
+    expect(screen.queryByRole("button", { name: "Approve…" })).toBeNull();
+    await userEvent.click(button("Cancel ticket…"));
+    expect(posted.map(({ action }) => action)).toEqual(["retry"]);
+    await userEvent.click(button("Cancel ticket"));
+    await waitFor(() => expect(posted.map(({ action }) => action)).toEqual(["retry", "cancel"]));
   });
 });
 
