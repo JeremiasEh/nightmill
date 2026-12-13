@@ -13,13 +13,14 @@ events (`replay`) after a crash.
 
 ## A stage
 
-| Phase        | Ticket status | Means                                                            |
-| ------------ | ------------- | ---------------------------------------------------------------- |
-| `running`    | `running`     | A run of the stage is queued or executing                        |
-| `publishing` | `running`     | The run's branch is pushed, its change request opened or updated |
-| `gate`       | `waiting`     | Waiting for the gate; `auto` gates pass at once                  |
-| `manual`     | `waiting`     | A human does the stage, then approves it                         |
-| `blocked`    | `waiting`     | Something failed; a human retries or cancels                     |
+| Phase        | Ticket status | Means                                                               |
+| ------------ | ------------- | ------------------------------------------------------------------- |
+| `running`    | `running`     | A run of the stage is queued or executing                           |
+| `publishing` | `running`     | The run's branch is pushed, its change request opened or updated    |
+| `reviewing`  | `running`     | An agent reviews what was published, if the stage has `agentReview` |
+| `gate`       | `waiting`     | Waiting for the gate; `auto` gates pass at once                     |
+| `manual`     | `waiting`     | A human does the stage, then approves it                            |
+| `blocked`    | `waiting`     | Something failed; a human retries or cancels                        |
 
 ```
             run.succeeded           change.published
@@ -33,6 +34,9 @@ events (`replay`) after a crash.
 - **Changes requested** send the stage back with the review comments: a new
   run on the same branch, which updates the same change request. After
   `maxReworkRounds` (default 3) the ticket stays at the gate for a human.
+- **An [agent review](factory-yaml.md#agent-review)** runs after each publication, as a run of `<stage>.review` with
+  the number of the run it looks at. It may send the stage back `rounds` times; a human's request for changes
+  starts the count again. If it still asks for changes then, or fails, a human decides, also at an `auto` gate.
 - **A failed run** is tried again up to `maxAttempts` (default 2) per round,
   then the ticket is blocked. A retry by a human runs the stage again; if publishing
   failed, it only publishes again.

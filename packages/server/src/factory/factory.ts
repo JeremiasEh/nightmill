@@ -4,9 +4,11 @@ import {
   type Cause,
   type CommandStage,
   type Feedback,
+  isReviewName,
   type PublishedChange,
   pipelineOf,
   type RunRef,
+  reviewName,
 } from "@nightmill/core";
 import type { GitMirror } from "@nightmill/git";
 import {
@@ -27,6 +29,13 @@ import {
 import type { Pool } from "pg";
 import type { CommandContext, CommandHandlers } from "../engine/engine.js";
 import type { Actor, TicketStore } from "../engine/store.js";
+import {
+  type AgentVerdict,
+  DEFAULT_REVIEW_PROMPT,
+  parseVerdict,
+  reviewComment,
+  reviewPrompt,
+} from "./agent-review.js";
 import { budgetUsedUp } from "./budget.js";
 import type { Project, Projects } from "./projects.js";
 import { repoPath, resolveApprovers, resolveHosts, resolvePrinciples } from "./resolve.js";
@@ -189,10 +198,28 @@ export class Factory {
   #stage(project: Project, ticket: TicketRow, name: string): AgentStage | CommandStage {
     const { stages } = pipelineOf(project.config, ticket.task);
     const stage = stages.find((candidate) => candidate.name === name);
+    if (stage === undefined) {
+      const reviewed = this.#reviewedStage(project, ticket, name);
+      if (reviewed?.agentReview !== undefined) {
+        // Runs like any agent, only its result is used differently.
+        const { prompt: _, agentReview: __, ...rest } = reviewed;
+        return { ...rest, ...reviewed.agentReview, name };
+      }
+    }
     if (stage?.kind !== "agent" && stage?.kind !== "command") {
       throw new Error(`stage ${name} has nothing to run`);
     }
     return stage;
+  }
+
+  /** The stage whose work a run looks at, if it is an agent review. */
+  #reviewedStage(project: Project, ticket: TicketRow, name: string): AgentStage | undefined {
+    return pipelineOf(project.config, ticket.task).stages.find(
+      (stage): stage is AgentStage =>
+        stage.kind === "agent" &&
+        stage.agentReview !== undefined &&
+        reviewName(stage.name) === name,
+    );
   }
 
   /** The run's row, created the first time. */
@@ -263,10 +290,21 @@ export class Factory {
       this.#ticket(context.ticketId),
       this.#options.projects.get(context.projectId),
     ]);
+    const reviewed = this.#reviewedStage(project, ticket, command.stage);
+    if (reviewed === undefined && isReviewName(command.stage)) {
+      const reason = "factory.yaml does not ask for one any more";
+      await context.submit({ type: "run.failed", ...ref, reason }, AGENT);
+      return;
+    }
     const stage = this.#stage(project, ticket, command.stage);
     const run = await this.#runRow(context, stage, command.attempt);
 
     // An earlier try of this job got this far; finish what it began.
+    if (run.status === "succeeded" && reviewed !== undefined) {
+      const reason = "its result was lost when nightmill restarted";
+      await context.submit({ type: "run.failed", ...ref, reason }, AGENT);
+      return;
+    }
     if (run.status === "succeeded") {
       const unchanged = run.resultCommit === null;
       await context.submit(
@@ -330,7 +368,18 @@ export class Factory {
     const models: string[] = [];
     let invocation: AgentInvocation;
     if (stage.kind === "agent") {
-      const prompt = await this.#prompt(project, ticket, stage, main);
+      let prompt = await this.#prompt(project, ticket, reviewed ?? stage, main);
+      if (prompt !== undefined && reviewed !== undefined) {
+        const file = stage.prompt;
+        const instructions = file && (await mirror.readFile(project.repo, main, repoPath(file)));
+        if (file && instructions === undefined)
+          throw new Error(`the prompt ${file} does not exist`);
+        prompt = reviewPrompt({
+          assignment: prompt,
+          instructions: instructions ?? DEFAULT_REVIEW_PROMPT,
+          base: await mirror.mergeBase(project.repo, main, base),
+        });
+      }
       if (prompt === undefined) {
         await this.#finish(context, run.id, ref, {
           ok: false,
@@ -348,6 +397,7 @@ export class Factory {
         model: stage.model,
         modelEndpoint: modelEndpoint(provider),
         prompt,
+        ...(reviewed && { readOnly: true as const }),
         principles: resolvePrinciples(
           project.config.principles,
           project.config.principles.length === 0 ? [] : await mirror.files(project.repo, base),
@@ -571,6 +621,10 @@ export class Factory {
       });
       return;
     }
+    if (this.#reviewedStage(project, ticket, ref.stage) !== undefined) {
+      await this.#finishReview(context, project, ticket, runId, ref, base, result.summary);
+      return;
+    }
     if (end.resultBundle === undefined) {
       await this.#finish(context, runId, ref, { ok: false, reason: "the run left no result" });
       return;
@@ -608,12 +662,42 @@ export class Factory {
     await this.#finish(context, runId, ref, { ok: true, sha, summary: result.summary });
   }
 
+  async #finishReview(
+    context: CommandContext,
+    project: Project,
+    ticket: TicketRow,
+    runId: string,
+    ref: RunRef,
+    sha: string,
+    answer: string,
+  ): Promise<void> {
+    const review = parseVerdict(answer);
+    if (review === undefined) {
+      const reason = "the agent's answer has no valid verdict";
+      await this.#finish(context, runId, ref, { ok: false, reason });
+      return;
+    }
+    try {
+      const { repo, scm } = project;
+      const id =
+        ticket.cause?.change?.id ?? (await scm.findChangeRequest(repo, this.#branch(ticket)))?.id;
+      if (id !== undefined) await scm.comment(repo, id, reviewComment(sha, review));
+    } catch (error) {
+      // It is in nightmill as well.
+      context.logger.warn("cannot show the agent review in the pull request", {
+        ticketId: context.ticketId,
+        reason: errorMessage(error),
+      });
+    }
+    await this.#finish(context, runId, ref, { ok: true, summary: answer, review });
+  }
+
   async #finish(
     context: CommandContext,
     runId: string,
     ref: RunRef,
     outcome: /** Without a commit there was nothing to do. */
-      | { ok: true; sha?: string; summary: string }
+      | { ok: true; sha?: string; summary: string; review?: AgentVerdict }
       | { ok: false; reason: string; cancelled?: boolean },
   ): Promise<void> {
     const status = outcome.ok ? "succeeded" : outcome.cancelled ? "cancelled" : "failed";
@@ -640,7 +724,8 @@ export class Factory {
           type: "run.succeeded",
           ...ref,
           summary: outcome.summary.slice(0, 20_000),
-          ...(outcome.sha === undefined ? { unchanged: true as const } : {}),
+          ...(outcome.review && { review: outcome.review }),
+          ...(outcome.sha === undefined && !outcome.review ? { unchanged: true as const } : {}),
         },
         AGENT,
       );

@@ -97,6 +97,68 @@
             "type": "string",
             "pattern": "^repo:\\/\\/\\S+$"
           },
+          "agentReview": {
+            "description": "A second agent reviews the pull request before its gate. `true`, or its settings.",
+            "anyOf": [
+              {
+                "type": "boolean",
+                "const": true
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "agent": {
+                    "description": "Default: the stage's agent.",
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+                  },
+                  "model": {
+                    "description": "Default: the stage's model. Another one sees other things.",
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+                      },
+                      {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*\\/\\S+$",
+                        "description": "A concrete model as `<provider>/<model>`."
+                      }
+                    ]
+                  },
+                  "prompt": {
+                    "description": "What to look for, as `repo://<path>` in the repository.",
+                    "type": "string",
+                    "pattern": "^repo:\\/\\/\\S+$"
+                  },
+                  "network": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+                      },
+                      {
+                        "minItems": 1,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+                        }
+                      }
+                    ],
+                    "description": "Network profiles the stage may use. Without this, the sandbox has no network access."
+                  },
+                  "rounds": {
+                    "description": "How often the review may send the work back before a human looks at it. Default: 1.",
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 5
+                  }
+                },
+                "additionalProperties": false
+              }
+            ]
+          },
           "gate": {
             "type": "string",
             "enum": [
@@ -302,6 +364,68 @@
             "description": "Prompt for the agent, as `repo://<path>` in the repository.",
             "type": "string",
             "pattern": "^repo:\\/\\/\\S+$"
+          },
+          "agentReview": {
+            "description": "A second agent reviews the pull request before its gate. `true`, or its settings.",
+            "anyOf": [
+              {
+                "type": "boolean",
+                "const": true
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "agent": {
+                    "description": "Default: the stage's agent.",
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+                  },
+                  "model": {
+                    "description": "Default: the stage's model. Another one sees other things.",
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+                      },
+                      {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*\\/\\S+$",
+                        "description": "A concrete model as `<provider>/<model>`."
+                      }
+                    ]
+                  },
+                  "prompt": {
+                    "description": "What to look for, as `repo://<path>` in the repository.",
+                    "type": "string",
+                    "pattern": "^repo:\\/\\/\\S+$"
+                  },
+                  "network": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+                      },
+                      {
+                        "minItems": 1,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+                        }
+                      }
+                    ],
+                    "description": "Network profiles the stage may use. Without this, the sandbox has no network access."
+                  },
+                  "rounds": {
+                    "description": "How often the review may send the work back before a human looks at it. Default: 1.",
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 5
+                  }
+                },
+                "additionalProperties": false
+              }
+            ]
           },
           "gate": {
             "description": "What happens once there is a pull request. `review`: wait for approval. `auto`: the task is done. Default: `review`.",

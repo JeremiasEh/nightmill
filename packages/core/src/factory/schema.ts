@@ -85,6 +85,25 @@ const Environment = z
   })
   .strict();
 
+const AgentReview = z
+  .object({
+    agent: Name.optional().meta({ description: "Default: the stage's agent." }),
+    model: ModelRef.optional().meta({
+      description: "Default: the stage's model. Another one sees other things.",
+    }),
+    prompt: z
+      .string()
+      .regex(/^repo:\/\/\S+$/, "must be `repo://<path>`")
+      .optional()
+      .meta({ description: "What to look for, as `repo://<path>` in the repository." }),
+    network: NetworkProfiles.optional(),
+    rounds: z.int().min(0).max(5).optional().meta({
+      description:
+        "How often the review may send the work back before a human looks at it. Default: 1.",
+    }),
+  })
+  .strict();
+
 export const StageInput = z
   .object({
     description: z.string().optional(),
@@ -99,6 +118,13 @@ export const StageInput = z
       .regex(/^repo:\/\/\S+$/, "must be `repo://<path>`")
       .optional()
       .meta({ description: "Prompt for the agent, as `repo://<path>` in the repository." }),
+    agentReview: z
+      .union([z.literal(true), AgentReview])
+      .optional()
+      .meta({
+        description:
+          "A second agent reviews the pull request before its gate. `true`, or its settings.",
+      }),
     gate: GateModeSchema.optional(),
     approvers: Approvers.optional(),
     mcp: z.array(Name).min(1).optional().meta({ description: "MCP servers the agent may use." }),
@@ -192,6 +218,7 @@ export const TaskInput = z
     agent: StageInput.shape.agent,
     model: StageInput.shape.model,
     prompt: StageInput.shape.prompt,
+    agentReview: StageInput.shape.agentReview,
     gate: z
       .enum(["auto", "review"])
       .optional()
@@ -253,7 +280,7 @@ export const FactoryInput = z
       if ((command === undefined) === (stage.agent === undefined)) {
         issue([], "needs either an `agent` or a `command`");
       } else if (command !== undefined) {
-        for (const field of ["model", "prompt", "gate", "approvers"] as const) {
+        for (const field of ["model", "prompt", "agentReview", "gate", "approvers"] as const) {
           if (stage[field] !== undefined) issue([field], `\`${field}\` needs an \`agent\``);
         }
       } else {
@@ -333,7 +360,7 @@ function checkStage(
   }
 
   if (stage.agent === undefined) {
-    for (const field of ["model", "prompt", "mcp"] as const) {
+    for (const field of ["model", "prompt", "agentReview", "mcp"] as const) {
       if (stage[field] !== undefined) issue(field, `\`${field}\` needs an \`agent\``);
     }
   } else if (stage.model === undefined) {
@@ -342,6 +369,14 @@ function checkStage(
     }
   } else if (NAME_PATTERN.test(stage.model) && config.models?.[stage.model] === undefined) {
     issue("model", `model alias \`${stage.model}\` is not defined under \`models\``);
+  }
+  const reviewModel = typeof stage.agentReview === "object" ? stage.agentReview.model : undefined;
+  if (
+    reviewModel !== undefined &&
+    NAME_PATTERN.test(reviewModel) &&
+    config.models?.[reviewModel] === undefined
+  ) {
+    issue("agentReview", `model alias \`${reviewModel}\` is not defined under \`models\``);
   }
 
   if (stage.environments !== undefined) {

@@ -182,6 +182,8 @@ type Behaviour = (work: string, task: AgentTask) => Promise<"succeeded" | "faile
 class FakeAgent implements AgentRuntime {
   readonly image = "sha256:fake";
   tasks: AgentTask[] = [];
+  /** What agents that only look answer, one after the other. */
+  answers: string[] = [];
   invocation(task: AgentTask) {
     this.tasks.push(task);
     return {
@@ -241,7 +243,7 @@ class FakeRunner implements Runner, ImageBuilder {
   async start(spec: RunSpec): Promise<RunHandle> {
     this.specs.push(spec);
     const task = this.agent.tasks.find((candidate) => candidate.runId === spec.runId) as AgentTask;
-    const { dir, bundles } = this;
+    const { dir, bundles, agent } = this;
     const behaviour = this.behaviour;
     return {
       runId: spec.runId,
@@ -260,7 +262,8 @@ class FakeRunner implements Runner, ImageBuilder {
           yield { type: "end", reason: "exited", exitCode: status ?? 1 };
           return;
         }
-        const outcome = await behaviour(work, task);
+        const answer = task.readOnly ? agent.answers.shift() : undefined;
+        const outcome = task.readOnly ? "succeeded" : await behaviour(work, task);
         yield {
           type: "output",
           stream: "stdout",
@@ -279,7 +282,7 @@ class FakeRunner implements Runner, ImageBuilder {
           line: JSON.stringify({
             type: "result",
             outcome,
-            summary: `Did it (${spec.runId.slice(0, 4)}).`,
+            summary: answer ?? `Did it (${spec.runId.slice(0, 4)}).`,
           }),
         };
         const output = path.join(dir, `out-${spec.runId}.bundle`);
@@ -682,6 +685,68 @@ stages:
     );
     expect(state.reason).toBe("run 2 failed: the run changed nothing");
     expect(t.scm.changes).toHaveLength(0);
+  });
+
+  it("has an agent review the work, send it back once, and then asks a human", async () => {
+    let version = 0;
+    const t = await setUp(
+      async (work, task) => commitFile("feature.txt", `v${++version}\n`)(work, task),
+      factoryConfig(
+        "stages:\n  implement: { agent: developer, gate: review, agentReview: { model: other/model, prompt: 'repo://check.md' } }\n",
+      ),
+      { "check.md": "Look at the version." },
+    );
+    const answer = (verdict: string, comments: unknown[] = []) =>
+      `Done.\n\n\`\`\`json\n${JSON.stringify({ verdict, comments })}\n\`\`\``;
+    const finding = { path: "feature.txt", line: 1, body: "Say v2." };
+    t.agent.answers = [answer("request_changes", [finding]), answer("approve")];
+    t.tracker.tickets.push({ externalId: "V-1", title: "Versions", body: "Do v2.", labels: [] });
+    await t.poll();
+    const state = await until(
+      () => t.state("V-1"),
+      (s) => s.phase === "gate",
+    );
+    expect(state).toMatchObject({ attempt: 2, rework: 0, reviews: 1 });
+    expect(state.reason).toBeUndefined();
+
+    const [, review, rework] = t.agent.tasks;
+    expect(review).toMatchObject({ stage: "implement.review", model: "other/model" });
+    expect(review?.readOnly).toBe(true);
+    const main = git(t.origin, "rev-parse", "refs/heads/main");
+    for (const part of ["Do v2.", `git diff ${main} HEAD`, "Look at the version."]) {
+      expect(review?.prompt).toContain(part);
+    }
+    const feedback = { ...finding, author: "nightmill's agent review" };
+    expect(rework?.feedback).toEqual([feedback]);
+    const comments = t.scm.comments.map(({ body }) => body);
+    expect(comments[0]).toContain("asks for changes.\n\n- `feature.txt:1`: Say v2.");
+    expect(comments.at(-1)).toContain("found nothing that has to change");
+    // What a review costs counts too.
+    const { rows } = await db.pool.query(
+      "select stage, attempt, cost_microusd::int as cost from runs where ticket_id = $1 order by created_at",
+      [await t.ticketId("V-1")],
+    );
+    expect(rows).toEqual([
+      { stage: "implement", attempt: 1, cost: 1500 },
+      { stage: "implement.review", attempt: 1, cost: 1500 },
+      { stage: "implement", attempt: 2, cost: 1500 },
+      { stage: "implement.review", attempt: 2, cost: 1500 },
+    ]);
+  });
+
+  it("asks a human if the agent review gives no verdict, also at an auto gate", async () => {
+    const t = await setUp(
+      commitFile("feature.txt", "v1\n"),
+      factoryConfig("stages:\n  implement: { agent: developer, gate: auto, agentReview: true }\n"),
+    );
+    t.agent.answers = ["Looks good to me!"];
+    t.tracker.tickets.push({ externalId: "V-2", title: "Versions", body: "", labels: [] });
+    await t.poll();
+    const state = await until(
+      () => t.state("V-2"),
+      (s) => s.phase === "gate",
+    );
+    expect(state.reason).toBe("there is no agent review: the agent's answer has no valid verdict");
   });
 
   it("starts no run for a ticket the tracker does not offer any more", async () => {

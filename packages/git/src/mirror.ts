@@ -351,6 +351,13 @@ export class GitMirror {
     }
   }
 
+  /** The commit at which two lines of history parted. */
+  async mergeBase(repo: RepoRef, one: string, other: string): Promise<string> {
+    if (!SHA.test(one) || !SHA.test(other)) throw new Error("not a commit id");
+    const gitDir = this.directory(repo);
+    return (await this.#run(["merge-base", one, other], { gitDir })).trim();
+  }
+
   /** Files that differ between two commits. */
   async changedPaths(repo: RepoRef, from: string, to: string): Promise<string[]> {
     if (!SHA.test(from) || !SHA.test(to)) throw new Error("not a commit id");

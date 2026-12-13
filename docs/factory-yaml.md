@@ -53,10 +53,37 @@ Further fields:
 | `approvers`   | all but deploy | Who may decide a `review` or `manual` gate: `role:`, `group:` or `user:`.   |
 | `model`       | agent          | A model alias or `<provider>/<model>`. Default: `models.default`.           |
 | `prompt`      | agent          | Prompt file in the repository, `repo://<path>`.                             |
+| `agentReview` | agent          | A second agent reviews the work first; see [below](#agent-review).          |
 | `mcp`         | agent          | MCP servers the agent may use.                                              |
 | `network`     | all            | Network profiles the stage may use. Without it, the sandbox has no network. |
 | `description` | all            | Free text.                                                                  |
 | `with`        | all            | Settings for the plugin that runs the stage, passed through unchanged.      |
+
+## Agent review
+
+A second agent can check a pull request before a human sees it:
+
+```yaml
+stages:
+  implementation:
+    agent: developer
+    gate: review
+    agentReview: true
+```
+
+It gets the ticket, the stage's prompt and the changes, and either approves or asks for changes. Its findings appear as a comment on the pull request. If it asks for changes, the first agent works on them, and the review looks again. After that, the stage's gate decides as usual.
+
+| Setting in `agentReview` | Default           | Description                                                                     |
+| ------------------------ | ----------------- | ------------------------------------------------------------------------------- |
+| `model`                  | the stage's model | Another model notices other things                                              |
+| `prompt`                 | built in          | What to look for, as `repo://<path>`                                            |
+| `agent`                  | the stage's agent | Another agent of the instance                                                   |
+| `network`                | none              | Network profiles, for example to install what the tests need                    |
+| `rounds`                 | `1`               | How often it may send the work back before a human looks. `0`: it only comments |
+
+- **It does not replace your review.** The agent reads what another agent wrote, and can be wrong or misled by it. It only spares you the obvious findings.
+- **If in doubt, you decide.** If it still asks for changes after the last round, or fails, the ticket waits for a human and says why, also at an `auto` gate.
+- **It costs money:** each review is a run of its own, called `<stage>.review`, and counts towards the [budget](deployment.md#budgets). With `rounds: 1` a ticket takes up to four runs instead of one, retries not included.
 
 ## Gates
 

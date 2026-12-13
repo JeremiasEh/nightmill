@@ -34,7 +34,22 @@ export interface AgentStage extends StageBase {
   model: string;
   prompt?: string;
   mcp: string[];
+  /** A second agent looks at the published work before the gate. */
+  agentReview?: AgentReview;
 }
+
+export interface AgentReview {
+  agent: string;
+  model: string;
+  prompt?: string;
+  network: string[];
+  /** Times it may send the work back; then the gate decides. */
+  rounds: number;
+}
+
+/** Runs of a stage's agent review go by this name. No stage can have it, because of the dot. */
+export const reviewName = (stage: string) => `${stage}.review`;
+export const isReviewName = (name: string) => name.endsWith(".review");
 
 export interface TestStage extends StageBase {
   kind: "tests";
@@ -135,8 +150,13 @@ function normalizeStage(input: ValidInput, name: string, stage: ValidStage): Sta
   const withGate = { ...base, gate: gate(stage.gate, stage.approvers) };
   if (stage.agent !== undefined) {
     const ref = stage.model ?? "default";
-    const model = ref.includes("/") ? ref : input.models?.[ref];
-    if (model === undefined) throw new Error(`unresolved model alias "${ref}" (validate first)`);
+    const resolve = (name: string) => {
+      const model = name.includes("/") ? name : input.models?.[name];
+      if (model === undefined) throw new Error(`unresolved model alias "${name}" (validate first)`);
+      return model;
+    };
+    const model = resolve(ref);
+    const review = stage.agentReview === true ? {} : stage.agentReview;
     return {
       ...withGate,
       kind: "agent",
@@ -144,6 +164,16 @@ function normalizeStage(input: ValidInput, name: string, stage: ValidStage): Sta
       model,
       ...optional("prompt", stage.prompt),
       mcp: stage.mcp ?? [],
+      ...optional(
+        "agentReview",
+        review && {
+          agent: review.agent ?? stage.agent,
+          model: review.model === undefined ? model : resolve(review.model),
+          ...optional("prompt", review.prompt),
+          network: list(review.network),
+          rounds: review.rounds ?? 1,
+        },
+      ),
     };
   }
   if (stage.suites !== undefined) return { ...withGate, kind: "tests", suites: stage.suites };

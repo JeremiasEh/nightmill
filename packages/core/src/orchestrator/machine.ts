@@ -8,6 +8,7 @@
  *
  * - `running`: a run of the stage is queued or executing.
  * - `publishing`: the run's work is pushed and its change request opened or updated.
+ * - `reviewing`: an agent reviews what was published, if the stage asks for that.
  * - `gate`: waiting for the gate's decision; `auto` gates decide at once.
  * - `manual`: a human does the stage.
  * - `blocked`: something failed and a human has to look (retry or cancel).
@@ -17,7 +18,7 @@
  */
 
 import type { TicketStatus } from "../domain.js";
-import type { FactoryConfig, Stage } from "../factory/config.js";
+import { type FactoryConfig, reviewName, type Stage } from "../factory/config.js";
 
 /** A review comment to address, as the tracker or the SCM host reports it. */
 export interface Feedback {
@@ -27,7 +28,14 @@ export interface Feedback {
   line?: number;
 }
 
-export const STAGE_PHASES = ["running", "publishing", "gate", "manual", "blocked"] as const;
+export const STAGE_PHASES = [
+  "running",
+  "publishing",
+  "reviewing",
+  "gate",
+  "manual",
+  "blocked",
+] as const;
 export type StagePhase = (typeof STAGE_PHASES)[number];
 
 export interface TicketState {
@@ -44,7 +52,9 @@ export interface TicketState {
   tries: number;
   /** Times the current stage was sent back by its gate. */
   rework: number;
-  /** What the gate asked to change in this round; every run of the round gets it. */
+  /** Times an agent review sent the work back since a human last did. */
+  reviews?: number;
+  /** What the gate or the agent review asked to change in this round; every run of the round gets it. */
   feedback?: Feedback[];
   /** Why the ticket waits or stopped, for humans. */
   reason?: string;
@@ -72,7 +82,13 @@ export interface RunRef {
 export type TicketEvent =
   | { type: "ticket.imported" }
   /** `unchanged`: there was nothing to do, so there is nothing to publish or decide either. */
-  | ({ type: "run.succeeded"; summary?: string; unchanged?: true } & RunRef)
+  | ({
+      type: "run.succeeded";
+      summary?: string;
+      unchanged?: true;
+      /** Of an agent review: what it decided. */
+      review?: { approved: boolean; feedback: Feedback[] };
+    } & RunRef)
   | ({ type: "run.failed"; reason: string } & RunRef)
   /** The run may not start for now, such as when the project's budget is used up. */
   | ({ type: "run.held"; reason: string } & RunRef)
@@ -114,6 +130,7 @@ export interface Transition {
 const PHASE_STATUS: Record<StagePhase, TicketStatus> = {
   running: "running",
   publishing: "running",
+  reviewing: "running",
   gate: "waiting",
   manual: "waiting",
   blocked: "waiting",
@@ -121,6 +138,15 @@ const PHASE_STATUS: Record<StagePhase, TicketStatus> = {
 
 function ignore(state: TicketState, why: string): Transition {
   return { state, commands: [], ignored: why };
+}
+
+/** Reviews are numbered like the runs they look at. */
+function isReview(state: TicketState, ref: RunRef): boolean {
+  return (
+    state.phase === "reviewing" &&
+    ref.stage === reviewName(state.stage ?? "") &&
+    ref.attempt === state.attempt
+  );
 }
 
 function isCurrent(state: TicketState, ref: RunRef): boolean {
@@ -147,8 +173,14 @@ function inPhase(stage: string, phase: StagePhase, extra: Partial<TicketState>):
 }
 
 /** What stays the same within a round, however often a run or publication is tried. */
-function round({ attempt, tries, rework, feedback }: TicketState): Partial<TicketState> {
-  return { attempt, tries, rework, ...(feedback === undefined ? {} : { feedback }) };
+function round({ attempt, tries, rework, reviews, feedback }: TicketState): Partial<TicketState> {
+  return {
+    attempt,
+    tries,
+    rework,
+    ...(reviews === undefined ? {} : { reviews }),
+    ...(feedback === undefined ? {} : { feedback }),
+  };
 }
 
 function blocked(
@@ -199,6 +231,34 @@ function advance(config: FactoryConfig, before: TicketState): Transition {
   return enter(before, next, 0, []);
 }
 
+/** A human decides, also if the gate is `auto`: the agent review has not approved. */
+function askHuman(before: TicketState, reason: string): Transition {
+  return to(before, { ...before, phase: "gate", status: "waiting", reason }, []);
+}
+
+/** What an agent review decided. */
+function reviewed(
+  config: FactoryConfig,
+  state: TicketState,
+  stage: Stage | undefined,
+  review: { approved: boolean; feedback: Feedback[] } | undefined,
+): Transition {
+  if (stage?.kind !== "agent" || review === undefined) {
+    return askHuman(state, "the agent review left no result");
+  }
+  if (review.approved) return reachGate(config, state, stage);
+  const { feedback } = review;
+  const reviews = state.reviews ?? 0;
+  if (reviews >= (stage.agentReview?.rounds ?? 0)) {
+    return askHuman(state, "the agent review still asks for changes");
+  }
+  const attempt = state.attempt + 1;
+  const extra = { attempt, tries: 1, rework: state.rework, reviews: reviews + 1, feedback };
+  return to(state, inPhase(stage.name, "running", extra), [
+    { type: "start-run", stage: stage.name, attempt, feedback },
+  ]);
+}
+
 /** After the work of a stage is done (and published): the gate. */
 function reachGate(config: FactoryConfig, before: TicketState, stage: Stage): Transition {
   if ("gate" in stage && stage.gate.mode === "auto") return advance(config, before);
@@ -216,10 +276,11 @@ export function decide(
     return ignore(state, `the ticket is ${state.status}`);
   }
   const stage = config.stages.find((candidate) => candidate.name === state.stage);
-  const running = (): Command[] =>
-    state.phase === "running" && state.stage !== undefined
-      ? [{ type: "cancel-run", stage: state.stage, attempt: state.attempt }]
-      : [];
+  const running = (): Command[] => {
+    const { stage: name, phase, attempt } = state;
+    if (name === undefined || (phase !== "running" && phase !== "reviewing")) return [];
+    return [{ type: "cancel-run", stage: phase === "running" ? name : reviewName(name), attempt }];
+  };
 
   switch (event.type) {
     case "ticket.imported": {
@@ -230,6 +291,7 @@ export function decide(
     }
 
     case "run.succeeded": {
+      if (isReview(state, event)) return reviewed(config, state, stage, event.review);
       if (state.phase !== "running" || !isCurrent(state, event)) {
         return ignore(state, "not the current run");
       }
@@ -239,6 +301,10 @@ export function decide(
     }
 
     case "run.failed": {
+      // A review is a help, not a condition: without one, a human decides.
+      if (isReview(state, event)) {
+        return askHuman(state, `there is no agent review: ${event.reason}`);
+      }
       if (state.phase !== "running" || !isCurrent(state, event)) {
         return ignore(state, "not the current run");
       }
@@ -257,6 +323,9 @@ export function decide(
     }
 
     case "run.held": {
+      if (isReview(state, event)) {
+        return askHuman(state, `there is no agent review: ${event.reason}`);
+      }
       if (state.phase !== "running" || !isCurrent(state, event)) {
         return ignore(state, "not the current run");
       }
@@ -267,6 +336,12 @@ export function decide(
     case "change.published": {
       if (state.phase !== "publishing" || !isCurrent(state, event) || stage === undefined) {
         return ignore(state, "not the current publication");
+      }
+      if (stage.kind === "agent" && stage.agentReview !== undefined) {
+        const { attempt } = state;
+        return to(state, { ...state, phase: "reviewing" }, [
+          { type: "start-run", stage: reviewName(stage.name), attempt, feedback: [] },
+        ]);
       }
       return reachGate(config, state, stage);
     }

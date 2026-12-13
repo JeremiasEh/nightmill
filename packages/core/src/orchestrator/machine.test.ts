@@ -372,3 +372,66 @@ describe("replay", () => {
     expect(replay(phase1, events)).toMatchObject({ phase: "gate", status: "waiting" });
   });
 });
+
+describe("agent review", () => {
+  const config = factory(
+    "stages:\n  implement: { agent: developer, agentReview: { rounds: 1 } }\n  docs: { agent: developer }\n",
+  );
+  const review = (attempt: number) => ref(attempt, "implement.review");
+  const feedback = [{ author: "review", body: "Wrong." }];
+  const published = (attempt: number): TicketEvent[] => [
+    { type: "run.succeeded", ...ref(attempt) },
+    { type: "change.published", ...ref(attempt) },
+  ];
+  const start: TicketEvent[] = [{ type: "ticket.imported" }, ...published(1)];
+  const refused = (attempt: number): TicketEvent => ({
+    type: "run.succeeded",
+    ...review(attempt),
+    review: { approved: false, feedback },
+  });
+
+  it("comes before the gate", () => {
+    const { state, commands } = run(config, start);
+    expect(state).toMatchObject({ status: "running", phase: "reviewing", attempt: 1 });
+    expect(commands.at(-1)).toEqual({ type: "start-run", ...review(1), feedback: [] });
+    const approved: TicketEvent = {
+      type: "run.succeeded",
+      ...review(1),
+      review: { approved: true, feedback: [] },
+    };
+    expect(run(config, [...start, approved]).state).toMatchObject({ phase: "gate", attempt: 1 });
+  });
+
+  it("sends the work back as often as it may, again after a human did", () => {
+    const back = run(config, [...start, refused(1)]);
+    expect(back.commands.at(-1)).toEqual({ type: "start-run", ...ref(2), feedback });
+    expect(back.state).toMatchObject({ phase: "running", rework: 0, reviews: 1, tries: 1 });
+    const asked = run(config, [...start, refused(1), ...published(2), refused(2)]);
+    expect(asked.state).toMatchObject({
+      phase: "gate",
+      reason: "the agent review still asks for changes",
+    });
+    const rejected: TicketEvent = {
+      type: "gate.decided",
+      stage: "implement",
+      decision: "rejected",
+      feedback,
+    };
+    const again = run(config, [rejected, ...published(3), refused(3)], asked.state);
+    expect(again.state).toMatchObject({ phase: "running", attempt: 4, rework: 1, reviews: 1 });
+    expect(again.state.reason).toBeUndefined();
+  });
+
+  it("leaves it to a human if there is no review, and ignores one that is late", () => {
+    for (const type of ["run.failed", "run.held"] as const) {
+      const { state } = run(config, [...start, { type, ...review(1), reason: "why" }]);
+      expect(state).toMatchObject({ phase: "gate", reason: "there is no agent review: why" });
+      expect(run(config, [refused(1)], state).ignored).toHaveLength(1);
+    }
+  });
+
+  it("is stopped with the ticket", () => {
+    const { commands } = run(config, [...start, { type: "ticket.cancelled" }]);
+    expect(commands).toContainEqual({ type: "cancel-run", ...review(1) });
+  });
+});

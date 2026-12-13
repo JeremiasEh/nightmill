@@ -31,6 +31,8 @@ export interface AgentTask {
   modelEndpoint: string;
   /** Instructions for the run, assembled from the stage prompt and the ticket. */
   prompt: string;
+  /** The run only looks and answers, such as a review. What it changes is thrown away. */
+  readOnly?: true;
   /** Principles as paths inside the workspace. */
   principles: string[];
   /** Review comments to address, when the stage runs again after "changes requested". */
