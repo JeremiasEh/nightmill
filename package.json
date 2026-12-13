@@ -24,8 +24,8 @@
     "schema:update": "vitest run --project core --update src/factory"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.10",
-    "@types/node": "^24.19.4",
+    "@biomejs/biome": "^2.6.11",
+    "@types/node": "^24.19.5",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
   }

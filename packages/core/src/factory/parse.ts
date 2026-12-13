@@ -13,8 +13,7 @@ export interface FactoryError {
 }
 
 export type FactoryResult =
-  | { ok: true; config: FactoryConfig }
-  | { ok: false; errors: FactoryError[] };
+  { ok: true; config: FactoryConfig } | { ok: false; errors: FactoryError[] };
 
 /** Formats an error as `file:line:column path: message`, like compilers do. */
 export function formatFactoryError(error: FactoryError, file = "factory.yaml"): string {
