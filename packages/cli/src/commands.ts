@@ -60,6 +60,16 @@ function table(rows: string[][]): string {
     .join("");
 }
 
+/** A run's duration in seconds, short: `45s`, `4m 05s`, `1h 02m`; `-` if it has not started. */
+export function duration(seconds: number | null): string {
+  if (seconds === null) return "-";
+  const whole = Math.max(0, Math.floor(seconds));
+  const two = (n: number) => String(n).padStart(2, "0");
+  if (whole < 60) return `${whole}s`;
+  if (whole < 3600) return `${Math.floor(whole / 60)}m ${two(whole % 60)}s`;
+  return `${Math.floor(whole / 3600)}h ${two(Math.floor(whole / 60) % 60)}m`;
+}
+
 async function findTicket(pool: Pool, reference: string): Promise<TicketRow> {
   const slash = reference.indexOf("/");
   const { rows } = await pool.query<TicketRow>(
@@ -125,18 +135,21 @@ async function show({ pool, write }: CommandEnvironment, reference: string): Pro
 
   const { rows: runs } = await pool.query(
     `select stage, attempt, status, model, input_tokens::float8 as input, output_tokens::float8 as output,
-       cost_microusd::float8 as cost, error from runs where ticket_id = $1 order by created_at`,
+       cost_microusd::float8 as cost, error,
+       extract(epoch from coalesce(finished_at, now()) - started_at)::float8 as seconds
+     from runs where ticket_id = $1 order by created_at`,
     [ticket.id],
   );
   if (runs.length > 0) {
     write("\n");
     write(
       table([
-        ["STAGE", "RUN", "STATUS", "MODEL", "TOKENS IN", "OUT", "COST", "ERROR"],
+        ["STAGE", "RUN", "STATUS", "TIME", "MODEL", "TOKENS IN", "OUT", "COST", "ERROR"],
         ...runs.map((run) => [
           run.stage,
           String(run.attempt),
           run.status,
+          duration(run.seconds),
           run.model ?? "-",
           String(run.input),
           String(run.output),
