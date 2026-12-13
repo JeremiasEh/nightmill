@@ -240,13 +240,36 @@ tasks:
     expect(config.tasks).toMatchObject([
       {
         name: "update",
-        on: { schedule: "0 6 * * 1", timeZone: "Europe/Berlin" },
+        on: { type: "schedule", schedule: "0 6 * * 1", timeZone: "Europe/Berlin" },
         stage: { kind: "agent", name: "update", network: ["npm"], gate: { mode: "auto" } },
       },
     ]);
     expect(pipelineOf(config, null).stages.map(({ name }) => name)).toEqual(["build"]);
     expect(pipelineOf(config, "update").stages.map(({ name }) => name)).toEqual(["update"]);
     expect(pipelineOf(config, "gone").stages).toEqual([]);
+  });
+
+  it("reads the events that start a task", () => {
+    const on = (trigger: string) => {
+      const result = parseFactoryYaml(
+        withStages(
+          `  build: { agent: developer }\ntasks:\n  t: { on: ${trigger}, agent: developer, prompt: "repo://t.md" }\n`,
+        ),
+      );
+      return result.ok ? result.config.tasks[0]?.on : result.errors.map((e) => e.message);
+    };
+    expect(on("{ push: true }")).toEqual({ type: "push" });
+    expect(on('{ tag: "v*" }')).toEqual({ type: "tag", pattern: "v*" });
+    expect(on('{ pullRequest: updated, authors: ["*"], branches: release/* }')).toEqual({
+      type: "pull-request",
+      event: "updated",
+      authors: ["*"],
+      branches: ["release/*"],
+    });
+    expect(on("{ pullRequest: opened }")).toEqual([expect.stringContaining("in `authors`")]);
+    expect(on("{}")).toEqual([expect.stringContaining("exactly one of")]);
+    expect(on('{ push: true, tag: "v*" }')).toEqual([expect.stringContaining("exactly one of")]);
+    expect(on("{ push: true, authors: [jo], timeZone: UTC }")).toHaveLength(2);
   });
 
   it.each([

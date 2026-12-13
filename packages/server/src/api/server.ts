@@ -254,6 +254,9 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       ({ projectId, task }) => projectId === project?.id && task.name === name,
     );
     if (project === undefined || found === undefined) throw new ApiError(404, "no such task");
+    if (found.task.on.type === "pull-request") {
+      throw new ApiError(409, "this task needs a pull request to work on; it starts by itself");
+    }
     const { started, ticketId, externalId } = await store.startTask(
       { orgId: project.orgId, projectId: project.id, task: found.task },
       { type: "user", id },

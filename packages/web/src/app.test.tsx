@@ -273,9 +273,10 @@ describe("tasks", () => {
       project: "shop",
       name: "update",
       description: "Update dependencies",
-      schedule: "0 6 * * 1",
-      timeZone: "Europe/Berlin",
+      trigger: "0 6 * * 1 (Europe/Berlin)",
       next: AT,
+      startable: true,
+      problem: null,
       last: null,
     };
     const last = { id: "t9", externalId: "a11y-3", status: "waiting", createdAt: AT };

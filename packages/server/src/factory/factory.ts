@@ -1,6 +1,7 @@
 import path from "node:path/posix";
 import {
   type AgentStage,
+  type Cause,
   type Feedback,
   type PublishedChange,
   pipelineOf,
@@ -28,7 +29,7 @@ import type { Project, Projects } from "./projects.js";
 import { repoPath, resolveApprovers, resolveHosts, resolvePrinciples } from "./resolve.js";
 import { decideFromReviews } from "./reviews.js";
 import type { RunLogs } from "./run-logs.js";
-import { startDueTasks } from "./tasks.js";
+import { TaskWatcher } from "./tasks.js";
 
 /** Where run bundles go: the directory the runner reads them from. */
 export interface InputBundles {
@@ -67,9 +68,21 @@ const DEFAULT_PROMPT = [
 ].join("\n");
 
 /** Added to every task: its prompt is written once, and then runs unattended. */
-const TASK_NOTE =
+const taskNote = (cause: Cause | null) =>
   "If there is nothing to do, change nothing and say so in your summary. Otherwise commit your " +
-  "changes; they become a pull request.";
+  `changes; they ${cause?.change === undefined ? "become a" : "are added to the"} pull request.`;
+
+/** A ticket that a pull request can move on. */
+interface Reviewable {
+  ticketId: string;
+  stage: string;
+  task: string | null;
+  phase: string;
+  /** What its stage published last. */
+  change: PublishedChange | null;
+  /** The id of the pull request it was made for. */
+  given: string | null;
+}
 
 interface TicketRow {
   externalId: string;
@@ -77,6 +90,8 @@ interface TicketRow {
   url: string | null;
   /** The task that made the ticket; it is in no tracker then. */
   task: string | null;
+  /** The event behind it, if there is one. */
+  cause: Cause | null;
 }
 
 interface RunRow {
@@ -117,9 +132,11 @@ function describeEnd(end: { reason: string; exitCode?: number; message?: string 
 export class Factory {
   readonly #options: FactoryOptions;
   readonly #prefix: string;
+  readonly #watcher: TaskWatcher;
 
   constructor(options: FactoryOptions) {
     this.#options = options;
+    this.#watcher = new TaskWatcher(options);
     this.#prefix = options.branchPrefix ?? "nightmill/";
   }
 
@@ -142,7 +159,7 @@ export class Factory {
 
   async #ticket(ticketId: string): Promise<TicketRow> {
     const { rows } = await this.#options.pool.query<TicketRow>(
-      `select external_id as "externalId", title, external_url as url, task from tickets where id = $1`,
+      `select external_id as "externalId", title, external_url as url, task, cause from tickets where id = $1`,
       [ticketId],
     );
     const row = rows[0];
@@ -151,6 +168,7 @@ export class Factory {
   }
 
   #branch(ticket: TicketRow): string {
+    if (ticket.cause?.change !== undefined) return ticket.cause.change.branch;
     // Apart from the tracker's tickets, which may have the same id.
     const directory = ticket.task === null ? "" : "tasks/";
     return `${this.#prefix}${directory}${branchSegment(ticket.externalId)}`;
@@ -196,7 +214,12 @@ export class Factory {
         : await this.#options.mirror.readFile(project.repo, main, repoPath(stage.prompt));
     if (instructions === undefined) throw new Error(`the prompt ${stage.prompt} does not exist`);
     if (ticket.task !== null) {
-      return [`# Task \`${ticket.task}\``, instructions.trim(), TASK_NOTE].join("\n\n");
+      return [
+        `# Task \`${ticket.task}\``,
+        instructions.trim(),
+        ...(ticket.cause === null ? [] : [`## Why it starts now\n\n${ticket.cause.about}`]),
+        taskNote(ticket.cause),
+      ].join("\n\n");
     }
     const tracked = await project.tracker.getTicket(ticket.externalId);
     const title = tracked?.title ?? ticket.title;
@@ -267,7 +290,12 @@ export class Factory {
     // Rework continues the branch the change request shows; a first run starts from the default branch.
     const main = await mirror.head(project.repo, await project.scm.defaultBranch(project.repo));
     if (main === undefined) throw new Error("the repository has no default branch to start from");
-    const base = (await mirror.head(project.repo, branch)) ?? main;
+    if (await this.#changeIsOver(project, ticket, context)) return;
+    const existing = await mirror.head(project.repo, branch);
+    if (existing === undefined && ticket.cause?.change !== undefined) {
+      throw new Error(`the pull request's branch ${branch} does not exist`);
+    }
+    const base = existing ?? main;
     const bundle = await bundles.writeInput(
       run.id,
       await mirror.bundle(project.repo, { at: base, branch }),
@@ -502,9 +530,11 @@ export class Factory {
     if ((await this.#options.mirror.changedPaths(project.repo, base, sha)).length === 0) {
       await this.#options.mirror.dropResult(project.repo, runId);
       // A task may find nothing to do. But if a reviewer asked for changes, there was something.
-      const { repo } = project;
-      const fresh = (await this.#options.mirror.head(repo, this.#branch(ticket))) === undefined;
-      if (ticket.task !== null && fresh) {
+      const { rowCount: earlier } = await this.#options.pool.query(
+        "select 1 from runs where ticket_id = $1 and result_commit is not null limit 1",
+        [context.ticketId],
+      );
+      if (ticket.task !== null && earlier === 0) {
         await this.#finish(context, runId, ref, { ok: true, summary: result.summary });
         return;
       }
@@ -583,6 +613,26 @@ export class Factory {
     return rows[0]?.summary ?? "";
   }
 
+  /**
+   * Whether the pull request a task works on was merged or closed meanwhile.
+   * Then the ticket ends with it, instead of pushing to a branch that may be gone.
+   */
+  async #changeIsOver(
+    project: Project,
+    ticket: TicketRow,
+    context: CommandContext,
+  ): Promise<boolean> {
+    const change = ticket.cause?.change;
+    if (change === undefined) return false;
+    const { state } = await project.scm.getChangeRequest(project.repo, change.id);
+    if (state === "open") return false;
+    await context.submit(
+      { type: state === "merged" ? "change.merged" : "change.closed" },
+      { type: "system", id: "scm" },
+    );
+    return true;
+  }
+
   async #publish(command: RunRef, context: CommandContext): Promise<void> {
     const ref: RunRef = { stage: command.stage, attempt: command.attempt };
     const [ticket, project] = await Promise.all([
@@ -591,6 +641,7 @@ export class Factory {
     ]);
     const run = await this.#findRun(context.ticketId, ref);
     if (run?.resultCommit == null) throw new Error("the run has no result to publish");
+    if (await this.#changeIsOver(project, ticket, context)) return;
     const { mirror } = this.#options;
     const { repo, scm } = project;
     const branch = this.#branch(ticket);
@@ -610,7 +661,10 @@ export class Factory {
       }
     }
     const summary = await this.#summary(context.ticketId, ref);
-    let change = await scm.findChangeRequest(repo, branch);
+    const given = ticket.cause?.change;
+    let change = given
+      ? await scm.getChangeRequest(repo, given.id)
+      : await scm.findChangeRequest(repo, branch);
     if (change === undefined) {
       change = await scm.openChangeRequest(repo, {
         head: branch,
@@ -622,7 +676,7 @@ export class Factory {
       await scm.comment(
         repo,
         change.id,
-        [`nightmill reworked this in run ${command.attempt} of \`${command.stage}\`.`, "", summary]
+        [`nightmill worked on this in run ${command.attempt} of \`${command.stage}\`.`, "", summary]
           .join("\n")
           .trim(),
       );
@@ -652,22 +706,23 @@ export class Factory {
    */
   async poll(store: TicketStore): Promise<void> {
     for (const project of await this.#options.projects.list()) {
-      try {
-        await this.#importTickets(store, project);
-        await this.#readReviews(store, project);
-        await this.#resumeHeld(store, project);
-        await startDueTasks({
-          pool: this.#options.pool,
-          store,
-          project,
-          logger: this.#options.logger,
-        });
-      } catch (error) {
-        this.#options.logger.error("polling a project failed", {
-          projectId: project.id,
-          reason: errorMessage(error),
-        });
-      }
+      await this.#attempt(project, () => this.#importTickets(store, project));
+      await this.#attempt(project, () => this.#readReviews(store, project));
+      await this.#attempt(project, () => this.#resumeHeld(store, project));
+      await this.#attempt(project, () => this.#watcher.look(store, project));
+    }
+  }
+
+  /** A problem with one part of the periodic work must not keep the others from being done. */
+  async #attempt(project: Project, work: () => Promise<void>, ticketId?: string): Promise<void> {
+    try {
+      await work();
+    } catch (error) {
+      this.#options.logger.error("polling a project failed", {
+        projectId: project.id,
+        ...(ticketId === undefined ? {} : { ticketId }),
+        reason: errorMessage(error),
+      });
     }
   }
 
@@ -698,56 +753,65 @@ export class Factory {
   }
 
   async #readReviews(store: TicketStore, project: Project): Promise<void> {
-    // Tickets at a gate, with the change their stage published last.
-    const { rows } = await this.#options.pool.query<{
-      ticketId: string;
-      stage: string;
-      task: string | null;
-      change: PublishedChange | null;
-    }>(
-      `select t.id as "ticketId", t.current_stage as stage, t.task,
+    for (const row of await this.#reviewable(project)) {
+      await this.#attempt(project, () => this.#readReview(store, project, row), row.ticketId);
+    }
+  }
+
+  async #reviewable(project: Project): Promise<Reviewable[]> {
+    // Tickets at a gate, with the change their stage published last. And blocked ones
+    // that work on someone's pull request: they end with it.
+    const { rows } = await this.#options.pool.query<Reviewable>(
+      `select t.id as "ticketId", t.current_stage as stage, t.task, s.phase,
+         t.cause->'change'->>'id' as given,
          (select e.payload->'event'->'change' from ticket_events e
           where e.ticket_id = t.id and e.type = 'change.published' and e.stage = t.current_stage
           order by e.id desc limit 1) as change
        from tickets t
+       cross join lateral (
+         select e.payload->'state'->>'phase' as phase from ticket_events e
+         where e.ticket_id = t.id and e.payload ? 'state' order by e.id desc limit 1) s
        where t.project_id = $1 and t.status = 'waiting'
-         and (select e.payload->'state'->>'phase' from ticket_events e
-              where e.ticket_id = t.id and e.payload ? 'state' order by e.id desc limit 1) = 'gate'`,
+         and (s.phase = 'gate' or (s.phase = 'blocked' and t.cause ? 'change'))`,
       [project.id],
     );
-    for (const row of rows) {
-      if (row.change === null) continue;
-      const change = await project.scm.getChangeRequest(project.repo, row.change.id);
-      if (change.state === "merged") {
-        await store.submit(row.ticketId, { type: "change.merged" }, { type: "system", id: "scm" });
-        continue;
-      }
-      if (change.state === "closed") {
-        await store.submit(row.ticketId, { type: "change.closed" }, { type: "system", id: "scm" });
-        continue;
-      }
-      const { stages } = pipelineOf(project.config, row.task);
-      const stage = stages.find((candidate) => candidate.name === row.stage);
-      const approvers = resolveApprovers(
-        stage !== undefined && "gate" in stage ? stage.gate.approvers : [],
-        project.approvers,
-      );
-      const reviews = await project.scm.listReviews(project.repo, change.id);
-      const decision = decideFromReviews(reviews, {
-        commit: row.change.sha,
-        ...(approvers ? { approvers } : {}),
-      });
-      if (decision === undefined) continue;
-      await store.submit(
-        row.ticketId,
-        {
-          type: "gate.decided",
-          stage: row.stage,
-          decision: decision.decision,
-          feedback: decision.feedback,
-        },
-        { type: "user", id: decision.by },
-      );
+    return rows;
+  }
+
+  async #readReview(store: TicketStore, project: Project, row: Reviewable): Promise<void> {
+    const id = row.change?.id ?? row.given;
+    if (id === null) return;
+    const change = await project.scm.getChangeRequest(project.repo, id);
+    if (change.state === "merged") {
+      await store.submit(row.ticketId, { type: "change.merged" }, { type: "system", id: "scm" });
+      return;
     }
+    if (change.state === "closed") {
+      await store.submit(row.ticketId, { type: "change.closed" }, { type: "system", id: "scm" });
+      return;
+    }
+    if (row.phase !== "gate" || row.change === null) return;
+    const { stages } = pipelineOf(project.config, row.task);
+    const stage = stages.find((candidate) => candidate.name === row.stage);
+    const approvers = resolveApprovers(
+      stage !== undefined && "gate" in stage ? stage.gate.approvers : [],
+      project.approvers,
+    );
+    const reviews = await project.scm.listReviews(project.repo, change.id);
+    const decision = decideFromReviews(reviews, {
+      commit: row.change.sha,
+      ...(approvers ? { approvers } : {}),
+    });
+    if (decision === undefined) return;
+    await store.submit(
+      row.ticketId,
+      {
+        type: "gate.decided",
+        stage: row.stage,
+        decision: decision.decision,
+        feedback: decision.feedback,
+      },
+      { type: "user", id: decision.by },
+    );
   }
 }

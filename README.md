@@ -49,7 +49,7 @@ pnpm lint && pnpm typecheck && pnpm build && pnpm test
 
 - [factory.yaml](docs/factory-yaml.md) — the pipeline definition, with an
   [example](examples/factory.yaml) and a [JSON Schema](schemas/factory.schema.json) for editors
-- [Tasks](docs/tasks.md) — work nightmill starts by itself on a schedule
+- [Tasks](docs/tasks.md) — work nightmill starts by itself, on a schedule or an event
 - [Project images](docs/project-images.md) — how a project brings its own tools
 - [Data model](docs/data-model.md) — how run state is stored in Postgres
 - [Orchestrator](docs/orchestrator.md) — how a ticket moves through its stages

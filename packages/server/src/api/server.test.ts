@@ -428,9 +428,10 @@ describe.skipIf(!databaseUrl)("API", () => {
           project: "shop",
           name: "update",
           description: "Update dependencies",
-          schedule: "0 6 * * 1",
-          timeZone: "Europe/Berlin",
+          trigger: "0 6 * * 1 (Europe/Berlin)",
           next: expect.stringMatching(/T0[45]:00:00.000Z$/),
+          startable: true,
+          problem: null,
           last: null,
         },
       ]);

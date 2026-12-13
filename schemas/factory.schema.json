@@ -218,19 +218,61 @@
             "type": "object",
             "properties": {
               "schedule": {
-                "type": "string",
-                "description": "When the task is due, as five cron fields: minute, hour, day of month, month, day of week. `\"0 6 * * 1\"` is every Monday at 6:00."
+                "description": "When the task is due, as five cron fields: minute, hour, day of month, month, day of week. `\"0 6 * * 1\"` is every Monday at 6:00.",
+                "type": "string"
               },
               "timeZone": {
                 "description": "Time zone of the schedule, e.g. `Europe/Berlin`. Default: `UTC`.",
                 "type": "string"
+              },
+              "push": {
+                "description": "When the default branch has new commits.",
+                "type": "boolean",
+                "const": true
+              },
+              "tag": {
+                "description": "When there is a new tag with this name or pattern, e.g. `v*`.",
+                "type": "string",
+                "pattern": "^[^\\s\\\\]+$"
+              },
+              "pullRequest": {
+                "description": "When something happens to a pull request. `opened`: once for each. `updated`: also for new commits. `checks-failed`: when its checks are through and one has failed. An agent works on that pull request. Never for forks.",
+                "type": "string",
+                "enum": [
+                  "opened",
+                  "updated",
+                  "checks-failed"
+                ]
+              },
+              "authors": {
+                "description": "Whose pull requests count, e.g. `renovate[bot]`. Required with `pullRequest`; `\"*\"` is everyone who can push a branch.",
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "branches": {
+                "description": "Only pull requests from these branches, e.g. `release/*`.",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[^\\s\\\\]+$"
+                  },
+                  {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[^\\s\\\\]+$"
+                    }
+                  }
+                ]
               }
             },
-            "required": [
-              "schedule"
-            ],
             "additionalProperties": false,
-            "description": "What starts the task."
+            "description": "What starts the task: one of `schedule`, `push`, `tag` or `pullRequest`."
           },
           "agent": {
             "type": "string",

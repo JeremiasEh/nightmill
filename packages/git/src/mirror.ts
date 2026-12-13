@@ -202,6 +202,19 @@ export class GitMirror {
     );
   }
 
+  /** The tags on the host and the commits they point to. They are not fetched. */
+  async tags(remote: GitRemote): Promise<{ name: string; sha: string }[]> {
+    const output = await this.#run(["ls-remote", "--tags", "--", this.#url(remote)], { remote });
+    const tags = new Map<string, string>();
+    for (const line of output.split("\n")) {
+      const [sha, ref] = line.split("\t");
+      if (sha === undefined || !ref?.startsWith("refs/tags/")) continue;
+      // An annotated tag comes twice; `^{}` is its commit, and comes second.
+      tags.set(ref.slice("refs/tags/".length).replace(/\^\{\}$/, ""), sha);
+    }
+    return [...tags].map(([name, sha]) => ({ name, sha }));
+  }
+
   async #hasRefs(dir: string): Promise<boolean> {
     if (!(await this.#exists(dir))) return false;
     return (await this.#run(["for-each-ref", "--count=1"], { gitDir: dir })) !== "";

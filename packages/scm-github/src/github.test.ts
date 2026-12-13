@@ -38,8 +38,13 @@ function pull(number: number, overrides: Record<string, unknown> = {}) {
     state: "open",
     merged_at: null,
     title: `PR ${number}`,
-    head: { ref: `nightmill/t-${number}`, sha: "a".repeat(40) },
-    base: { ref: "main" },
+    user: { login: "nightmill[bot]" },
+    head: {
+      ref: `nightmill/t-${number}`,
+      sha: "a".repeat(40),
+      repo: { full_name: "acme/shop" },
+    },
+    base: { ref: "main", repo: { full_name: "acme/shop" } },
     ...overrides,
   };
 }
@@ -180,6 +185,65 @@ describe("GitHubAppHost", () => {
     });
     expect((await github.getChangeRequest(repo, "9")).state).toBe("merged");
     expect((await github.updateChangeRequest(repo, "8", { title: "Add Y" })).title).toBe("Add Y");
+  });
+
+  it("lists open pull requests, and tells which come from forks", async () => {
+    const head = { ref: "patch", sha: "b".repeat(40) };
+    routes["GET /repos/acme/shop/pulls"] = (_request, response) =>
+      json(response, 200, [
+        pull(1),
+        pull(2, { user: { login: "eve" }, head: { ...head, repo: { full_name: "eve/shop" } } }),
+        pull(3, { user: null, head: { ...head, repo: null } }),
+      ]);
+    expect(await host().listChangeRequests(repo)).toMatchObject([
+      { id: "1", author: "nightmill[bot]", fromFork: false },
+      { id: "2", author: "eve", fromFork: true },
+      { id: "3", author: "ghost", fromFork: true },
+    ]);
+  });
+
+  it("puts check runs and statuses together, with a token of their own", async () => {
+    const sha = "c".repeat(40);
+    let runs: unknown[] = [];
+    let statuses: unknown[] = [];
+    routes[`GET /repos/acme/shop/commits/${sha}/check-runs`] = (_request, response) =>
+      json(response, 200, { total_count: runs.length, check_runs: runs });
+    routes[`GET /repos/acme/shop/commits/${sha}/status`] = (_request, response) =>
+      json(response, 200, { state: "x", statuses });
+    const github = host();
+    const run = (name: string, status: string, conclusion: string | null) => ({
+      name,
+      status,
+      conclusion,
+      html_url: `https://ci/${name}`,
+      output: { title: "2 tests failed", summary: null },
+    });
+    expect((await github.checks(repo, sha)).state).toBe("none");
+    expect(requests.find((r) => r.url.endsWith("/access_tokens"))?.body).toMatchObject({
+      permissions: { checks: "read", statuses: "read" },
+    });
+    runs = [run("test", "completed", "failure"), run("lint", "in_progress", null)];
+    expect((await github.checks(repo, sha)).state).toBe("pending");
+    runs = [run("test", "completed", "failure"), run("lint", "completed", "skipped")];
+    statuses = [{ context: "ci/e2e", state: "error", target_url: null, description: null }];
+    expect(await github.checks(repo, sha)).toEqual({
+      state: "failed",
+      failures: [
+        { name: "test", url: "https://ci/test", summary: "2 tests failed" },
+        { name: "ci/e2e" },
+      ],
+    });
+    runs = [run("test", "completed", "success")];
+    statuses = [];
+    expect((await github.checks(repo, sha)).state).toBe("passed");
+  });
+
+  it("says which permissions the app lacks", async () => {
+    routes["POST /app/installations/77/access_tokens"] = (_request, response) =>
+      json(response, 422, { message: "The permissions requested are not granted" });
+    await expect(host().checks(repo, "c".repeat(40))).rejects.toThrow(
+      "the GitHub App needs these permissions: checks: read, statuses: read",
+    );
   });
 
   it("answers no pull request when none is open for the branch", async () => {

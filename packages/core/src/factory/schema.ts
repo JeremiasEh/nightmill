@@ -10,6 +10,7 @@
 import { z } from "zod";
 import { GATE_MODES } from "../domain.js";
 import { isTimeZone, scheduleProblem } from "./schedule.js";
+import { PULL_REQUEST_EVENTS } from "./trigger.js";
 
 export const FACTORY_SCHEMA_ID =
   "https://raw.githubusercontent.com/JeremiasEh/nightmill/main/schemas/factory.schema.json";
@@ -123,19 +124,54 @@ export const StageInput = z
       "a `manual` stage has none of them.",
   });
 
+const Pattern = z.string().regex(/^[^\s\\]+$/, "must be a name or a pattern such as `release/*`");
+
 const Trigger = z
   .object({
-    schedule: z.string().meta({
-      description:
-        "When the task is due, as five cron fields: minute, hour, day of month, month, day of " +
-        'week. `"0 6 * * 1"` is every Monday at 6:00.',
-    }),
+    schedule: z
+      .string()
+      .optional()
+      .meta({
+        description:
+          "When the task is due, as five cron fields: minute, hour, day of month, month, day of " +
+          'week. `"0 6 * * 1"` is every Monday at 6:00.',
+      }),
     timeZone: z.string().optional().meta({
       description: "Time zone of the schedule, e.g. `Europe/Berlin`. Default: `UTC`.",
     }),
+    push: z.literal(true).optional().meta({
+      description: "When the default branch has new commits.",
+    }),
+    tag: Pattern.optional().meta({
+      description: "When there is a new tag with this name or pattern, e.g. `v*`.",
+    }),
+    pullRequest: z
+      .enum(PULL_REQUEST_EVENTS)
+      .optional()
+      .meta({
+        description:
+          "When something happens to a pull request. `opened`: once for each. `updated`: also for " +
+          "new commits. `checks-failed`: when its checks are through and one has failed. An agent " +
+          "works on that pull request. Never for forks.",
+      }),
+    authors: z
+      .array(z.string().min(1))
+      .min(1)
+      .optional()
+      .meta({
+        description:
+          "Whose pull requests count, e.g. `renovate[bot]`. Required with `pullRequest`; " +
+          '`"*"` is everyone who can push a branch.',
+      }),
+    branches: z
+      .union([Pattern, z.array(Pattern).min(1)])
+      .optional()
+      .meta({ description: "Only pull requests from these branches, e.g. `release/*`." }),
   })
   .strict()
-  .meta({ description: "What starts the task." });
+  .meta({
+    description: "What starts the task: one of `schedule`, `push`, `tag` or `pullRequest`.",
+  });
 
 export const TaskInput = z
   .object({
@@ -214,7 +250,26 @@ export type StageInput = z.input<typeof StageInput>;
 function checkTrigger(path: string[], on: z.output<typeof Trigger>, ctx: z.RefinementCtx): void {
   const issue = (field: string, message: string) =>
     ctx.addIssue({ code: "custom", path: [...path, field], message });
+  const kinds = (["schedule", "push", "tag", "pullRequest"] as const).filter(
+    (kind) => on[kind] !== undefined,
+  );
+  if (kinds.length !== 1) {
+    const message = "needs exactly one of `schedule`, `push`, `tag` or `pullRequest`";
+    ctx.addIssue({ code: "custom", path, message });
+    return;
+  }
+  if (on.schedule === undefined && on.timeZone !== undefined) {
+    issue("timeZone", "`timeZone` needs a `schedule`");
+  }
+  if (on.pullRequest === undefined) {
+    for (const field of ["authors", "branches"] as const) {
+      if (on[field] !== undefined) issue(field, `\`${field}\` needs \`pullRequest\``);
+    }
+  } else if (on.authors === undefined) {
+    issue("pullRequest", "say whose pull requests count, in `authors`");
+  }
   const { schedule, timeZone = "UTC" } = on;
+  if (schedule === undefined) return;
   if (!isTimeZone(timeZone)) {
     issue(
       "timeZone",

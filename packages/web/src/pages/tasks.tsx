@@ -33,7 +33,7 @@ export function TasksPage() {
 }
 
 function Task({ task }: { task: TaskView }) {
-  const { project, name, description, schedule, timeZone, next, last } = task;
+  const { project, name, description, trigger, next, startable, problem, last } = task;
   const navigate = useNavigate();
   const client = useQueryClient();
   const start = useMutation({
@@ -47,9 +47,14 @@ function Task({ task }: { task: TaskView }) {
       <div className="min-w-0 space-y-1 text-sm">
         <h2 className="break-words font-medium text-base">{description ?? name}</h2>
         <p className="break-words text-muted-foreground">
-          <span>{`${project}/${name}`}</span> · <code>{schedule}</code> ({timeZone})
+          <span>{`${project}/${name}`}</span> · Starts on: {trigger}
         </p>
-        <p>{next === null ? "Not due any more" : `Next: ${formatDateTime(next)}`}</p>
+        {next && <p>Next: {formatDateTime(next)}</p>}
+        {problem && (
+          <p role="alert" className="break-words text-destructive">
+            Cannot tell whether it is due: {problem}
+          </p>
+        )}
         {last && (
           <p className="flex flex-wrap items-center gap-2">
             Last:
@@ -69,14 +74,16 @@ function Task({ task }: { task: TaskView }) {
           </p>
         )}
       </div>
-      <Button
-        variant="outline"
-        onClick={() => start.mutate()}
-        disabled={open || start.isPending}
-        title={open ? "Its last ticket is still open" : undefined}
-      >
-        Start now
-      </Button>
+      {startable && (
+        <Button
+          variant="outline"
+          onClick={() => start.mutate()}
+          disabled={open || start.isPending}
+          title={open ? "Its last ticket is still open" : undefined}
+        >
+          Start now
+        </Button>
+      )}
     </Card>
   );
 }
