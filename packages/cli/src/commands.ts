@@ -1,5 +1,5 @@
 import { parseArgs } from "node:util";
-import type { FactoryConfig, TicketEvent } from "@nightmill/core";
+import { type FactoryConfig, nextTime, type TicketEvent } from "@nightmill/core";
 import type { AgentEvent, AgentRuntime } from "@nightmill/sdk";
 import { AccountError, Accounts, type RunLogs, TicketStore } from "@nightmill/server";
 import type { Pool } from "pg";
@@ -11,6 +11,8 @@ export const USAGE = `usage: nightmill <command>
   logs <ticket> [--run <n>] [--stage <stage>] [--raw]
                             what the agent did in the last run, or in run <n>;
                             with --raw, its full output as JSON lines
+  tasks                     tasks of all projects, and when they are due
+  start <project>/<task>    start a task now
   approve <ticket>          approve the stage the ticket waits at
   reject <ticket> <reason>  send the stage back with a comment
   retry <ticket>            run a blocked stage again
@@ -265,6 +267,52 @@ async function act(
   );
 }
 
+async function tasks({ pool, configFor, write }: CommandEnvironment): Promise<void> {
+  const { rows: projects } = await pool.query<{ id: string; slug: string }>(
+    "select id, slug from projects order by slug",
+  );
+  const lines: string[][] = [];
+  for (const { id, slug } of projects) {
+    // One that is no longer configured has no tasks.
+    const config = await configFor(id).catch(() => undefined);
+    for (const { name, on } of config?.tasks ?? []) {
+      const { rows } = await pool.query<{ last: string; status: string }>(
+        `select external_id as last, status from tickets
+         where project_id = $1 and task = $2 order by created_at desc, id limit 1`,
+        [id, name],
+      );
+      const next = nextTime(on, new Date())?.toISOString() ?? "-";
+      const last = rows[0] ? `${rows[0].last} (${rows[0].status})` : "-";
+      lines.push([`${slug}/${name}`, `${on.schedule} ${on.timeZone}`, next, last]);
+    }
+  }
+  if (lines.length === 0) return write("No tasks.\n");
+  write(table([["TASK", "SCHEDULE", "NEXT", "LAST TICKET"], ...lines]));
+}
+
+async function startTask(
+  { pool, configFor, write }: CommandEnvironment,
+  reference: string,
+): Promise<void> {
+  const [slug, name, ...rest] = reference.split("/");
+  if (!slug || !name || rest.length > 0)
+    throw new UsageError("use: nightmill start <project>/<task>");
+  const { rows } = await pool.query<{ id: string; orgId: string }>(
+    `select id, org_id as "orgId" from projects where slug = $1`,
+    [slug],
+  );
+  const project = rows[0];
+  if (project === undefined) throw new UsageError(`no project ${slug}`);
+  const task = (await configFor(project.id)).tasks.find((candidate) => candidate.name === name);
+  if (task === undefined) throw new UsageError(`${slug} has no task ${name}`);
+  const { started, externalId } = await new TicketStore({ pool, configFor }).startTask(
+    { orgId: project.orgId, projectId: project.id, task },
+    { type: "user", id: "cli" },
+  );
+  if (!started) throw new UsageError(`nothing done: ${slug}/${externalId} is still open`);
+  write(`started ${slug}/${externalId}\n`);
+}
+
 /** Runs `nightmill user …`. */
 export async function runUserCommand(
   args: string[],
@@ -324,6 +372,8 @@ export async function runTicketCommand(args: string[], env: CommandEnvironment):
   });
   const [ticket, ...reason] = positionals;
   if (command === "status") return status(env, values.all);
+  if (command === "tasks") return tasks(env);
+  if (command === "start") return startTask(env, ticket ?? "");
   if (ticket === undefined) throw new UsageError(`which ticket? nightmill ${command} <ticket>`);
   switch (command) {
     case "show":

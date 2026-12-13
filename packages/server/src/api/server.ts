@@ -17,9 +17,11 @@ import { type Account, AccountError, type Accounts, BusyError } from "./accounts
 import { type Pages, servePages } from "./pages.js";
 import {
   type AgentOf,
+  type ProjectTask,
   readCosts,
   readProjects,
   readRunLog,
+  readTasks,
   readTicket,
   readTickets,
 } from "./reads.js";
@@ -47,6 +49,8 @@ export interface ApiOptions {
   isConfigured: (slug: string) => boolean;
   /** A project's budget in `nightmill.yaml`, if it has one. */
   budgetOf: (slug: string) => Budget | undefined;
+  /** The tasks of all configured projects. */
+  tasks: () => Promise<ProjectTask[]>;
   /** The built web interface; without it there is only the API. */
   pages?: Pages | undefined;
   /** The address people open in their browser. */
@@ -79,6 +83,7 @@ const TicketQuery = z.strictObject({
   limit: z.coerce.number().int().min(1).max(500).default(200),
 });
 const CostQuery = z.strictObject({ period: z.enum([...BUDGET_PERIODS, "all"]).default("month") });
+const TaskParams = z.object({ slug: z.string(), name: z.string() });
 const LogQuery = z.strictObject({ after: z.coerce.number().int().min(0).default(0) });
 /** Names the run it is about: what is decided must be what the human has seen. */
 const Decision = z
@@ -233,6 +238,28 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
   app.get("/api/v1/costs", async (request) => {
     const { period } = parse(CostQuery, request.query);
     return { costs: await readCosts(pool, accountOf(request).orgIds, period) };
+  });
+  app.get("/api/v1/tasks", async (request) => ({
+    tasks: await readTasks(pool, accountOf(request).orgIds, await options.tasks()),
+  }));
+  app.post("/api/v1/projects/:slug/tasks/:name/start", async (request) => {
+    const { slug, name } = parse(TaskParams, request.params);
+    const { id, orgIds } = accountOf(request);
+    const { rows } = await pool.query<{ id: string; orgId: string }>(
+      `select id, org_id as "orgId" from projects where slug = $1 and org_id = any($2)`,
+      [slug, orgIds],
+    );
+    const project = rows[0];
+    const found = (await options.tasks()).find(
+      ({ projectId, task }) => projectId === project?.id && task.name === name,
+    );
+    if (project === undefined || found === undefined) throw new ApiError(404, "no such task");
+    const { started, ticketId, externalId } = await store.startTask(
+      { orgId: project.orgId, projectId: project.id, task: found.task },
+      { type: "user", id },
+    );
+    if (!started) throw new ApiError(409, `${externalId} of this task is still open`);
+    return readTicket(pool, orgIds, ticketId);
   });
   app.get("/api/v1/tickets", async (request) =>
     readTickets(pool, accountOf(request).orgIds, parse(TicketQuery, request.query)),

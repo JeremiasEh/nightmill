@@ -267,6 +267,38 @@ describe("board", () => {
   });
 });
 
+describe("tasks", () => {
+  it("shows when tasks are due, and starts one", async () => {
+    const update = {
+      project: "shop",
+      name: "update",
+      description: "Update dependencies",
+      schedule: "0 6 * * 1",
+      timeZone: "Europe/Berlin",
+      next: AT,
+      last: null,
+    };
+    const last = { id: "t9", externalId: "a11y-3", status: "waiting", createdAt: AT };
+    answers["GET /tasks"] = () => [200, { tasks: [update, { ...update, name: "a11y", last }] }];
+    answers["POST /projects/shop/tasks/update/start"] = () => [409, { error: "still open" }];
+    const { router } = open("/tasks");
+    const item = async (name: string) =>
+      within((await screen.findByText(`shop/${name}`)).closest("li") as HTMLElement);
+    const a11y = await item("a11y");
+    expect(a11y.getByRole("link", { name: "a11y-3" })).toBeTruthy();
+    expect(a11y.getByRole<HTMLButtonElement>("button").disabled).toBe(true);
+
+    const row = await item("update");
+    await userEvent.click(row.getByRole("button", { name: "Start now" }));
+    expect((await row.findByRole("alert")).textContent).toBe("still open");
+    answers["POST /projects/shop/tasks/update/start"] = () => [200, detail()];
+    answers["GET /tickets/t1"] = () => [200, detail()];
+    answers["GET /runs/r1/log"] = () => [200, log([])];
+    await userEvent.click(row.getByRole("button", { name: "Start now" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/tickets/t1"));
+  });
+});
+
 describe("costs", () => {
   it("shows budgets and what stages and models cost in the chosen period", async () => {
     const cost = { project: "shop", model: "m-1", runs: 3, inputTokens: 1200, outputTokens: 300 };

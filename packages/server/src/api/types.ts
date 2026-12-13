@@ -25,6 +25,20 @@ export interface ProjectView {
   budgets: BudgetStatus[];
 }
 
+/** Work nightmill starts by itself, from a project's `factory.yaml`. */
+export interface TaskView {
+  project: string;
+  name: string;
+  description: string | null;
+  /** Five cron fields, read in `timeZone`. */
+  schedule: string;
+  timeZone: string;
+  /** When it is due next. */
+  next: string | null;
+  /** Its latest ticket. While that is open, the task does not start again. */
+  last: { id: string; externalId: string; status: TicketStatus; createdAt: string } | null;
+}
+
 /** What the runs of a stage with a model cost in a period. */
 export interface CostView {
   project: string;

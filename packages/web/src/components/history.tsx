@@ -30,12 +30,14 @@ export function History({ events }: { events: readonly TicketEventView[] }) {
   );
 }
 
-function describe(event: TicketEventView["event"]): [title: string, detail?: string] {
+function describe(event: TicketEventView["event"]): [title: string, detail?: string | undefined] {
   switch (event.type) {
     case "ticket.imported":
       return ["nightmill picked up the ticket"];
     case "run.succeeded":
-      return [`${event.stage}: run ${event.attempt} finished`];
+      return event.unchanged
+        ? [`${event.stage}: nothing to do`, event.summary]
+        : [`${event.stage}: run ${event.attempt} finished`];
     case "run.failed":
       return [`${event.stage}: run ${event.attempt} failed`, event.reason];
     case "run.held":

@@ -179,6 +179,15 @@ describe("the Phase 1 pipeline: ticket to pull request", () => {
     expect(retried.state.reason).toBeUndefined();
   });
 
+  it("ends without a publication if there was nothing to do", () => {
+    const { state, commands } = run(phase1, [
+      { type: "ticket.imported" },
+      { type: "run.succeeded", ...ref(1), unchanged: true },
+    ]);
+    expect(state.status).toBe("done");
+    expect(commands.map((c) => c.type)).toEqual(["start-run", "report", "report"]);
+  });
+
   it("holds a run that may not start, without counting it as a try", () => {
     const held = run(phase1, [
       { type: "ticket.imported" },

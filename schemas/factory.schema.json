@@ -198,6 +198,107 @@
       },
       "description": "The pipeline. Stages run in the order they are listed."
     },
+    "tasks": {
+      "description": "Work that nightmill starts by itself, such as updating dependencies.",
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "description": {
+            "description": "What the task is for, in a few words. Titles of its pull requests use it.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 150
+          },
+          "on": {
+            "type": "object",
+            "properties": {
+              "schedule": {
+                "type": "string",
+                "description": "When the task is due, as five cron fields: minute, hour, day of month, month, day of week. `\"0 6 * * 1\"` is every Monday at 6:00."
+              },
+              "timeZone": {
+                "description": "Time zone of the schedule, e.g. `Europe/Berlin`. Default: `UTC`.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "schedule"
+            ],
+            "additionalProperties": false,
+            "description": "What starts the task."
+          },
+          "agent": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+          },
+          "model": {
+            "description": "Model for the agent. Default: `models.default`.",
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+              },
+              {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*\\/\\S+$",
+                "description": "A concrete model as `<provider>/<model>`."
+              }
+            ]
+          },
+          "prompt": {
+            "type": "string",
+            "pattern": "^repo:\\/\\/\\S+$"
+          },
+          "gate": {
+            "description": "What happens once there is a pull request. `review`: wait for approval. `auto`: the task is done. Default: `review`.",
+            "type": "string",
+            "enum": [
+              "auto",
+              "review"
+            ]
+          },
+          "approvers": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^(role|group|user):\\S+$",
+              "description": "Who may approve: `role:<name>`, `group:<name>` or `user:<name>`."
+            },
+            "description": "Who may decide the gate. Only for `review` and `manual` gates."
+          },
+          "network": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+              },
+              {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+                }
+              }
+            ],
+            "description": "Network profiles the stage may use. Without this, the sandbox has no network access."
+          }
+        },
+        "required": [
+          "on",
+          "agent",
+          "prompt"
+        ],
+        "additionalProperties": false,
+        "description": "Work that nightmill starts by itself, again and again."
+      }
+    },
     "principles": {
       "description": "Guidelines given to every agent, e.g. `repo://docs/principles/*.md`.",
       "type": "array",

@@ -26,6 +26,7 @@ Stages are not stored as rows: they are defined in `factory.yaml` and referenced
 organizations ─┬─ memberships ── users ─┬─ user_passwords
                │                        └─ sessions
                └─ projects ─┬─ repositories
+                            ├─ tasks
                             └─ tickets ─┬─ runs ─┐
                                         ├─ ticket_events   (may reference a run)
                                         ├─ gate_decisions  (may reference a run)
@@ -36,6 +37,8 @@ organizations ─┬─ memberships ── users ─┬─ user_passwords
   of passwords (scrypt) and of session tokens (SHA-256).
 - **`tickets`** — `status` is the overall state (`open`, `running`, `waiting`, `done`,
   `cancelled`); `current_stage` is the stage name. A tracker ticket is imported once per project.
+  Tickets made by a [task](tasks.md) name it in `task`, with `tasks` as their tracker.
+- **`tasks`** — until when each task's schedule was looked at. What tasks do is in `factory.yaml`.
 - **`runs`** — a retry, replay or rework round is a new run with the next `attempt`. Token
   usage and cost (`cost_microusd`, millionths of a US dollar) are recorded per run, as are the
   commit it started from (`base_commit`) and the commit it produced (`result_commit`).

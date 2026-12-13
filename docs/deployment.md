@@ -63,6 +63,7 @@ Whether a subscription may be used for automated runs depends on the provider's 
 | `status [--all]`                                            | Lists tickets with stage and cost; `--all`: finished ones too                                                                   |
 | `show <ticket>`                                             | Runs, errors, pull request and history of a ticket                                                                              |
 | `logs <ticket>`                                             | What the agent did in the last run; `--run <n>` and `--stage <stage>` pick another, `--raw` gives the full output as JSON lines |
+| `tasks`, `start <project>/<task>`                           | Lists [tasks](tasks.md) and when they are due; starts one now                                                                   |
 | `approve <ticket>`                                          | Approves the stage the ticket waits at                                                                                          |
 | `reject <ticket> <reason>`                                  | Sends the stage back with a comment                                                                                             |
 | `retry <ticket>`                                            | Runs a blocked stage again                                                                                                      |

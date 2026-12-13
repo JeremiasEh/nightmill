@@ -1,5 +1,5 @@
 import { claudeCodePlugin } from "@nightmill/agent-claude-code";
-import { formatFactoryError, parseFactoryYaml } from "@nightmill/core";
+import { formatFactoryError, parseFactoryYaml, type Task } from "@nightmill/core";
 import type { GitMirror } from "@nightmill/git";
 import githubPlugin from "@nightmill/scm-github";
 import {
@@ -140,6 +140,15 @@ export class ConfiguredProjects implements Projects {
 
   async get(projectId: string): Promise<Project> {
     return this.#loaded.get(projectId) ?? this.load(projectId);
+  }
+
+  /** The tasks of all projects, as last read. A project that could not be read has none. */
+  async tasks(): Promise<{ projectId: string; task: Task }[]> {
+    const read = [...this.#entries.keys()].map(async (projectId) => {
+      const project = await this.get(projectId).catch(() => undefined);
+      return (project?.config.tasks ?? []).map((task) => ({ projectId, task }));
+    });
+    return (await Promise.all(read)).flat();
   }
 
   /**

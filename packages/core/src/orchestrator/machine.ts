@@ -71,7 +71,8 @@ export interface RunRef {
 
 export type TicketEvent =
   | { type: "ticket.imported" }
-  | ({ type: "run.succeeded"; summary?: string } & RunRef)
+  /** `unchanged`: there was nothing to do, so there is nothing to publish or decide either. */
+  | ({ type: "run.succeeded"; summary?: string; unchanged?: true } & RunRef)
   | ({ type: "run.failed"; reason: string } & RunRef)
   /** The run may not start for now, such as when the project's budget is used up. */
   | ({ type: "run.held"; reason: string } & RunRef)
@@ -231,6 +232,7 @@ export function decide(
       if (state.phase !== "running" || !isCurrent(state, event)) {
         return ignore(state, "not the current run");
       }
+      if (event.unchanged) return advance(config, state);
       const after: TicketState = { ...state, phase: "publishing" };
       return to(state, after, [{ type: "publish", stage: event.stage, attempt: event.attempt }]);
     }

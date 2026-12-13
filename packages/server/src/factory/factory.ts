@@ -1,5 +1,11 @@
 import path from "node:path/posix";
-import type { AgentStage, Feedback, PublishedChange, RunRef } from "@nightmill/core";
+import {
+  type AgentStage,
+  type Feedback,
+  type PublishedChange,
+  pipelineOf,
+  type RunRef,
+} from "@nightmill/core";
 import type { GitMirror } from "@nightmill/git";
 import {
   type AgentEvent,
@@ -22,6 +28,7 @@ import type { Project, Projects } from "./projects.js";
 import { repoPath, resolveApprovers, resolveHosts, resolvePrinciples } from "./resolve.js";
 import { decideFromReviews } from "./reviews.js";
 import type { RunLogs } from "./run-logs.js";
+import { startDueTasks } from "./tasks.js";
 
 /** Where run bundles go: the directory the runner reads them from. */
 export interface InputBundles {
@@ -59,10 +66,17 @@ const DEFAULT_PROMPT = [
   "and add or update tests where the repository has them.",
 ].join("\n");
 
+/** Added to every task: its prompt is written once, and then runs unattended. */
+const TASK_NOTE =
+  "If there is nothing to do, change nothing and say so in your summary. Otherwise commit your " +
+  "changes; they become a pull request.";
+
 interface TicketRow {
   externalId: string;
   title: string;
   url: string | null;
+  /** The task that made the ticket; it is in no tracker then. */
+  task: string | null;
 }
 
 interface RunRow {
@@ -118,6 +132,7 @@ export class Factory {
         this.#ticket(context.ticketId),
         this.#options.projects.get(context.projectId),
       ]);
+      if (ticket.task !== null) return;
       await project.tracker.reportProgress(ticket.externalId, {
         status: command.status,
         ...(command.stage === undefined ? {} : { stage: command.stage }),
@@ -127,7 +142,7 @@ export class Factory {
 
   async #ticket(ticketId: string): Promise<TicketRow> {
     const { rows } = await this.#options.pool.query<TicketRow>(
-      `select external_id as "externalId", title, external_url as url from tickets where id = $1`,
+      `select external_id as "externalId", title, external_url as url, task from tickets where id = $1`,
       [ticketId],
     );
     const row = rows[0];
@@ -136,11 +151,14 @@ export class Factory {
   }
 
   #branch(ticket: TicketRow): string {
-    return `${this.#prefix}${branchSegment(ticket.externalId)}`;
+    // Apart from the tracker's tickets, which may have the same id.
+    const directory = ticket.task === null ? "" : "tasks/";
+    return `${this.#prefix}${directory}${branchSegment(ticket.externalId)}`;
   }
 
-  #stage(project: Project, name: string): AgentStage {
-    const stage = project.config.stages.find((candidate) => candidate.name === name);
+  #stage(project: Project, ticket: TicketRow, name: string): AgentStage {
+    const { stages } = pipelineOf(project.config, ticket.task);
+    const stage = stages.find((candidate) => candidate.name === name);
     if (stage?.kind !== "agent") throw new Error(`stage ${name} is not an agent stage`);
     return stage;
   }
@@ -177,6 +195,9 @@ export class Factory {
         ? DEFAULT_PROMPT
         : await this.#options.mirror.readFile(project.repo, main, repoPath(stage.prompt));
     if (instructions === undefined) throw new Error(`the prompt ${stage.prompt} does not exist`);
+    if (ticket.task !== null) {
+      return [`# Task \`${ticket.task}\``, instructions.trim(), TASK_NOTE].join("\n\n");
+    }
     const tracked = await project.tracker.getTicket(ticket.externalId);
     const title = tracked?.title ?? ticket.title;
     const body = tracked?.body.trim() ?? "";
@@ -197,12 +218,16 @@ export class Factory {
       this.#ticket(context.ticketId),
       this.#options.projects.get(context.projectId),
     ]);
-    const stage = this.#stage(project, command.stage);
+    const stage = this.#stage(project, ticket, command.stage);
     const run = await this.#runRow(context, stage, command.attempt);
 
     // An earlier try of this job got this far; finish what it began.
     if (run.status === "succeeded") {
-      await context.submit({ type: "run.succeeded", ...ref }, AGENT);
+      const unchanged = run.resultCommit === null;
+      await context.submit(
+        { type: "run.succeeded", ...ref, ...(unchanged && { unchanged }) },
+        AGENT,
+      );
       return;
     }
     if (run.status === "failed" || run.status === "cancelled") {
@@ -476,6 +501,13 @@ export class Factory {
     }
     if ((await this.#options.mirror.changedPaths(project.repo, base, sha)).length === 0) {
       await this.#options.mirror.dropResult(project.repo, runId);
+      // A task may find nothing to do. But if a reviewer asked for changes, there was something.
+      const { repo } = project;
+      const fresh = (await this.#options.mirror.head(repo, this.#branch(ticket))) === undefined;
+      if (ticket.task !== null && fresh) {
+        await this.#finish(context, runId, ref, { ok: true, summary: result.summary });
+        return;
+      }
       await this.#finish(context, runId, ref, { ok: false, reason: "the run changed nothing" });
       return;
     }
@@ -486,8 +518,8 @@ export class Factory {
     context: CommandContext,
     runId: string,
     ref: RunRef,
-    outcome:
-      | { ok: true; sha: string; summary: string }
+    outcome: /** Without a commit there was nothing to do. */
+      | { ok: true; sha?: string; summary: string }
       | { ok: false; reason: string; cancelled?: boolean },
   ): Promise<void> {
     const status = outcome.ok ? "succeeded" : outcome.cancelled ? "cancelled" : "failed";
@@ -495,12 +527,22 @@ export class Factory {
       `update runs set status = $2, finished_at = now(), error = $3, result_commit = $4,
          started_at = coalesce(started_at, now())
        where id = $1`,
-      [runId, status, outcome.ok ? null : outcome.reason, outcome.ok ? outcome.sha : null],
+      [
+        runId,
+        status,
+        outcome.ok ? null : outcome.reason,
+        outcome.ok ? (outcome.sha ?? null) : null,
+      ],
     );
     await this.#options.bundles.remove?.(runId).catch(() => {});
     if (outcome.ok) {
       await context.submit(
-        { type: "run.succeeded", ...ref, summary: outcome.summary.slice(0, 20_000) },
+        {
+          type: "run.succeeded",
+          ...ref,
+          summary: outcome.summary.slice(0, 20_000),
+          ...(outcome.sha === undefined ? { unchanged: true as const } : {}),
+        },
         AGENT,
       );
     } else {
@@ -591,9 +633,10 @@ export class Factory {
   }
 
   #body(ticket: TicketRow, summary: string): string {
+    const kind = ticket.task === null ? "Ticket" : "Task";
     const link = ticket.url ? `[${ticket.externalId}](${ticket.url})` : `\`${ticket.externalId}\``;
     return [
-      `Ticket: ${link}`,
+      `${kind}: ${link}`,
       "",
       summary.trim() === "" ? "_The agent left no summary._" : summary.trim(),
       "",
@@ -604,8 +647,8 @@ export class Factory {
 
   /**
    * The periodic work: imports new tickets from each project's tracker, reads
-   * the change requests of tickets that wait at a review gate, and goes on
-   * with tickets that were waiting for the budget.
+   * the change requests of tickets that wait at a review gate, goes on with
+   * tickets that were waiting for the budget, and starts tasks that are due.
    */
   async poll(store: TicketStore): Promise<void> {
     for (const project of await this.#options.projects.list()) {
@@ -613,6 +656,12 @@ export class Factory {
         await this.#importTickets(store, project);
         await this.#readReviews(store, project);
         await this.#resumeHeld(store, project);
+        await startDueTasks({
+          pool: this.#options.pool,
+          store,
+          project,
+          logger: this.#options.logger,
+        });
       } catch (error) {
         this.#options.logger.error("polling a project failed", {
           projectId: project.id,
@@ -653,9 +702,10 @@ export class Factory {
     const { rows } = await this.#options.pool.query<{
       ticketId: string;
       stage: string;
+      task: string | null;
       change: PublishedChange | null;
     }>(
-      `select t.id as "ticketId", t.current_stage as stage,
+      `select t.id as "ticketId", t.current_stage as stage, t.task,
          (select e.payload->'event'->'change' from ticket_events e
           where e.ticket_id = t.id and e.type = 'change.published' and e.stage = t.current_stage
           order by e.id desc limit 1) as change
@@ -676,7 +726,8 @@ export class Factory {
         await store.submit(row.ticketId, { type: "change.closed" }, { type: "system", id: "scm" });
         continue;
       }
-      const stage = project.config.stages.find((candidate) => candidate.name === row.stage);
+      const { stages } = pipelineOf(project.config, row.task);
+      const stage = stages.find((candidate) => candidate.name === row.stage);
       const approvers = resolveApprovers(
         stage !== undefined && "gate" in stage ? stage.gate.approvers : [],
         project.approvers,

@@ -1,4 +1,10 @@
-import type { TicketEvent, TicketState, TicketStatus } from "@nightmill/core";
+import {
+  nextTime,
+  type Task,
+  type TicketEvent,
+  type TicketState,
+  type TicketStatus,
+} from "@nightmill/core";
 import type { AgentEvent, AgentRuntime } from "@nightmill/sdk";
 import type { Pool } from "pg";
 import {
@@ -9,7 +15,14 @@ import {
   spentIn,
 } from "../factory/budget.js";
 import type { RunLogs } from "../factory/run-logs.js";
-import type { CostView, LogEntry, ProjectView, RunLogView, TicketEventView } from "./types.js";
+import type {
+  CostView,
+  LogEntry,
+  ProjectView,
+  RunLogView,
+  TaskView,
+  TicketEventView,
+} from "./types.js";
 
 /** Tool calls can contain whole files. */
 const MAX_INPUT = 4000;
@@ -41,6 +54,47 @@ export async function readProjects(
     ...project,
     budgets: budgetStatus(budgetOf(project.slug), spent),
   }));
+}
+
+/** A task and the project whose `factory.yaml` defines it. */
+export interface ProjectTask {
+  projectId: string;
+  task: Task;
+}
+
+export async function readTasks(
+  pool: Pool,
+  orgIds: string[],
+  tasks: readonly ProjectTask[],
+): Promise<TaskView[]> {
+  const { rows } = await pool.query<{
+    id: string;
+    slug: string;
+    lasts: Record<string, NonNullable<TaskView["last"]>>;
+  }>(
+    `select p.id, p.slug, (
+       select coalesce(jsonb_object_agg(l.task, jsonb_build_object('id', l.id,
+         'externalId', l.external_id, 'status', l.status, 'createdAt', l.created_at)), '{}')
+       from (select distinct on (t.task) * from tickets t
+             where t.project_id = p.id and t.task is not null
+             order by t.task, t.created_at desc, t.id) l
+     ) as lasts
+     from projects p where p.org_id = any($1) order by p.slug`,
+    [orgIds],
+  );
+  const now = new Date();
+  return rows.flatMap(({ id, slug, lasts }) =>
+    tasks
+      .filter(({ projectId }) => projectId === id)
+      .map(({ task: { name, description, on } }) => ({
+        project: slug,
+        name,
+        description: description ?? null,
+        ...on,
+        next: nextTime(on, now)?.toISOString() ?? null,
+        last: lasts[name] ?? null,
+      })),
+  );
 }
 
 /** By project, stage and model; runs count in the period in which they ended. */

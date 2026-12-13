@@ -38,6 +38,10 @@ events (`replay`) after a crash.
   failed, it only publishes again.
 - **Every run of a round** gets the review comments that started it, also when
   it is tried again.
+- **A run with nothing to do** (`run.succeeded` with `unchanged`) ends the
+  stage at once, without a publication or gate. Only [tasks](tasks.md) may do
+  that; for a ticket it is a failed run.
+- **A ticket made by a task** has that task as its only stage.
 - **A held run** (`run.held`) did not fail but may not start yet, because the
   project's budget is used up. The ticket is `blocked`, marked as `held`; it
   does not count as a try, and the factory retries it once there is budget.

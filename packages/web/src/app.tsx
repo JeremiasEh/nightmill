@@ -33,6 +33,7 @@ import { BoardPage } from "./pages/board.js";
 import { CostsPage } from "./pages/costs.js";
 import { InboxPage } from "./pages/inbox.js";
 import { LoginPage } from "./pages/login.js";
+import { TasksPage } from "./pages/tasks.js";
 import { TicketPage } from "./pages/ticket.js";
 
 const text = (value: unknown) => (typeof value === "string" && value !== "" ? value : undefined);
@@ -73,13 +74,14 @@ const costs = createRoute({
   },
   component: CostsPage,
 });
+const tasks = createRoute({ getParentRoute: () => root, path: "/tasks", component: TasksPage });
 const account = createRoute({
   getParentRoute: () => root,
   path: "/account",
   component: AccountPage,
 });
 
-const routeTree = root.addChildren([board, inbox, costs, account, ticket]);
+const routeTree = root.addChildren([board, inbox, tasks, costs, account, ticket]);
 const makeRouter = (history?: RouterHistory) =>
   createRouter({ routeTree, scrollRestoration: true, ...(history && { history }) });
 
@@ -150,12 +152,13 @@ function Layout() {
     <>
       <header className="border-b bg-card">
         <div className="mx-auto flex h-14 max-w-[100rem] items-center justify-between gap-4 px-4">
-          <nav className="flex items-center gap-5 text-sm">
+          <nav className="flex items-center gap-3 text-sm sm:gap-5">
             <span className="hidden font-semibold text-base sm:inline">nightmill</span>
             <NavLink to="/">Board</NavLink>
             <NavLink to="/inbox">
               Inbox <InboxCount />
             </NavLink>
+            <NavLink to="/tasks">Tasks</NavLink>
             <NavLink to="/costs">Costs</NavLink>
           </nav>
           <div className="flex min-w-0 items-center gap-3 text-sm">
@@ -182,7 +185,7 @@ function NavLink({
   className,
   children,
 }: {
-  to: "/" | "/inbox" | "/costs" | "/account";
+  to: "/" | "/inbox" | "/tasks" | "/costs" | "/account";
   title?: string;
   className?: string;
   children: ReactNode;

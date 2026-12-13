@@ -90,6 +90,7 @@ async function main(): Promise<void> {
     approvers: config.approvers,
     isConfigured: (slug) => projects.slugs().has(slug),
     budgetOf: (slug) => config.projects.find((project) => project.slug === slug)?.budget,
+    tasks: () => projects.tasks(),
     publicUrl: config.http.publicUrl,
     pages,
     logger,

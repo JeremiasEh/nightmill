@@ -3,9 +3,16 @@ import path from "node:path";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import { describe, expect, it } from "vitest";
 import { parse as parseYaml } from "yaml";
-import type { AgentStage, DeployStage, FactoryConfig, Stage } from "./config.js";
+import {
+  type AgentStage,
+  type DeployStage,
+  type FactoryConfig,
+  pipelineOf,
+  type Stage,
+} from "./config.js";
 import { factoryJsonSchema } from "./json-schema.js";
 import { type FactoryError, formatFactoryError, parseFactoryYaml } from "./parse.js";
+import { nextTime } from "./schedule.js";
 
 const repoRoot = path.resolve(import.meta.dirname, "../../../..");
 const exampleText = readFileSync(path.join(repoRoot, "examples/factory.yaml"), "utf8");
@@ -214,6 +221,55 @@ describe("errors", () => {
         line: expected.line,
       }),
     );
+  });
+
+  it("reads tasks, each with a pipeline of its own", () => {
+    const result = parseFactoryYaml(
+      withStages(`  build: { agent: developer }
+tasks:
+  update:
+    on: { schedule: "0 6 * * 1", timeZone: Europe/Berlin }
+    agent: developer
+    prompt: repo://update.md
+    network: npm
+    gate: auto
+`),
+    );
+    if (!result.ok) throw new Error(JSON.stringify(result.errors));
+    const { config } = result;
+    expect(config.tasks).toMatchObject([
+      {
+        name: "update",
+        on: { schedule: "0 6 * * 1", timeZone: "Europe/Berlin" },
+        stage: { kind: "agent", name: "update", network: ["npm"], gate: { mode: "auto" } },
+      },
+    ]);
+    expect(pipelineOf(config, null).stages.map(({ name }) => name)).toEqual(["build"]);
+    expect(pipelineOf(config, "update").stages.map(({ name }) => name)).toEqual(["update"]);
+    expect(pipelineOf(config, "gone").stages).toEqual([]);
+  });
+
+  it.each([
+    ["schedule", '{ schedule: "61 6 * * 1" }', "minute"],
+    ["schedule", '{ schedule: "@daily" }', "five fields"],
+    ["schedule", '{ schedule: "0 0 30 2 *" }', "never due"],
+    ["timeZone", '{ schedule: "0 6 * * *", timeZone: Bonn }', "no time zone `Bonn`"],
+  ])("reports a trigger with a wrong %s: %s", (field, on, message) => {
+    const text = withStages(
+      `  build: { agent: developer }\ntasks:\n  t: { on: ${on}, agent: developer, prompt: "repo://t.md" }\n`,
+    );
+    expect(invalid(text)).toMatchObject([
+      { path: `tasks.t.on.${field}`, message: expect.stringContaining(message) },
+    ]);
+  });
+
+  it("finds the next time of a schedule, also when the clocks change", () => {
+    const at = (schedule: string, after: string) =>
+      nextTime({ schedule, timeZone: "Europe/Berlin" }, new Date(after))?.toISOString();
+    expect(at("0 6 * * 1", "2026-12-13T14:00:00Z")).toBe("2026-12-14T05:00:00.000Z");
+    expect(at("0 6 * * 1", "2026-12-14T05:00:00Z")).toBe("2026-12-21T05:00:00.000Z");
+    // There is no 2:30 on this day.
+    expect(at("30 2 * * *", "2026-03-28T12:00:00Z")).toBe("2026-03-29T01:00:00.000Z");
   });
 
   it("reports YAML syntax errors and duplicate keys with their position", () => {
