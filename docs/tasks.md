@@ -21,6 +21,7 @@ tasks:
 | `command`     | this or `agent`   | A shell script to run instead, see [below](#commands). Only `description`, `on` and `network` go with it |
 | `description` | no                | A few words; becomes the title of the ticket and the pull request, with the date or event                |
 | `model`       | no                | A model alias or `<provider>/<model>`. Default: `models.default`                                         |
+| `agentReview` | no                | A second agent [reviews](factory-yaml.md#agent-review) the pull request first                            |
 | `network`     | no                | Network profiles the agent or command may use                                                            |
 | `gate`        | no                | `review` (default): wait for approval. `auto`: done once there is a pull request. It is not merged       |
 | `approvers`   | no                | Who may approve                                                                                          |

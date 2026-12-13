@@ -4,6 +4,7 @@ import { Badge, type Tone } from "./ui/badge.js";
 const PHASES: Record<NonNullable<TicketView["phase"]>, [Tone, string]> = {
   running: ["info", "Working"],
   publishing: ["info", "Publishing"],
+  reviewing: ["info", "Agent review"],
   gate: ["warning", "Needs review"],
   manual: ["warning", "Needs you"],
   blocked: ["destructive", "Blocked"],

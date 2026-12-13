@@ -101,6 +101,16 @@ export function checkOffer(config: FactoryConfig, offer: Offer): string[] {
     if (stage.mcp.length > 0) problems.push(`${where}.mcp: MCP servers are not supported yet`);
     const { prompt } = stage;
     if (prompt !== undefined) attempt(`${where}.prompt`, () => repoPath(prompt));
+    const review = stage.agentReview;
+    if (review === undefined) continue;
+    if (!offer.agents.includes(review.agent)) {
+      problems.push(`${where}.agentReview.agent: no agent \`${review.agent}\` is configured`);
+    }
+    attempt(`${where}.agentReview.network`, () => resolveHosts(review.network, offer.networks));
+    const instructions = review.prompt;
+    if (instructions !== undefined) {
+      attempt(`${where}.agentReview.prompt`, () => repoPath(instructions));
+    }
   }
   return problems;
 }

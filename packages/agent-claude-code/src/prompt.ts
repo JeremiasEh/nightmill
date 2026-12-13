@@ -51,11 +51,21 @@ export function buildPrompt(task: AgentTask): string {
     [
       "## How to work",
       "",
-      `- The repository is checked out at \`${task.workspace}\`, on the branch your work goes to.`,
-      "- Commit your work with git as you go, with clear messages.",
-      "- Do not create or switch branches, rewrite history or push. nightmill takes the branch from here.",
+      ...(task.readOnly
+        ? [
+            `- The repository is checked out at \`${task.workspace}\`. You may run things there, but do not change or commit anything: it is thrown away.`,
+          ]
+        : [
+            `- The repository is checked out at \`${task.workspace}\`, on the branch your work goes to.`,
+            "- Commit your work with git as you go, with clear messages.",
+            "- Do not create or switch branches, rewrite history or push. nightmill takes the branch from here.",
+          ]),
       "- The network is closed except for the model and the hosts this stage allows.",
-      "- When you are done, end with a short summary: what you changed, how you checked it, and what is left open.",
+      ...(task.readOnly
+        ? []
+        : [
+            "- When you are done, end with a short summary: what you changed, how you checked it, and what is left open.",
+          ]),
     ].join("\n"),
   );
 

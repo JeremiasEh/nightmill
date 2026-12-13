@@ -30,11 +30,27 @@ export function History({ events }: { events: readonly TicketEventView[] }) {
   );
 }
 
+type Feedback = Extract<TicketEventView["event"], { type: "gate.decided" }>["feedback"];
+
+const comments = (feedback: Feedback) =>
+  feedback
+    .map(({ author, body, path, line }) => {
+      const place = path && ` (${path}${line === undefined ? "" : `:${line}`})`;
+      return `${author}${place ?? ""}: ${body}`;
+    })
+    .join("\n\n");
+
 function describe(event: TicketEventView["event"]): [title: string, detail?: string | undefined] {
   switch (event.type) {
     case "ticket.imported":
       return ["nightmill picked up the ticket"];
     case "run.succeeded":
+      if (event.review) {
+        return [
+          `${event.stage}: ${event.review.approved ? "approved" : "changes requested"}`,
+          comments(event.review.feedback),
+        ];
+      }
       return event.unchanged
         ? [`${event.stage}: done, nothing to change`, event.summary]
         : [`${event.stage}: run ${event.attempt} finished`];
@@ -49,15 +65,7 @@ function describe(event: TicketEventView["event"]): [title: string, detail?: str
     case "gate.decided":
       return event.decision === "approved"
         ? [`${event.stage}: approved`]
-        : [
-            `${event.stage}: changes requested`,
-            event.feedback
-              .map(({ author, body, path, line }) => {
-                const place = path && ` (${path}${line === undefined ? "" : `:${line}`})`;
-                return `${author}${place ?? ""}: ${body}`;
-              })
-              .join("\n\n"),
-          ];
+        : [`${event.stage}: changes requested`, comments(event.feedback)];
     case "change.merged":
       return ["The pull request was merged"];
     case "change.closed":

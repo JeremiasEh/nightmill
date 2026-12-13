@@ -19,6 +19,7 @@ stages:
     agent: developer
     mcp: [github, postgres-readonly]
     network: vpn-internal
+    agentReview: { model: planner } # another model looks first
     gate: review # pull request review by humans
   tests:
     suites: [unit, integration, visual, e2e]
