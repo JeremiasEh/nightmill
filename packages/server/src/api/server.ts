@@ -13,7 +13,7 @@ import type { TicketStore } from "../engine/store.js";
 import { BUDGET_PERIODS, type Budget } from "../factory/budget.js";
 import { resolveApprovers } from "../factory/resolve.js";
 import type { RunLogs } from "../factory/run-logs.js";
-import { type Account, type Accounts, BusyError } from "./accounts.js";
+import { type Account, AccountError, type Accounts, BusyError } from "./accounts.js";
 import { type Pages, servePages } from "./pages.js";
 import {
   type AgentOf,
@@ -64,10 +64,10 @@ class ApiError extends Error {
 }
 
 const Id = z.object({ id: z.uuid() });
-const Login = z.strictObject({
-  email: z.string().min(1).max(320),
-  password: z.string().min(1).max(200),
-});
+/** Spaces around a password come from copying it, and are never part of one. */
+const Password = z.string().trim().min(1).max(200);
+const Login = z.strictObject({ email: z.string().trim().min(1).max(320), password: Password });
+const PasswordChange = z.strictObject({ current: Password, password: Password });
 const TicketQuery = z.strictObject({
   project: z.string().optional(),
   /** Comma-separated, or `all`. */
@@ -203,6 +203,27 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
   app.delete("/api/v1/session", async (request, reply) => {
     await accounts.logout(request.cookies[cookieName] as string);
     reply.clearCookie(cookieName, cookieOptions);
+    return reply.code(204).send();
+  });
+
+  app.post("/api/v1/password", async (request, reply) => {
+    const { current, password } = parse(PasswordChange, request.body);
+    const { id, email } = accountOf(request);
+    const token = request.cookies[cookieName] as string;
+    let changed: boolean;
+    try {
+      changed = await accounts.changePassword(email, { current, next: password, token });
+    } catch (error) {
+      if (error instanceof BusyError) throw new ApiError(429, error.message);
+      if (error instanceof AccountError) throw new ApiError(400, error.message);
+      throw error;
+    }
+    if (!changed) {
+      logger.warn("password change refused", { userId: id });
+      // Not 401: the login itself is still valid.
+      throw new ApiError(403, "the current password is wrong");
+    }
+    logger.info("password changed", { userId: id });
     return reply.code(204).send();
   });
 

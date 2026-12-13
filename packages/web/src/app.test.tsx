@@ -163,6 +163,44 @@ describe("login", () => {
   });
 });
 
+describe("account", () => {
+  it("changes the password, after checking what can be checked here", async () => {
+    const sent: unknown[] = [];
+    answers["POST /password"] = ({ body }) => {
+      sent.push(body);
+      return (body as { current: string }).current === "right"
+        ? [204]
+        : [403, { error: "the current password is wrong" }];
+    };
+    open("/");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("link", { name: "Jo" }));
+    const type = async (label: string, text: string) => {
+      const field = await screen.findByLabelText(label);
+      await user.clear(field);
+      await user.type(field, text);
+    };
+    const submit = () => user.click(screen.getByRole("button", { name: "Change password" }));
+
+    await type("Current password", "wrong");
+    await type("New password", "a long sentence of mine");
+    await type("New password again", "a long sentence of mime");
+    await submit();
+    expect((await screen.findByRole("alert")).textContent).toContain("not the same");
+    expect(sent).toEqual([]);
+
+    await type("New password again", "a long sentence of mine");
+    await submit();
+    await screen.findByText("the current password is wrong");
+
+    await type("Current password", "right");
+    await submit();
+    await screen.findByText(/Your password is changed/);
+    expect(sent.at(-1)).toEqual({ current: "right", password: "a long sentence of mine" });
+    expect(screen.getByLabelText<HTMLInputElement>("New password").value).toBe("");
+  });
+});
+
 describe("board", () => {
   it("sorts tickets into columns by what they wait for", async () => {
     const tickets = [

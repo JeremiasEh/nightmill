@@ -12,7 +12,7 @@ export interface Account {
 }
 
 export class AccountError extends Error {}
-/** Too many logins are being checked already. */
+/** Too many passwords are being checked already, or were wrong. */
 export class BusyError extends Error {}
 
 const ADMIN = "admin";
@@ -20,16 +20,23 @@ const SESSION_DAYS = 30;
 const IDLE_DAYS = 7;
 /** Checking a password takes 32 MB and some CPU time, so strangers must not start many at once. */
 const MAX_CHECKS = 4;
+/** Wrong passwords per address and minute. Slows down guessing, but locks nobody out for long. */
+const MAX_FAILURES = 10;
+const FAILURE_WINDOW_MS = 60_000;
+/** Of passwords people choose themselves. */
+export const MIN_PASSWORD_LENGTH = 15;
 
 const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
 
 /**
  * Local accounts and their sessions. Accounts are made on the command line
- * only, and nightmill picks the passwords.
+ * only. nightmill picks the first password; people can change it.
  */
 export class Accounts {
   readonly #pool: Pool;
   #checks = 0;
+  /** When the last wrong passwords for an address came, oldest first. */
+  readonly #failures = new Map<string, number[]>();
   /** Checked when the account does not exist, so that the answer takes equally long. */
   #decoy: Promise<string> | undefined;
 
@@ -125,8 +132,22 @@ export class Accounts {
     });
   }
 
-  /** The token of a new session, or undefined if e-mail or password are wrong. */
-  async login(email: string, password: string): Promise<string | undefined> {
+  /** The account's id and password hash, if the password is right. */
+  async #verify(
+    email: string,
+    password: string,
+  ): Promise<{ id: string; hash: string } | undefined> {
+    const now = Date.now();
+    for (const [address, times] of this.#failures) {
+      const recent = times.filter((time) => now - time < FAILURE_WINDOW_MS);
+      if (recent.length === 0) this.#failures.delete(address);
+      else this.#failures.set(address, recent);
+    }
+    const address = email.toLowerCase();
+    // Also for addresses without an account, so that this does not tell which ones exist.
+    if ((this.#failures.get(address)?.length ?? 0) >= MAX_FAILURES) {
+      throw new BusyError("too many wrong passwords; try again in a minute");
+    }
     if (this.#checks >= MAX_CHECKS) throw new BusyError("too many logins at once; try again");
     this.#checks++;
     try {
@@ -138,19 +159,56 @@ export class Accounts {
       const user = rows[0];
       this.#decoy ??= hashPassword(generatePassword());
       const right = await verifyPassword(password, user?.hash ?? (await this.#decoy));
-      if (user === undefined || !right) return undefined;
-      const token = randomBytes(32).toString("base64url");
-      // Only if the password is still the one that was checked.
-      const { rowCount } = await this.#pool.query(
-        `insert into sessions (token_sha256, user_id, expires_at)
-         select $1, p.user_id, now() + make_interval(days => $4) from user_passwords p
-         where p.user_id = $2 and p.hash = $3 for share`,
-        [sha256(token), user.id, user.hash, SESSION_DAYS],
-      );
-      return rowCount === 1 ? token : undefined;
+      if (user !== undefined && right) return user;
+      this.#failures.set(address, [...(this.#failures.get(address) ?? []), now]);
+      return undefined;
     } finally {
       this.#checks--;
     }
+  }
+
+  /** The token of a new session, or undefined if e-mail or password are wrong. */
+  async login(email: string, password: string): Promise<string | undefined> {
+    const user = await this.#verify(email, password);
+    if (user === undefined) return undefined;
+    const token = randomBytes(32).toString("base64url");
+    // Only if the password is still the one that was checked.
+    const { rowCount } = await this.#pool.query(
+      `insert into sessions (token_sha256, user_id, expires_at)
+       select $1, p.user_id, now() + make_interval(days => $4) from user_passwords p
+       where p.user_id = $2 and p.hash = $3 for share`,
+      [sha256(token), user.id, user.hash, SESSION_DAYS],
+    );
+    return rowCount === 1 ? token : undefined;
+  }
+
+  /**
+   * Sets a password the account's owner chose, and ends all sessions but the
+   * one with `token`. False if the current password is wrong.
+   */
+  async changePassword(
+    email: string,
+    { current, next, token }: { current: string; next: string; token: string },
+  ): Promise<boolean> {
+    if (next.length < MIN_PASSWORD_LENGTH) {
+      throw new AccountError(`use at least ${MIN_PASSWORD_LENGTH} characters`);
+    }
+    const user = await this.#verify(email, current);
+    if (user === undefined) return false;
+    const hash = await hashPassword(next);
+    return this.#transaction(async (client) => {
+      // Only if the password is still the one that was checked.
+      const { rowCount } = await client.query(
+        "update user_passwords set hash = $3, updated_at = now() where user_id = $1 and hash = $2",
+        [user.id, user.hash, hash],
+      );
+      if (rowCount === 0) return false;
+      await client.query("delete from sessions where user_id = $1 and token_sha256 <> $2", [
+        user.id,
+        sha256(token),
+      ]);
+      return true;
+    });
   }
 
   /** Who a session belongs to, if it is valid. */

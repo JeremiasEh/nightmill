@@ -1,0 +1,114 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type FormEvent, useState } from "react";
+import { Button } from "../components/ui/button.js";
+import { Card } from "../components/ui/card.js";
+import { Input } from "../components/ui/input.js";
+import { ApiError, changePassword, sessionQuery } from "../lib/api.js";
+
+/** The server checks this too. */
+const MIN_LENGTH = 15;
+
+export function AccountPage() {
+  const { data: session } = useQuery(sessionQuery);
+  const client = useQueryClient();
+  const [different, setDifferent] = useState(false);
+  const change = useMutation({
+    mutationFn: ({ current, next }: { current: string; next: string }) =>
+      changePassword(current, next),
+    onError: (error) => {
+      if (error instanceof ApiError && error.status === 401) {
+        client.setQueryData(sessionQuery.queryKey, null);
+      }
+    },
+  });
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const next = String(data.get("next"));
+    const same = next === data.get("again");
+    setDifferent(!same);
+    change.reset();
+    if (!same) return;
+    change.mutate(
+      { current: String(data.get("current")), next },
+      { onSuccess: () => form.reset() },
+    );
+  };
+  const error = different ? "The new passwords are not the same." : change.error?.message;
+  const email = session?.user.email ?? "";
+
+  return (
+    <>
+      <title>Your account · nightmill</title>
+      <h1 className="font-semibold text-xl">Your account</h1>
+      <p className="mt-1 mb-4 break-words text-muted-foreground text-sm">{email}</p>
+      <Card className="max-w-sm p-4">
+        <h2 className="mb-3 font-medium">Change password</h2>
+        <form onSubmit={submit} className="space-y-4">
+          {/* Tells password managers which account this is. */}
+          <input type="text" autoComplete="username" value={email} readOnly hidden />
+          <Field name="current" label="Current password" autoComplete="current-password" />
+          <Field
+            name="next"
+            label="New password"
+            autoComplete="new-password"
+            minLength={MIN_LENGTH}
+            hint={`At least ${MIN_LENGTH} characters, such as a sentence.`}
+          />
+          <Field name="again" label="New password again" autoComplete="new-password" />
+          {error !== undefined && (
+            <p role="alert" className="text-destructive text-sm">
+              {error}
+            </p>
+          )}
+          {change.isSuccess && !different && (
+            <p role="status" className="text-sm">
+              Your password is changed. Everywhere else you were logged in, you are logged out.
+            </p>
+          )}
+          <Button type="submit" disabled={change.isPending}>
+            Change password
+          </Button>
+        </form>
+      </Card>
+    </>
+  );
+}
+
+function Field({
+  name,
+  label,
+  hint,
+  autoComplete,
+  minLength,
+}: {
+  name: string;
+  label: string;
+  hint?: string;
+  autoComplete: string;
+  minLength?: number;
+}) {
+  return (
+    <div className="space-y-2 text-sm">
+      <label htmlFor={name} className="block">
+        {label}
+      </label>
+      <Input
+        id={name}
+        name={name}
+        type="password"
+        autoComplete={autoComplete}
+        minLength={minLength}
+        maxLength={200}
+        aria-describedby={hint && `${name}-hint`}
+        required
+      />
+      {hint && (
+        <p id={`${name}-hint`} className="text-muted-foreground text-xs">
+          {hint}
+        </p>
+      )}
+    </div>
+  );
+}

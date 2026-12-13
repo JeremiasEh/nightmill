@@ -27,6 +27,8 @@ import {
   logout,
   sessionQuery,
 } from "./lib/api.js";
+import { cn } from "./lib/utils.js";
+import { AccountPage } from "./pages/account.js";
 import { BoardPage } from "./pages/board.js";
 import { CostsPage } from "./pages/costs.js";
 import { InboxPage } from "./pages/inbox.js";
@@ -71,8 +73,13 @@ const costs = createRoute({
   },
   component: CostsPage,
 });
+const account = createRoute({
+  getParentRoute: () => root,
+  path: "/account",
+  component: AccountPage,
+});
 
-const routeTree = root.addChildren([board, inbox, costs, ticket]);
+const routeTree = root.addChildren([board, inbox, costs, account, ticket]);
 const makeRouter = (history?: RouterHistory) =>
   createRouter({ routeTree, scrollRestoration: true, ...(history && { history }) });
 
@@ -152,7 +159,9 @@ function Layout() {
             <NavLink to="/costs">Costs</NavLink>
           </nav>
           <div className="flex min-w-0 items-center gap-3 text-sm">
-            <span className="truncate text-muted-foreground">{session.data.user.name}</span>
+            <NavLink to="/account" className="truncate" title="Your account">
+              {session.data.user.name}
+            </NavLink>
             <Button variant="ghost" onClick={() => leave.mutate()} disabled={leave.isPending}>
               Log out
             </Button>
@@ -167,12 +176,26 @@ function Layout() {
   );
 }
 
-function NavLink({ to, children }: { to: "/" | "/inbox" | "/costs"; children: ReactNode }) {
+function NavLink({
+  to,
+  title,
+  className,
+  children,
+}: {
+  to: "/" | "/inbox" | "/costs" | "/account";
+  title?: string;
+  className?: string;
+  children: ReactNode;
+}) {
   return (
     <Link
       to={to}
+      title={title}
       activeOptions={{ exact: true, includeSearch: false }}
-      className="text-muted-foreground hover:text-foreground aria-[current=page]:font-medium aria-[current=page]:text-foreground"
+      className={cn(
+        "text-muted-foreground hover:text-foreground aria-[current=page]:font-medium aria-[current=page]:text-foreground",
+        className,
+      )}
     >
       {children}
     </Link>
