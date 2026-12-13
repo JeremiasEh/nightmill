@@ -1,4 +1,4 @@
-import type { PublishedChange, TicketEvent, TicketState, TicketStatus } from "@nightmill/core";
+import type { TicketEvent, TicketState, TicketStatus } from "@nightmill/core";
 import type { AgentEvent, AgentRuntime } from "@nightmill/sdk";
 import type { Pool } from "pg";
 import type { RunLogs } from "../factory/run-logs.js";
@@ -31,6 +31,17 @@ const TICKETS = `
     coalesce((s.state->>'attempt')::int, 0) as attempt, s.state->>'reason' as reason,
     (select coalesce(sum(r.cost_microusd), 0)::float8 from runs r where r.ticket_id = t.id)
       as "costMicroUsd",
+    (select e.payload->'event'->'change' from ticket_events e
+     where e.ticket_id = t.id and e.type = 'change.published' and e.payload->'event' ? 'change'
+     order by e.id desc limit 1) as change,
+    case when s.state->>'phase' = 'gate' then
+      (select e.payload->'event'->>'summary' from ticket_events e
+       where e.ticket_id = t.id and e.type = 'run.succeeded' and not e.payload ? 'ignored'
+       order by e.id desc limit 1)
+    end as summary,
+    coalesce((select e.created_at from ticket_events e
+      where e.ticket_id = t.id and not e.payload ? 'ignored' order by e.id desc limit 1),
+      t.created_at) as since,
     t.created_at as "createdAt", t.updated_at as "updatedAt"
   from tickets t
   join projects p on p.id = t.project_id
@@ -83,10 +94,8 @@ export async function readTicket(pool: Pool, orgIds: string[], id: string) {
      where e.ticket_id = $1 order by e.id`,
     [id],
   );
-  let change: PublishedChange | null = null;
   const history = events.rows.map(({ payload, ...row }): TicketEventView => {
     const { event, ignored } = payload;
-    if (event.type === "change.published" && event.change) change = event.change;
     return {
       id: Number(row.id),
       at: row.at.toISOString(),
@@ -96,7 +105,7 @@ export async function readTicket(pool: Pool, orgIds: string[], id: string) {
       ...(ignored === undefined ? {} : { ignored }),
     };
   });
-  return { ...rows[0], change, runs: runs.rows, history };
+  return { ...rows[0], runs: runs.rows, history };
 }
 
 function describe(at: string, event: AgentEvent): LogEntry[] {

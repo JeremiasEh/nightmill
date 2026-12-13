@@ -23,10 +23,23 @@ All tickets, or those of one project, in four columns:
 | Open              | Not started yet                                                           |
 | Recently finished | The last 20 that are done or cancelled                                    |
 
+## Inbox
+
+Everything that waits for a human, longest first, with the pull request, why it waits and what the agent says it did.
+
+| Action          | Does                                                                                                 |
+| --------------- | ---------------------------------------------------------------------------------------------------- |
+| Approve         | The ticket goes on to the next stage, or is done after the last one. Does not merge the pull request |
+| Request changes | Needs a comment. The agent gets it and works on the same pull request again                          |
+| Try again       | Repeats what failed, for a ticket that is blocked                                                    |
+| Cancel ticket   | Stops the ticket for good, also a run that is going on. A pull request stays open                    |
+
+You decide about the run you saw: if the ticket has moved on in the meantime, nightmill refuses. Reviews in the pull request and the [command line](deployment.md#command-line) work as before. The inbox also lists gates that only other [approvers](api.md#accounts) may decide; nightmill refuses there too.
+
+The same actions are on the ticket's page.
+
 ## Ticket page
 
 Links to the pull request, every run with its time, tokens and cost, the ticket's history, and the log of the selected run: what the agent said and did. While a run goes on, the log follows it. Scroll up to stop following, and back to the end to go on.
 
 Costs are what the agent reports. With a subscription they are an estimate, not a bill.
-
-For now the interface only shows things. Approve and reject in the pull request, or with the [command line](deployment.md#command-line).

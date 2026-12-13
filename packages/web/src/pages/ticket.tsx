@@ -7,6 +7,7 @@ import { History } from "../components/history.js";
 import { Message } from "../components/message.js";
 import { RunLog } from "../components/run-log.js";
 import { RunStatus, TicketStatus } from "../components/status.js";
+import { TicketActions } from "../components/ticket-actions.js";
 import { Card } from "../components/ui/card.js";
 import { ApiError, sessionQuery, ticketQuery } from "../lib/api.js";
 import { formatCost, formatCount, formatDateTime, formatDuration } from "../lib/format.js";
@@ -63,6 +64,9 @@ function Ticket({ ticket, error }: { ticket: TicketDetailView; error: Error | nu
       {ticket.reason && (
         <Card className="mt-4 whitespace-pre-wrap break-words p-3 text-sm">{ticket.reason}</Card>
       )}
+      <div className="mt-4 max-w-4xl">
+        <TicketActions key={ticket.id} ticket={ticket} />
+      </div>
       <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="min-w-0 space-y-6">
           <section>

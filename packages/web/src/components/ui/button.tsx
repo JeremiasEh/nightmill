@@ -5,6 +5,7 @@ const VARIANTS = {
   default: "bg-primary text-primary-foreground hover:opacity-90",
   outline: "border bg-card hover:bg-muted",
   ghost: "hover:bg-muted",
+  destructive: "bg-destructive text-primary-foreground hover:opacity-90",
 };
 
 export function Button({
