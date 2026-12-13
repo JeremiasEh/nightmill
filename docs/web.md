@@ -42,6 +42,10 @@ The same actions are on the ticket's page.
 
 What finished runs cost today, this month or in total, by project, stage and model, and how much of each project's [budget](deployment.md#budgets) is used.
 
+## Account
+
+Click your name to change your password. It needs at least 15 characters; a sentence or a password manager works well. Everywhere else you are logged in, the session ends.
+
 ## Ticket page
 
 Links to the pull request, every run with its time, tokens and cost, the ticket's history, and the log of the selected run: what the agent said and did. While a run goes on, the log follows it. Scroll up to stop following, and back to the end to go on.

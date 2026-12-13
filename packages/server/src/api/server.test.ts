@@ -148,6 +148,7 @@ describe.skipIf(!databaseUrl)("API", () => {
         ["GET", "/session"],
         ["GET", "/projects"],
         ["GET", "/costs"],
+        ["POST", "/password"],
         ["GET", "/tickets"],
         ["GET", `/tickets/${id}`],
         ["GET", `/runs/${id}/log`],
@@ -203,6 +204,43 @@ describe.skipIf(!databaseUrl)("API", () => {
       const codes = results.map(({ response }) => response.statusCode);
       expect(new Set(codes)).toEqual(new Set([401, 429]));
       expect((await login("jo@example.com", password)).response.statusCode).toBe(200);
+    });
+
+    it("slows down guessing the password of an address, whether it has an account or not", async () => {
+      for (const email of ["guessed@example.com", "nobody@example.org"]) {
+        if (email === "guessed@example.com") await accounts.add(email);
+        const codes: number[] = [];
+        for (let i = 0; i < 11; i++) {
+          codes.push((await login(i % 2 ? email : email.toUpperCase(), "x")).response.statusCode);
+        }
+        expect(codes).toEqual([...Array(10).fill(401), 429]);
+      }
+      await accounts.remove("guessed@example.com");
+      // Others are not held up.
+      expect((await login("jo@example.com", password)).response.statusCode).toBe(200);
+    });
+
+    it("changes the password, and ends the account's other sessions", async () => {
+      const first = await accounts.add("change@example.com");
+      const other = (await login("change@example.com", first)).cookie;
+      const mine = (await login(" change@example.com ", ` ${first}\n`)).cookie;
+      const headers = { cookie: mine };
+      const change = async (current: string, next: string) =>
+        (await call("POST", "/password", { headers, body: { current, password: next } }))
+          .statusCode;
+      const next = "a long sentence of mine";
+
+      expect(await change("wrong", next)).toBe(403);
+      expect(await change(first, "too short")).toBe(400);
+      expect((await call("GET", "/session", { headers: { cookie: other } })).statusCode).toBe(200);
+
+      expect(await change(first, next)).toBe(204);
+      expect((await call("GET", "/session", { headers })).statusCode).toBe(200);
+      expect((await call("GET", "/session", { headers: { cookie: other } })).statusCode).toBe(401);
+      expect((await call("GET", "/session")).statusCode).toBe(200); // someone else's
+      expect((await login("change@example.com", first)).response.statusCode).toBe(401);
+      expect((await login("change@example.com", next)).response.statusCode).toBe(200);
+      await accounts.remove("change@example.com");
     });
 
     it("ends sessions that are old, unused, or lost their account", async () => {
