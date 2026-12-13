@@ -1,4 +1,5 @@
 import {
+  describeTrigger,
   nextTime,
   type Task,
   type TicketEvent,
@@ -71,6 +72,7 @@ export async function readTasks(
     id: string;
     slug: string;
     lasts: Record<string, NonNullable<TaskView["last"]>>;
+    problems: Record<string, string>;
   }>(
     `select p.id, p.slug, (
        select coalesce(jsonb_object_agg(l.task, jsonb_build_object('id', l.id,
@@ -78,20 +80,24 @@ export async function readTasks(
        from (select distinct on (t.task) * from tickets t
              where t.project_id = p.id and t.task is not null
              order by t.task, t.created_at desc, t.id) l
-     ) as lasts
+     ) as lasts,
+     (select coalesce(jsonb_object_agg(k.name, k.problem), '{}') from tasks k
+      where k.project_id = p.id and k.problem is not null) as problems
      from projects p where p.org_id = any($1) order by p.slug`,
     [orgIds],
   );
   const now = new Date();
-  return rows.flatMap(({ id, slug, lasts }) =>
+  return rows.flatMap(({ id, slug, lasts, problems }) =>
     tasks
       .filter(({ projectId }) => projectId === id)
       .map(({ task: { name, description, on } }) => ({
         project: slug,
         name,
         description: description ?? null,
-        ...on,
-        next: nextTime(on, now)?.toISOString() ?? null,
+        trigger: describeTrigger(on),
+        next: on.type === "schedule" ? (nextTime(on, now)?.toISOString() ?? null) : null,
+        startable: on.type !== "pull-request",
+        problem: problems[name] ?? null,
         last: lasts[name] ?? null,
       })),
   );

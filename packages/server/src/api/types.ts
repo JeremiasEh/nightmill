@@ -30,12 +30,15 @@ export interface TaskView {
   project: string;
   name: string;
   description: string | null;
-  /** Five cron fields, read in `timeZone`. */
-  schedule: string;
-  timeZone: string;
-  /** When it is due next. */
+  /** What starts it, in words. */
+  trigger: string;
+  /** When it is due next; null without a schedule. */
   next: string | null;
-  /** Its latest ticket. While that is open, the task does not start again. */
+  /** Whether it can be started by hand. Not if it needs a pull request to work on. */
+  startable: boolean;
+  /** Why nightmill cannot tell whether it is due. */
+  problem: string | null;
+  /** Its latest ticket. */
   last: { id: string; externalId: string; status: TicketStatus; createdAt: string } | null;
 }
 

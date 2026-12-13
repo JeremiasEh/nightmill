@@ -13,6 +13,7 @@
 import {
   ACTOR_TYPES,
   ARTIFACT_STORAGES,
+  type Cause,
   GATE_DECISIONS,
   GATE_MODES,
   RUN_STATUSES,
@@ -194,6 +195,8 @@ export const tickets = pgTable(
     currentStage: text("current_stage"),
     /** Name of the task from `factory.yaml` that made the ticket; null for a tracker's. */
     task: text("task"),
+    /** The event that made the task start, see `Cause` in `@nightmill/core`; null for a schedule or a human. */
+    cause: jsonb("cause").$type<Cause>(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -219,6 +222,13 @@ export const tasks = pgTable(
     name: text("name").notNull(),
     /** Until when the task's schedule was looked at: what was due before is dealt with. */
     checkedAt: timestamp("checked_at", { withTimezone: true }).notNull().defaultNow(),
+    /** What was there already: the default branch's commit (`sha`), the `tags` or open `changes`. */
+    seen: jsonb("seen")
+      .$type<{ sha?: string; tags?: string[]; changes?: string[] }>()
+      .notNull()
+      .default({}),
+    /** Why nightmill cannot tell whether the task is due, such as a missing permission. */
+    problem: text("problem"),
     createdAt: createdAt(),
   },
   (t) => [

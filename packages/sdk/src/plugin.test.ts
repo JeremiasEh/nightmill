@@ -72,10 +72,14 @@ const scm = definePlugin({
           head: input.head,
           base: input.base,
           headSha: "0".repeat(64),
+          author: "nightmill",
+          fromFork: false,
         };
         open.set(input.head, request);
         return request;
       },
+      listChangeRequests: async () => [...open.values()],
+      checks: async () => ({ state: "none", failures: [] }),
       getChangeRequest: async (_repo, id) => {
         const found = [...open.values()].find((request) => request.id === id);
         if (found === undefined) throw new Error(`no change request ${id}`);

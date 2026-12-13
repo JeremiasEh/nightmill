@@ -1,5 +1,5 @@
 import { parseArgs } from "node:util";
-import { type FactoryConfig, nextTime, type TicketEvent } from "@nightmill/core";
+import { describeTrigger, type FactoryConfig, nextTime, type TicketEvent } from "@nightmill/core";
 import type { AgentEvent, AgentRuntime } from "@nightmill/sdk";
 import { AccountError, Accounts, type RunLogs, TicketStore } from "@nightmill/server";
 import type { Pool } from "pg";
@@ -281,13 +281,13 @@ async function tasks({ pool, configFor, write }: CommandEnvironment): Promise<vo
          where project_id = $1 and task = $2 order by created_at desc, id limit 1`,
         [id, name],
       );
-      const next = nextTime(on, new Date())?.toISOString() ?? "-";
+      const next = (on.type === "schedule" && nextTime(on, new Date())?.toISOString()) || "-";
       const last = rows[0] ? `${rows[0].last} (${rows[0].status})` : "-";
-      lines.push([`${slug}/${name}`, `${on.schedule} ${on.timeZone}`, next, last]);
+      lines.push([`${slug}/${name}`, describeTrigger(on), next, last]);
     }
   }
   if (lines.length === 0) return write("No tasks.\n");
-  write(table([["TASK", "SCHEDULE", "NEXT", "LAST TICKET"], ...lines]));
+  write(table([["TASK", "STARTS ON", "NEXT", "LAST TICKET"], ...lines]));
 }
 
 async function startTask(
@@ -305,6 +305,9 @@ async function startTask(
   if (project === undefined) throw new UsageError(`no project ${slug}`);
   const task = (await configFor(project.id)).tasks.find((candidate) => candidate.name === name);
   if (task === undefined) throw new UsageError(`${slug} has no task ${name}`);
+  if (task.on.type === "pull-request") {
+    throw new UsageError(`${slug}/${name} needs a pull request to work on; it starts by itself`);
+  }
   const { started, externalId } = await new TicketStore({ pool, configFor }).startTask(
     { orgId: project.orgId, projectId: project.id, task },
     { type: "user", id: "cli" },

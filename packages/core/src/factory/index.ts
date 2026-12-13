@@ -20,3 +20,10 @@ export {
 } from "./parse.js";
 export { isTimeZone, nextTime, type Schedule } from "./schedule.js";
 export { FACTORY_SCHEMA_ID, FactoryInput, StageInput, TaskInput } from "./schema.js";
+export {
+  type Cause,
+  describeTrigger,
+  PULL_REQUEST_EVENTS,
+  type PullRequestEvent,
+  type Trigger,
+} from "./trigger.js";

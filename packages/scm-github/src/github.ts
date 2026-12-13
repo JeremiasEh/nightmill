@@ -3,6 +3,7 @@ import {
   type ChangeRequest,
   type ChangeRequestInput,
   type ChangeRequestState,
+  type CheckResults,
   type GitRemote,
   type RepoRef,
   type Review,
@@ -40,6 +41,14 @@ export class GitHubError extends Error {
  * cannot change CI, because GitHub refuses the push.
  */
 const TOKEN_PERMISSIONS = { contents: "write", pull_requests: "write", metadata: "read" };
+/**
+ * Asked for separately and only when needed: GitHub refuses a token with a
+ * permission that the app does not have, and most projects do not need these.
+ */
+const CHECKS_PERMISSIONS = { checks: "read", statuses: "read" };
+type Permissions = Record<string, string>;
+
+const FAILED = new Set(["failure", "timed_out", "error"]);
 
 const VERDICTS: Record<string, ReviewVerdict> = {
   APPROVED: "approved",
@@ -56,8 +65,10 @@ interface PullJson {
   state: "open" | "closed";
   merged_at: string | null;
   title: string;
-  head: { ref: string; sha: string };
-  base: { ref: string };
+  user: { login: string } | null;
+  /** The repository is null if the fork was deleted. */
+  head: { ref: string; sha: string; repo: { full_name: string } | null };
+  base: { ref: string; repo: { full_name: string } };
 }
 
 function base64url(value: Buffer | string): string {
@@ -135,10 +146,14 @@ export class GitHubAppHost implements ScmHost {
     return { data: (text === "" ? undefined : JSON.parse(text)) as T, next };
   }
 
+  #tokenKey({ path }: RepoRef, permissions: Permissions): string {
+    return `${path.toLowerCase()} ${Object.keys(permissions).join()}`;
+  }
+
   /** An installation token for one repository. */
-  async #token(repo: RepoRef): Promise<Secret> {
+  async #token(repo: RepoRef, permissions: Permissions = TOKEN_PERMISSIONS): Promise<Secret> {
     const { owner, name } = this.#repo(repo);
-    const key = `${owner}/${name}`.toLowerCase();
+    const key = this.#tokenKey(repo, permissions);
     const cached = this.#tokens.get(key);
     if (cached && cached.expiresAt - this.#now() > 5 * 60_000) return cached.token;
 
@@ -152,8 +167,12 @@ export class GitHubAppHost implements ScmHost {
       "POST",
       `/app/installations/${installation.data.id}/access_tokens`,
       app,
-      { repositories: [name], permissions: TOKEN_PERMISSIONS },
-    );
+      { repositories: [name], permissions },
+    ).catch((error: unknown) => {
+      if (!(error instanceof GitHubError) || error.status !== 422) throw error;
+      const wanted = Object.entries(permissions).map(([what, access]) => `${what}: ${access}`);
+      throw new Error(`the GitHub App needs these permissions: ${wanted.join(", ")}`);
+    });
     const token = new Secret(data.token);
     this.#tokens.set(key, { token, expiresAt: Date.parse(data.expires_at) });
     return token;
@@ -165,8 +184,18 @@ export class GitHubAppHost implements ScmHost {
   }
 
   /** All pages of a list. */
-  async #list<T>(repo: RepoRef, path: string): Promise<T[]> {
-    const token = await this.#token(repo);
+  async #list<T>(
+    repo: RepoRef,
+    path: string,
+    {
+      permissions = TOKEN_PERMISSIONS,
+      items: itemsOf = (data) => data as T[],
+    }: {
+      permissions?: Permissions /** Where a page has its items. */;
+      items?: (data: unknown) => T[];
+    } = {},
+  ): Promise<T[]> {
+    const token = await this.#token(repo, permissions);
     const items: T[] = [];
     let next: string | undefined = `${path}${path.includes("?") ? "&" : "?"}per_page=100`;
     for (let page = 0; next !== undefined; page++) {
@@ -175,12 +204,12 @@ export class GitHubAppHost implements ScmHost {
       if (next.startsWith("http") && !next.startsWith(`${this.#options.apiUrl}/`)) {
         throw new Error("GitHub sent a pagination link to another host");
       }
-      const result: { data: T[]; next: string | undefined } = await this.#request<T[]>(
+      const result: { data: unknown; next: string | undefined } = await this.#request<unknown>(
         "GET",
         next,
         `token ${token.reveal()}`,
       );
-      items.push(...result.data);
+      items.push(...itemsOf(result.data));
       next = result.next;
     }
     return items;
@@ -198,6 +227,8 @@ export class GitHubAppHost implements ScmHost {
       head: pull.head.ref,
       base: pull.base.ref,
       headSha: pull.head.sha,
+      author: pull.user?.login ?? "ghost",
+      fromFork: pull.head.repo?.full_name !== pull.base.repo.full_name,
     };
   }
 
@@ -210,7 +241,7 @@ export class GitHubAppHost implements ScmHost {
   async remote(repo: RepoRef): Promise<GitRemote> {
     const { owner, name } = this.#repo(repo);
     const token = await this.#token(repo);
-    const cached = this.#tokens.get(`${owner}/${name}`.toLowerCase());
+    const cached = this.#tokens.get(this.#tokenKey(repo, TOKEN_PERMISSIONS));
     const basic = Buffer.from(`x-access-token:${token.reveal()}`).toString("base64");
     return {
       url: `https://${this.#options.host}/${owner}/${name}.git`,
@@ -248,6 +279,65 @@ export class GitHubAppHost implements ScmHost {
       maintainer_can_modify: false,
     });
     return this.#changeRequest(pull);
+  }
+
+  async listChangeRequests(repo: RepoRef): Promise<ChangeRequest[]> {
+    const { owner, name } = this.#repo(repo);
+    const pulls = await this.#list<PullJson>(repo, `/repos/${owner}/${name}/pulls?state=open`);
+    return pulls.map((pull) => this.#changeRequest(pull));
+  }
+
+  /** GitHub has two kinds: check runs, such as Actions, and the older commit statuses. */
+  async checks(repo: RepoRef, sha: string): Promise<CheckResults> {
+    const { owner, name } = this.#repo(repo);
+    if (!/^[0-9a-f]{40,64}$/.test(sha)) throw new Error(`not a commit id: ${sha}`);
+    const commit = `/repos/${owner}/${name}/commits/${sha}`;
+    const permissions = CHECKS_PERMISSIONS;
+    const [runs, statuses] = await Promise.all([
+      this.#list<{
+        name: string;
+        status: string;
+        conclusion: string | null;
+        html_url: string | null;
+        output: { title: string | null; summary: string | null } | null;
+      }>(repo, `${commit}/check-runs`, {
+        permissions,
+        items: (data) => (data as { check_runs: never[] }).check_runs,
+      }),
+      this.#list<{
+        context: string;
+        state: string;
+        target_url: string | null;
+        description: string | null;
+      }>(repo, `${commit}/status`, {
+        permissions,
+        items: (data) => (data as { statuses: never[] }).statuses,
+      }),
+    ]);
+    const results = [
+      ...runs.map((run) => ({
+        name: run.name,
+        state: run.status === "completed" ? (run.conclusion ?? "failure") : "pending",
+        url: run.html_url,
+        summary: [run.output?.title, run.output?.summary].filter(Boolean).join("\n"),
+      })),
+      ...statuses.map((status) => ({
+        name: status.context,
+        state: status.state,
+        url: status.target_url,
+        summary: status.description ?? "",
+      })),
+    ];
+    const failures = results
+      .filter(({ state }) => FAILED.has(state))
+      .map(({ name, url, summary }) => ({
+        name,
+        ...(url ? { url } : {}),
+        ...(summary === "" ? {} : { summary }),
+      }));
+    if (results.length === 0) return { state: "none", failures };
+    if (results.some(({ state }) => state === "pending")) return { state: "pending", failures };
+    return { state: failures.length > 0 ? "failed" : "passed", failures };
   }
 
   async getChangeRequest(repo: RepoRef, id: string): Promise<ChangeRequest> {

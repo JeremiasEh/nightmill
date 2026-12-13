@@ -79,6 +79,18 @@ describe.each(["sha1", "sha256"])("GitMirror, %s repository", (format) => {
     expect(await mirror.head(repo, "main")).toBe(main);
   });
 
+  it("lists tags with the commits they point to", async () => {
+    const seed = path.join(dir, "seed");
+    expect(await mirror.tags(remote)).toEqual([]);
+    git(seed, "tag", "light");
+    git(seed, "tag", "-a", "v1.0.0", "-m", "First");
+    git(seed, "push", "--quiet", "origin", "--tags");
+    expect(await mirror.tags(remote)).toEqual([
+      { name: "light", sha: main },
+      { name: "v1.0.0", sha: main },
+    ]);
+  });
+
   it("mirrors a repository, runs on a bundle of it and pushes the result", async () => {
     await mirror.sync(repo, remote);
     expect(mirror.directory(repo)).toBe(path.join(dir, "mirrors/github.com/acme/shop.git"));

@@ -34,7 +34,7 @@ All are under `/api/v1` and speak JSON. The answers' types are in [`types.ts`](.
 | POST   | `/password`                         | Changes the password: `current`, `password`. Ends the account's other sessions                                                  |
 | GET    | `/projects`                         | Projects with their cost, number of tickets per status, and how much of each budget is used                                     |
 | GET    | `/tasks`                            | [Tasks](tasks.md) of all projects, when they are due, and their last ticket                                                     |
-| POST   | `/projects/:slug/tasks/:name/start` | Starts a task now; 409 while its last ticket is open                                                                            |
+| POST   | `/projects/:slug/tasks/:name/start` | Starts a task now; 409 while its last ticket is open, or if it needs a pull request                                             |
 | GET    | `/costs`                            | Cost, tokens and number of finished runs by project, stage and model. `period`: `day`, `month` (default) or `all`               |
 | GET    | `/tickets`                          | Tickets in progress, latest change first, with what there is to decide. `project`, `status` (comma-separated or `all`), `limit` |
 | GET    | `/tickets/:id`                      | A ticket with its pull request, runs and history                                                                                |

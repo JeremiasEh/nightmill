@@ -44,6 +44,16 @@ export interface ChangeRequest {
   base: string;
   /** Commit the change request currently points to. */
   headSha: string;
+  author: string;
+  /** The source branch is in another repository: anyone may have made it. */
+  fromFork: boolean;
+}
+
+/** What CI and other services say about a commit. */
+export interface CheckResults {
+  /** `none`: no checks. `pending`: some are not through yet. `failed`: all are, and one has failed. */
+  state: "none" | "pending" | "passed" | "failed";
+  failures: { name: string; url?: string; summary?: string }[];
 }
 
 export interface ChangeRequestInput {
@@ -88,6 +98,10 @@ export interface ScmHost {
   /** The open change request from `head`, if any. */
   findChangeRequest(repo: RepoRef, head: string): Promise<ChangeRequest | undefined>;
   openChangeRequest(repo: RepoRef, input: ChangeRequestInput): Promise<ChangeRequest>;
+  /** All that are open. */
+  listChangeRequests(repo: RepoRef): Promise<ChangeRequest[]>;
+  /** The results for a commit. May need more rights than the rest. */
+  checks(repo: RepoRef, sha: string): Promise<CheckResults>;
   getChangeRequest(repo: RepoRef, id: string): Promise<ChangeRequest>;
   updateChangeRequest(
     repo: RepoRef,

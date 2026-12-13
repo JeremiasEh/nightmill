@@ -1,5 +1,6 @@
 import {
   type ActorType,
+  type Cause,
   type Command,
   DEFAULT_OPTIONS,
   decide,
@@ -159,39 +160,51 @@ export class TicketStore {
   }
 
   /**
-   * Makes a ticket for a task and starts it, unless its last one is still
-   * open: then the answer is that one, and nothing happens.
+   * Makes a ticket for a task and starts it. Not if there is one already: an
+   * open one of the same group, or any for the same event. Then that is the
+   * answer, and nothing happens.
    */
   async startTask(
-    input: { orgId: string; projectId: string; task: Task },
+    input: { orgId: string; projectId: string; task: Task; cause?: Cause },
     actor: Actor,
   ): Promise<{ ticketId: string; externalId: string; started: boolean }> {
-    const { orgId, projectId, task } = input;
+    const { orgId, projectId, task, cause } = input;
     return this.#transaction(async (client) => {
       // One at a time, so that two cannot start the same task.
       await client.query("select 1 from projects where id = $1 for update", [projectId]);
-      const { rows } = await client.query<{ id: string; externalId: string; open: boolean }>(
-        `select id, external_id as "externalId", status not in ('done', 'cancelled') as open
+      const { rows } = await client.query<{
+        id: string;
+        externalId: string;
+        open: boolean;
+        key: string | null;
+        group: string;
+      }>(
+        `select id, external_id as "externalId", status not in ('done', 'cancelled') as open,
+           cause->>'key' as key, coalesce(cause->>'group', '') as group
          from tickets where project_id = $1 and task = $2 order by created_at, id`,
         [projectId, task.name],
       );
-      const open = rows.find((ticket) => ticket.open);
-      if (open !== undefined) {
-        return { ticketId: open.id, externalId: open.externalId, started: false };
+      const existing = rows.find(
+        ({ open, key, group }) =>
+          (open && group === (cause?.group ?? "")) || (cause !== undefined && key === cause.key),
+      );
+      if (existing !== undefined) {
+        return { ticketId: existing.id, externalId: existing.externalId, started: false };
       }
       // Tickets are never deleted, so the number is free.
       const externalId = `${task.name}-${rows.length + 1}`;
-      const day = new Date().toISOString().slice(0, 10);
+      const label = cause?.label ?? new Date().toISOString().slice(0, 10);
       const ticket = await client.query<{ id: string }>(
-        `insert into tickets (org_id, project_id, tracker, external_id, title, task)
-         values ($1, $2, $3, $4, $5, $6) returning id`,
+        `insert into tickets (org_id, project_id, tracker, external_id, title, task, cause)
+         values ($1, $2, $3, $4, $5, $6, $7) returning id`,
         [
           orgId,
           projectId,
           TASKS,
           externalId,
-          `${task.description ?? task.name} (${day})`,
+          `${task.description ?? task.name} (${label})`,
           task.name,
+          cause === undefined ? null : JSON.stringify(cause),
         ],
       );
       const ticketId = (ticket.rows[0] as { id: string }).id;

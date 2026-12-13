@@ -238,7 +238,7 @@ time  nightmill: the run ended: exit code 1
     output = "";
     await nightmill("tasks");
     expect(output).toMatch(
-      /^shop\/update +0 6 \* \* 1 UTC +\d{4}-\d\d-\d\dT06:00:00.000Z +update-1 \(running\)$/m,
+      /^shop\/update +0 6 \* \* 1 \(UTC\) +\d{4}-\d\d-\d\dT06:00:00.000Z +update-1 \(running\)$/m,
     );
   });
 

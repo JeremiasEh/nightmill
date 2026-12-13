@@ -5,8 +5,8 @@
  */
 import type { z } from "zod";
 import type { GateMode } from "../domain.js";
-import type { Schedule } from "./schedule.js";
 import type { FactoryInput } from "./schema.js";
+import type { Trigger } from "./trigger.js";
 
 /** Applies when a stage or environment does not set `gate`: a human looks before anything continues. */
 export const DEFAULT_GATE: GateMode = "review";
@@ -58,7 +58,7 @@ export type Stage = AgentStage | TestStage | DeployStage | ManualStage;
 export interface Task {
   name: string;
   description?: string;
-  on: Schedule;
+  on: Trigger;
   /** Named like the task. */
   stage: AgentStage;
 }
@@ -139,6 +139,18 @@ function normalizeStage(input: ValidInput, name: string, stage: ValidStage): Sta
   return { ...withGate, kind: "manual" };
 }
 
+function normalizeTrigger(on: NonNullable<ValidInput["tasks"]>[string]["on"]): Trigger {
+  if (on.schedule !== undefined) {
+    return { type: "schedule", schedule: on.schedule, timeZone: on.timeZone ?? "UTC" };
+  }
+  if (on.tag !== undefined) return { type: "tag", pattern: on.tag };
+  if (on.pullRequest !== undefined) {
+    const { authors = [], branches } = on;
+    return { type: "pull-request", event: on.pullRequest, authors, branches: list(branches) };
+  }
+  return { type: "push" };
+}
+
 function normalizeTask(
   input: ValidInput,
   name: string,
@@ -147,7 +159,7 @@ function normalizeTask(
   return {
     name,
     ...optional("description", description),
-    on: { schedule: on.schedule, timeZone: on.timeZone ?? "UTC" },
+    on: normalizeTrigger(on),
     stage: normalizeStage(input, name, stage) as AgentStage,
   };
 }

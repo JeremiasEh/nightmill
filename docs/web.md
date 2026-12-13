@@ -40,7 +40,7 @@ The same actions are on the ticket's page.
 
 ## Tasks
 
-The [tasks](tasks.md) of all projects: when they are due, what became of the last ticket, and a button to start one now.
+The [tasks](tasks.md) of all projects: what starts them and when, what became of the last ticket, and a button to start one now.
 
 ## Costs
 
