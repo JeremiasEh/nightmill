@@ -17,7 +17,7 @@ Create a GitHub App (on your account or organization) with these **repository pe
 | Pull requests | Read & write | Opening PRs, reading reviews   |
 | Metadata      | Read         | Required by GitHub             |
 
-Only if a [task](tasks.md#pull-requests) starts on `checks-failed`, also **Checks: read** and **Commit statuses: read**. If a [command](tasks.md#commands) should report its result on GitHub, **Commit statuses: read & write**. After you change the permissions of an app, its installations have to accept them.
+Only if a [task](tasks.md#pull-requests) starts on `checks-failed`, also **Checks: read** and **Commit statuses: read**. If a [command](tasks.md#commands) should report its result on GitHub, **Commit statuses: read & write**. For [issues as tickets](tracker-github.md), **Issues: read & write**. After you change the permissions of an app, its installations have to accept them.
 
 Leave **Workflows** off. The tokens nightmill makes never ask for it, so GitHub refuses any push from a run that changes `.github/workflows`: an agent cannot change your CI. If the app has more permissions, the tokens still have only these.
 
@@ -36,7 +36,7 @@ scm:
 Each request is made with an installation token, and each token is created:
 
 - for a single repository;
-- with exactly the permissions above, where those for checks and statuses are in tokens of their own, made only when needed;
+- with exactly the permissions above, where those for checks, statuses and issues are in tokens of their own, made only when needed;
 - for at most an hour, and reused until five minutes before it expires.
 
 The app's own JWT is valid for ten minutes and is used only to create tokens.

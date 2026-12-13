@@ -1,7 +1,7 @@
 import { claudeCodePlugin } from "@nightmill/agent-claude-code";
 import { formatFactoryError, parseFactoryYaml, type Task } from "@nightmill/core";
 import type { GitMirror } from "@nightmill/git";
-import githubPlugin from "@nightmill/scm-github";
+import githubPlugin, { githubIssuesPlugin } from "@nightmill/scm-github";
 import {
   type AgentRuntime,
   fileSecrets,
@@ -10,6 +10,7 @@ import {
   PluginRegistry,
   type RepoRef,
   type ScmHost,
+  type Tracker,
 } from "@nightmill/sdk";
 import { gitTrackerPlugin } from "@nightmill/tracker-git";
 import type { Pool } from "pg";
@@ -23,6 +24,7 @@ export function builtinPlugins(): PluginRegistry {
   plugins.register(claudeCodePlugin);
   plugins.register(githubPlugin);
   plugins.register(gitTrackerPlugin);
+  plugins.register(githubIssuesPlugin);
   return plugins;
 }
 
@@ -48,6 +50,7 @@ export class ConfiguredProjects implements Projects {
   #agents: Promise<Map<string, AgentRuntime>> | undefined;
   /** Project id → its configuration. */
   readonly #entries = new Map<string, { orgId: string; project: ProjectConfig }>();
+  readonly #trackers = new Map<string, { key: string; tracker: Tracker }>();
   /** The last good version of each project. */
   readonly #loaded = new Map<string, Project>();
 
@@ -127,6 +130,35 @@ export class ConfiguredProjects implements Projects {
       );
       this.#entries.set(id, { orgId, project });
     }
+  }
+
+  /** Made anew only if something changed: it may hold tokens and remember what it has said. */
+  async #tracker(
+    projectId: string,
+    project: ProjectConfig,
+    repo: RepoRef,
+    branch: string,
+  ): Promise<Tracker> {
+    const { plugin, with: given } = project.tracker;
+    const { config, mirror } = this.#options;
+    const settings = { ...given };
+    if (plugin === "git") {
+      settings.repository ??= mirror.directory(repo);
+      settings.ref ??= `refs/heads/${branch}`;
+    } else if (plugin === "github") {
+      if (this.#scmName(project) !== "github") {
+        throw new Error("the `github` tracker needs the project to be on GitHub");
+      }
+      Object.assign(settings, config.scm.github, { repository: repo.path });
+    }
+    const key = JSON.stringify(settings);
+    const known = this.#trackers.get(projectId);
+    if (known?.key === key) return known.tracker;
+    const tracker = await this.#plugins
+      .get("tracker", plugin)
+      .create(settings, this.#context(plugin));
+    this.#trackers.set(projectId, { key, tracker });
+    return tracker;
   }
 
   #scmName(project: ProjectConfig): string {
@@ -210,16 +242,7 @@ export class ConfiguredProjects implements Projects {
         throw new Error(`${project.factory}: sandbox: ${dockerfile} does not exist on ${branch}`);
     }
 
-    const tracker = await this.#plugins.get("tracker", project.tracker.plugin).create(
-      project.tracker.plugin === "git"
-        ? {
-            repository: mirror.directory(repo),
-            ref: `refs/heads/${branch}`,
-            ...project.tracker.with,
-          }
-        : project.tracker.with,
-      this.#context(project.tracker.plugin),
-    );
+    const tracker = await this.#tracker(projectId, project, repo, branch);
     // Commands get the same tools as the project's agents.
     const stages = [...factory.config.stages, ...factory.config.tasks.map(({ stage }) => stage)];
     const agentStage = stages.find((stage) => stage.kind === "agent");

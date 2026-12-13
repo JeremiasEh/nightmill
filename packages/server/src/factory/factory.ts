@@ -220,13 +220,16 @@ export class Factory {
     return rows[0];
   }
 
-  /** `main` is the default branch's commit: a run cannot change the instructions of the next one. */
+  /**
+   * Undefined if the ticket is no longer one in the tracker.
+   * `main` is the default branch's commit: a run cannot change the instructions of the next one.
+   */
   async #prompt(
     project: Project,
     ticket: TicketRow,
     stage: AgentStage,
     main: string,
-  ): Promise<string> {
+  ): Promise<string | undefined> {
     const instructions =
       stage.prompt === undefined
         ? DEFAULT_PROMPT
@@ -241,10 +244,10 @@ export class Factory {
       ].join("\n\n");
     }
     const tracked = await project.tracker.getTicket(ticket.externalId);
-    const title = tracked?.title ?? ticket.title;
-    const body = tracked?.body.trim() ?? "";
+    if (tracked === undefined) return undefined;
+    const body = tracked.body.trim();
     return [
-      `# Ticket ${ticket.externalId}: ${title}`,
+      `# Ticket ${ticket.externalId}: ${tracked.title}`,
       body === "" ? "(The ticket has no description.)" : body,
       `## Your task: stage \`${stage.name}\``,
       instructions.trim(),
@@ -327,6 +330,16 @@ export class Factory {
     const models: string[] = [];
     let invocation: AgentInvocation;
     if (stage.kind === "agent") {
+      const prompt = await this.#prompt(project, ticket, stage, main);
+      if (prompt === undefined) {
+        await this.#finish(context, run.id, ref, {
+          ok: false,
+          reason:
+            "the tracker does not offer this ticket any more: it was closed, or changed by " +
+            "someone who may not. Once it is right again, retry it here",
+        });
+        return;
+      }
       const [provider] = stage.model.split("/") as [string];
       models.push(provider);
       invocation = project.agent(stage.agent).invocation({
@@ -334,7 +347,7 @@ export class Factory {
         stage: stage.name,
         model: stage.model,
         modelEndpoint: modelEndpoint(provider),
-        prompt: await this.#prompt(project, ticket, stage, main),
+        prompt,
         principles: resolvePrinciples(
           project.config.principles,
           project.config.principles.length === 0 ? [] : await mirror.files(project.repo, base),
@@ -754,7 +767,11 @@ export class Factory {
         head: branch,
         base: await scm.defaultBranch(repo),
         title: ticket.title,
-        body: this.#body(ticket, summary),
+        body: this.#body(
+          ticket,
+          summary,
+          ticket.task === null ? project.tracker.closes?.(ticket.externalId) : undefined,
+        ),
       });
     } else {
       await scm.comment(
@@ -770,11 +787,12 @@ export class Factory {
     await context.submit({ type: "change.published", ...ref, change: published }, SYSTEM);
   }
 
-  #body(ticket: TicketRow, summary: string): string {
+  #body(ticket: TicketRow, summary: string, closes?: string): string {
     const kind = ticket.task === null ? "Ticket" : "Task";
     const link = ticket.url ? `[${ticket.externalId}](${ticket.url})` : `\`${ticket.externalId}\``;
     return [
       `${kind}: ${link}`,
+      ...(closes === undefined ? [] : ["", closes]),
       "",
       summary.trim() === "" ? "_The agent left no summary._" : summary.trim(),
       "",

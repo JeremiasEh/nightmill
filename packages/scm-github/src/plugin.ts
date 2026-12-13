@@ -1,6 +1,7 @@
-import { definePlugin, type ScmHost, SDK_VERSION } from "@nightmill/sdk";
+import { definePlugin, type ScmHost, SDK_VERSION, type Tracker } from "@nightmill/sdk";
 import { z } from "zod";
 import { GitHubAppHost } from "./github.js";
+import { GitHubIssuesTracker } from "./issues.js";
 
 export const GitHubSettings = z.strictObject({
   /** The GitHub App's id or client id. */
@@ -32,5 +33,39 @@ export default definePlugin({
   async create(settings, context): Promise<ScmHost> {
     const config = GitHubSettings.parse(settings);
     return new GitHubAppHost({ ...config, privateKey: await context.secret("private_key") });
+  },
+});
+
+export const GitHubIssuesSettings = GitHubSettings.extend({
+  /** `<owner>/<name>` of the repository with the issues. */
+  repository: z.string().regex(/^[^/\s]+\/[^/\s]+$/),
+  /** Open issues with this label are tickets. */
+  label: z
+    .string()
+    .min(1)
+    .max(50)
+    .refine((label) => !label.includes(","), "labels cannot contain commas")
+    .default("nightmill"),
+});
+
+/**
+ * The `github` tracker: issues as tickets. Uses the same GitHub App as the
+ * SCM host; nightmill fills in its settings and the project's repository.
+ */
+export const githubIssuesPlugin = definePlugin({
+  manifest: {
+    kind: "tracker",
+    name: "github",
+    sdkVersion: SDK_VERSION,
+    description: "GitHub Issues with a certain label, through the same GitHub App",
+  },
+  async create(settings, { logger, secret }): Promise<Tracker> {
+    const { repository, ...config } = GitHubIssuesSettings.parse(settings);
+    return new GitHubIssuesTracker({
+      ...config,
+      repo: { host: config.host, path: repository },
+      privateKey: await secret("private_key"),
+      logger,
+    });
   },
 });
