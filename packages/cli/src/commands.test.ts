@@ -41,7 +41,11 @@ describe.skipIf(!databaseUrl)("ticket commands", () => {
   const nightmill = (...args: string[]) =>
     runTicketCommand(args, {
       pool: db.pool,
-      configFor: async () => config,
+      // The real one records the projects too, also while a command changes a ticket.
+      configFor: async () => {
+        await db.pool.query("update projects set updated_at = now()");
+        return config;
+      },
       logs,
       agent: async (name) =>
         name === "developer"
