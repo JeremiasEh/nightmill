@@ -97,7 +97,10 @@ async function main(): Promise<void> {
     logger,
   });
   await api.listen({ host: config.http.host, port: config.http.port });
-  logger.info("nightmill is running", { projects: [...projects.slugs().keys()] });
+  logger.info("nightmill is running", {
+    version: process.env.NIGHTMILL_VERSION ?? "dev",
+    projects: [...projects.slugs().keys()],
+  });
 
   const prune = () =>
     Promise.all([logs.prune(), accounts.prune()]).catch((error: Error) => {

@@ -99,6 +99,22 @@ Migrations are never edited once merged, and must work with the previous release
 - Add or update tests for behaviour you change.
 - Write commit messages and code comments in English.
 
+## Releases
+
+Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a minor version may change
+configuration or plugin contracts; the release notes say how to adapt.
+
+A maintainer releases a commit of `main` by pushing a tag:
+
+```sh
+git tag -a v0.1.0 -m "nightmill 0.1.0" && git push origin v0.1.0
+```
+
+The [release workflow](.github/workflows/release.yml) publishes the images, starts the release once
+to see that it works, and creates the GitHub release. A version such as `v0.2.0-rc.1` becomes a
+pre-release. The agent's image is never published: it contains Claude Code, which only Anthropic
+may distribute.
+
 ## Developer Certificate of Origin
 
 nightmill uses the [Developer Certificate of Origin](https://developercertificate.org/) (DCO)

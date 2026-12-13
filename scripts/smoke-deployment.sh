@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Starts the deployment with throwaway secrets, checks that every service comes
 # up, and removes it again. For CI: refuses to touch an existing deployment.
+# Takes the directory of the deployment; default: the one of this checkout.
 set -euo pipefail
-cd "$(dirname "$0")/../deploy"
+cd "${1:-$(dirname "$0")/../deploy}"
 for existing in .env config secrets; do
   [ ! -e "$existing" ] || { echo "deploy/$existing exists; not touching it" >&2; exit 1; }
 done

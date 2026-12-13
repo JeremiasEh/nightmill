@@ -24,6 +24,7 @@ export const USAGE = `usage: nightmill <command>
   user remove <email>       take away an account's access
   check                     check every project: access, factory.yaml, tickets
   validate <factory.yaml>   check a local file
+  version                   the version of nightmill
 
 <ticket> is the tracker's id, or <project>/<id> if several projects have it.
 `;
