@@ -3,16 +3,21 @@ import {
   type AgentStage,
   assessRisk,
   type Cause,
+  type ChangeSize,
   type CommandStage,
+  type FactoryConfig,
   type Feedback,
   gatePrincipals,
   isReviewName,
   type PublishedChange,
   pipelineOf,
+  type Replay,
   type Risk,
   type RunRef,
+  replayPipeline,
   reviewName,
 } from "@nightmill/core";
+import type { RunInput } from "@nightmill/db";
 import type { GitMirror } from "@nightmill/git";
 import {
   type AgentEvent,
@@ -42,6 +47,7 @@ import {
   reviewPrompt,
 } from "./agent-review.js";
 import { budgetUsedUp } from "./budget.js";
+import { composePrompt, evalReport, readEvals } from "./evals.js";
 import { costOf, type Prices } from "./prices.js";
 import type { Project, Projects } from "./projects.js";
 import { repoPath, resolveApprovers, resolveHosts, resolvePrinciples } from "./resolve.js";
@@ -119,6 +125,8 @@ interface TicketRow {
   task: string | null;
   /** The event behind it, if there is one. */
   cause: Cause | null;
+  /** Set if it repeats the run of another ticket. It publishes nothing. */
+  replay: Replay | null;
 }
 
 interface RunRow {
@@ -176,7 +184,7 @@ export class Factory {
         this.#ticket(context.ticketId),
         this.#options.projects.get(context.projectId),
       ]);
-      if (ticket.task !== null) return;
+      if (ticket.task !== null || ticket.replay !== null) return;
       await project.tracker.reportProgress(ticket.externalId, {
         status: command.status,
         ...(command.stage === undefined ? {} : { stage: command.stage }),
@@ -186,7 +194,7 @@ export class Factory {
 
   async #ticket(ticketId: string): Promise<TicketRow> {
     const { rows } = await this.#options.pool.query<TicketRow>(
-      `select external_id as "externalId", title, external_url as url, task, cause from tickets where id = $1`,
+      `select external_id as "externalId", title, external_url as url, task, cause, replay from tickets where id = $1`,
       [ticketId],
     );
     const row = rows[0];
@@ -201,12 +209,17 @@ export class Factory {
 
   #ownBranch(ticket: TicketRow): string {
     // Apart from the tracker's tickets, which may have the same id.
-    const directory = ticket.task === null ? "" : "tasks/";
+    const directory = ticket.replay ? "replays/" : ticket.task === null ? "" : "tasks/";
     return `${this.#prefix}${directory}${branchSegment(ticket.externalId)}`;
   }
 
+  #pipeline(project: Project, ticket: TicketRow): FactoryConfig {
+    const { config } = project;
+    return ticket.replay ? replayPipeline(config, ticket.replay) : pipelineOf(config, ticket.task);
+  }
+
   #stage(project: Project, ticket: TicketRow, name: string): AgentStage | CommandStage {
-    const { stages } = pipelineOf(project.config, ticket.task);
+    const { stages } = this.#pipeline(project, ticket);
     const stage = stages.find((candidate) => candidate.name === name);
     if (stage === undefined) {
       const reviewed = this.#reviewedStage(project, ticket, name);
@@ -224,7 +237,7 @@ export class Factory {
 
   /** The stage whose work a run looks at, if it is an agent review. */
   #reviewedStage(project: Project, ticket: TicketRow, name: string): AgentStage | undefined {
-    return pipelineOf(project.config, ticket.task).stages.find(
+    return this.#pipeline(project, ticket).stages.find(
       (stage): stage is AgentStage =>
         stage.kind === "agent" &&
         stage.agentReview !== undefined &&
@@ -266,29 +279,65 @@ export class Factory {
     ticket: TicketRow,
     stage: AgentStage,
     main: string,
-  ): Promise<string | undefined> {
+  ): Promise<Omit<RunInput, "feedback"> | undefined> {
+    const { replay } = ticket;
+    if (replay !== null) {
+      const { assignment, instructions, notes } = await this.#runInput(replay.run);
+      return { assignment, instructions: replay.instructions ?? instructions, notes };
+    }
     const instructions =
       stage.prompt === undefined
         ? DEFAULT_PROMPT
         : await this.#options.mirror.readFile(project.repo, main, repoPath(stage.prompt));
     if (instructions === undefined) throw new Error(`the prompt ${stage.prompt} does not exist`);
     if (ticket.task !== null) {
-      return [
-        `# Task \`${ticket.task}\``,
-        instructions.trim(),
-        ...(ticket.cause === null ? [] : [`## Why it starts now\n\n${ticket.cause.about}`]),
-        taskNote(ticket.cause),
-      ].join("\n\n");
+      return {
+        assignment: `# Task \`${ticket.task}\``,
+        instructions,
+        notes: [
+          ...(ticket.cause === null ? [] : [`## Why it starts now\n\n${ticket.cause.about}`]),
+          taskNote(ticket.cause),
+        ].join("\n\n"),
+      };
     }
     const tracked = await project.tracker.getTicket(ticket.externalId);
     if (tracked === undefined) return undefined;
     const body = tracked.body.trim();
-    return [
-      `# Ticket ${ticket.externalId}: ${tracked.title}`,
-      body === "" ? "(The ticket has no description.)" : body,
-      `## Your task: stage \`${stage.name}\``,
-      instructions.trim(),
-    ].join("\n\n");
+    return {
+      assignment: [
+        `# Ticket ${ticket.externalId}: ${tracked.title}`,
+        body === "" ? "(The ticket has no description.)" : body,
+        `## Your task: stage \`${stage.name}\``,
+      ].join("\n\n"),
+      instructions,
+      notes: "",
+    };
+  }
+
+  /** What the agent of an earlier run was told. */
+  async #runInput(runId: string): Promise<RunInput> {
+    const { rows } = await this.#options.pool.query<{ input: RunInput | null }>(
+      "select input from runs where id = $1",
+      [runId],
+    );
+    const input = rows[0]?.input;
+    if (input == null) throw new Error(`what run ${runId} was told is not known`);
+    return input;
+  }
+
+  /** Where a run of a replay starts: like the original, or for its review at what it made. */
+  async #replayBase(
+    project: Project,
+    context: CommandContext,
+    replay: Replay,
+    reviews: boolean,
+    attempt: number,
+  ): Promise<string> {
+    if (!reviews) return replay.base;
+    const run = await this.#findRun(context.ticketId, { stage: replay.stage, attempt });
+    const sha = run && (await this.#options.mirror.result(project.repo, run.id));
+    if (sha === undefined) throw new Error("the replay's result is gone");
+    return sha;
   }
 
   async #startRun(
@@ -362,8 +411,11 @@ export class Factory {
     const main = await mirror.head(project.repo, await project.scm.defaultBranch(project.repo));
     if (main === undefined) throw new Error("the repository has no default branch to start from");
     if (await this.#changeIsOver(project, ticket, context)) return;
+    const { replay } = ticket;
     let base = ticket.cause?.sha ?? main;
-    if (agent) {
+    if (replay !== null) {
+      base = await this.#replayBase(project, context, replay, !!reviewed, command.attempt);
+    } else if (agent) {
       const existing = await mirror.head(project.repo, branch);
       if (existing === undefined && ticket.cause?.change !== undefined) {
         throw new Error(`the pull request's branch ${branch} does not exist`);
@@ -378,7 +430,17 @@ export class Factory {
     const models: string[] = [];
     let invocation: AgentInvocation;
     if (stage.kind === "agent") {
-      let prompt = await this.#prompt(project, ticket, reviewed ?? stage, main);
+      const told = await this.#prompt(project, ticket, reviewed ?? stage, main);
+      let prompt = told && composePrompt(told);
+      let { feedback } = command;
+      if (told !== undefined && reviewed === undefined) {
+        if (replay !== null) feedback = (await this.#runInput(replay.run)).feedback;
+        // Postgres takes no NUL in JSON.
+        const input = JSON.stringify({ ...told, feedback }, (_, value) =>
+          typeof value === "string" ? value.replaceAll(" ", "") : value,
+        );
+        await pool.query("update runs set input = $2 where id = $1", [run.id, input]);
+      }
       if (prompt !== undefined && reviewed !== undefined) {
         const file = stage.prompt;
         const instructions = file && (await mirror.readFile(project.repo, main, repoPath(file)));
@@ -387,7 +449,7 @@ export class Factory {
         prompt = reviewPrompt({
           assignment: prompt,
           instructions: instructions ?? DEFAULT_REVIEW_PROMPT,
-          base: await mirror.mergeBase(project.repo, main, base),
+          base: replay?.start ?? (await mirror.mergeBase(project.repo, main, base)),
         });
       }
       if (prompt === undefined) {
@@ -412,7 +474,7 @@ export class Factory {
           project.config.principles,
           project.config.principles.length === 0 ? [] : await mirror.files(project.repo, base),
         ),
-        feedback: command.feedback,
+        feedback,
         mcpServers: [],
         workspace: WORKSPACE,
       });
@@ -680,7 +742,7 @@ export class Factory {
         "select 1 from runs where ticket_id = $1 and result_commit is not null limit 1",
         [context.ticketId],
       );
-      if (ticket.task !== null && earlier === 0) {
+      if ((ticket.task !== null || ticket.replay !== null) && earlier === 0) {
         await this.#finish(context, runId, ref, { ok: true, summary: result.summary });
         return;
       }
@@ -707,6 +769,8 @@ export class Factory {
     }
     try {
       const { repo, scm } = project;
+      if (ticket.replay !== null)
+        return await this.#finish(context, runId, ref, { ok: true, summary: answer, review });
       const id =
         ticket.cause?.change?.id ?? (await scm.findChangeRequest(repo, this.#branch(ticket)))?.id;
       if (id !== undefined) await scm.comment(repo, id, reviewComment(sha, review));
@@ -851,6 +915,13 @@ export class Factory {
     ]);
     const run = await this.#findRun(context.ticketId, ref);
     if (run?.resultCommit == null) throw new Error("the run has no result to publish");
+    if (ticket.replay !== null) {
+      // It stays here, for the review and for whoever compares.
+      const from = ticket.replay.start;
+      const rated = await this.#assess(context, project, from, run.resultCommit);
+      await context.submit({ type: "change.published", ...ref, ...rated }, SYSTEM);
+      return;
+    }
     if (await this.#changeIsOver(project, ticket, context)) return;
     const { mirror } = this.#options;
     const { repo, scm } = project;
@@ -876,8 +947,13 @@ export class Factory {
     let change = given
       ? await scm.getChangeRequest(repo, given.id)
       : await scm.findChangeRequest(repo, branch);
-    const risk = await this.#risk(context, project, run.resultCommit, change?.base ?? main);
-    const note = risk === undefined ? [] : ["", riskNote(risk)];
+    const target = change?.base ?? main;
+    const from = await mirror
+      .head(repo, target)
+      .then((head) => head && mirror.mergeBase(repo, head, run.resultCommit as string))
+      .catch(() => undefined);
+    const rated = await this.#assess(context, project, from, run.resultCommit);
+    const note = rated === undefined ? [] : ["", riskNote(rated.risk)];
     if (change === undefined) {
       change = await scm.openChangeRequest(repo, {
         head: branch,
@@ -905,25 +981,25 @@ export class Factory {
     }
     await mirror.dropResult(repo, run.id).catch(() => {});
     const published: PublishedChange = { id: change.id, url: change.url, sha: run.resultCommit };
-    await context.submit(
-      { type: "change.published", ...ref, change: published, ...(risk && { risk }) },
-      SYSTEM,
-    );
+    await context.submit({ type: "change.published", ...ref, change: published, ...rated }, SYSTEM);
   }
 
-  /** Of the whole pull request, not only of the last run. Undefined if it cannot be told. */
-  async #risk(
+  /**
+   * Risk and size of the whole pull request, not only of the last run; `from`
+   * is where it started. Undefined if they cannot be told.
+   */
+  async #assess(
     context: CommandContext,
     { repo, config }: Project,
+    from: string | undefined,
     sha: string,
-    target: string,
-  ): Promise<Risk | undefined> {
-    const { mirror } = this.#options;
+  ): Promise<{ risk: Risk; size: ChangeSize } | undefined> {
     try {
-      const base = await mirror.head(repo, target);
-      if (base === undefined) throw new Error(`there is no branch ${target}`);
-      const from = await mirror.mergeBase(repo, base, sha);
-      return assessRisk(await mirror.changedFiles(repo, from, sha), config.risk);
+      if (from === undefined) throw new Error("it is not known where the branch started");
+      const files = await this.#options.mirror.changedFiles(repo, from, sha);
+      const sum = (of: "added" | "deleted") => files.reduce((all, file) => all + file[of], 0);
+      const size = { files: files.length, added: sum("added"), deleted: sum("deleted") };
+      return { risk: assessRisk(files, config.risk), size };
     } catch (error) {
       context.logger.warn("cannot tell the risk of a change", {
         ticketId: context.ticketId,
@@ -958,6 +1034,7 @@ export class Factory {
       await this.#attempt(project, () => this.#readReviews(store, project));
       await this.#attempt(project, () => this.#resumeHeld(store, project));
       await this.#attempt(project, () => this.#watcher.look(store, project));
+      await this.#attempt(project, () => this.#reportEvals(project));
     }
   }
 
@@ -982,6 +1059,28 @@ export class Factory {
         tracker: project.trackerName,
         ticket,
       });
+    }
+  }
+
+  /** Shows what a changed prompt does in the pull request that changes it, once all is done. */
+  async #reportEvals(project: Project): Promise<void> {
+    const { pool, publicUrl } = this.#options;
+    const { rows } = await pool.query<{ id: string; branch: string }>(
+      `select replay->>'eval' as id, min(replay->>'promptRef') as branch from tickets
+       where project_id = $1 and replay ? 'promptRef' and not replay ? 'reported'
+       group by 1 having bool_and(status in ('done', 'cancelled'))`,
+      [project.id],
+    );
+    for (const { id, branch } of rows) {
+      const change = await project.scm.findChangeRequest(project.repo, branch);
+      const [result] = await readEvals(pool, { orgIds: [project.orgId], id });
+      if (change !== undefined && result !== undefined) {
+        await project.scm.comment(project.repo, change.id, evalReport(result, publicUrl));
+      }
+      await pool.query(
+        `update tickets set replay = replay || '{"reported": true}' where replay->>'eval' = $1`,
+        [id],
+      );
     }
   }
 

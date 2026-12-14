@@ -98,6 +98,8 @@ export interface FactoryConfig {
   sandbox?: { dockerfile: string; network: string[] };
   /** If set, `auto` gates stop changes that are too risky. */
   risk?: RiskRules;
+  /** Nobody looks at the tickets of this pipeline: what would wait for a human ends them. */
+  unattended?: true;
   /** In pipeline order. */
   stages: Stage[];
   tasks: Task[];

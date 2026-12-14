@@ -23,6 +23,7 @@ export {
   formatFactoryError,
   parseFactoryYaml,
 } from "./parse.js";
+export { type Replay, replayPipeline } from "./replay.js";
 export {
   assessRisk,
   atMost,

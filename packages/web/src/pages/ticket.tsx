@@ -61,6 +61,16 @@ function Ticket({ ticket, error }: { ticket: TicketDetailView; error: Error | nu
         {change && <ExternalLink href={change.url}>Pull request #{change.id}</ExternalLink>}
         {ticket.stage && <span>Stage: {ticket.stage}</span>}
         <span>{formatCost(ticket.costMicroUsd)}</span>
+        {ticket.replay && (
+          <Link
+            to="/tickets/$id"
+            params={{ id: ticket.replay.ticket }}
+            search={{ run: ticket.replay.run }}
+            className="text-primary underline underline-offset-4"
+          >
+            Repeats a run of another ticket
+          </Link>
+        )}
       </p>
       {error && <Message error>Not up to date: {error.message}</Message>}
       {ticket.reason && (
@@ -86,9 +96,20 @@ function Ticket({ ticket, error }: { ticket: TicketDetailView; error: Error | nu
           </section>
           {run && (
             <section>
-              <h2 className="mb-2 font-medium">
-                Log of {run.stage}, run {run.attempt}
-              </h2>
+              <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+                <h2 className="font-medium">
+                  Log of {run.stage}, run {run.attempt}
+                </h2>
+                {run.repeatable && ticket.replay === null && (
+                  <Link
+                    to="/quality"
+                    search={{ run: run.id, project: ticket.project, stage: run.stage }}
+                    className="text-primary text-sm underline underline-offset-4"
+                  >
+                    Try with another model or prompt
+                  </Link>
+                )}
+              </div>
               {run.error && (
                 <p className="mb-2 whitespace-pre-wrap break-words text-destructive text-sm">
                   {run.error}

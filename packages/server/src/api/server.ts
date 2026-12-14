@@ -12,6 +12,13 @@ import type { Pool } from "pg";
 import { z } from "zod";
 import type { TicketStore } from "../engine/store.js";
 import { BUDGET_PERIODS, type Budget } from "../factory/budget.js";
+import {
+  type EvalInput,
+  EvalRefusedError,
+  MAX_REPLAYS,
+  readEvals,
+  readQuality,
+} from "../factory/evals.js";
 import { resolveApprovers } from "../factory/resolve.js";
 import type { RunLogs } from "../factory/run-logs.js";
 import { type Account, AccountError, type Accounts, BusyError } from "./accounts.js";
@@ -58,6 +65,8 @@ export interface ApiOptions {
   budgetOf: (slug: string) => Budget | undefined;
   /** The tasks of all configured projects. */
   tasks: () => Promise<ProjectTask[]>;
+  /** Repeats earlier runs to compare them. Throws `EvalRefusedError` if that cannot be done. */
+  startEval: (projectId: string, input: EvalInput, userId: string) => Promise<{ eval: string }>;
   /** The built web interface; without it there is only the API. */
   pages?: Pages | undefined;
   /** The address people open in their browser. */
@@ -105,6 +114,17 @@ const TicketQuery = z.strictObject({
   limit: z.coerce.number().int().min(1).max(500).default(200),
 });
 const CostQuery = z.strictObject({ period: z.enum([...BUDGET_PERIODS, "all"]).default("month") });
+const Slug = z.object({ slug: z.string() });
+const EvalBody = z.strictObject({
+  stage: z.string().min(1),
+  model: z.string().trim().min(1).max(200).optional(),
+  promptRef: z.string().trim().min(1).max(250).optional(),
+  runs: z.union([
+    z.strictObject({ id: z.uuid() }),
+    z.strictObject({ last: z.int().min(1).max(MAX_REPLAYS) }),
+  ]),
+  judge: z.boolean().default(true),
+});
 const TaskParams = z.object({ slug: z.string(), name: z.string() });
 const LogQuery = z.strictObject({ after: z.coerce.number().int().min(0).default(0) });
 /** Names the run it is about: what is decided must be what the human has seen. */
@@ -354,6 +374,36 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       return readTicket(pool, orgIds, ticketId);
     },
   );
+  app.get("/api/v1/quality", async (request) => {
+    const { orgIds } = accountOf(request);
+    const [quality, evals] = await Promise.all([
+      readQuality(pool, orgIds),
+      readEvals(pool, { orgIds }),
+    ]);
+    return { quality, evals };
+  });
+  // Repeating runs costs money.
+  app.post("/api/v1/projects/:slug/evals", { config: { role: "admin" } }, async (request) => {
+    const { slug } = parse(Slug, request.params);
+    const body = parse(EvalBody, request.body);
+    const { id, orgIds } = accountOf(request);
+    const { rows } = await pool.query<{ id: string }>(
+      "select id from projects where slug = $1 and org_id = any($2)",
+      [slug, orgIds],
+    );
+    const project = rows[0];
+    if (project === undefined || !options.isConfigured(slug)) {
+      throw new ApiError(404, "no such project");
+    }
+    try {
+      const started = await options.startEval(project.id, body, id);
+      const [result] = await readEvals(pool, { orgIds, id: started.eval });
+      return result;
+    } catch (error) {
+      if (error instanceof EvalRefusedError) throw new ApiError(409, error.message);
+      throw error;
+    }
+  });
   app.get("/api/v1/tickets", async (request) =>
     readTickets(pool, accountOf(request).orgIds, parse(TicketQuery, request.query)),
   );

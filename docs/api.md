@@ -30,6 +30,8 @@ All are under `/api/v1` and speak JSON. The answers' types are in [`types.ts`](.
 | GET    | `/tasks`                            | [Tasks](tasks.md) of all projects, when they are due, and their last ticket                                                     |
 | POST   | `/projects/:slug/tasks/:name/start` | Starts a task now (`admin`); 409 while its last ticket is open (a failed command gives way), or if it needs a pull request      |
 | GET    | `/costs`                            | Cost, tokens and number of finished runs by project, stage and model. `period`: `day`, `month` (default) or `all`               |
+| GET    | `/quality`                          | How the work of each stage was received, and the latest comparisons; see [Quality](quality.md)                                  |
+| POST   | `/projects/:slug/evals`             | Repeats runs (`admin`): `stage`, `runs` (`{id}` or `{last}`), `model`, `promptRef`, `judge`                                     |
 | GET    | `/tickets`                          | Tickets in progress, latest change first, with what there is to decide. `project`, `status` (comma-separated or `all`), `limit` |
 | GET    | `/tickets/:id`                      | A ticket with its pull request, runs and history                                                                                |
 | POST   | `/tickets/:id/decision`             | Decides a gate (`reviewer`): `stage`, `attempt`, `decision` (`approved` or `rejected`), `comment`                               |

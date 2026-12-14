@@ -77,6 +77,13 @@ export interface PublishedChange {
   sha: string;
 }
 
+/** How much a change request changes in all. */
+export interface ChangeSize {
+  files: number;
+  added: number;
+  deleted: number;
+}
+
 /** Identifies a run, so that events of an earlier run are recognized as stale. */
 export interface RunRef {
   stage: string;
@@ -96,7 +103,12 @@ export type TicketEvent =
   | ({ type: "run.failed"; reason: string } & RunRef)
   /** The run may not start for now, such as when the project's budget is used up. */
   | ({ type: "run.held"; reason: string } & RunRef)
-  | ({ type: "change.published"; change?: PublishedChange; risk?: Risk } & RunRef)
+  | ({
+      type: "change.published";
+      change?: PublishedChange;
+      risk?: Risk;
+      size?: ChangeSize;
+    } & RunRef)
   | ({ type: "change.publish_failed"; reason: string } & RunRef)
   | { type: "gate.decided"; stage: string; decision: "approved" | "rejected"; feedback: Feedback[] }
   /** The change request was merged: the work is accepted as it is. */
@@ -236,7 +248,8 @@ function advance(config: FactoryConfig, before: TicketState): Transition {
 }
 
 /** A human decides, also if the gate is `auto`. */
-function askHuman(before: TicketState, reason: string): Transition {
+function askHuman(config: FactoryConfig, before: TicketState, reason: string): Transition {
+  if (config.unattended) return to(before, { ...INITIAL_STATE, status: "done", reason }, []);
   return to(before, { ...before, phase: "gate", status: "waiting", reason }, []);
 }
 
@@ -248,13 +261,13 @@ function reviewed(
   review: { approved: boolean; feedback: Feedback[] } | undefined,
 ): Transition {
   if (stage?.kind !== "agent" || review === undefined) {
-    return askHuman(state, "the agent review left no result");
+    return askHuman(config, state, "the agent review left no result");
   }
   if (review.approved) return reachGate(config, state, stage);
   const { feedback } = review;
   const reviews = state.reviews ?? 0;
   if (reviews >= (stage.agentReview?.rounds ?? 0)) {
-    return askHuman(state, "the agent review still asks for changes");
+    return askHuman(config, state, "the agent review still asks for changes");
   }
   const attempt = state.attempt + 1;
   const extra = { attempt, tries: 1, rework: state.rework, reviews: reviews + 1, feedback };
@@ -269,9 +282,9 @@ function reachGate(config: FactoryConfig, before: TicketState, stage: Stage): Tr
     const { risk: rules } = config;
     const { risk } = before;
     if (rules === undefined) return advance(config, before);
-    if (risk === undefined) return askHuman(before, "the risk of this change is not known");
+    if (risk === undefined) return askHuman(config, before, "the risk of this change is not known");
     if (atMost(risk.level, rules.auto)) return advance(config, before);
-    return askHuman(before, `this change is of ${risk.level} risk`);
+    return askHuman(config, before, `this change is of ${risk.level} risk`);
   }
   return to(before, { ...before, phase: "gate", status: "waiting" }, []);
 }
@@ -314,10 +327,13 @@ export function decide(
     case "run.failed": {
       // A review is a help, not a condition: without one, a human decides.
       if (isReview(state, event)) {
-        return askHuman(state, `there is no agent review: ${event.reason}`);
+        return askHuman(config, state, `there is no agent review: ${event.reason}`);
       }
       if (state.phase !== "running" || !isCurrent(state, event)) {
         return ignore(state, "not the current run");
+      }
+      if (config.unattended) {
+        return to(state, { ...state, status: "cancelled", reason: event.reason }, []);
       }
       // A command that failed has given its answer; an agent may do better the next time.
       if (state.tries < options.maxAttempts && stage?.kind !== "command") {
@@ -335,7 +351,7 @@ export function decide(
 
     case "run.held": {
       if (isReview(state, event)) {
-        return askHuman(state, `there is no agent review: ${event.reason}`);
+        return askHuman(config, state, `there is no agent review: ${event.reason}`);
       }
       if (state.phase !== "running" || !isCurrent(state, event)) {
         return ignore(state, "not the current run");

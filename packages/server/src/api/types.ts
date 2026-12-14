@@ -8,9 +8,10 @@ import type {
   TicketStatus,
 } from "@nightmill/core";
 import type { BudgetStatus } from "../factory/budget.js";
+import type { Eval, EvalItem, Outcome, Quality } from "../factory/evals.js";
 import type { Role } from "./roles.js";
 
-export type { BudgetStatus, Role };
+export type { BudgetStatus, Eval, EvalItem, Outcome, Quality, Role };
 
 export interface SessionView {
   user: { id: string; email: string; name: string };
@@ -91,6 +92,8 @@ export interface TicketView {
   change: PublishedChange | null;
   /** Of the published work; null if there is none, or it is not known. */
   risk: Risk | null;
+  /** Set if it repeats a run of another ticket, to compare them. */
+  replay: { run: string; ticket: string; promptRef: string | null } | null;
   /** At a gate: what the agent says about the work to decide on. */
   summary: string | null;
   /** When the ticket got into its current state. */
@@ -110,6 +113,8 @@ export interface RunView {
   inputTokens: number;
   outputTokens: number;
   costMicroUsd: number;
+  /** Whether it can be done again with another model or prompt. */
+  repeatable: boolean;
   error: string | null;
   createdAt: string;
   startedAt: string | null;
