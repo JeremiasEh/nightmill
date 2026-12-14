@@ -43,10 +43,18 @@ export interface ChangedFile {
   removed?: boolean;
 }
 
+export interface RiskReason {
+  level: RiskLevel;
+  text: string;
+  paths: string[];
+  /** It is about the change as a whole, not about each of these files. */
+  overall?: true;
+}
+
 export interface Risk {
   level: RiskLevel;
   /** Why, the most serious first. */
-  reasons: { level: RiskLevel; text: string; paths: string[] }[];
+  reasons: RiskReason[];
 }
 
 /** They tell the next runs what to do, so they count even where Markdown is harmless. */
@@ -83,6 +91,7 @@ const BUILT_IN: { level: RiskLevel; text: string; path: RegExp }[] = [
 
 const LOCK_FILE =
   /(^|\/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|go\.sum|[^/]+\.lock)$/i;
+export const isLockFile = (path: string) => LOCK_FILE.test(path);
 const TEST =
   /(^|\/)(tests?|specs?|__tests__|e2e)\/|[._-](test|spec)\.[^/]+$|(^|\/)test_[^/]+\.py$|(Test|Tests|Spec)\.(java|kt|cs|scala|swift)$/;
 const CODE =
@@ -96,8 +105,14 @@ export const atMost = (level: RiskLevel, limit: RiskLevel) =>
 
 export function assessRisk(files: readonly ChangedFile[], rules: RiskRules = DEFAULT_RISK): Risk {
   const reasons: Risk["reasons"] = [];
-  const add = (level: RiskLevel, text: string, found: readonly ChangedFile[]) => {
-    if (found.length > 0) reasons.push({ level, text, paths: found.map(({ path }) => path) });
+  const add = (
+    level: RiskLevel,
+    text: string,
+    found: readonly ChangedFile[],
+    about: Pick<RiskReason, "overall"> = {},
+  ) => {
+    if (found.length === 0) return;
+    reasons.push({ level, text, paths: found.map(({ path }) => path), ...about });
   };
   // A moved file counts as what it was, too.
   const matching = (test: (path: string) => boolean, among = files) =>
@@ -139,11 +154,13 @@ export function assessRisk(files: readonly ChangedFile[], rules: RiskRules = DEF
       "medium",
       "changes code, but no tests",
       code.filter(({ added, deleted }) => added + deleted > 0),
+      { overall: true },
     );
   }
-  const counted = relevant.filter((file) => !isTest(file) && !LOCK_FILE.test(file.path));
+  const counted = relevant.filter((file) => !isTest(file) && !isLockFile(file.path));
   const lines = counted.reduce((sum, { added, deleted }) => sum + added + deleted, 0);
-  if (lines > rules.maxLines) add("medium", `is large: ${lines} changed lines`, counted);
+  if (lines > rules.maxLines)
+    add("medium", `is large: ${lines} changed lines`, counted, { overall: true });
 
   reasons.sort((a, b) => RISK_LEVELS.indexOf(b.level) - RISK_LEVELS.indexOf(a.level));
   return { level: reasons[0]?.level ?? "low", reasons };

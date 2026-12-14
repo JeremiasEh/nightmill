@@ -17,27 +17,28 @@ The API listens on `http://localhost:7080`, for the host itself only. For anothe
 
 All are under `/api/v1` and speak JSON. The answers' types are in [`types.ts`](../packages/server/src/api/types.ts).
 
-| Method | Path                                | Does                                                                                                                                                     |
-| ------ | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| GET    | `/health`                           | Says that the server runs; needs no login                                                                                                                |
-| POST   | `/session`                          | Logs in with `email` and `password`; sets a cookie                                                                                                       |
-| GET    | `/login`                            | Whether one can log in at a provider; needs no login                                                                                                     |
-| GET    | `/login/oidc`                       | Sends the browser to the provider; needs no login. It comes back to `/login/oidc/callback`                                                               |
-| GET    | `/session`                          | Who is logged in, and their role                                                                                                                         |
-| DELETE | `/session`                          | Logs out                                                                                                                                                 |
-| POST   | `/password`                         | Changes the password: `current`, `password`. Ends the account's other sessions                                                                           |
-| GET    | `/projects`                         | Projects with their cost, number of tickets per status, and how much of each budget is used                                                              |
-| GET    | `/tasks`                            | [Tasks](tasks.md) of all projects, when they are due, and their last ticket                                                                              |
-| POST   | `/projects/:slug/tasks/:name/start` | Starts a task now (`admin`); 409 while its last ticket is open (a failed command gives way), if it needs a pull request, or if there is nothing to learn |
-| GET    | `/costs`                            | Cost, tokens and number of finished runs by project, stage and model. `period`: `day`, `month` (default) or `all`                                        |
-| GET    | `/quality`                          | How the work of each stage was received, and the latest comparisons; see [Quality](quality.md)                                                           |
-| POST   | `/projects/:slug/evals`             | Repeats runs (`admin`): `stage`, `runs` (`{id}` or `{last}`), `model`, `promptRef`, `judge`                                                              |
-| GET    | `/tickets`                          | Tickets in progress, latest change first, with what there is to decide. `project`, `status` (comma-separated or `all`), `limit`                          |
-| GET    | `/tickets/:id`                      | A ticket with its pull request, runs and history                                                                                                         |
-| POST   | `/tickets/:id/decision`             | Decides a gate (`reviewer`): `stage`, `attempt`, `decision` (`approved` or `rejected`), `comment`                                                        |
-| POST   | `/tickets/:id/retry`                | Runs a blocked stage again (`admin`)                                                                                                                     |
-| POST   | `/tickets/:id/cancel`               | Stops working on a ticket (`admin`)                                                                                                                      |
-| GET    | `/runs/:id/log`                     | What the agent did. `after`: go on from the `next` of the last answer                                                                                    |
+| Method | Path                                | Does                                                                                                                                                                               |
+| ------ | ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GET    | `/health`                           | Says that the server runs; needs no login                                                                                                                                          |
+| POST   | `/session`                          | Logs in with `email` and `password`; sets a cookie                                                                                                                                 |
+| GET    | `/login`                            | Whether one can log in at a provider; needs no login                                                                                                                               |
+| GET    | `/login/oidc`                       | Sends the browser to the provider; needs no login. It comes back to `/login/oidc/callback`                                                                                         |
+| GET    | `/session`                          | Who is logged in, and their role                                                                                                                                                   |
+| DELETE | `/session`                          | Logs out                                                                                                                                                                           |
+| POST   | `/password`                         | Changes the password: `current`, `password`. Ends the account's other sessions                                                                                                     |
+| GET    | `/projects`                         | Projects with their cost, number of tickets per status, and how much of each budget is used                                                                                        |
+| GET    | `/tasks`                            | [Tasks](tasks.md) of all projects, when they are due, and their last ticket                                                                                                        |
+| POST   | `/projects/:slug/tasks/:name/start` | Starts a task now (`admin`); 409 while its last ticket is open (a failed command gives way), if it needs a pull request, or if there is nothing to learn                           |
+| GET    | `/costs`                            | Cost, tokens and number of finished runs by project, stage and model. `period`: `day`, `month` (default) or `all`                                                                  |
+| GET    | `/quality`                          | How the work of each stage was received, and the latest comparisons; see [Quality](quality.md)                                                                                     |
+| POST   | `/projects/:slug/evals`             | Repeats runs (`admin`): `stage`, `runs` (`{id}` or `{last}`), `model`, `promptRef`, `judge`                                                                                        |
+| GET    | `/tickets`                          | Tickets in progress, latest change first, with what there is to decide. `project`, `status` (comma-separated or `all`), `limit`                                                    |
+| GET    | `/tickets/:id`                      | A ticket with its pull request, runs and history                                                                                                                                   |
+| GET    | `/tickets/:id/changes`              | What the agent changed, riskiest files first. `since`: only what is new since this commit of an earlier run                                                                        |
+| POST   | `/tickets/:id/decision`             | Decides a gate (`reviewer`): `stage`, `attempt`, `decision` (`approved` or `rejected`), `comment`, and with `rejected` also `comments` on files: `path`, `line` (optional), `body` |
+| POST   | `/tickets/:id/retry`                | Runs a blocked stage again (`admin`)                                                                                                                                               |
+| POST   | `/tickets/:id/cancel`               | Stops working on a ticket (`admin`)                                                                                                                                                |
+| GET    | `/runs/:id/log`                     | What the agent did. `after`: go on from the `next` of the last answer                                                                                                              |
 
 Errors come as `{"error": "…"}`. A decision names the run it is about: if the ticket has moved on meanwhile, the answer is 409 and nothing happens.
 

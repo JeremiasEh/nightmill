@@ -1006,7 +1006,12 @@ export class Factory {
       );
     }
     await mirror.dropResult(repo, run.id).catch(() => {});
-    const published: PublishedChange = { id: change.id, url: change.url, sha: run.resultCommit };
+    const published: PublishedChange = {
+      id: change.id,
+      url: change.url,
+      sha: run.resultCommit,
+      ...(from !== undefined && { base: from }),
+    };
     await context.submit({ type: "change.published", ...ref, change: published, ...rated }, SYSTEM);
   }
 

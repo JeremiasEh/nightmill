@@ -77,7 +77,7 @@ describe("assessRisk", () => {
       level: "high",
       reasons: [
         { level: "high", text: "is critical in this project", paths: ["docs/legal/terms.md"] },
-        { level: "medium", text: "changes code, but no tests", paths: ["src/a.ts"] },
+        { level: "medium", overall: true, text: "changes code, but no tests", paths: ["src/a.ts"] },
       ],
     });
   });

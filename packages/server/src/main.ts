@@ -15,6 +15,7 @@ import { Oidc } from "./api/oidc.js";
 import { readPages } from "./api/pages.js";
 import { createApi, OIDC_CALLBACK } from "./api/server.js";
 import { Engine } from "./engine/engine.js";
+import { readChanges } from "./factory/changes.js";
 import { startEval } from "./factory/evals.js";
 import { Factory } from "./factory/factory.js";
 import { readInstanceConfig } from "./instance/config.js";
@@ -113,6 +114,8 @@ async function main(): Promise<void> {
         type: "user",
         id: userId,
       }),
+    readChanges: async (projectId, ticketId, since) =>
+      readChanges({ pool, mirror }, await projects.get(projectId), ticketId, since),
     publicUrl: config.http.publicUrl,
     pages,
     logger,

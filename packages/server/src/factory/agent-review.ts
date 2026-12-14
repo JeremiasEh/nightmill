@@ -1,8 +1,9 @@
-import type { Feedback } from "@nightmill/core";
+import type { Criterion, Feedback } from "@nightmill/core";
 import { z } from "zod";
 
 /** More would not be read, and the answer could be cut off. */
 const MAX_COMMENTS = 20;
+const MAX_CRITERIA = 20;
 
 const Answer = z.object({
   verdict: z.enum(["approve", "request_changes"]),
@@ -16,11 +17,26 @@ const Answer = z.object({
     )
     .max(MAX_COMMENTS)
     .default([]),
+  // Only shown: an answer without them, or with odd ones, is still a verdict.
+  criteria: z
+    .array(
+      z.object({
+        text: z.string().trim().min(1).max(500),
+        met: z.enum(["yes", "no", "unclear"]),
+        evidence: z.string().trim().max(1000).default(""),
+        path: z.string().min(1).max(500).nullish(),
+        line: z.number().int().positive().nullish(),
+      }),
+    )
+    .max(MAX_CRITERIA)
+    .catch([]),
 });
 
 export interface AgentVerdict {
   approved: boolean;
   feedback: Feedback[];
+  /** What the assignment asks for, one by one. */
+  criteria?: Criterion[];
 }
 
 export const REVIEWER = "nightmill's agent review";
@@ -51,8 +67,14 @@ export function reviewPrompt(input: {
       `End your answer with one JSON block like this, and nothing after it. At most ${MAX_COMMENTS} comments, the most important first; \`path\` and \`line\` only if they apply:`,
       "",
       "```json",
-      '{ "verdict": "request_changes", "comments": [{ "path": "src/cart.ts", "line": 12, "body": "What is wrong, why it matters, and how to fix it." }] }',
+      "{",
+      '  "verdict": "request_changes",',
+      '  "criteria": [{ "text": "Prices show the currency", "met": "yes", "evidence": "The new test in cart.test.ts covers EUR and USD.", "path": "src/cart.ts", "line": 12 }],',
+      '  "comments": [{ "path": "src/cart.ts", "line": 12, "body": "What is wrong, why it matters, and how to fix it." }]',
+      "}",
       "```",
+      "",
+      `\`criteria\` are the things the assignment asks for, at most ${MAX_CRITERIA}, in a few words each. \`met\` is \`yes\`, \`no\` or \`unclear\`; say \`yes\` only if you saw it in the code or tried it, and name that as \`evidence\`. A human reads them to see what was checked.`,
       "",
       "Use `request_changes` only for what has to be fixed before a merge. Otherwise the verdict is `approve`; comments are then hints for the human who decides.",
     ].join("\n"),
@@ -71,7 +93,7 @@ export function parseVerdict(text: string): AgentVerdict | undefined {
   }
   const answer = Answer.safeParse(json);
   if (!answer.success) return undefined;
-  const { verdict, comments } = answer.data;
+  const { verdict, comments, criteria } = answer.data;
   // Without saying what to change, another round would be a guess.
   if (verdict === "request_changes" && comments.length === 0) return undefined;
   return {
@@ -82,6 +104,13 @@ export function parseVerdict(text: string): AgentVerdict | undefined {
       ...(path == null ? {} : { path }),
       ...(path == null || line == null ? {} : { line }),
     })),
+    ...(criteria.length > 0 && {
+      criteria: criteria.map(({ path, line, ...rest }) => ({
+        ...rest,
+        ...(path == null ? {} : { path }),
+        ...(path == null || line == null ? {} : { line }),
+      })),
+    }),
   };
 }
 

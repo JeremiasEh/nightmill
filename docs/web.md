@@ -27,16 +27,30 @@ All tickets, or those of one project, in four columns:
 
 Everything that waits for a human, longest first, with the pull request, why it waits, how [risky](factory-yaml.md#risk) the change is and what the agent says it did.
 
-| Action          | Does                                                                                                 |
-| --------------- | ---------------------------------------------------------------------------------------------------- |
-| Approve         | The ticket goes on to the next stage, or is done after the last one. Does not merge the pull request |
-| Request changes | Needs a comment. The agent gets it and works on the same pull request again                          |
-| Try again       | Repeats what failed, for a ticket that is blocked                                                    |
-| Cancel ticket   | Stops the ticket for good, also a run that is going on. A pull request stays open                    |
+| Action          | Does                                                                                                           |
+| --------------- | -------------------------------------------------------------------------------------------------------------- |
+| Approve         | The ticket goes on to the next stage, or is done after the last one. Does not merge the pull request           |
+| Request changes | Needs a comment, here or [on the changes](#review). The agent gets it and works on the same pull request again |
+| Try again       | Repeats what failed, for a ticket that is blocked                                                              |
+| Cancel ticket   | Stops the ticket for good, also a run that is going on. A pull request stays open                              |
 
 You decide about the run you saw: if the ticket has moved on in the meantime, nightmill refuses. Reviews in the pull request and the [command line](deployment.md#command-line) work as before. The inbox also lists gates that only other [approvers](login.md#roles) may decide; nightmill refuses there too.
 
 The same actions are on the ticket's page. You only see those your [role](login.md#roles) allows.
+
+## Review
+
+**Review the changes**, in the inbox and on the ticket's page, shows what an agent changed, in the order that matters:
+
+1. Why the change is risky, what the agent says it did, and what the [agent review](factory-yaml.md#agent-review) found. If that review went through the ticket's requirements, you see for each whether it is done and how the review knows. An agent says so, and it can be wrong.
+2. The changed files, riskiest first.
+3. **Most likely not worth a look:** closed, with the reason. These are lock files, test snapshots, files that were generated before already, files that only moved, and files where only spaces around lines changed. High-risk files, binary files and files with something unusual, such as a new symbolic link or invisible characters, are never put here.
+
+If the agent has worked on the ticket more than once, choose to see only what is new since an earlier run.
+
+To comment, click a line's number, or **Comment on file**. Comments stay in your browser until you request changes, and then go to the agent together. If you approve, nobody gets them.
+
+If newer work comes in while you read, nightmill says so and lets you decide only once you have loaded it. Very large changes are cut, with a note; the pull request has everything.
 
 ## Tasks
 

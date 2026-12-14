@@ -70,11 +70,23 @@ export interface TicketState {
 
 export const INITIAL_STATE: TicketState = { status: "open", attempt: 0, tries: 0, rework: 0 };
 
+/** Something the ticket asks for, and whether the reviewing agent found it done. */
+export interface Criterion {
+  text: string;
+  met: "yes" | "no" | "unclear";
+  /** How it knows. */
+  evidence: string;
+  path?: string;
+  line?: number;
+}
+
 /** Where a stage's work was published: the change request and the commit pushed. */
 export interface PublishedChange {
   id: string;
   url: string;
   sha: string;
+  /** The commit the change request started from. */
+  base?: string;
 }
 
 /** How much a change request changes in all. */
@@ -98,7 +110,7 @@ export type TicketEvent =
       summary?: string;
       unchanged?: true;
       /** Of an agent review: what it decided. */
-      review?: { approved: boolean; feedback: Feedback[] };
+      review?: { approved: boolean; feedback: Feedback[]; criteria?: Criterion[] };
     } & RunRef)
   | ({ type: "run.failed"; reason: string } & RunRef)
   /** The run may not start for now, such as when the project's budget is used up. */

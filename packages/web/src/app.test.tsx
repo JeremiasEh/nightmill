@@ -1,4 +1,5 @@
 import type {
+  Changes,
   LogEntry,
   ProjectView,
   RunLogView,
@@ -708,5 +709,142 @@ describe("quality", () => {
     open(address);
     expect(await screen.findByText("No ticket has finished yet.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Start" })).toBeNull();
+  });
+});
+
+describe("review", () => {
+  const OLD = "a".repeat(40);
+  const SHA = "b".repeat(40);
+  const base = { from: null, removed: false, risks: [], notes: [], binary: false, cut: 0 };
+  const changes = (fields: Partial<Changes> = {}): Changes => ({
+    sha: SHA,
+    url: "https://example.com/pull/7",
+    rounds: [
+      { sha: OLD, stage: "implementation", attempt: 1, at: AT },
+      { sha: SHA, stage: "implementation", attempt: 2, at: AT },
+    ],
+    since: null,
+    files: [
+      {
+        ...base,
+        path: "src/login.ts",
+        added: 1,
+        deleted: 1,
+        risks: [{ level: "high", text: "touches login" }],
+        notes: ["has invisible characters in new lines"],
+        quiet: null,
+        hunks: [
+          {
+            title: "check()",
+            lines: [
+              { kind: "same", old: 4, new: 4, text: "before" },
+              { kind: "deleted", old: 5, text: "old" },
+              { kind: "added", new: 5, text: "new‮" },
+            ],
+          },
+        ],
+      },
+      {
+        ...base,
+        path: "yarn.lock",
+        added: 900,
+        deleted: 1,
+        quiet: "Lock file",
+        hunks: [{ title: "", lines: [{ kind: "added", new: 1, text: "dependency" }] }],
+      },
+    ],
+    review: {
+      approved: true,
+      feedback: [
+        { author: "agent", path: "src/login.ts", line: 5, body: "Odd name." },
+        { author: "agent", body: "In general fine." },
+      ],
+      criteria: [{ text: "Users can log in", met: "no", evidence: "No test." }],
+    },
+    ...fields,
+  });
+  const change = (sha: string) => ({ id: "7", url: "https://example.com/pull/7", sha });
+  const atGate = { phase: "gate", status: "waiting", attempt: 2, change: change(SHA) } as const;
+
+  beforeEach(() => {
+    sessionStorage.clear();
+    answers["GET /tickets/t1"] = () => [200, detail(atGate)];
+    answers["GET /tickets/t1/changes"] = () => [200, changes()];
+  });
+
+  it("shows what matters, and sends comments on lines with the decision", async () => {
+    let sent: unknown;
+    answers["POST /tickets/t1/decision"] = ({ body }) => {
+      sent = body;
+      return [200, detail()];
+    };
+    open("/tickets/t1/review");
+    const user = userEvent.setup();
+    expect(await screen.findByText("This touches login.")).toBeTruthy();
+    expect(screen.getByText("new⟨U+202E⟩")).toBeTruthy();
+    expect(screen.getByText("Odd name.")).toBeTruthy();
+    expect(screen.getByText("In general fine.")).toBeTruthy();
+    expect(screen.getByText("Not done")).toBeTruthy();
+    // Collapsed, but said why, and one click away.
+    expect(screen.getByText("Lock file")).toBeTruthy();
+    expect(screen.queryByText("dependency")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "yarn.lock" }));
+    expect(screen.getByText("dependency")).toBeTruthy();
+
+    await user.click(screen.getByRole("button", { name: "Comment on line 5" }));
+    await user.type(screen.getByLabelText("Comment on line 5", { selector: "textarea" }), "Why?");
+    await user.click(screen.getByRole("button", { name: "Add comment" }));
+    // It survives a reload.
+    cleanup();
+    open("/tickets/t1/review");
+    expect(await screen.findByText("Why?")).toBeTruthy();
+
+    await user.click(screen.getByRole("button", { name: "Approve…" }));
+    expect(screen.getByText(/Nobody will get your 1 comment/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    await user.click(screen.getByRole("button", { name: "Request changes…" }));
+    await user.click(screen.getByRole("button", { name: "Request changes" }));
+    await waitFor(() => expect(sent).toBeDefined());
+    expect(sent).toEqual({
+      stage: "implementation",
+      attempt: 2,
+      decision: "rejected",
+      comment: "",
+      comments: [{ path: "src/login.ts", line: 5, body: "Why?" }],
+    });
+    await waitFor(() => expect(sessionStorage.length).toBe(0));
+  });
+
+  it("shows only what is new since an earlier run", async () => {
+    const asked: (string | null)[] = [];
+    answers["GET /tickets/t1/changes"] = ({ url }) => {
+      const since = url.searchParams.get("since");
+      asked.push(since);
+      return [200, changes(since ? { since, files: [] } : {})];
+    };
+    open("/tickets/t1/review");
+    await userEvent.setup().selectOptions(await screen.findByLabelText("Show"), OLD);
+    expect(await screen.findByText("Nothing has changed.")).toBeTruthy();
+    expect(asked).toEqual([null, OLD]);
+  });
+
+  it("does not let one decide on work that came in meanwhile, nor viewers at all", async () => {
+    const newer = "c".repeat(40);
+    let sha = SHA;
+    answers["GET /tickets/t1"] = () => [200, detail({ ...atGate, change: change(newer) })];
+    answers["GET /tickets/t1/changes"] = () => [200, changes({ sha })];
+    open("/tickets/t1/review");
+    expect(await screen.findByText(/There is newer work/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Approve…" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Comment on line 5" })).toBeNull();
+
+    cleanup();
+    sha = newer;
+    answers["GET /session"] = () => [200, { ...USER, role: "viewer" }];
+    open("/tickets/t1/review");
+    expect(await screen.findByText("This touches login.")).toBeTruthy();
+    expect(screen.queryByText(/There is newer work/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Comment on file" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Approve…" })).toBeNull();
   });
 });

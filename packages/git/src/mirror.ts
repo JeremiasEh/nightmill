@@ -15,6 +15,9 @@ export class GitError extends Error {
   }
 }
 
+/** There was more to read than we take. */
+export class OutputTooLargeError extends GitError {}
+
 export interface GitMirrorOptions {
   /** Where the bare mirrors live, one per repository. */
   root: string;
@@ -90,7 +93,13 @@ export class GitMirror {
 
   async #run(
     args: string[],
-    options: { gitDir?: string; remote?: GitRemote; protocols?: string[] } = {},
+    options: {
+      gitDir?: string;
+      remote?: GitRemote;
+      protocols?: string[];
+      /** More output than this is an `OutputTooLargeError`. */
+      maxBytes?: number;
+    } = {},
   ): Promise<string> {
     const env: Record<string, string> = {
       PATH: process.env.PATH ?? "/usr/bin:/bin",
@@ -118,7 +127,16 @@ export class GitMirror {
       const child = spawn(this.#git, args, { env, stdio: ["ignore", "pipe", "pipe"] });
       const out: Buffer[] = [];
       const err: Buffer[] = [];
-      child.stdout.on("data", (chunk: Buffer) => out.push(chunk));
+      let size = 0;
+      child.stdout.on("data", (chunk: Buffer) => {
+        size += chunk.length;
+        if (size <= (options.maxBytes ?? Number.POSITIVE_INFINITY)) {
+          out.push(chunk);
+          return;
+        }
+        reject(new OutputTooLargeError(`git ${args[0]} printed too much`, ""));
+        child.kill();
+      });
       child.stderr.on("data", (chunk: Buffer) => err.push(chunk));
       child.on("error", reject);
       child.on("close", (code) => {
@@ -407,6 +425,29 @@ export class GitMirror {
       });
     }
     return files;
+  }
+
+  /**
+   * The same files in the same order, as `git diff` prints them. Undefined if
+   * that is more than `maxBytes`.
+   */
+  async patch(
+    repo: RepoRef,
+    from: string,
+    to: string,
+    maxBytes: number,
+  ): Promise<string | undefined> {
+    if (!SHA.test(from) || !SHA.test(to)) throw new Error("not a commit id");
+    const how = ["--no-ext-diff", "--no-textconv", "--no-color", "--find-renames", "--unified=3"];
+    try {
+      return await this.#run(["diff", ...how, from, to], {
+        gitDir: this.directory(repo),
+        maxBytes,
+      });
+    } catch (error) {
+      if (error instanceof OutputTooLargeError) return undefined;
+      throw error;
+    }
   }
 
   /**

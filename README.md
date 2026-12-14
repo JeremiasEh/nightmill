@@ -36,7 +36,7 @@ cd nightmill/deploy && ./setup.sh
 | `packages/core`              | Domain model and orchestrator                              |
 | `packages/db`                | Postgres schema, migrations and database access            |
 | `packages/server`            | HTTP API, webhooks and job workers                         |
-| `packages/web`               | Web interface: board, inbox, tasks, costs, tickets         |
+| `packages/web`               | Web interface: board, inbox, review, tasks, costs, tickets |
 | `packages/runner`            | Executes runs in isolated sandboxes                        |
 | `packages/egress`            | Egress proxy: allowlists and model credentials             |
 | `packages/agent-claude-code` | Agent runtime for Claude Code                              |
@@ -66,7 +66,7 @@ pnpm lint && pnpm typecheck && pnpm build && pnpm test
 - [Data model](docs/data-model.md) — how run state is stored in Postgres
 - [Orchestrator](docs/orchestrator.md) — how a ticket moves through its stages
 - [Deployment](docs/deployment.md) — running nightmill with Docker Compose, and the command line
-- [Web interface](docs/web.md) — the board, inbox, tasks, quality, costs and ticket pages, and how to open them
+- [Web interface](docs/web.md) — the board, inbox, review, tasks, quality, costs and ticket pages, and how to open them
 - [Quality](docs/quality.md) — compare models and prompts by repeating earlier runs
 - [Accounts and login](docs/login.md) — roles, passwords, and login through your own provider
 - [API](docs/api.md) — the HTTP API, and how to reach it safely

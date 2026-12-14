@@ -34,6 +34,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { Engine } from "../engine/engine.js";
 import { readLessons } from "../engine/lessons.js";
 import type { Budget } from "./budget.js";
+import { readChanges } from "./changes.js";
 import { readEvals, readQuality, startEval } from "./evals.js";
 import { branchSegment, Factory, type InputBundles } from "./factory.js";
 import type { Project } from "./projects.js";
@@ -1040,6 +1041,97 @@ stages:
       () => t.state("B-3"),
       (s) => s.phase === "gate",
     );
+  });
+
+  it("shows the changes for review: risk first, what matters little last, and what is new", async () => {
+    const files =
+      (round: number): Behaviour =>
+      async (work, task) => {
+        await mkdir(path.join(work, "auth"), { recursive: true });
+        await writeFile(path.join(work, "auth/login.ts"), "check();\n");
+        await writeFile(path.join(work, "cart.ts"), `total(${round});\n`);
+        await writeFile(path.join(work, "new.ts"), `// @generated\n${"x();\n".repeat(40)}`);
+        await writeFile(path.join(work, "old.ts"), `// @generated\n${"y();\n".repeat(40)}`);
+        git(work, "mv", "here.txt", "there.txt");
+        return commitFile("yarn.lock", `v${round}\n`)(work, task);
+      };
+    let behaviour = files(1);
+    const t = await setUp(
+      (work, task) => behaviour(work, task),
+      factoryConfig(
+        "stages:\n  implement: { agent: developer, gate: review, agentReview: true }\n",
+      ),
+      { "old.ts": `// @generated\n${"x();\n".repeat(40)}`, "here.txt": "Some text.\n" },
+    );
+    const criteria = [{ text: "Has a cart", met: "yes", evidence: "Tried it.", path: "cart.ts" }];
+    const verdict = (more: object) =>
+      `\`\`\`json\n${JSON.stringify({ verdict: "approve", comments: [], ...more })}\n\`\`\``;
+    t.agent.answers = [verdict({ criteria }), verdict({ criteria: "odd" })];
+    t.tracker.tickets.push({ externalId: "CH-1", title: "Review", body: "", labels: [] });
+    await t.poll();
+    await until(
+      () => t.state("CH-1"),
+      (s) => s.phase === "gate",
+    );
+    const id = await t.ticketId("CH-1");
+    const read = (since?: string) =>
+      readChanges({ pool: db.pool, mirror: t.mirror }, t.project, id, since);
+    const first = await read();
+    const summary = ({ files: all }: typeof first) =>
+      all.map(({ path: file, quiet }) => [file, quiet]);
+    expect(summary(first)).toEqual([
+      ["auth/login.ts", null],
+      ["cart.ts", null],
+      ["new.ts", null],
+      ["yarn.lock", "Lock file"],
+      ["old.ts", "Generated, as it was before"],
+      ["there.txt", "Moved, not changed"],
+    ]);
+    expect(first.files[0]).toMatchObject({
+      risks: [{ level: "high", text: "touches login, permissions or secrets" }],
+      hunks: [{ lines: [{ kind: "added", new: 1, text: "check();" }] }],
+    });
+    expect(first).toMatchObject({ since: null, review: { approved: true, criteria } });
+
+    behaviour = async (work, task) => {
+      await writeFile(path.join(work, "cart.ts"), "total(2);\n");
+      return commitFile("more.ts", "more();\n")(work, task);
+    };
+    const feedback = [{ author: "ada", body: "More." }];
+    await t.submit(id, {
+      type: "gate.decided",
+      stage: "implement",
+      decision: "rejected",
+      feedback,
+    });
+    await until(
+      () => t.state("CH-1"),
+      (s) => s.phase === "gate" && s.rework === 1,
+    );
+    // Others go on meanwhile, and then the branch is merged.
+    const seed = path.join(dir, "seed");
+    git(seed, "fetch", "--quiet", "origin");
+    git(seed, "merge", "--quiet", "--no-edit", "origin/nightmill/ch-1");
+    git(seed, "push", "--quiet", "origin", "HEAD:main");
+    await t.poll();
+
+    const all = await read();
+    expect(all.files).toHaveLength(7);
+    expect(all.rounds).toMatchObject([
+      { sha: first.sha, attempt: 1 },
+      { sha: all.sha, attempt: 2 },
+    ]);
+    expect(all.review).toEqual({ approved: true, feedback: [], criteria: [] });
+    const fresh = await read(first.sha);
+    expect(summary(fresh)).toEqual([
+      ["cart.ts", null],
+      ["more.ts", null],
+    ]);
+    expect(fresh.files[0]?.hunks[0]?.lines.map(({ text }) => text)).toEqual([
+      "total(1);",
+      "total(2);",
+    ]);
+    await expect(read(all.sha)).rejects.toThrow("no such earlier state");
   });
 
   it("gives MCP servers to the stage that asks, but not to its review", async () => {

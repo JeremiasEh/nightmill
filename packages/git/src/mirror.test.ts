@@ -145,6 +145,17 @@ describe.each(["sha1", "sha256"])("GitMirror, %s repository", (format) => {
       { path: "image.bin", added: 0, deleted: 0 },
       { path: "new\tname.txt", from: "old name.txt", added: 0, deleted: 0 },
     ]);
+
+    // The same files in the same order.
+    const patch = (await mirror.patch(repo, before, after, 10_000)) ?? "";
+    const headers = patch.split("\n").filter((line) => line.startsWith("diff --git "));
+    expect(headers).toHaveLength(files.length);
+    const inOrder = await mirror.changedFiles(repo, before, after);
+    inOrder.forEach((file, index) => {
+      expect(headers[index]).toContain(file.path.split("\t")[0]);
+    });
+    expect(patch).toContain("Binary files /dev/null and b/image.bin differ");
+    expect(await mirror.patch(repo, before, after, 100)).toBeUndefined();
   });
 
   it("archives a directory, with an id that changes only with it", async () => {

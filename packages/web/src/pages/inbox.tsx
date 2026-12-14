@@ -81,6 +81,15 @@ function Item({
           <span>{ticket.project}</span>
           {ticket.stage && <span>Stage: {ticket.stage}</span>}
           {change && <ExternalLink href={change.url}>Pull request #{change.id}</ExternalLink>}
+          {change && (
+            <Link
+              to="/tickets/$id/review"
+              params={{ id: ticket.id }}
+              className="text-primary underline underline-offset-4"
+            >
+              Review the changes
+            </Link>
+          )}
           <span>{formatCost(ticket.costMicroUsd)}</span>
           <span>{formatAge(ticket.since, now)}</span>
         </p>
