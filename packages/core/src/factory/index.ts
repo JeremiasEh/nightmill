@@ -12,6 +12,7 @@ export {
   normalizeFactory,
   pipelineOf,
   reviewName,
+  riskRules,
   type Stage,
   type Task,
   type TestStage,

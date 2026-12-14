@@ -16,6 +16,7 @@ import {
   type RunRef,
   replayPipeline,
   reviewName,
+  riskRules,
 } from "@nightmill/core";
 import type { RunInput } from "@nightmill/db";
 import type { GitMirror } from "@nightmill/git";
@@ -999,7 +1000,7 @@ export class Factory {
       const files = await this.#options.mirror.changedFiles(repo, from, sha);
       const sum = (of: "added" | "deleted") => files.reduce((all, file) => all + file[of], 0);
       const size = { files: files.length, added: sum("added"), deleted: sum("deleted") };
-      return { risk: assessRisk(files, config.risk), size };
+      return { risk: assessRisk(files, riskRules(config)), size };
     } catch (error) {
       context.logger.warn("cannot tell the risk of a change", {
         ticketId: context.ticketId,

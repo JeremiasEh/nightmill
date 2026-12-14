@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { riskRules } from "./config.js";
 import { parseFactoryYaml } from "./parse.js";
 import { assessRisk, atMost, type ChangedFile, DEFAULT_RISK } from "./risk.js";
 
@@ -97,6 +98,20 @@ describe("risk in factory.yaml", () => {
       ok: true,
       config: { risk: { auto: "medium", harmless: [], maxLines: 300 } },
     });
+  });
+
+  it("counts the project's own prompts and principles as instructions", () => {
+    const result = parseFactoryYaml(`
+version: 1
+models: { default: a/b }
+principles: ["repo://docs/principles/*.md"]
+stages: { build: { agent: dev, prompt: "repo://prompts/build.md" } }
+`);
+    if (!result.ok) throw new Error("invalid");
+    const level = (path: string) => assessRisk([file(path)], riskRules(result.config)).level;
+    expect(level("docs/principles/code.md")).toBe("high");
+    expect(level("prompts/build.md")).toBe("high");
+    expect(level("docs/usage.md")).toBe("low");
   });
 
   it("never lets changes of high risk pass by themselves", () => {

@@ -17,6 +17,8 @@ export interface RiskRules {
   maxLines: number;
   /** Up to this risk, `auto` gates let a change pass. */
   auto: RiskLevel;
+  /** Paths or globs of what else instructs agents, besides the files that always do. */
+  instructions: string[];
   /** Who decides about changes of high risk, in place of the gate's approvers. */
   approvers: string[];
 }
@@ -27,6 +29,7 @@ export const DEFAULT_RISK: RiskRules = {
   harmless: ["docs/**", "**/*.md"],
   maxLines: 300,
   auto: "low",
+  instructions: [],
   approvers: [],
 };
 
@@ -108,7 +111,7 @@ export function assessRisk(files: readonly ChangedFile[], rules: RiskRules = DEF
   add(
     "high",
     "changes the instructions of agents",
-    matching((path) => INSTRUCTIONS.test(path)),
+    matching((path) => INSTRUCTIONS.test(path) || isOneOf(rules.instructions, path)),
   );
 
   const harmless = (path: string) => isOneOf(rules.harmless, path);
