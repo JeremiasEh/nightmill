@@ -56,7 +56,7 @@ Further fields:
 | `prompt`      | agent          | Prompt file in the repository, `repo://<path>`.                             |
 | `autoApprove` | agent          | `false`: a human approves, however low the [risk](#risk).                   |
 | `agentReview` | agent          | A second agent reviews the work first; see [below](#agent-review).          |
-| `mcp`         | agent          | MCP servers the agent may use.                                              |
+| `mcp`         | agent          | [MCP servers](mcp.md) the agent may use, of those the project is given.     |
 | `network`     | all            | Network profiles the stage may use. Without it, the sandbox has no network. |
 | `description` | all            | Free text.                                                                  |
 | `with`        | all            | Settings for the plugin that runs the stage, passed through unchanged.      |

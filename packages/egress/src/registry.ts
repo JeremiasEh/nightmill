@@ -1,5 +1,5 @@
 import type { Duplex } from "node:stream";
-import type { ModelUsage, UsageMeter } from "@nightmill/sdk";
+import type { ModelUsage, RunAbout, UsageMeter } from "@nightmill/sdk";
 
 export interface Registration {
   runId: string;
@@ -7,6 +7,8 @@ export interface Registration {
   address: string;
   hosts: readonly string[];
   models: readonly string[];
+  mcp: readonly string[];
+  about: RunAbout;
 }
 
 export interface RunSummary {
@@ -26,6 +28,8 @@ export class RegisteredRun {
     bytesReceived: 0,
     usage: [],
   };
+  /** Sessions that MCP servers gave this run, as `<server> <id>`. */
+  readonly sessions = new Set<string>();
   readonly #sockets = new Set<Duplex>();
   /** Answers that are still coming in, and their provider. */
   readonly #meters = new Map<UsageMeter, string>();

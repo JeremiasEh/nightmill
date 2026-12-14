@@ -68,6 +68,7 @@ services:
     command: [nightmill-egress, /etc/nightmill/egress.json]
     volumes:
       - ./config/egress.json:/etc/nightmill/egress.json:ro
+      - ./config/policies.cedar:/etc/nightmill/policies.cedar:ro
       - ./secrets/egress:/run/secrets:ro
       - egress-socket:/run/nightmill-egress
     networks: [egress]

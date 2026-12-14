@@ -106,7 +106,7 @@ Whoever may use Docker on the host may use all of them.
 
 After a change, run `docker compose restart server`. A change to a `factory.yaml` needs no restart: it is read from the default branch every minute. If it is broken, or asks for something this instance does not offer, nightmill logs why and goes on with the last good version it has read.
 
-Not supported yet, and refused rather than ignored: `extends`, `org://` principles and `mcp`. Test and deploy stages wait for a human.
+Not supported yet, and refused rather than ignored: `extends` and `org://` principles. Test and deploy stages wait for a human.
 
 ## Budgets
 

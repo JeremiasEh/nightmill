@@ -14,6 +14,8 @@ import {
 import { AdminServer } from "./admin/server.js";
 import anthropic from "./anthropic.js";
 import { EgressConfig } from "./config.js";
+import type { McpServer } from "./mcp.js";
+import { readPolicies } from "./policies.js";
 import { EgressProxy } from "./proxy.js";
 import { Registry } from "./registry.js";
 
@@ -50,6 +52,23 @@ async function main(): Promise<void> {
       }),
     );
   }
+  const mcp = new Map<string, McpServer>();
+  for (const [name, { url, tools, credential }] of Object.entries(config.mcp)) {
+    // Read for each request, so a rotated secret takes effect without a restart.
+    const token = () => fileSecrets(config.secretsDirectory, `mcp_${name}`)("token");
+    const headers = async (): Promise<Record<string, Secret>> => {
+      if (credential === "none") return {};
+      if (credential === "bearer") {
+        return { authorization: new Secret(`Bearer ${(await token()).reveal()}`) };
+      }
+      return { [credential.header.toLowerCase()]: await token() };
+    };
+    await headers();
+    mcp.set(name, { url, tools, headers });
+  }
+  const policies = await readPolicies(config.policies, (error) =>
+    logger.error("a policy failed, so the request is refused", { error }),
+  );
   if (config.allowSubscription) {
     logger.warn("subscription tokens are allowed; check the provider's terms for automated use");
   }
@@ -58,18 +77,28 @@ async function main(): Promise<void> {
   const proxy = new EgressProxy({
     registry,
     providers,
+    mcp,
+    policies,
     logger,
     ports: config.ports,
     idleTimeoutSeconds: config.idleTimeoutSeconds,
     maxConnectionsPerRun: config.maxConnectionsPerRun,
   });
-  const admin = new AdminServer({ registry, providers: [...providers.keys()], token, logger });
+  const admin = new AdminServer({
+    registry,
+    providers: [...providers.keys()],
+    mcp: [...mcp.keys()],
+    token,
+    logger,
+  });
   await proxy.listen(config.port);
   await admin.listen(config.adminSocket);
   logger.info("egress proxy listening", {
     port: config.port,
     adminSocket: config.adminSocket,
     models: [...providers.keys()],
+    mcp: [...mcp.keys()],
+    policies: policies.size,
   });
 
   const stop = (signal: string) => {

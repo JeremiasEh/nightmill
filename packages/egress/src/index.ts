@@ -3,6 +3,8 @@ export * from "./admin/server.js";
 export * from "./anthropic.js";
 export { default as anthropicModelPlugin } from "./anthropic.js";
 export * from "./config.js";
+export type { McpServer } from "./mcp.js";
+export * from "./policies.js";
 export * from "./policy.js";
 export * from "./proxy.js";
 export * from "./registry.js";

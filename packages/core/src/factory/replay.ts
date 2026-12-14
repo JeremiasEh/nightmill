@@ -44,6 +44,8 @@ export function replayPipeline(config: FactoryConfig, replay: Replay): FactoryCo
     stages: [
       {
         ...plain,
+        // Their tools may change something outside, and that was done already.
+        mcp: [],
         model: replay.model,
         gate: { mode: "auto", approvers: [] },
         ...(replay.judge && { agentReview: { ...judge, rounds: 0 } }),

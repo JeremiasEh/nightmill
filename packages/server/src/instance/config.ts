@@ -55,6 +55,8 @@ const ProjectConfig = z.strictObject({
     .default({ plugin: "git", with: {} }),
   /** Path of the pipeline definition in the repository. */
   factory: z.string().min(1).default("factory.yaml"),
+  /** MCP servers its `factory.yaml` may name. How to reach them is in `egress.json`. */
+  mcp: z.array(Name).default([]),
   /** In US dollars, per calendar day and month in UTC. No new run starts once one is used up. */
   budget: z
     .strictObject({

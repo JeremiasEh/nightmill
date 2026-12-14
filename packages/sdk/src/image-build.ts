@@ -4,7 +4,7 @@
  * like one, and its result is never trusted more than any other image.
  */
 import { checkRunSpec, isEgressHost, type RunSpecProblem } from "./run-spec.js";
-import type { Isolation, RunHandle, RunLimits } from "./runner.js";
+import type { Isolation, RunAbout, RunHandle, RunLimits } from "./runner.js";
 
 export interface ImageBuildSpec {
   /** Names the build like a run id names a run; the two must differ. */
@@ -21,6 +21,8 @@ export interface ImageBuildSpec {
   dockerfile: string;
   /** Hostnames the build may reach through the egress proxy. */
   egress: string[];
+  /** For the policies of the egress proxy. */
+  about: RunAbout;
   isolation: Isolation;
   limits: RunLimits;
 }
@@ -48,6 +50,8 @@ export function checkImageBuildSpec(spec: ImageBuildSpec): RunSpecProblem[] {
     workspace: { bundle: spec.context, branch: "main", path: "/work" },
     egress: spec.egress.filter(isEgressHost),
     models: [],
+    mcp: [],
+    about: spec.about,
     isolation: spec.isolation,
     limits: spec.limits,
   }).map(({ field, message }) => ({

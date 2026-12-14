@@ -49,6 +49,7 @@ projects: []
 #   - slug: shop
 #     repository: github.com/acme/shop
 #     budget: { monthUsd: 100 } # no new runs once this is spent
+#     mcp: [issues] # MCP servers its factory.yaml may name; see docs/mcp.md
 
 # Login to the web interface through your own provider; see docs/login.md.
 # login:

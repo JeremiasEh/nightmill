@@ -33,6 +33,7 @@ import {
   type Isolation,
   type Logger,
   type ModelUsage,
+  mcpEndpoint,
   modelEndpoint,
   type RunHandle,
   type RunLimits,
@@ -239,13 +240,14 @@ export class Factory {
       if (reviewed?.agentReview !== undefined) {
         // Runs like any agent, only its result is used differently.
         const { prompt: _, agentReview: __, ...rest } = reviewed;
-        return { ...rest, ...reviewed.agentReview, name };
+        // It looks at work of others, and has no use for tools that can change something.
+        return { ...rest, ...reviewed.agentReview, mcp: [], name };
       }
       const assessed = this.#assessedStage(project, ticket, name);
       const assess = project.config.risk?.assess;
       if (assessed !== undefined && assess !== undefined) {
         const { prompt: _, agentReview: __, ...rest } = assessed;
-        return { ...rest, ...assess, network: [], name };
+        return { ...rest, ...assess, network: [], mcp: [], name };
       }
     }
     if (stage?.kind !== "agent" && stage?.kind !== "command") {
@@ -529,7 +531,7 @@ export class Factory {
           project.config.principles.length === 0 ? [] : await mirror.files(project.repo, base),
         ),
         feedback,
-        mcpServers: [],
+        mcpServers: stage.mcp.map((server) => ({ name: server, url: mcpEndpoint(server) })),
         workspace: WORKSPACE,
       });
     } else {
@@ -562,6 +564,14 @@ export class Factory {
         ...new Set([...resolveHosts(stage.network, project.networks), ...invocation.egress]),
       ],
       models,
+      mcp: stage.kind === "agent" ? stage.mcp : [],
+      about: {
+        project: project.slug,
+        stage: stage.name,
+        agent: stage.kind === "agent" ? stage.agent : "",
+        model: stage.kind === "agent" ? stage.model : "",
+        task: ticket.task ?? "",
+      },
       isolation: this.#options.run.isolation,
       limits: this.#options.run.limits,
     };
@@ -628,6 +638,7 @@ export class Factory {
           contextId: id,
           dockerfile: path.basename(dockerfile),
           egress: resolveHosts(sandbox.network, project.networks),
+          about: { project: project.slug, stage: "", agent: "", model: "", task: "" },
           isolation: run.isolation,
           limits: { ...run.limits, timeoutSeconds: BUILD_TIMEOUT_SECONDS },
         });

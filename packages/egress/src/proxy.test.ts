@@ -20,6 +20,7 @@ import { isPublicAddress } from "./policy.js";
 import { EgressProxy } from "./proxy.js";
 import { Registry } from "./registry.js";
 
+const ABOUT = { project: "shop", stage: "build", agent: "developer", model: "a/b", task: "" };
 const REAL_KEY = "real-key-0123456789";
 const RUN = "127.0.0.2";
 const STRANGER = "127.0.0.3";
@@ -152,6 +153,8 @@ describe("EgressProxy", () => {
       address: RUN,
       hosts: ["allowed.test", "*.wild.test", "private.test", "missing.test"],
       models: ["fake"],
+      mcp: [],
+      about: ABOUT,
     });
     const provider: ModelProvider = {
       provider: "fake",
@@ -381,7 +384,7 @@ describe("AdminServer", () => {
     directory = mkdtempSync(join(tmpdir(), "nightmill-egress-"));
     socketPath = join(directory, "admin.sock");
     registry = new Registry();
-    admin = new AdminServer({ registry, providers: ["anthropic"], token });
+    admin = new AdminServer({ registry, providers: ["anthropic"], mcp: ["issues"], token });
     await admin.listen(socketPath);
     client = new EgressAdminClient(socketPath, token);
   });
@@ -392,11 +395,13 @@ describe("AdminServer", () => {
   });
 
   it("registers and unregisters runs", async () => {
-    expect(await client.health()).toEqual({ providers: ["anthropic"] });
+    expect(await client.health()).toEqual({ providers: ["anthropic"], mcp: ["issues"] });
     await client.register("run-1", {
       address: "172.30.0.2",
       hosts: ["registry.npmjs.org"],
       models: ["anthropic"],
+      mcp: ["issues"],
+      about: ABOUT,
     });
     expect(registry.byAddress("172.30.0.2")?.registration.runId).toBe("run-1");
     expect(await client.unregister("run-1")).toEqual({
@@ -419,9 +424,22 @@ describe("AdminServer", () => {
   });
 
   it.each([
-    ["an address that is not an IP", { address: "proxy", hosts: [], models: [] }],
-    ["a host pattern with a scheme", { address: "10.0.0.2", hosts: ["https://x.com"], models: [] }],
-    ["a model without credentials", { address: "10.0.0.2", hosts: [], models: ["openai"] }],
+    [
+      "an address that is not an IP",
+      { address: "proxy", hosts: [], models: [], mcp: [], about: ABOUT },
+    ],
+    [
+      "a host pattern with a scheme",
+      { address: "10.0.0.2", hosts: ["https://x.com"], models: [], mcp: [], about: ABOUT },
+    ],
+    [
+      "a model without credentials",
+      { address: "10.0.0.2", hosts: [], models: ["openai"], mcp: [], about: ABOUT },
+    ],
+    [
+      "an unknown MCP server",
+      { address: "10.0.0.2", hosts: [], models: [], mcp: ["x"], about: ABOUT },
+    ],
   ])("refuses %s", async (_, registration) => {
     const error = await client.register("run-1", registration).catch((e) => e);
     expect(error).toBeInstanceOf(EgressAdminError);
@@ -430,15 +448,33 @@ describe("AdminServer", () => {
   });
 
   it("refuses a second run on the same address", async () => {
-    await client.register("run-1", { address: "10.0.0.2", hosts: [], models: [] });
+    await client.register("run-1", {
+      address: "10.0.0.2",
+      hosts: [],
+      models: [],
+      mcp: [],
+      about: ABOUT,
+    });
     await expect(
-      client.register("run-2", { address: "10.0.0.2", hosts: [], models: [] }),
+      client.register("run-2", {
+        address: "10.0.0.2",
+        hosts: [],
+        models: [],
+        mcp: [],
+        about: ABOUT,
+      }),
     ).rejects.toMatchObject({ status: 409 });
   });
 
   it("refuses a malformed run id", async () => {
     await expect(
-      client.register("../x", { address: "10.0.0.2", hosts: [], models: [] }),
+      client.register("../x", {
+        address: "10.0.0.2",
+        hosts: [],
+        models: [],
+        mcp: [],
+        about: ABOUT,
+      }),
     ).rejects.toMatchObject({ status: 404 });
   });
 });

@@ -74,6 +74,7 @@ pnpm lint && pnpm typecheck && pnpm build && pnpm test
 - [Plugins](docs/plugins.md) — the plugin contracts and the security rules every run must meet
 - [Docker runner](docs/runner.md) — how runs are isolated with gVisor
 - [Egress proxy](docs/egress.md) — the only way out of a run, and where model credentials live
+- [MCP servers and policies](docs/mcp.md) — tools outside the sandbox, and what no run may do
 - [Claude Code](docs/agent-claude-code.md) — how nightmill runs Claude Code in a sandbox
 - [Git tracker](docs/tracker-git.md) — tickets as Markdown files in the repository
 - [GitHub Issues](docs/tracker-github.md) — issues with a label as tickets, and whose count

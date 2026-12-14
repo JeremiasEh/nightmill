@@ -101,6 +101,8 @@ describe.skipIf(!enabled)(
         workspace: { bundle: "file:input/repo.bundle", branch: BRANCH, path: "/work" },
         egress: [],
         models: [],
+        mcp: [],
+        about: { project: "shop", stage: "build", agent: "developer", model: "a/b", task: "" },
         isolation: "gvisor",
         limits: { cpus: 1, memoryMb: 512, pids: 128, timeoutSeconds: 60 },
         ...changes,

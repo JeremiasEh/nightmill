@@ -38,6 +38,8 @@ function runSpec(runtime: ClaudeCodeRuntime, changes: Partial<AgentTask> = {}): 
     workspace: { bundle: "file:in.bundle", branch: "nightmill/t-1", path: task.workspace },
     egress: invocation.egress,
     models: ["anthropic"],
+    mcp: [],
+    about: { project: "shop", stage: "build", agent: "developer", model: "a/b", task: "" },
     isolation: "gvisor",
     limits: { cpus: 2, memoryMb: 4096, pids: 512, timeoutSeconds: 3600 },
   };

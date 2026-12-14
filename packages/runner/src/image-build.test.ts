@@ -25,6 +25,7 @@ const spec: ImageBuildSpec = {
   contextId: "b".repeat(40),
   dockerfile: "Dockerfile",
   egress: ["registry.npmjs.org", "deb.debian.org"],
+  about: { project: "shop", stage: "build", agent: "developer", model: "a/b", task: "" },
   isolation: "gvisor",
   limits: { cpus: 2, memoryMb: 1024, pids: 100, timeoutSeconds: 60 },
 };

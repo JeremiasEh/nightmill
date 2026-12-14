@@ -70,6 +70,7 @@ describe.skipIf(!enabled)(
         contextId: contextId.repeat(40),
         dockerfile: "Dockerfile",
         egress: [],
+        about: { project: "shop", stage: "build", agent: "developer", model: "a/b", task: "" },
         isolation: "gvisor",
         limits: { cpus: 2, memoryMb: 2048, pids: 256, timeoutSeconds: 540 },
       };

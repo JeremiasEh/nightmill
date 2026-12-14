@@ -7,6 +7,8 @@ import type { Offer } from "./resolve.js";
 export interface Project {
   id: string;
   orgId: string;
+  /** Its short name, as in `nightmill.yaml`. */
+  slug: string;
   config: FactoryConfig;
   repo: RepoRef;
   scm: ScmHost;

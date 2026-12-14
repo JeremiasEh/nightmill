@@ -19,6 +19,8 @@ const valid: RunSpec = {
   },
   egress: ["registry.npmjs.org", "*.pythonhosted.org"],
   models: ["anthropic"],
+  mcp: [],
+  about: { project: "shop", stage: "build", agent: "developer", model: "a/b", task: "" },
   isolation: "gvisor",
   limits: { cpus: 1.5, memoryMb: 2048, pids: 512, timeoutSeconds: 3600 },
 };

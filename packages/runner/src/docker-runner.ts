@@ -123,6 +123,9 @@ export class DockerRunner implements Runner, ImageBuilder {
     if (this.#egress === closedEgress && spec.models.length > 0) {
       problems.push("models: this runner has no egress proxy configured");
     }
+    if (this.#egress === closedEgress && spec.mcp.length > 0) {
+      problems.push("mcp: this runner has no egress proxy configured");
+    }
     if (posix.normalize(spec.workspace.path) === "/") {
       problems.push("workspace.path: must not be `/`");
     }
@@ -241,6 +244,8 @@ export class DockerRunner implements Runner, ImageBuilder {
         network,
         hosts: spec.egress,
         models: [],
+        mcp: [],
+        about: spec.about,
       });
       const builder = await create(
         "build",
@@ -423,6 +428,8 @@ export class DockerRunner implements Runner, ImageBuilder {
         network,
         hosts: spec.egress,
         models: spec.models,
+        mcp: spec.mcp,
+        about: spec.about,
       });
 
       const create = async (step: Step, body: Labelled) => {

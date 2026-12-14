@@ -19,6 +19,7 @@ A replay is like the original run: the same commit, the same ticket text, the sa
 
 - **Nothing is published.** The result stays in nightmill: no branch, no comment on the ticket.
 - **An agent reviews each result,** unless you switch that off. It is the stage's own [agent review](factory-yaml.md#agent-review), or one with the stage's agent and usual model. So all variants have the same judge.
+- **No MCP servers.** Their tools may change something outside, so a replay does without [them](mcp.md). Keep that in mind when you compare stages that use some.
 - **It costs money,** about as much as the runs did the first time, plus the reviews. It counts towards the project's [budget](deployment.md#budgets). At most 20 runs at once; they start after the tickets that are waiting.
 - **Nobody has to decide anything.** A replay that fails just says so.
 

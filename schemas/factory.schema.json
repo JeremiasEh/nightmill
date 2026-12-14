@@ -292,7 +292,7 @@
             "description": "Who may decide the gate. Only for `review` and `manual` gates."
           },
           "mcp": {
-            "description": "MCP servers the agent may use.",
+            "description": "MCP servers the agent may use, of those the project is given.",
             "minItems": 1,
             "type": "array",
             "items": {
