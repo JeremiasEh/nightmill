@@ -25,7 +25,7 @@ All tickets, or those of one project, in four columns:
 
 ## Inbox
 
-Everything that waits for a human, longest first, with the pull request, why it waits and what the agent says it did.
+Everything that waits for a human, longest first, with the pull request, why it waits, how [risky](factory-yaml.md#risk) the change is and what the agent says it did.
 
 | Action          | Does                                                                                                 |
 | --------------- | ---------------------------------------------------------------------------------------------------- |

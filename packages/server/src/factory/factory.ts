@@ -1,12 +1,15 @@
 import path from "node:path/posix";
 import {
   type AgentStage,
+  assessRisk,
   type Cause,
   type CommandStage,
   type Feedback,
+  gatePrincipals,
   isReviewName,
   type PublishedChange,
   pipelineOf,
+  type Risk,
   type RunRef,
   reviewName,
 } from "@nightmill/core";
@@ -43,6 +46,7 @@ import { costOf, type Prices } from "./prices.js";
 import type { Project, Projects } from "./projects.js";
 import { repoPath, resolveApprovers, resolveHosts, resolvePrinciples } from "./resolve.js";
 import { decideFromReviews } from "./reviews.js";
+import { riskNote } from "./risk.js";
 import type { RunLogs } from "./run-logs.js";
 import { TaskWatcher } from "./tasks.js";
 
@@ -102,6 +106,7 @@ interface Reviewable {
   phase: string;
   /** What its stage published last. */
   change: PublishedChange | null;
+  risk: Risk | null;
   /** The id of the pull request it was made for. */
   given: string | null;
 }
@@ -867,17 +872,20 @@ export class Factory {
     }
     const summary = await this.#summary(context.ticketId, ref);
     const given = ticket.cause?.change;
+    const main = await scm.defaultBranch(repo);
     let change = given
       ? await scm.getChangeRequest(repo, given.id)
       : await scm.findChangeRequest(repo, branch);
+    const risk = await this.#risk(context, project, run.resultCommit, change?.base ?? main);
+    const note = risk === undefined ? [] : ["", riskNote(risk)];
     if (change === undefined) {
       change = await scm.openChangeRequest(repo, {
         head: branch,
-        base: await scm.defaultBranch(repo),
+        base: main,
         title: ticket.title,
         body: this.#body(
           ticket,
-          summary,
+          [summary, ...note].join("\n"),
           ticket.task === null ? project.tracker.closes?.(ticket.externalId) : undefined,
         ),
       });
@@ -885,14 +893,44 @@ export class Factory {
       await scm.comment(
         repo,
         change.id,
-        [`nightmill worked on this in run ${command.attempt} of \`${command.stage}\`.`, "", summary]
+        [
+          `nightmill worked on this in run ${command.attempt} of \`${command.stage}\`.`,
+          "",
+          summary,
+          ...note,
+        ]
           .join("\n")
           .trim(),
       );
     }
     await mirror.dropResult(repo, run.id).catch(() => {});
     const published: PublishedChange = { id: change.id, url: change.url, sha: run.resultCommit };
-    await context.submit({ type: "change.published", ...ref, change: published }, SYSTEM);
+    await context.submit(
+      { type: "change.published", ...ref, change: published, ...(risk && { risk }) },
+      SYSTEM,
+    );
+  }
+
+  /** Of the whole pull request, not only of the last run. Undefined if it cannot be told. */
+  async #risk(
+    context: CommandContext,
+    { repo, config }: Project,
+    sha: string,
+    target: string,
+  ): Promise<Risk | undefined> {
+    const { mirror } = this.#options;
+    try {
+      const base = await mirror.head(repo, target);
+      if (base === undefined) throw new Error(`there is no branch ${target}`);
+      const from = await mirror.mergeBase(repo, base, sha);
+      return assessRisk(await mirror.changedFiles(repo, from, sha), config.risk);
+    } catch (error) {
+      context.logger.warn("cannot tell the risk of a change", {
+        ticketId: context.ticketId,
+        reason: errorMessage(error),
+      });
+      return undefined;
+    }
   }
 
   #body(ticket: TicketRow, summary: string, closes?: string): string {
@@ -972,14 +1010,15 @@ export class Factory {
     // Tickets at a gate, with the change their stage published last. And blocked ones
     // that work on someone's pull request: they end with it.
     const { rows } = await this.#options.pool.query<Reviewable>(
-      `select t.id as "ticketId", t.current_stage as stage, t.task, s.phase,
+      `select t.id as "ticketId", t.current_stage as stage, t.task, s.phase, s.risk,
          t.cause->'change'->>'id' as given,
          (select e.payload->'event'->'change' from ticket_events e
           where e.ticket_id = t.id and e.type = 'change.published' and e.stage = t.current_stage
           order by e.id desc limit 1) as change
        from tickets t
        cross join lateral (
-         select e.payload->'state'->>'phase' as phase from ticket_events e
+         select e.payload->'state'->>'phase' as phase, e.payload->'state'->'risk' as risk
+         from ticket_events e
          where e.ticket_id = t.id and e.payload ? 'state' order by e.id desc limit 1) s
        where t.project_id = $1 and t.status = 'waiting'
          and (s.phase = 'gate' or (s.phase = 'blocked' and t.cause ? 'change'))`,
@@ -1001,10 +1040,12 @@ export class Factory {
       return;
     }
     if (row.phase !== "gate" || row.change === null) return;
-    const { stages } = pipelineOf(project.config, row.task);
-    const stage = stages.find((candidate) => candidate.name === row.stage);
+    const config = pipelineOf(project.config, row.task);
+    const stage = config.stages.find((candidate) => candidate.name === row.stage);
     const approvers = resolveApprovers(
-      stage !== undefined && "gate" in stage ? stage.gate.approvers : [],
+      stage !== undefined && "gate" in stage
+        ? gatePrincipals(config, stage.gate, row.risk ?? undefined)
+        : [],
       project.approvers,
     );
     const reviews = await project.scm.listReviews(project.repo, change.id);

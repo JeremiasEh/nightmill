@@ -46,6 +46,7 @@ const ticket = (fields: Partial<TicketView> = {}): TicketView => ({
   reason: null,
   change: null,
   summary: null,
+  risk: null,
   since: AT,
   costMicroUsd: 500_000,
   createdAt: AT,

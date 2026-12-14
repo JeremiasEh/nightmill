@@ -5,6 +5,7 @@
  */
 import type { z } from "zod";
 import type { GateMode } from "../domain.js";
+import { DEFAULT_RISK, type Risk, type RiskRules } from "./risk.js";
 import type { FactoryInput } from "./schema.js";
 import type { Trigger } from "./trigger.js";
 
@@ -95,6 +96,8 @@ export interface FactoryConfig {
   models: Record<string, string>;
   /** The image agents work in, if the project defines one. */
   sandbox?: { dockerfile: string; network: string[] };
+  /** If set, `auto` gates stop changes that are too risky. */
+  risk?: RiskRules;
   /** In pipeline order. */
   stages: Stage[];
   tasks: Task[];
@@ -110,6 +113,12 @@ export function pipelineOf(config: FactoryConfig, task: string | null): FactoryC
   if (task === null) return config;
   const found = config.tasks.find(({ name }) => name === task);
   return { ...config, stages: found === undefined ? [] : [found.stage] };
+}
+
+/** The principals that may decide a gate about a change of this risk. */
+export function gatePrincipals(config: FactoryConfig, gate: Gate, risk?: Risk): string[] {
+  const special = config.risk?.approvers ?? [];
+  return risk?.level === "high" && special.length > 0 ? special : gate.approvers;
 }
 
 type ValidInput = z.output<typeof FactoryInput>;
@@ -208,6 +217,16 @@ function normalizeTask(
   };
 }
 
+function normalizeRisk(input: NonNullable<ValidInput["risk"]>): RiskRules {
+  return {
+    auto: input.auto ?? DEFAULT_RISK.auto,
+    critical: input.critical ?? DEFAULT_RISK.critical,
+    harmless: input.harmless ?? DEFAULT_RISK.harmless,
+    maxLines: input.maxLines ?? DEFAULT_RISK.maxLines,
+    approvers: input.approvers ?? DEFAULT_RISK.approvers,
+  };
+}
+
 /** Turns input that passed `FactoryInput` validation into a `FactoryConfig`. */
 export function normalizeFactory(input: ValidInput): FactoryConfig {
   return {
@@ -221,6 +240,7 @@ export function normalizeFactory(input: ValidInput): FactoryConfig {
         network: list(input.sandbox.network),
       },
     ),
+    ...optional("risk", input.risk && normalizeRisk(input.risk)),
     stages: Object.entries(input.stages).map(([name, stage]) => normalizeStage(input, name, stage)),
     tasks: Object.entries(input.tasks ?? {}).map(([name, task]) =>
       normalizeTask(input, name, task),

@@ -9,7 +9,8 @@
  * - `running`: a run of the stage is queued or executing.
  * - `publishing`: the run's work is pushed and its change request opened or updated.
  * - `reviewing`: an agent reviews what was published, if the stage asks for that.
- * - `gate`: waiting for the gate's decision; `auto` gates decide at once.
+ * - `gate`: waiting for the gate's decision; `auto` gates decide at once, unless the
+ *   change is too risky.
  * - `manual`: a human does the stage.
  * - `blocked`: something failed and a human has to look (retry or cancel).
  *
@@ -19,6 +20,7 @@
 
 import type { TicketStatus } from "../domain.js";
 import { type FactoryConfig, reviewName, type Stage } from "../factory/config.js";
+import { atMost, type Risk } from "../factory/risk.js";
 
 /** A review comment to address, as the tracker or the SCM host reports it. */
 export interface Feedback {
@@ -56,6 +58,8 @@ export interface TicketState {
   reviews?: number;
   /** What the gate or the agent review asked to change in this round; every run of the round gets it. */
   feedback?: Feedback[];
+  /** How risky the published work is. */
+  risk?: Risk;
   /** Why the ticket waits or stopped, for humans. */
   reason?: string;
   /** In `blocked`: the phase that failed, which a retry repeats. */
@@ -92,7 +96,7 @@ export type TicketEvent =
   | ({ type: "run.failed"; reason: string } & RunRef)
   /** The run may not start for now, such as when the project's budget is used up. */
   | ({ type: "run.held"; reason: string } & RunRef)
-  | ({ type: "change.published"; change?: PublishedChange } & RunRef)
+  | ({ type: "change.published"; change?: PublishedChange; risk?: Risk } & RunRef)
   | ({ type: "change.publish_failed"; reason: string } & RunRef)
   | { type: "gate.decided"; stage: string; decision: "approved" | "rejected"; feedback: Feedback[] }
   /** The change request was merged: the work is accepted as it is. */
@@ -231,7 +235,7 @@ function advance(config: FactoryConfig, before: TicketState): Transition {
   return enter(before, next, 0, []);
 }
 
-/** A human decides, also if the gate is `auto`: the agent review has not approved. */
+/** A human decides, also if the gate is `auto`. */
 function askHuman(before: TicketState, reason: string): Transition {
   return to(before, { ...before, phase: "gate", status: "waiting", reason }, []);
 }
@@ -261,7 +265,14 @@ function reviewed(
 
 /** After the work of a stage is done (and published): the gate. */
 function reachGate(config: FactoryConfig, before: TicketState, stage: Stage): Transition {
-  if ("gate" in stage && stage.gate.mode === "auto") return advance(config, before);
+  if ("gate" in stage && stage.gate.mode === "auto") {
+    const { risk: rules } = config;
+    const { risk } = before;
+    if (rules === undefined) return advance(config, before);
+    if (risk === undefined) return askHuman(before, "the risk of this change is not known");
+    if (atMost(risk.level, rules.auto)) return advance(config, before);
+    return askHuman(before, `this change is of ${risk.level} risk`);
+  }
   return to(before, { ...before, phase: "gate", status: "waiting" }, []);
 }
 
@@ -337,13 +348,14 @@ export function decide(
       if (state.phase !== "publishing" || !isCurrent(state, event) || stage === undefined) {
         return ignore(state, "not the current publication");
       }
+      const published = event.risk === undefined ? state : { ...state, risk: event.risk };
       if (stage.kind === "agent" && stage.agentReview !== undefined) {
         const { attempt } = state;
-        return to(state, { ...state, phase: "reviewing" }, [
+        return to(state, { ...published, phase: "reviewing" }, [
           { type: "start-run", stage: reviewName(stage.name), attempt, feedback: [] },
         ]);
       }
-      return reachGate(config, state, stage);
+      return reachGate(config, published, stage);
     }
 
     case "change.publish_failed": {

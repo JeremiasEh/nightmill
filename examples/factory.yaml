@@ -30,6 +30,10 @@ stages:
       staging: { gate: auto }
       production: { gate: manual }
 
+risk:
+  critical: ["src/payments/**"] # on top of what nightmill finds risky by itself
+  approvers: [role:architect] # decide about changes of high risk
+
 tasks:
   dependencies:
     description: Update dependencies

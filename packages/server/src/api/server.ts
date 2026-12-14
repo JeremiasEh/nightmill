@@ -1,6 +1,7 @@
 import cookie from "@fastify/cookie";
 import {
   type FactoryConfig,
+  gatePrincipals,
   TICKET_STATUSES,
   type TicketEvent,
   type TicketState,
@@ -411,7 +412,10 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
           ? [definition.gate]
           : definition.environments.map((environment) => environment.gate);
       for (const gate of gates) {
-        const approvers = resolveApprovers(gate.approvers, options.approvers);
+        const approvers = resolveApprovers(
+          gatePrincipals(config, gate, state.risk),
+          options.approvers,
+        );
         if (approvers && !approvers.some((login) => login.toLowerCase() === email.toLowerCase())) {
           throw new ApiError(403, `only the approvers of \`${stage}\` may decide this`);
         }

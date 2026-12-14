@@ -31,6 +31,7 @@ events (`replay`) after a crash.
      └──────────────────────────────────────────────────────── (up to maxReworkRounds)
 ```
 
+- **[Risk](factory-yaml.md#risk):** in a project with a `risk` section, an `auto` gate passes only if the published change is not too risky. Otherwise it waits like a `review` gate.
 - **Changes requested** send the stage back with the review comments: a new
   run on the same branch, which updates the same change request. After
   `maxReworkRounds` (default 3) the ticket stays at the gate for a human.

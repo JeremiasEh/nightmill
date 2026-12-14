@@ -120,6 +120,33 @@ describe.each(["sha1", "sha256"])("GitMirror, %s repository", (format) => {
     expect(await mirror.result(repo, "run1")).toBeUndefined();
   });
 
+  it("says how much each file changed, also if it was moved or deleted", async () => {
+    const seed = path.join(dir, "seed");
+    const commit = (message: string) => {
+      git(seed, "add", "--all");
+      git(seed, "commit", "--quiet", "-m", message);
+      return git(seed, "rev-parse", "HEAD");
+    };
+    await writeFile(path.join(seed, "old name.txt"), "1\n2\n3\n4\n5\n");
+    await writeFile(path.join(seed, "gone.txt"), "1\n2\n");
+    const before = commit("Before");
+    git(seed, "mv", "old name.txt", "new\tname.txt");
+    git(seed, "rm", "--quiet", "gone.txt");
+    await writeFile(path.join(seed, "image.bin"), Buffer.from([0, 1, 2, 0]));
+    await writeFile(path.join(seed, "added.txt"), "something else\n");
+    const after = commit("After");
+    git(seed, "push", "--quiet", "origin", "HEAD:refs/heads/moved");
+    await mirror.sync(repo, remote);
+
+    const files = await mirror.changedFiles(repo, before, after);
+    expect(files.sort((a, b) => a.path.localeCompare(b.path))).toEqual([
+      { path: "added.txt", added: 1, deleted: 0 },
+      { path: "gone.txt", added: 0, deleted: 2, removed: true },
+      { path: "image.bin", added: 0, deleted: 0 },
+      { path: "new\tname.txt", from: "old name.txt", added: 0, deleted: 0 },
+    ]);
+  });
+
   it("archives a directory, with an id that changes only with it", async () => {
     const seed = path.join(dir, "seed");
     const push = async (file: string) => {

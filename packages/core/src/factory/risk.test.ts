@@ -1,0 +1,106 @@
+import { describe, expect, it } from "vitest";
+import { parseFactoryYaml } from "./parse.js";
+import { assessRisk, atMost, type ChangedFile, DEFAULT_RISK } from "./risk.js";
+
+const file = (path: string, extra: Partial<ChangedFile> = {}): ChangedFile => ({
+  path,
+  added: 5,
+  deleted: 0,
+  ...extra,
+});
+const texts = (files: ChangedFile[], rules = DEFAULT_RISK) =>
+  assessRisk(files, rules).reasons.map(({ text }) => text);
+
+describe("assessRisk", () => {
+  it("finds a small change with tests, or only documentation, harmless", () => {
+    expect(assessRisk([file("src/cart.ts"), file("src/cart.test.ts")])).toEqual({
+      level: "low",
+      reasons: [],
+    });
+    expect(assessRisk([file("README.md"), file("docs/login.md")]).level).toBe("low");
+    expect(assessRisk([]).level).toBe("low");
+  });
+
+  it.each([
+    ["db/migrations/0007_orders.sql", "high", "changes the database's structure"],
+    [".github/workflows/ci.yml", "high", "changes what runs in CI"],
+    ["src/auth/session.ts", "high", "touches login, permissions or secrets"],
+    [".env.example", "high", "touches login, permissions or secrets"],
+    ["factory.yaml", "high", "changes the instructions of agents"],
+    [".nightmill/tasks/repair.md", "high", "changes the instructions of agents"],
+    ["CLAUDE.md", "high", "changes the instructions of agents"],
+    ["package.json", "medium", "changes dependencies"],
+    ["Dockerfile", "medium", "changes how it is built or run"],
+  ])("rates %s as %s", (path, level, text) => {
+    const risk = assessRisk([file(path), file("src/a.test.ts")]);
+    expect(risk.level).toBe(level);
+    expect(risk.reasons).toContainEqual({ level, text, paths: [path] });
+  });
+
+  it("is not fooled by names that only look alike", () => {
+    const names = ["src/author.ts", "src/tokenizer.ts", ".nightmill/tickets/0001-a.md"];
+    expect(assessRisk([...names.map((name) => file(name)), file("src/a.test.ts")]).level).toBe(
+      "low",
+    );
+  });
+
+  it("looks at where a moved file was", () => {
+    expect(texts([file("src/misc.txt", { from: "src/auth/key.txt" })])).toEqual([
+      "touches login, permissions or secrets",
+    ]);
+    expect(texts([file("docs/cart.ts", { from: "src/cart.ts" })])).toEqual([
+      "changes code, but no tests",
+    ]);
+  });
+
+  it("notices missing, shrinking and deleted tests", () => {
+    expect(texts([file("src/cart.ts")])).toEqual(["changes code, but no tests"]);
+    expect(texts([file("test/cart.py", { added: 1, deleted: 9 })])).toEqual(["takes tests away"]);
+    expect(texts([file("src/a.ts"), file("src/a.test.ts", { added: 0, removed: true })])).toEqual([
+      "takes tests away",
+      "changes code, but no tests",
+    ]);
+  });
+
+  it("counts the lines of what matters", () => {
+    const big = { added: 200, deleted: 101 };
+    expect(texts([file("src/a.css", big)])).toEqual(["is large: 301 changed lines"]);
+    expect(texts([file("docs/a.css", big), file("src/a.test.ts", big)])).toEqual([]);
+    expect(texts([file("src/a.css", big)], { ...DEFAULT_RISK, maxLines: 301 })).toEqual([]);
+  });
+
+  it("puts critical above harmless, and the most serious reason first", () => {
+    const rules = { ...DEFAULT_RISK, critical: ["docs/legal/**"], harmless: ["docs/**"] };
+    const risk = assessRisk([file("src/a.ts"), file("docs/legal/terms.md")], rules);
+    expect(risk).toEqual({
+      level: "high",
+      reasons: [
+        { level: "high", text: "is critical in this project", paths: ["docs/legal/terms.md"] },
+        { level: "medium", text: "changes code, but no tests", paths: ["src/a.ts"] },
+      ],
+    });
+  });
+
+  it("compares levels", () => {
+    expect(atMost("low", "low")).toBe(true);
+    expect(atMost("high", "medium")).toBe(false);
+  });
+});
+
+describe("risk in factory.yaml", () => {
+  const parse = (risk: string) =>
+    parseFactoryYaml(`version: 1\nrisk: ${risk}\nstages: { check: { gate: manual } }\n`);
+
+  it("has defaults for what is left out", () => {
+    expect(parse("{}")).toMatchObject({ ok: true, config: { risk: DEFAULT_RISK } });
+    expect(parse("{ auto: medium, harmless: [] }")).toMatchObject({
+      ok: true,
+      config: { risk: { auto: "medium", harmless: [], maxLines: 300 } },
+    });
+  });
+
+  it("never lets changes of high risk pass by themselves", () => {
+    expect(parse("{ auto: high }").ok).toBe(false);
+    expect(parse("{ critical: [/etc/x] }").ok).toBe(false);
+  });
+});

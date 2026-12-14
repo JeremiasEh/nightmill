@@ -61,6 +61,54 @@
       "additionalProperties": false,
       "description": "The tools agents find in their sandbox, besides the agent's own."
     },
+    "risk": {
+      "type": "object",
+      "properties": {
+        "auto": {
+          "description": "Up to this risk, `auto` gates let a change pass; above it they wait for a review. Default: `low`.",
+          "type": "string",
+          "enum": [
+            "low",
+            "medium"
+          ]
+        },
+        "critical": {
+          "description": "Paths that are always of high risk, e.g. `src/payments/**`.",
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(?!\\/)\\S+$"
+          }
+        },
+        "harmless": {
+          "description": "Paths that do not count, unless they are critical. Default: `docs/**`, `**/*.md`.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(?!\\/)\\S+$"
+          }
+        },
+        "maxLines": {
+          "description": "More changed lines than this are of medium risk. Default: 300.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "approvers": {
+          "description": "Who decides about changes of high risk, in place of the gate's approvers.",
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(role|group|user):\\S+$",
+            "description": "Who may approve: `role:<name>`, `group:<name>` or `user:<name>`."
+          }
+        }
+      },
+      "additionalProperties": false,
+      "description": "nightmill rates the risk of every change. With this section, even `{}`, `auto` gates wait for a review if it is too high."
+    },
     "stages": {
       "type": "object",
       "propertyNames": {

@@ -1,6 +1,7 @@
 /** What the API answers. Times are ISO 8601, costs millionths of a US dollar. */
 import type {
   PublishedChange,
+  Risk,
   RunStatus,
   StagePhase,
   TicketEvent,
@@ -88,6 +89,8 @@ export interface TicketView {
   reason: string | null;
   /** The pull request with the latest work. */
   change: PublishedChange | null;
+  /** Of the published work; null if there is none, or it is not known. */
+  risk: Risk | null;
   /** At a gate: what the agent says about the work to decide on. */
   summary: string | null;
   /** When the ticket got into its current state. */

@@ -4,6 +4,7 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { ExternalLink } from "../components/external-link.js";
 import { Message } from "../components/message.js";
+import { RiskBadge, RiskReasons } from "../components/risk.js";
 import { TicketStatus } from "../components/status.js";
 import { TicketActions } from "../components/ticket-actions.js";
 import { Card } from "../components/ui/card.js";
@@ -61,7 +62,7 @@ function Item({
   now: number;
   onStarted: (started: boolean) => void;
 }) {
-  const { change, summary, reason } = ticket;
+  const { change, summary, reason, risk } = ticket;
   return (
     <Card className="space-y-3 p-4">
       <div>
@@ -71,7 +72,10 @@ function Item({
               {ticket.title}
             </Link>
           </h2>
-          {ticket.phase && <TicketStatus ticket={ticket} />}
+          <div className="flex shrink-0 gap-2">
+            {risk && <RiskBadge risk={risk} />}
+            {ticket.phase && <TicketStatus ticket={ticket} />}
+          </div>
         </div>
         <p className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-muted-foreground text-sm">
           <span>{ticket.project}</span>
@@ -82,6 +86,7 @@ function Item({
         </p>
       </div>
       {reason && <p className="whitespace-pre-wrap break-words text-sm">{reason}</p>}
+      {risk && <RiskReasons risk={risk} />}
       {summary && (
         <details className="text-sm">
           <summary className="cursor-pointer text-muted-foreground">What the agent did</summary>

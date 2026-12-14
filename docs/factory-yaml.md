@@ -27,6 +27,7 @@ are only checked by nightmill itself.
 | `stages`     | yes      | The pipeline. Stages run in the order they are listed.                                                                    |
 | `models`     | no       | Model aliases, e.g. `planner: anthropic/claude-opus`. `default` is the fallback.                                          |
 | `sandbox`    | no       | Tools for the agents' sandbox: `dockerfile` and the `network` its build may use. See [project images](project-images.md). |
+| `risk`       | no       | Makes `auto` gates stop risky changes; see [Risk](#risk).                                                                 |
 | `tasks`      | no       | Work nightmill starts by itself, such as updating dependencies. See [tasks](tasks.md).                                    |
 | `extends`    | no       | Organization defaults to inherit, e.g. `org://defaults`.                                                                  |
 | `principles` | no       | Guidelines for every agent: `repo://<path or glob>` or `org://<name>`.                                                    |
@@ -93,6 +94,46 @@ Every stage ends in a gate; a deploy stage has one gate per environment.
 - `review` — wait until an approver approves; a rejection sends the ticket back with a comment.
   This is the default, so nothing continues unseen unless you say so.
 - `manual` — a human does the stage; nightmill only records it.
+
+## Risk
+
+nightmill rates every change as low, medium or high risk. It shows the rating with its reasons in the pull request and in the inbox. With a `risk` section, the rating also counts at the gates:
+
+```yaml
+risk:
+  critical: ["src/payments/**"]
+  approvers: [role:architect]
+```
+
+- **An `auto` gate** lets a change pass only if its risk is low. Otherwise, or if the risk is not known, it waits for a review.
+- **A `review` gate** waits as always. The rating never makes a gate weaker.
+
+| Setting     | Default                | Meaning                                                                                            |
+| ----------- | ---------------------- | -------------------------------------------------------------------------------------------------- |
+| `auto`      | `low`                  | `medium`: `auto` gates let medium risk pass too. High risk always waits.                           |
+| `critical`  | none                   | Paths or globs that are always high risk                                                           |
+| `harmless`  | `docs/**`, `**/*.md`   | Paths or globs that do not count. `critical` and the instructions of agents count all the same.    |
+| `maxLines`  | `300`                  | More changed lines than this are medium risk. Tests and lock files are not counted.                |
+| `approvers` | the gate's `approvers` | Who decides about high risk, **instead of** the gate's approvers. Fewer people, not a second vote. |
+
+`risk: {}` takes all defaults.
+
+### How it is rated
+
+Only by the diff of the whole pull request, with fixed rules. No model takes part, so nothing an agent writes can talk the risk down. The most serious finding counts:
+
+| Risk   | The change                                                                                                               |
+| ------ | ------------------------------------------------------------------------------------------------------------------------ |
+| high   | is in a `critical` path                                                                                                  |
+| high   | touches what instructs agents: `factory.yaml`, `.nightmill/` (but not its tickets), `.claude/`, `CLAUDE.md`, `AGENTS.md` |
+| high   | touches database migrations or the definition of CI jobs                                                                 |
+| high   | touches files named after login, permissions or secrets, such as `src/auth/session.ts`                                   |
+| medium | touches dependencies, or how the software is built or run (Dockerfile, Compose, Makefile, Terraform)                     |
+| medium | deletes or shortens tests, or changes code without adding to any test                                                    |
+| medium | is larger than `maxLines`                                                                                                |
+| low    | does none of this                                                                                                        |
+
+The rules go by names. A security-relevant file with an ordinary name looks ordinary to them, so list such paths under `critical`.
 
 ## Validation
 

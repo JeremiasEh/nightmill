@@ -5,6 +5,7 @@ import { useCallback } from "react";
 import { ExternalLink } from "../components/external-link.js";
 import { History } from "../components/history.js";
 import { Message } from "../components/message.js";
+import { RiskBadge, RiskReasons } from "../components/risk.js";
 import { RunLog } from "../components/run-log.js";
 import { RunStatus, TicketStatus } from "../components/status.js";
 import { TicketActions } from "../components/ticket-actions.js";
@@ -48,6 +49,7 @@ function Ticket({ ticket, error }: { ticket: TicketDetailView; error: Error | nu
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="min-w-0 break-words font-semibold text-xl">{ticket.title}</h1>
         <TicketStatus ticket={ticket} />
+        {ticket.risk && <RiskBadge risk={ticket.risk} />}
       </div>
       <p className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-muted-foreground text-sm">
         <span>{ticket.project}</span>
@@ -63,6 +65,11 @@ function Ticket({ ticket, error }: { ticket: TicketDetailView; error: Error | nu
       {error && <Message error>Not up to date: {error.message}</Message>}
       {ticket.reason && (
         <Card className="mt-4 whitespace-pre-wrap break-words p-3 text-sm">{ticket.reason}</Card>
+      )}
+      {ticket.risk && ticket.risk.reasons.length > 0 && (
+        <div className="mt-4 max-w-4xl">
+          <RiskReasons risk={ticket.risk} />
+        </div>
       )}
       <div className="mt-4 max-w-4xl">
         <TicketActions key={ticket.id} ticket={ticket} />

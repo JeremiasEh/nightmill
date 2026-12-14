@@ -435,3 +435,54 @@ describe("agent review", () => {
     expect(commands).toContainEqual({ type: "cancel-run", ...review(1) });
   });
 });
+
+describe("risk", () => {
+  const pipeline = (risk: string) =>
+    factory(`${risk}stages:\n  implement: { agent: developer, gate: auto }\n`);
+  const risk = (level: "low" | "medium" | "high") => ({ level, reasons: [] });
+  const publish = (config: FactoryConfig, level?: "low" | "medium" | "high") =>
+    run(config, [
+      { type: "ticket.imported" },
+      { type: "run.succeeded", ...ref(1) },
+      { type: "change.published", ...ref(1), ...(level && { risk: risk(level) }) },
+    ]).state;
+
+  it("makes auto gates wait for a human if it is too high, or not known", () => {
+    const config = pipeline("risk: {}\n");
+    expect(publish(config, "low").status).toBe("done");
+    expect(publish(config, "medium")).toMatchObject({
+      status: "waiting",
+      phase: "gate",
+      reason: "this change is of medium risk",
+      risk: risk("medium"),
+    });
+    expect(publish(config)).toMatchObject({ phase: "gate" });
+    expect(publish(pipeline("risk: { auto: medium }\n"), "medium").status).toBe("done");
+    expect(publish(pipeline("risk: { auto: medium }\n"), "high").phase).toBe("gate");
+  });
+
+  it("changes nothing in a project that does not ask for it", () => {
+    expect(publish(pipeline(""), "high").status).toBe("done");
+  });
+
+  it("counts after the agent review too, and is rated anew in each round", () => {
+    const config = factory(
+      "risk: {}\nstages:\n  implement: { agent: developer, agentReview: true, gate: auto }\n",
+    );
+    const reviewing = run(config, [
+      { type: "ticket.imported" },
+      { type: "run.succeeded", ...ref(1) },
+      { type: "change.published", ...ref(1), risk: risk("high") },
+    ]).state;
+    const approved = { approved: true, feedback: [] };
+    const review = { type: "run.succeeded", ...ref(1, "implement.review") } as const;
+    const waiting = run(config, [{ ...review, review: approved }], reviewing).state;
+    expect(waiting).toMatchObject({ phase: "gate", reason: "this change is of high risk" });
+    const decide = (decision: "approved" | "rejected") =>
+      run(config, [{ type: "gate.decided", stage: "implement", decision, feedback: [] }], waiting);
+    expect(decide("approved").state.status).toBe("done");
+    const again = decide("rejected").state;
+    expect(again.phase).toBe("running");
+    expect(again.risk).toBeUndefined();
+  });
+});

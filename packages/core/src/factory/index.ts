@@ -6,6 +6,7 @@ export {
   type DeployStage,
   type FactoryConfig,
   type Gate,
+  gatePrincipals,
   isReviewName,
   type ManualStage,
   normalizeFactory,
@@ -22,6 +23,16 @@ export {
   formatFactoryError,
   parseFactoryYaml,
 } from "./parse.js";
+export {
+  assessRisk,
+  atMost,
+  type ChangedFile,
+  DEFAULT_RISK,
+  RISK_LEVELS,
+  type Risk,
+  type RiskLevel,
+  type RiskRules,
+} from "./risk.js";
 export { isTimeZone, nextTime, type Schedule } from "./schedule.js";
 export { FACTORY_SCHEMA_ID, FactoryInput, StageInput, TaskInput } from "./schema.js";
 export {

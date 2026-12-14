@@ -81,7 +81,10 @@ export function checkOffer(config: FactoryConfig, offer: Offer): string[] {
   if (config.extends !== undefined)
     problems.push("extends: organization defaults are not supported yet");
   for (const principle of config.principles) attempt("principles", () => repoPath(principle));
-  const { sandbox } = config;
+  const { risk, sandbox } = config;
+  if (risk !== undefined) {
+    attempt("risk.approvers", () => resolveApprovers(risk.approvers, offer.approvers));
+  }
   if (sandbox !== undefined) {
     attempt("sandbox.network", () => resolveHosts(sandbox.network, offer.networks));
   }

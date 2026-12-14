@@ -59,7 +59,7 @@ function describe(event: TicketEventView["event"]): [title: string, detail?: str
     case "run.held":
       return [`${event.stage}: run ${event.attempt} has to wait`, event.reason];
     case "change.published":
-      return [`${event.stage}: published`];
+      return [`${event.stage}: published`, event.risk && `Risk: ${event.risk.level}`];
     case "change.publish_failed":
       return [`${event.stage}: publishing failed`, event.reason];
     case "gate.decided":

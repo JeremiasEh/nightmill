@@ -548,6 +548,57 @@ describe.skipIf(!databaseUrl)("Factory", () => {
     );
   });
 
+  it("rates the risk of the whole pull request, and leaves high risk to those named for it", async () => {
+    const config = factoryConfig(`
+risk: { approvers: [role:architect] }
+stages:
+  implement: { agent: developer, gate: auto }
+`);
+    let round = 0;
+    const t = await setUp(async (work, task) => {
+      round++;
+      // The second round does not touch the risky file again.
+      const write = commitFile(round === 1 ? "factory.yaml" : "notes.md", `${round}\n`);
+      return write(work, task);
+    }, config);
+    t.tracker.tickets.push({ externalId: "SHOP-9", title: "Tidy up", body: "Do it.", labels: [] });
+    await t.poll();
+    const waiting = await until(
+      () => t.state("SHOP-9"),
+      (s) => s.phase === "gate",
+    );
+    const reasons = [
+      { level: "high", text: "changes the instructions of agents", paths: ["factory.yaml"] },
+    ];
+    expect(waiting).toMatchObject({
+      reason: "this change is of high risk",
+      risk: { level: "high", reasons },
+    });
+    expect(t.scm.bodies.get("1")).toContain(
+      "**Risk: high**\n- changes the instructions of agents: `factory.yaml`",
+    );
+
+    const head = () => git(t.origin, "rev-parse", "refs/heads/nightmill/shop-9");
+    t.scm.review("1", { author: "bob", verdict: "approved", body: "", commitSha: head() });
+    await t.poll();
+    expect((await t.state("SHOP-9")).phase).toBe("gate");
+    t.scm.review("1", {
+      author: "alice",
+      verdict: "changes_requested",
+      body: "Add notes.",
+      commitSha: head(),
+    });
+    await t.poll();
+    const again = await until(
+      () => t.state("SHOP-9"),
+      (s) => s.phase === "gate" && s.attempt === 2,
+    );
+    expect(again.risk).toMatchObject({ level: "high", reasons });
+    t.scm.review("1", { author: "alice", verdict: "approved", body: "", commitSha: head() });
+    await t.poll();
+    expect((await t.state("SHOP-9")).status).toBe("done");
+  });
+
   it("reads prompt and principles from the repository, and resolves networks and approvers", async () => {
     const t = await setUp(
       commitFile("a.txt", "a\n"),

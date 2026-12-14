@@ -9,6 +9,7 @@
  */
 import { z } from "zod";
 import { GATE_MODES } from "../domain.js";
+import { DEFAULT_RISK } from "./risk.js";
 import { isTimeZone, scheduleProblem } from "./schedule.js";
 import { PULL_REQUEST_EVENTS } from "./trigger.js";
 
@@ -233,6 +234,49 @@ export const TaskInput = z
   .strict()
   .meta({ description: "Work that nightmill starts by itself, again and again." });
 
+const PathPattern = z
+  .string()
+  .regex(/^(?!\/)\S+$/, "must be a path or glob in the repository, such as `src/auth/**`");
+
+const RiskInput = z
+  .object({
+    auto: z
+      .enum(["low", "medium"])
+      .optional()
+      .meta({
+        description:
+          "Up to this risk, `auto` gates let a change pass; above it they wait for a review. " +
+          "Default: `low`.",
+      }),
+    critical: z.array(PathPattern).min(1).optional().meta({
+      description: "Paths that are always of high risk, e.g. `src/payments/**`.",
+    }),
+    harmless: z
+      .array(PathPattern)
+      .optional()
+      .meta({
+        description:
+          "Paths that do not count, unless they are critical. " +
+          `Default: ${DEFAULT_RISK.harmless.map((path) => `\`${path}\``).join(", ")}.`,
+      }),
+    maxLines: z
+      .int()
+      .min(1)
+      .optional()
+      .meta({
+        description: `More changed lines than this are of medium risk. Default: ${DEFAULT_RISK.maxLines}.`,
+      }),
+    approvers: Approvers.optional().meta({
+      description: "Who decides about changes of high risk, in place of the gate's approvers.",
+    }),
+  })
+  .strict()
+  .meta({
+    description:
+      "nightmill rates the risk of every change. With this section, even `{}`, `auto` gates wait " +
+      "for a review if it is too high.",
+  });
+
 export const FactoryInput = z
   .object({
     $schema: z.string().optional(),
@@ -247,6 +291,7 @@ export const FactoryInput = z
       .optional()
       .meta({ description: "Model aliases. `default` is used by agent stages without `model`." }),
     sandbox: Sandbox.optional(),
+    risk: RiskInput.optional(),
     stages: z.record(Name, StageInput).meta({
       description: "The pipeline. Stages run in the order they are listed.",
     }),
