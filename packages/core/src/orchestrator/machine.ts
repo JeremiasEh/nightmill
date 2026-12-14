@@ -9,8 +9,11 @@
  * - `running`: a run of the stage is queued or executing.
  * - `publishing`: the run's work is pushed and its change request opened or updated.
  * - `reviewing`: an agent reviews what was published, if the stage asks for that.
- * - `gate`: waiting for the gate's decision; `auto` gates decide at once, unless the
- *   change is too risky.
+ * - `assessing`: an agent rates how risky it is, if the project asks for that.
+ * - `gate`: waiting for the gate's decision; nightmill decides at once if the gate is
+ *   `auto` or the risk is low enough, as the project's `risk` settings say.
+ * - `merging`: all gates passed without a human, and nightmill merges the change once
+ *   its checks have passed.
  * - `manual`: a human does the stage.
  * - `blocked`: something failed and a human has to look (retry or cancel).
  *
@@ -19,7 +22,7 @@
  */
 
 import type { TicketStatus } from "../domain.js";
-import { type FactoryConfig, reviewName, type Stage } from "../factory/config.js";
+import { assessName, type FactoryConfig, reviewName, type Stage } from "../factory/config.js";
 import { atMost, type Risk } from "../factory/risk.js";
 
 /** A review comment to address, as the tracker or the SCM host reports it. */
@@ -34,7 +37,9 @@ export const STAGE_PHASES = [
   "running",
   "publishing",
   "reviewing",
+  "assessing",
   "gate",
+  "merging",
   "manual",
   "blocked",
 ] as const;
@@ -60,6 +65,8 @@ export interface TicketState {
   feedback?: Feedback[];
   /** How risky the published work is. */
   risk?: Risk;
+  /** The change request is someone else's: merging it is up to them. */
+  theirs?: true;
   /** Why the ticket waits or stopped, for humans. */
   reason?: string;
   /** In `blocked`: the phase that failed, which a retry repeats. */
@@ -99,6 +106,8 @@ export type TicketEvent =
       unchanged?: true;
       /** Of an agent review: what it decided. */
       review?: { approved: boolean; feedback: Feedback[] };
+      /** Of a run that rates the risk: the result. */
+      risk?: Risk;
     } & RunRef)
   | ({ type: "run.failed"; reason: string } & RunRef)
   /** The run may not start for now, such as when the project's budget is used up. */
@@ -108,11 +117,15 @@ export type TicketEvent =
       change?: PublishedChange;
       risk?: Risk;
       size?: ChangeSize;
+      /** It was there before, for a task to work on. */
+      theirs?: true;
     } & RunRef)
   | ({ type: "change.publish_failed"; reason: string } & RunRef)
   | { type: "gate.decided"; stage: string; decision: "approved" | "rejected"; feedback: Feedback[] }
   /** The change request was merged: the work is accepted as it is. */
   | { type: "change.merged" }
+  /** nightmill cannot merge it by itself: a human has to look. */
+  | { type: "change.merge_failed"; reason: string }
   /** The change request was closed without merging. */
   | { type: "change.closed" }
   /** A human asks to try the blocked stage again. */
@@ -147,6 +160,8 @@ const PHASE_STATUS: Record<StagePhase, TicketStatus> = {
   running: "running",
   publishing: "running",
   reviewing: "running",
+  assessing: "running",
+  merging: "running",
   gate: "waiting",
   manual: "waiting",
   blocked: "waiting",
@@ -161,6 +176,15 @@ function isReview(state: TicketState, ref: RunRef): boolean {
   return (
     state.phase === "reviewing" &&
     ref.stage === reviewName(state.stage ?? "") &&
+    ref.attempt === state.attempt
+  );
+}
+
+/** So are the runs that rate the risk. */
+function isAssessment(state: TicketState, ref: RunRef): boolean {
+  return (
+    state.phase === "assessing" &&
+    ref.stage === assessName(state.stage ?? "") &&
     ref.attempt === state.attempt
   );
 }
@@ -276,17 +300,36 @@ function reviewed(
   ]);
 }
 
-/** After the work of a stage is done (and published): the gate. */
+/** After the work of a stage is done (and published): the gate, once the risk is rated. */
 function reachGate(config: FactoryConfig, before: TicketState, stage: Stage): Transition {
-  if ("gate" in stage && stage.gate.mode === "auto") {
-    const { risk: rules } = config;
-    const { risk } = before;
-    if (rules === undefined) return advance(config, before);
-    if (risk === undefined) return askHuman(config, before, "the risk of this change is not known");
-    if (atMost(risk.level, rules.auto)) return advance(config, before);
-    return askHuman(config, before, `this change is of ${risk.level} risk`);
+  if (stage.kind === "agent" && config.risk?.assess !== undefined) {
+    const { attempt } = before;
+    return to(before, { ...before, phase: "assessing" }, [
+      { type: "start-run", stage: assessName(stage.name), attempt, feedback: [] },
+    ]);
   }
-  return to(before, { ...before, phase: "gate", status: "waiting" }, []);
+  return decideGate(config, before, stage);
+}
+
+function decideGate(config: FactoryConfig, before: TicketState, stage: Stage): Transition {
+  const { risk: rules } = config;
+  const auto = "gate" in stage && stage.gate.mode === "auto";
+  if (auto && rules === undefined) return advance(config, before);
+  const limit = stage.kind === "agent" && stage.autoApprove !== false && rules?.autoApprove;
+  // An `auto` gate is there to let harmless changes pass.
+  const upTo = limit && limit !== "none" ? limit : auto ? "low" : undefined;
+  if (rules === undefined || upTo === undefined) {
+    return to(before, { ...before, phase: "gate", status: "waiting" }, []);
+  }
+  const { risk } = before;
+  if (risk === undefined) return askHuman(config, before, "the risk of this change is not known");
+  if (!atMost(risk.level, upTo))
+    return askHuman(config, before, `this change is of ${risk.level} risk`);
+  const isLast = config.stages.at(-1)?.name === stage.name;
+  if (isLast && rules.autoMerge && !before.theirs) {
+    return to(before, { ...before, phase: "merging", status: "running" }, []);
+  }
+  return advance(config, before);
 }
 
 /** Decides what an event means for a ticket. Never throws for events that do not apply. */
@@ -302,8 +345,10 @@ export function decide(
   const stage = config.stages.find((candidate) => candidate.name === state.stage);
   const running = (): Command[] => {
     const { stage: name, phase, attempt } = state;
-    if (name === undefined || (phase !== "running" && phase !== "reviewing")) return [];
-    return [{ type: "cancel-run", stage: phase === "running" ? name : reviewName(name), attempt }];
+    if (name === undefined) return [];
+    const runs = { running: name, reviewing: reviewName(name), assessing: assessName(name) };
+    if (phase === undefined || !(phase in runs)) return [];
+    return [{ type: "cancel-run", stage: runs[phase as keyof typeof runs], attempt }];
   };
 
   switch (event.type) {
@@ -316,6 +361,12 @@ export function decide(
 
     case "run.succeeded": {
       if (isReview(state, event)) return reviewed(config, state, stage, event.review);
+      if (isAssessment(state, event)) {
+        if (stage === undefined || event.risk === undefined) {
+          return askHuman(config, state, "the risk of this change is not known");
+        }
+        return decideGate(config, { ...state, risk: event.risk }, stage);
+      }
       if (state.phase !== "running" || !isCurrent(state, event)) {
         return ignore(state, "not the current run");
       }
@@ -328,6 +379,9 @@ export function decide(
       // A review is a help, not a condition: without one, a human decides.
       if (isReview(state, event)) {
         return askHuman(config, state, `there is no agent review: ${event.reason}`);
+      }
+      if (isAssessment(state, event)) {
+        return askHuman(config, state, `no agent has rated the risk: ${event.reason}`);
       }
       if (state.phase !== "running" || !isCurrent(state, event)) {
         return ignore(state, "not the current run");
@@ -353,6 +407,9 @@ export function decide(
       if (isReview(state, event)) {
         return askHuman(config, state, `there is no agent review: ${event.reason}`);
       }
+      if (isAssessment(state, event)) {
+        return askHuman(config, state, `no agent has rated the risk: ${event.reason}`);
+      }
       if (state.phase !== "running" || !isCurrent(state, event)) {
         return ignore(state, "not the current run");
       }
@@ -364,7 +421,11 @@ export function decide(
       if (state.phase !== "publishing" || !isCurrent(state, event) || stage === undefined) {
         return ignore(state, "not the current publication");
       }
-      const published = event.risk === undefined ? state : { ...state, risk: event.risk };
+      const published: TicketState = {
+        ...state,
+        ...(event.risk && { risk: event.risk }),
+        ...(event.theirs && { theirs: true }),
+      };
       if (stage.kind === "agent" && stage.agentReview !== undefined) {
         const { attempt } = state;
         return to(state, { ...published, phase: "reviewing" }, [
@@ -382,7 +443,10 @@ export function decide(
     }
 
     case "gate.decided": {
-      if (event.stage !== state.stage || (state.phase !== "gate" && state.phase !== "manual")) {
+      // Until it is merged, somebody may still object to what nightmill approved.
+      const objects = state.phase === "merging" && event.decision === "rejected";
+      const waits = state.phase === "gate" || state.phase === "manual" || objects;
+      if (event.stage !== state.stage || !waits) {
         return ignore(state, "the stage is not waiting for a decision");
       }
       if (stage === undefined) return ignore(state, "unknown stage");
@@ -392,14 +456,17 @@ export function decide(
       }
       if (state.rework >= options.maxReworkRounds) {
         // Nothing failed to repeat: a human decides, or takes over the change request.
-        const after = { ...state, reason: `the gate sent the stage back ${state.rework} times` };
-        return to(state, after, []);
+        return askHuman(config, state, `the gate sent the stage back ${state.rework} times`);
       }
       return enter(state, stage, state.rework + 1, event.feedback);
     }
 
     case "change.merged":
       return to(state, { ...INITIAL_STATE, status: "done" }, running());
+
+    case "change.merge_failed":
+      if (state.phase !== "merging") return ignore(state, "nightmill is not merging it");
+      return askHuman(config, state, event.reason);
 
     case "change.closed":
       return to(

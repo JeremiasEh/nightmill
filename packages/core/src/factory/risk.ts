@@ -1,12 +1,19 @@
 /**
- * How risky a change is, from its diff alone. Fixed rules and no model: what
- * an agent writes into its code or its summary cannot talk the risk down.
+ * How risky a change is. Fixed rules look at its diff alone. An agent may rate
+ * it instead, as it understands what the change does; but some findings of the
+ * rules count in any case, so that nothing in the change can talk them away.
  */
 import { matchesGlob } from "node:path/posix";
 
 /** From harmless to what somebody has to look at closely. */
 export const RISK_LEVELS = ["low", "medium", "high"] as const;
 export type RiskLevel = (typeof RISK_LEVELS)[number];
+
+/** Up to which risk nightmill may approve a change by itself. Never high. */
+export const AUTO_APPROVE = ["none", "low", "medium"] as const;
+export type AutoApprove = (typeof AUTO_APPROVE)[number];
+export const MERGE_METHODS = ["merge", "squash", "rebase"] as const;
+export type MergeMethod = (typeof MERGE_METHODS)[number];
 
 export interface RiskRules {
   /** Paths or globs that are always of high risk in this project. */
@@ -15,8 +22,15 @@ export interface RiskRules {
   harmless: string[];
   /** More changed lines than this are of medium risk. */
   maxLines: number;
-  /** Up to this risk, `auto` gates let a change pass. */
-  auto: RiskLevel;
+  /** If set, an agent rates each change. What is left out is as in the stage. */
+  assess?: { agent?: string; model?: string; prompt?: string };
+  /** Up to this risk, no human has to approve. */
+  autoApprove: AutoApprove;
+  /** Whether nightmill merges what passed its last gate by itself. */
+  autoMerge: boolean;
+  /** Whether it needs a passed check for that. Failed ones always stop it. */
+  requireChecks: boolean;
+  mergeMethod: MergeMethod;
   /** Paths or globs of what else instructs agents, besides the files that always do. */
   instructions: string[];
   /** Who decides about changes of high risk, in place of the gate's approvers. */
@@ -28,7 +42,10 @@ export const DEFAULT_RISK: RiskRules = {
   critical: [],
   harmless: ["docs/**", "**/*.md"],
   maxLines: 300,
-  auto: "low",
+  autoApprove: "none",
+  autoMerge: false,
+  requireChecks: true,
+  mergeMethod: "merge",
   instructions: [],
   approvers: [],
 };
@@ -46,14 +63,22 @@ export interface ChangedFile {
 export interface Risk {
   level: RiskLevel;
   /** Why, the most serious first. */
-  reasons: { level: RiskLevel; text: string; paths: string[] }[];
+  reasons: {
+    level: RiskLevel;
+    text: string;
+    paths: string[];
+    /** It counts whatever an agent says. */
+    fixed?: true;
+  }[];
+  /** What an agent said, if one rated the change. */
+  rated?: { level: RiskLevel; summary: string };
 }
 
 /** They tell the next runs what to do, so they count even where Markdown is harmless. */
 const INSTRUCTIONS =
   /(^|\/)(factory\.ya?ml|claude\.md|agents\.md)$|^\.(nightmill|claude)\/(?!tickets\/)/i;
 
-const BUILT_IN: { level: RiskLevel; text: string; path: RegExp }[] = [
+const BUILT_IN: { level: RiskLevel; text: string; path: RegExp; fixed?: true }[] = [
   {
     level: "high",
     text: "changes the database's structure",
@@ -62,6 +87,7 @@ const BUILT_IN: { level: RiskLevel; text: string; path: RegExp }[] = [
   {
     level: "high",
     text: "changes what runs in CI",
+    fixed: true,
     path: /^\.(github\/(workflows|actions)|circleci|gitlab)\/|(^|\/)(\.gitlab-ci\.ya?ml|jenkinsfile|azure-pipelines\.ya?ml)$/i,
   },
   {
@@ -96,8 +122,9 @@ export const atMost = (level: RiskLevel, limit: RiskLevel) =>
 
 export function assessRisk(files: readonly ChangedFile[], rules: RiskRules = DEFAULT_RISK): Risk {
   const reasons: Risk["reasons"] = [];
-  const add = (level: RiskLevel, text: string, found: readonly ChangedFile[]) => {
-    if (found.length > 0) reasons.push({ level, text, paths: found.map(({ path }) => path) });
+  const add = (level: RiskLevel, text: string, found: readonly ChangedFile[], fixed?: true) => {
+    if (found.length === 0) return;
+    reasons.push({ level, text, paths: found.map(({ path }) => path), ...(fixed && { fixed }) });
   };
   // A moved file counts as what it was, too.
   const matching = (test: (path: string) => boolean, among = files) =>
@@ -107,22 +134,25 @@ export function assessRisk(files: readonly ChangedFile[], rules: RiskRules = DEF
     "high",
     "is critical in this project",
     matching((path) => isOneOf(rules.critical, path)),
+    true,
   );
   add(
     "high",
     "changes the instructions of agents",
     matching((path) => INSTRUCTIONS.test(path) || isOneOf(rules.instructions, path)),
+    true,
   );
 
   const harmless = (path: string) => isOneOf(rules.harmless, path);
   const relevant = files.filter(
     ({ path, from }) => !harmless(path) || (from !== undefined && !harmless(from)),
   );
-  for (const { level, text, path: pattern } of BUILT_IN) {
+  for (const { level, text, path: pattern, fixed } of BUILT_IN) {
     add(
       level,
       text,
       matching((path) => pattern.test(path), relevant),
+      fixed,
     );
   }
 
@@ -147,4 +177,11 @@ export function assessRisk(files: readonly ChangedFile[], rules: RiskRules = DEF
 
   reasons.sort((a, b) => RISK_LEVELS.indexOf(b.level) - RISK_LEVELS.indexOf(a.level));
   return { level: reasons[0]?.level ?? "low", reasons };
+}
+
+/** The risk once an agent has rated the change: its word counts, except where the rules are fixed. */
+export function rateRisk({ reasons }: Risk, rated: NonNullable<Risk["rated"]>): Risk {
+  const levels = [rated.level, ...reasons.filter(({ fixed }) => fixed).map(({ level }) => level)];
+  const level = levels.reduce((highest, next) => (atMost(next, highest) ? highest : next));
+  return { level, reasons, rated };
 }

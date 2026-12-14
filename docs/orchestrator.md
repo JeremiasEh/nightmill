@@ -13,14 +13,16 @@ events (`replay`) after a crash.
 
 ## A stage
 
-| Phase        | Ticket status | Means                                                               |
-| ------------ | ------------- | ------------------------------------------------------------------- |
-| `running`    | `running`     | A run of the stage is queued or executing                           |
-| `publishing` | `running`     | The run's branch is pushed, its change request opened or updated    |
-| `reviewing`  | `running`     | An agent reviews what was published, if the stage has `agentReview` |
-| `gate`       | `waiting`     | Waiting for the gate; `auto` gates pass at once                     |
-| `manual`     | `waiting`     | A human does the stage, then approves it                            |
-| `blocked`    | `waiting`     | Something failed; a human retries or cancels                        |
+| Phase        | Ticket status | Means                                                                          |
+| ------------ | ------------- | ------------------------------------------------------------------------------ |
+| `running`    | `running`     | A run of the stage is queued or executing                                      |
+| `publishing` | `running`     | The run's branch is pushed, its change request opened or updated               |
+| `reviewing`  | `running`     | An agent reviews what was published, if the stage has `agentReview`            |
+| `assessing`  | `running`     | An agent rates the risk, if the project has `risk.assess`                      |
+| `gate`       | `waiting`     | Waiting for the gate; `auto` gates pass at once                                |
+| `merging`    | `running`     | All gates passed without a human; nightmill merges once the checks have passed |
+| `manual`     | `waiting`     | A human does the stage, then approves it                                       |
+| `blocked`    | `waiting`     | Something failed; a human retries or cancels                                   |
 
 ```
             run.succeeded           change.published
@@ -31,7 +33,8 @@ events (`replay`) after a crash.
      └──────────────────────────────────────────────────────── (up to maxReworkRounds)
 ```
 
-- **[Risk](factory-yaml.md#risk):** in a project with a `risk` section, an `auto` gate passes only if the published change is not too risky. Otherwise it waits like a `review` gate.
+- **[Risk](factory-yaml.md#risk):** in a project with a `risk` section, a gate passes by itself if the published change is not too risky, and waits for a human otherwise. An agent may rate the risk, as a run of `<stage>.risk`.
+- **With `risk.autoMerge`**, a change that passed the last gate that way is merged. If that does not work (`change.merge_failed`), it goes back to the gate for a human.
 - **Changes requested** send the stage back with the review comments: a new
   run on the same branch, which updates the same change request. After
   `maxReworkRounds` (default 3) the ticket stays at the gate for a human.
@@ -69,6 +72,7 @@ events (`replay`) after a crash.
 | `run.held`                                  | The factory, when the budget is used up                 |
 | `change.published`, `change.publish_failed` | Pushing and the change request                          |
 | `gate.decided`                              | A review in the change request, or a human in nightmill |
+| `change.merge_failed`                       | The factory, when it may not merge by itself            |
 | `change.merged`, `change.closed`            | The SCM host                                            |
 | `ticket.retried`, `ticket.cancelled`        | A human; `ticket.retried` also the factory              |
 

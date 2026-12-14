@@ -480,6 +480,20 @@ describe("deciding", () => {
     expect(screen.getByText("Added the cart.")).toBeTruthy();
   });
 
+  it("shows what an agent said about the risk", async () => {
+    const rated = { level: "low", summary: "Only a text." } as const;
+    const reasons = [{ level: "high" as const, text: "touches login", paths: ["src/login.ts"] }];
+    const risk = { level: "low" as const, rated, reasons };
+    const event = { type: "run.succeeded", stage: "x.risk", attempt: 1, risk } as const;
+    const shown = detail({ phase: "merging", status: "running", risk });
+    const history = [{ id: "9", at: AT, actor: { type: "agent" as const, name: null }, event }];
+    answers["GET /tickets/t1"] = () => [200, { ...shown, history }];
+    open("/tickets/t1");
+    expect(await screen.findByText("Merging")).toBeTruthy();
+    expect(screen.getByText("An agent rated it low: Only a text.")).toBeTruthy();
+    expect(screen.getByText("x.risk: rated as low risk")).toBeTruthy();
+  });
+
   it("approves the run that was shown, after asking", async () => {
     const { posted } = serve([gate()], { status: "done", stage: null, phase: null });
     open("/inbox");

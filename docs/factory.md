@@ -64,5 +64,6 @@ Every minute, the factory imports new tickets from each project's tracker. It al
 - **The latest approval or request for changes decides.**
 - **On a request for changes**, the stage runs again with feedback. The feedback is the deciding review's text and the comments of others who may write or decide, made on the commit up to it, each with its file and line.
 - **Plain comments** decide nothing.
+- **A pull request that nightmill [merges by itself](factory-yaml.md#merging)** is looked at in the same way until its checks have passed, so a request for changes still stops it.
 
 The orchestrator limits rework rounds (`maxReworkRounds`). After the last one, the ticket waits at the gate for a human.
