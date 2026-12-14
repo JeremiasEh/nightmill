@@ -6,7 +6,7 @@ Is the cheaper model good enough? Does the new prompt help? The **Quality** page
 
 For each stage, by model and version of its instructions, over the tickets finished in the last 90 days:
 
-- **Accepted at once:** done with the first result, without being sent back by a person or an agent review.
+- **Accepted at once:** done with the first result, without being sent back by a person or an agent review. Work that nightmill [approved by itself](factory-yaml.md#risk) counts too.
 - **Results per ticket:** 1.0 means that nothing was ever sent back.
 - **Cost and time per ticket,** with retries and agent reviews.
 - **Instructions:** a short code that changes whenever the text of the stage's prompt does. Runs from before nightmill kept it have none.

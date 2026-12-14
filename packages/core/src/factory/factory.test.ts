@@ -285,7 +285,7 @@ tasks:
     const on = 'on: { schedule: "0 6 * * 1" }';
     expect(read(`${on}, agent: developer`)).toMatchObject({
       learn: true,
-      stage: { kind: "agent", gate: { mode: "review" } },
+      stage: { kind: "agent", gate: { mode: "review" }, autoApprove: false },
     });
     expect(read(`${on}, command: x`)).toEqual(["`learn` needs an `agent`"]);
     expect(read("on: { push: true }, agent: developer")).toEqual(["`learn` needs a `schedule`"]);
