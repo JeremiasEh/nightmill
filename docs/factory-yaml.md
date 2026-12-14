@@ -125,7 +125,7 @@ Only by the diff of the whole pull request, with fixed rules. No model takes par
 | Risk   | The change                                                                                                               |
 | ------ | ------------------------------------------------------------------------------------------------------------------------ |
 | high   | is in a `critical` path                                                                                                  |
-| high   | touches what instructs agents: `factory.yaml`, `.nightmill/` (but not its tickets), `.claude/`, `CLAUDE.md`, `AGENTS.md` |
+| high   | touches what instructs agents: `factory.yaml`, `.nightmill/` (but not its tickets), `.claude/`, `CLAUDE.md`, `AGENTS.md`, and the files named under `principles`, `prompt` and `sandbox` |
 | high   | touches database migrations or the definition of CI jobs                                                                 |
 | high   | touches files named after login, permissions or secrets, such as `src/auth/session.ts`                                   |
 | medium | touches dependencies, or how the software is built or run (Dockerfile, Compose, Makefile, Terraform)                     |
