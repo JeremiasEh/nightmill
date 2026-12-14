@@ -1,0 +1,71 @@
+# Accounts and login
+
+People log in to the [web interface](web.md) with an account on this nightmill, through your organization's login service, or both.
+
+## Roles
+
+| Role       | May                                                        |
+| ---------- | ---------------------------------------------------------- |
+| `viewer`   | See everything: tickets, run logs, costs                   |
+| `reviewer` | Also approve stages and request changes                    |
+| `admin`    | Also retry and cancel tickets, and start [tasks](tasks.md) |
+
+If a gate in `factory.yaml` names `approvers`, only they may decide it, and only as `reviewer` or `admin`. Name people by their e-mail address: as `user:you@example.com`, or behind a `role:` in `nightmill.yaml`.
+
+Roles are about the web interface and its [API](api.md). Who may review on GitHub is decided there, and whoever may use Docker on the host may use the whole command line.
+
+## Accounts with a password
+
+There is no sign-up and no default password. Create accounts on the command line:
+
+```sh
+docker compose exec server nightmill user add you@example.com --name "Your Name" --role reviewer
+```
+
+nightmill picks the password and shows it once. Without `--role`, the account is an `admin`. `user role` changes the role at once, `user password` sets a new password and logs the account out, `user remove` takes away all access.
+
+## Login through OpenID Connect
+
+nightmill works with providers that speak OpenID Connect, such as Keycloak, Entra ID, Okta or Google.
+
+1. At the provider, create a client (also called application) for the authorization code flow. Its redirect address is your [`http.publicUrl`](api.md#reaching-it) followed by `/api/v1/login/oidc/callback`, such as `https://nightmill.example.com/api/v1/login/oidc/callback`. Let the provider put the person's groups into the ID token or the userinfo answer.
+2. Store the client's secret as `secrets/server/oidc_client_secret`.
+3. Add to `config/nightmill.yaml`:
+
+   ```yaml
+   login:
+     oidc:
+       name: Keycloak # on the login button
+       issuer: https://login.example.com/realms/acme
+       clientId: nightmill
+       roles:
+         admin: ["group:nightmill-admins"]
+         reviewer: ["group:developers"]
+         viewer: [everyone]
+   ```
+
+4. Restart the server: `docker compose restart server`. The login page now has a button.
+
+| Setting under `login.oidc` | Default                    | Meaning                                                                                            |
+| -------------------------- | -------------------------- | -------------------------------------------------------------------------------------------------- |
+| `issuer`                   | required                   | The provider's address; `<issuer>/.well-known/openid-configuration` must exist                     |
+| `clientId`                 | required                   | The client's id at the provider                                                                    |
+| `roles.<role>`             | required                   | Who gets the role: `group:<name>`, `user:<e-mail address>` or `everyone`. The strongest one counts |
+| `name`                     | `single sign-on`           | What the button says                                                                               |
+| `scopes`                   | `[openid, email, profile]` | What to ask for. Some providers need `groups` here                                                 |
+| `groupsClaim`              | `groups`                   | Where the groups are, such as `roles` for app roles in Entra ID                                    |
+| `trustEmail`               | `false`                    | Accepts addresses the provider does not call verified; see below                                   |
+| `publicClient`             | `false`                    | The client has no secret                                                                           |
+
+- **`everyone` is everyone the provider lets in.** With a public one such as Google, that can be anybody with an account there, unless you limit the application to your organization.
+- **Nobody gets in without a role.** The server then logs the groups the provider sent, which helps to set this up. Keycloak, for one, may send `/developers` instead of `developers`, and Entra ID sends ids instead of names.
+- **The provider decides about the role** on every login. A session lasts one day, so someone who leaves a group loses the role after a day at the latest. `nightmill user remove` ends a session at once, but the person can log in again as long as the provider says so.
+- **E-mail addresses** decide who is an approver, so the provider has to call them verified. Entra ID does not say. Set `trustEmail: true` there, but only if people cannot change their address themselves.
+- **If there is an account with a password** for the same address, both lead to the same account, and it keeps the role it got on the command line. An address that moves on to another person does not give them the old account: remove that one first.
+- **Keep an account with a password** for the day the provider is down.
+- **Logging out** ends the session in nightmill, not at the provider.
+
+## Security
+
+- The login uses PKCE, `state` and `nonce`, and nightmill checks the ID token's signature. Tokens of the provider are not kept.
+- Passwords, sessions and other websites: see [API](api.md#security).

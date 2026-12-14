@@ -1,22 +1,37 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { generatePassword, hashPassword, verifyPassword } from "./passwords.js";
+import { ROLES, type Role, strongest } from "./roles.js";
 
-/** Someone who is logged in. Until there are more roles, every account is an admin. */
+/** Someone who is logged in. */
 export interface Account {
   id: string;
   email: string;
   name: string;
-  /** Organizations the account is an admin of. */
+  /** Organizations the account belongs to. */
   orgIds: string[];
+  /** The weakest it has in any of them. An instance has only one organization so far. */
+  role: Role;
+  hasPassword: boolean;
+}
+
+/** Who someone is, according to the OpenID Connect provider. */
+export interface Identity {
+  issuer: string;
+  subject: string;
+  email: string;
+  name: string;
+  /** What the provider's groups give; undefined if nothing. */
+  role: Role | undefined;
 }
 
 export class AccountError extends Error {}
 /** Too many passwords are being checked already, or were wrong. */
 export class BusyError extends Error {}
 
-const ADMIN = "admin";
 const SESSION_DAYS = 30;
+/** Short, because a role is only looked up at the provider on login. */
+const OIDC_SESSION_DAYS = 1;
 const IDLE_DAYS = 7;
 /** Checking a password takes 32 MB and some CPU time, so strangers must not start many at once. */
 const MAX_CHECKS = 4;
@@ -29,8 +44,9 @@ export const MIN_PASSWORD_LENGTH = 15;
 const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
 
 /**
- * Local accounts and their sessions. Accounts are made on the command line
- * only. nightmill picks the first password; people can change it.
+ * Accounts and their sessions. Local ones are made on the command line only:
+ * nightmill picks the first password; people can change it. Others come from
+ * an OpenID Connect provider, which then also decides about their role.
  */
 export class Accounts {
   readonly #pool: Pool;
@@ -59,14 +75,13 @@ export class Accounts {
     }
   }
 
-  /** Creates an admin of the instance's organization; returns the password, which is not kept. */
-  async add(email: string, name?: string): Promise<string> {
+  /** Creates an account in the instance's organization; returns the password, which is not kept. */
+  async add(email: string, name?: string, role: Role = "admin"): Promise<string> {
     if (!/^[^\s@]+@[^\s@]+$/.test(email)) throw new AccountError(`not an e-mail address: ${email}`);
     const password = generatePassword();
     const hash = await hashPassword(password);
     await this.#transaction(async (client) => {
-      const org = await client.query("select id from organizations where slug = 'default'");
-      if (org.rows.length === 0) throw new AccountError("start the nightmill server once first");
+      const orgId = await this.#organization(client);
       // The user may be left from an account that was removed.
       const user = await client.query(
         `insert into users (email, display_name) values ($1, coalesce($2, $1))
@@ -80,31 +95,76 @@ export class Accounts {
         [user.rows[0].id, hash],
       );
       if (added.rowCount === 0) throw new AccountError(`${email} has an account already`);
-      await client.query(
-        "insert into memberships (org_id, user_id, role) values ($1, $2, $3) on conflict do nothing",
-        [org.rows[0].id, user.rows[0].id, ADMIN],
-      );
+      await this.#setRole(client, orgId, user.rows[0].id, role);
     });
     return password;
   }
 
-  async list(): Promise<{ email: string; name: string; lastSeenAt: Date | null }[]> {
-    const { rows } = await this.#pool.query(
-      `select u.email, u.display_name as name,
-         (select max(s.last_seen_at) from sessions s where s.user_id = u.id) as "lastSeenAt"
-       from users u join user_passwords p on p.user_id = u.id order by lower(u.email)`,
-    );
-    return rows;
+  async #organization(client: PoolClient): Promise<string> {
+    const { rows } = await client.query("select id from organizations where slug = 'default'");
+    if (rows.length === 0) throw new AccountError("start the nightmill server once first");
+    return rows[0].id;
   }
 
-  async #find(client: PoolClient, email: string): Promise<string> {
+  /** In place of the roles the user had; undefined takes them all away. */
+  async #setRole(client: PoolClient, orgId: string, userId: string, role: Role | undefined) {
+    await client.query("delete from memberships where org_id = $1 and user_id = $2", [
+      orgId,
+      userId,
+    ]);
+    if (role === undefined) return;
+    await client.query("insert into memberships (org_id, user_id, role) values ($1, $2, $3)", [
+      orgId,
+      userId,
+      role,
+    ]);
+  }
+
+  async list(): Promise<
+    {
+      email: string;
+      name: string;
+      role: Role | undefined;
+      local: boolean;
+      lastSeenAt: Date | null;
+    }[]
+  > {
+    const { rows } = await this.#pool.query(
+      `select u.email, u.display_name as name, p.user_id is not null as local,
+         array(select m.role from memberships m where m.user_id = u.id) as roles,
+         (select max(s.last_seen_at) from sessions s where s.user_id = u.id) as "lastSeenAt"
+       from users u left join user_passwords p on p.user_id = u.id
+       where p.user_id is not null or exists (select from memberships m where m.user_id = u.id)
+       order by lower(u.email)`,
+    );
+    return rows.map(({ roles, ...row }) => ({ ...row, role: strongest(roles) }));
+  }
+
+  /** Locks the account. `local`: only one with a password will do. */
+  async #find(client: PoolClient, email: string, { local = true } = {}): Promise<string> {
     const { rows } = await client.query(
-      `select u.id from users u join user_passwords p on p.user_id = u.id
-       where lower(u.email) = lower($1) for update of p`,
+      `select u.id, p.user_id is not null as local,
+         exists (select from user_identities i where i.user_id = u.id) as elsewhere
+       from users u left join user_passwords p on p.user_id = u.id
+       where lower(u.email) = lower($1) for update of u`,
       [email],
     );
-    if (rows.length === 0) throw new AccountError(`no account ${email}`);
-    return rows[0].id;
+    const user = rows[0];
+    if (!user?.local && !user?.elsewhere) throw new AccountError(`no account ${email}`);
+    if (local && !user.local) {
+      throw new AccountError(
+        `${email} logs in through your OpenID Connect provider; change it there`,
+      );
+    }
+    return user.id;
+  }
+
+  /** Counts at once, also for sessions that exist. */
+  async setRole(email: string, role: Role): Promise<void> {
+    await this.#transaction(async (client) => {
+      const id = await this.#find(client, email);
+      await this.#setRole(client, await this.#organization(client), id, role);
+    });
   }
 
   /** Sets a new password and logs the account out everywhere. */
@@ -125,8 +185,9 @@ export class Accounts {
   /** Takes away all access. The user stays, because the history of tickets names it. */
   async remove(email: string): Promise<void> {
     await this.#transaction(async (client) => {
-      const id = await this.#find(client, email);
+      const id = await this.#find(client, email, { local: false });
       await client.query("delete from sessions where user_id = $1", [id]);
+      await client.query("delete from user_identities where user_id = $1", [id]);
       await client.query("delete from user_passwords where user_id = $1", [id]);
       await client.query("delete from memberships where user_id = $1", [id]);
     });
@@ -183,6 +244,75 @@ export class Accounts {
   }
 
   /**
+   * The token of a new session for someone the provider vouches for. The first
+   * time, they get an account, or the one with their e-mail address. The
+   * provider decides about the role, unless it is a local account: those keep
+   * the one they got on the command line.
+   */
+  async loginWith(identity: Identity): Promise<{ token: string } | { problem: "role" | "taken" }> {
+    const { issuer, subject, email, name, role } = identity;
+    return this.#transaction(async (client) => {
+      // Two first logins at once must not make two accounts.
+      await client.query("select pg_advisory_xact_lock(hashtext('nightmill:oidc-login'))");
+      const orgId = await this.#organization(client);
+      const known = await client.query<{ id: string }>(
+        "select user_id as id from user_identities where issuer = $1 and subject = $2",
+        [issuer, subject],
+      );
+      const same = await client.query<{ id: string; linked: boolean }>(
+        `select u.id, exists (select from user_identities i where i.user_id = u.id and i.issuer = $2)
+           as linked
+         from users u where lower(u.email) = lower($1)`,
+        [email, issuer],
+      );
+      const id = known.rows[0]?.id;
+      const other = same.rows[0];
+      // An address can be given to somebody else. That must not give them the account, too.
+      if (other !== undefined && other.id !== id && (id !== undefined || other.linked)) {
+        return { problem: "taken" };
+      }
+      let userId = id ?? other?.id;
+      if (userId === undefined) {
+        // Nothing is kept of people without access.
+        if (role === undefined) return { problem: "role" };
+        const added = await client.query<{ id: string }>(
+          "insert into users (email, display_name) values ($1, $2) returning id",
+          [email, name],
+        );
+        userId = added.rows[0]?.id as string;
+      } else {
+        await client.query(
+          "update users set email = $2, display_name = $3, updated_at = now() where id = $1",
+          [userId, email, name],
+        );
+      }
+      const local = await client.query("select from user_passwords where user_id = $1 for share", [
+        userId,
+      ]);
+      if (local.rowCount === 0) {
+        await this.#setRole(client, orgId, userId, role);
+        if (role === undefined) {
+          await client.query("delete from sessions where user_id = $1", [userId]);
+          return { problem: "role" };
+        }
+      }
+      if (id === undefined) {
+        await client.query(
+          "insert into user_identities (issuer, subject, user_id) values ($1, $2, $3)",
+          [issuer, subject, userId],
+        );
+      }
+      const token = randomBytes(32).toString("base64url");
+      await client.query(
+        `insert into sessions (token_sha256, user_id, expires_at)
+         values ($1, $2, now() + make_interval(days => $3))`,
+        [sha256(token), userId, OIDC_SESSION_DAYS],
+      );
+      return { token };
+    });
+  }
+
+  /**
    * Sets a password the account's owner chose, and ends all sessions but the
    * one with `token`. False if the current password is wrong.
    */
@@ -214,20 +344,35 @@ export class Accounts {
   /** Who a session belongs to, if it is valid. */
   async authenticate(token: string): Promise<Account | undefined> {
     const hash = sha256(token);
-    const { rows } = await this.#pool.query<Account & { stale: boolean }>(
-      `select u.id, u.email, u.display_name as name, array_agg(m.org_id::text) as "orgIds",
+    const { rows } = await this.#pool.query<
+      Pick<Account, "id" | "email" | "name" | "hasPassword"> & {
+        stale: boolean;
+        orgId: string;
+        roles: string[];
+      }
+    >(
+      `select u.id, u.email, u.display_name as name, m.org_id as "orgId",
+         array_agg(m.role) as roles,
+         exists (select from user_passwords p where p.user_id = u.id) as "hasPassword",
          s.last_seen_at < now() - interval '5 minutes' as stale
        from sessions s
        join users u on u.id = s.user_id
-       join memberships m on m.user_id = u.id and m.role = $2
+       join memberships m on m.user_id = u.id
        where s.token_sha256 = $1 and s.expires_at > now()
-         and s.last_seen_at > now() - make_interval(days => $3)
-       group by u.id, s.token_sha256`,
-      [hash, ADMIN, IDLE_DAYS],
+         and s.last_seen_at > now() - make_interval(days => $2)
+       group by u.id, s.token_sha256, m.org_id`,
+      [hash, IDLE_DAYS],
     );
+    const memberships = rows.flatMap(({ orgId, roles }) => {
+      const role = strongest(roles);
+      return role === undefined ? [] : [{ orgId, role }];
+    });
+    const role = ROLES.find((candidate) => memberships.some((each) => each.role === candidate));
     const row = rows[0];
-    if (row === undefined) return undefined;
-    const { stale, ...account } = row;
+    if (row === undefined || role === undefined) return undefined;
+    const { id, email, name, hasPassword, stale } = row;
+    const orgIds = memberships.map(({ orgId }) => orgId);
+    const account = { id, email, name, hasPassword, role, orgIds };
     if (stale) {
       await this.#pool.query("update sessions set last_seen_at = now() where token_sha256 = $1", [
         hash,

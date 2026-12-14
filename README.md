@@ -67,7 +67,8 @@ pnpm lint && pnpm typecheck && pnpm build && pnpm test
 - [Orchestrator](docs/orchestrator.md) — how a ticket moves through its stages
 - [Deployment](docs/deployment.md) — running nightmill with Docker Compose, and the command line
 - [Web interface](docs/web.md) — the board, inbox, tasks, costs and ticket pages, and how to open them
-- [API](docs/api.md) — the HTTP API, accounts, and how to reach it safely
+- [Accounts and login](docs/login.md) — roles, passwords, and login through your own provider
+- [API](docs/api.md) — the HTTP API, and how to reach it safely
 - [Factory](docs/factory.md) — from ticket to pull request: runs, publishing and reviews
 - [Plugins](docs/plugins.md) — the plugin contracts and the security rules every run must meet
 - [Docker runner](docs/runner.md) — how runs are isolated with gVisor

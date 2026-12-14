@@ -613,6 +613,33 @@ describe.skipIf(!databaseUrl)("API", () => {
       expect(await post("cancel")).toBe(409);
     });
 
+    it("lets each role do only what it may", async () => {
+      const id = await ticket();
+      await toGate(id);
+      const as = await login(
+        "role@example.com",
+        await accounts.add("role@example.com", "R", "viewer"),
+      );
+      const headers = { cookie: as.cookie };
+      const post = async (url: string, body?: unknown) =>
+        (await call("POST", url, { headers, body })).statusCode;
+      const decide = () => post(`/tickets/${id}/decision`, approve("implement").body);
+
+      expect(as.response.json()).toMatchObject({ role: "viewer", hasPassword: true });
+      expect((await call("GET", `/tickets/${id}`, { headers })).statusCode).toBe(200);
+      expect(await decide()).toBe(403);
+      // Counts at once, without a new login.
+      await accounts.setRole("role@example.com", "reviewer");
+      for (const action of ["retry", "cancel"]) {
+        expect(await post(`/tickets/${id}/${action}`)).toBe(403);
+      }
+      expect(await post("/projects/shop/tasks/update/start")).toBe(403);
+      expect(await decide()).toBe(200);
+      await accounts.setRole("role@example.com", "admin");
+      expect(await post(`/tickets/${id}/cancel`)).toBe(200);
+      await accounts.remove("role@example.com");
+    });
+
     it("does nothing in a project that is no longer configured", async () => {
       const api = await createApi({ ...options, isConfigured: () => false });
       const response = await call("POST", `/tickets/${await ticket()}/cancel`, {}, api);

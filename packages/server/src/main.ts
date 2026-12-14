@@ -4,14 +4,16 @@
  * in NIGHTMILL_CONFIG. Holds the SCM credentials; has no Docker socket and no
  * model credentials. Serves the web interface and its API.
  */
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { runMigrations } from "@nightmill/db";
 import { DirectoryBundleStore } from "@nightmill/runner";
 import { RemoteRunner } from "@nightmill/runner/client";
 import type { Pool } from "pg";
 import { Accounts } from "./api/accounts.js";
+import { Oidc } from "./api/oidc.js";
 import { readPages } from "./api/pages.js";
-import { createApi } from "./api/server.js";
+import { createApi, OIDC_CALLBACK } from "./api/server.js";
 import { Engine } from "./engine/engine.js";
 import { Factory } from "./factory/factory.js";
 import { readInstanceConfig } from "./instance/config.js";
@@ -80,6 +82,17 @@ async function main(): Promise<void> {
   await engine.start({ recover: true });
 
   const accounts = new Accounts(pool);
+  const settings = config.login.oidc;
+  const oidc =
+    settings &&
+    new Oidc({
+      settings,
+      secret: settings.publicClient
+        ? undefined
+        : await readSecret(join(config.secretsDirectory, "oidc_client_secret")),
+      redirectUri: new URL(OIDC_CALLBACK, config.http.publicUrl).href,
+      logger,
+    });
   // Built by the package next to this one.
   const pages = await readPages(fileURLToPath(new URL("../../web/dist", import.meta.url)));
   if (pages === undefined) logger.warn("the web interface is not built; there is only the API");
@@ -87,6 +100,7 @@ async function main(): Promise<void> {
     pool,
     store: engine.store,
     accounts,
+    oidc,
     logs,
     agent: (name) => projects.agent(name),
     approvers: config.approvers,

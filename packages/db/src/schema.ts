@@ -111,6 +111,23 @@ export const userPasswords = pgTable("user_passwords", {
   updatedAt: updatedAt(),
 });
 
+/** Who a user is at an OpenID Connect provider. The address can change there, the subject cannot. */
+export const userIdentities = pgTable(
+  "user_identities",
+  {
+    issuer: text("issuer").notNull(),
+    subject: text("subject").notNull(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.issuer, t.subject] }),
+    unique("user_identities_user_id_issuer_key").on(t.userId, t.issuer),
+  ],
+);
+
 /** Logins to the web interface. Deleted on logout and some time after they expire. */
 export const sessions = pgTable(
   "sessions",

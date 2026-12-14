@@ -60,21 +60,21 @@ Whether a subscription may be used for automated runs depends on the provider's 
 
 `docker compose exec server nightmill <command>`:
 
-| Command                                                     | Does                                                                                                                            |
-| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `status [--all]`                                            | Lists tickets with stage and cost; `--all`: finished ones too                                                                   |
-| `show <ticket>`                                             | Runs, errors, pull request and history of a ticket                                                                              |
-| `logs <ticket>`                                             | What the agent did in the last run; `--run <n>` and `--stage <stage>` pick another, `--raw` gives the full output as JSON lines |
-| `tasks`, `start <project>/<task>`                           | Lists [tasks](tasks.md) and when they are due; starts one now                                                                   |
-| `approve <ticket>`                                          | Approves the stage the ticket waits at                                                                                          |
-| `reject <ticket> <reason>`                                  | Sends the stage back with a comment                                                                                             |
-| `retry <ticket>`                                            | Runs a blocked stage again                                                                                                      |
-| `cancel <ticket>`                                           | Stops working on a ticket                                                                                                       |
-| `user add <email> [--name <name>]`                          | Creates an account for the [web interface](web.md) and prints its password                                                      |
-| `user list`, `user password <email>`, `user remove <email>` | Lists accounts, sets a new password, takes away access                                                                          |
-| `check`                                                     | Checks access, `factory.yaml` and tickets of every project                                                                      |
-| `validate <factory.yaml>`                                   | Checks a local file                                                                                                             |
-| `version`                                                   | The version that is running                                                                                                     |
+| Command                                                                                 | Does                                                                                                                            |
+| --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `status [--all]`                                                                        | Lists tickets with stage and cost; `--all`: finished ones too                                                                   |
+| `show <ticket>`                                                                         | Runs, errors, pull request and history of a ticket                                                                              |
+| `logs <ticket>`                                                                         | What the agent did in the last run; `--run <n>` and `--stage <stage>` pick another, `--raw` gives the full output as JSON lines |
+| `tasks`, `start <project>/<task>`                                                       | Lists [tasks](tasks.md) and when they are due; starts one now                                                                   |
+| `approve <ticket>`                                                                      | Approves the stage the ticket waits at                                                                                          |
+| `reject <ticket> <reason>`                                                              | Sends the stage back with a comment                                                                                             |
+| `retry <ticket>`                                                                        | Runs a blocked stage again                                                                                                      |
+| `cancel <ticket>`                                                                       | Stops working on a ticket                                                                                                       |
+| `user add <email> [--name <name>] [--role <role>]`                                      | Creates an [account](login.md) for the web interface and prints its password                                                    |
+| `user list`, `user password <email>`, `user remove <email>`, `user role <email> <role>` | Lists accounts, sets a new password, takes away access, changes the role                                                        |
+| `check`                                                                                 | Checks access, `factory.yaml` and tickets of every project                                                                      |
+| `validate <factory.yaml>`                                                               | Checks a local file                                                                                                             |
+| `version`                                                                               | The version that is running                                                                                                     |
 
 Whoever may use Docker on the host may use all of them.
 
@@ -97,6 +97,7 @@ Whoever may use Docker on the host may use all of them.
 | `orchestrator.maxReworkRounds`              | `3`                     | Times a review may send a stage back                                                                                          |
 | `run.cpus`, `run.memoryMb`, `run.pids`      | `2`, `4096`, `512`      | Limits of a run                                                                                                               |
 | `run.timeoutSeconds`                        | `3600`                  | Time limit of a run, at most three hours                                                                                      |
+| `login.oidc`                                | none                    | Login through your own provider; see [Accounts and login](login.md#login-through-openid-connect)                              |
 | `http.publicUrl`                            | `http://localhost:7080` | The address people open in their browser; see [API](api.md#reaching-it)                                                       |
 | `logs.maxMegabytesPerRun`                   | `20`                    | A longer run log loses its middle; the beginning and the last lines are kept                                                  |
 | `logs.keepDays`                             | `90`                    | Days until a run's log is deleted                                                                                             |

@@ -8,22 +8,20 @@ const VARIANTS = {
   destructive: "bg-destructive text-primary-foreground hover:opacity-90",
 };
 
+/** For links that look like buttons. */
+export const buttonClass = (variant: keyof typeof VARIANTS = "default", className?: string) =>
+  cn(
+    "inline-flex h-9 cursor-pointer items-center justify-center rounded-md px-3 font-medium text-sm",
+    "disabled:pointer-events-none disabled:opacity-50",
+    VARIANTS[variant],
+    className,
+  );
+
 export function Button({
   className,
-  variant = "default",
+  variant,
   type = "button",
   ...props
 }: ComponentProps<"button"> & { variant?: keyof typeof VARIANTS }) {
-  return (
-    <button
-      type={type}
-      className={cn(
-        "inline-flex h-9 cursor-pointer items-center justify-center rounded-md px-3 font-medium text-sm",
-        "disabled:pointer-events-none disabled:opacity-50",
-        VARIANTS[variant],
-        className,
-      )}
-      {...props}
-    />
-  );
+  return <button type={type} className={buttonClass(variant, className)} {...props} />;
 }

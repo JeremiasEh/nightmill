@@ -43,6 +43,13 @@
       "when": 1797174263653,
       "tag": "0005_task_events",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797201494490,
+      "tag": "0006_user-identities",
+      "breakpoints": true
     }
   ]
 }

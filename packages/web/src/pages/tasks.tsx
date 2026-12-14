@@ -5,7 +5,7 @@ import { Message } from "../components/message.js";
 import { TicketStatus } from "../components/status.js";
 import { Button } from "../components/ui/button.js";
 import { Card } from "../components/ui/card.js";
-import { startTask, tasksQuery } from "../lib/api.js";
+import { sessionQuery, startTask, tasksQuery } from "../lib/api.js";
 import { formatDateTime } from "../lib/format.js";
 
 export function TasksPage() {
@@ -34,6 +34,7 @@ export function TasksPage() {
 
 function Task({ task }: { task: TaskView }) {
   const { project, name, description, trigger, next, startable, busy, problem, last } = task;
+  const admin = useQuery(sessionQuery).data?.role === "admin";
   const navigate = useNavigate();
   const client = useQueryClient();
   const start = useMutation({
@@ -73,7 +74,7 @@ function Task({ task }: { task: TaskView }) {
           </p>
         )}
       </div>
-      {startable && (
+      {startable && admin && (
         <Button
           variant="outline"
           onClick={() => start.mutate()}

@@ -1,5 +1,6 @@
 import type {
   CostView,
+  LoginView,
   ProjectView,
   RunLogView,
   SessionView,
@@ -70,6 +71,14 @@ export const sessionQuery = queryOptions({
       throw error;
     }
   },
+  staleTime: Number.POSITIVE_INFINITY,
+});
+
+/** Where the browser goes to log in at the provider. */
+export const OIDC_LOGIN = "/api/v1/login/oidc";
+export const loginQuery = queryOptions({
+  queryKey: ["login"],
+  queryFn: ({ signal }) => request<LoginView>("GET", "/login", { signal }),
   staleTime: Number.POSITIVE_INFINITY,
 });
 

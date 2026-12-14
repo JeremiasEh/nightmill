@@ -1,7 +1,15 @@
 import { parseArgs } from "node:util";
 import { describeTrigger, type FactoryConfig, nextTime, type TicketEvent } from "@nightmill/core";
 import type { AgentEvent, AgentRuntime } from "@nightmill/sdk";
-import { AccountError, Accounts, type RunLogs, TicketStore } from "@nightmill/server";
+import {
+  AccountError,
+  Accounts,
+  isRole,
+  ROLES,
+  type Role,
+  type RunLogs,
+  TicketStore,
+} from "@nightmill/server";
 import type { Pool } from "pg";
 
 export const USAGE = `usage: nightmill <command>
@@ -17,8 +25,10 @@ export const USAGE = `usage: nightmill <command>
   reject <ticket> <reason>  send the stage back with a comment
   retry <ticket>            run a blocked stage again
   cancel <ticket>           stop working on a ticket
-  user add <email> [--name <name>]
+  user add <email> [--name <name>] [--role viewer|reviewer|admin]
                             create an account for the web interface; prints its password
+                            (default role: admin)
+  user role <email> <role>  change what an account may do
   user list                 accounts and when they were last seen
   user password <email>     set a new password, and log the account out
   user remove <email>       take away an account's access
@@ -324,29 +334,45 @@ export async function runUserCommand(
 ): Promise<void> {
   const { values, positionals } = parseArgs({
     args,
-    options: { name: { type: "string" } },
+    options: { name: { type: "string" }, role: { type: "string" } },
     allowPositionals: true,
   });
   const [command, email, ...rest] = positionals;
+  const roleOf = (text: string | undefined): Role => {
+    if (text !== undefined && isRole(text)) return text;
+    throw new UsageError(`which role? One of ${ROLES.join(", ")}`);
+  };
   const accounts = new Accounts(pool);
   const password = (text: string) =>
     write(`password of ${email}, shown only now: ${text}\nKeep it in a password manager.\n`);
   try {
     if (command === "list") {
-      const rows = (await accounts.list()).map(({ email, name, lastSeenAt }) => [
+      const rows = (await accounts.list()).map(({ email, name, role, local, lastSeenAt }) => [
         plain(email),
         plain(name),
+        role ?? "-",
+        local ? "password" : "provider",
         lastSeenAt?.toISOString() ?? "-",
       ]);
       return write(
-        rows.length === 0 ? "No accounts.\n" : table([["EMAIL", "NAME", "LAST SEEN"], ...rows]),
+        rows.length === 0
+          ? "No accounts.\n"
+          : table([["EMAIL", "NAME", "ROLE", "LOGIN", "LAST SEEN"], ...rows]),
       );
     }
-    if (email === undefined || rest.length > 0)
-      throw new UsageError("use: nightmill user add|password|remove <email>, or user list");
+    if (command === "role" && email !== undefined && rest.length === 1) {
+      const role = roleOf(rest[0]);
+      await accounts.setRole(email, role);
+      return write(`${email} is ${role} now\n`);
+    }
+    if (email === undefined || rest.length > 0) {
+      throw new UsageError(
+        "use: nightmill user add|password|remove <email>, user role <email> <role>, or user list",
+      );
+    }
     switch (command) {
       case "add":
-        return password(await accounts.add(email, values.name));
+        return password(await accounts.add(email, values.name, roleOf(values.role ?? "admin")));
       case "password":
         return password(await accounts.resetPassword(email));
       case "remove":
