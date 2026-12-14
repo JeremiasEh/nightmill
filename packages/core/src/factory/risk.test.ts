@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { riskRules } from "./config.js";
 import { parseFactoryYaml } from "./parse.js";
-import { assessRisk, atMost, type ChangedFile, DEFAULT_RISK } from "./risk.js";
+import { assessRisk, atMost, type ChangedFile, DEFAULT_RISK, rateRisk } from "./risk.js";
+import { RiskInput } from "./schema.js";
 
 const file = (path: string, extra: Partial<ChangedFile> = {}): ChangedFile => ({
   path,
@@ -35,7 +36,7 @@ describe("assessRisk", () => {
   ])("rates %s as %s", (path, level, text) => {
     const risk = assessRisk([file(path), file("src/a.test.ts")]);
     expect(risk.level).toBe(level);
-    expect(risk.reasons).toContainEqual({ level, text, paths: [path] });
+    expect(risk.reasons).toContainEqual(expect.objectContaining({ level, text, paths: [path] }));
   });
 
   it("is not fooled by names that only look alike", () => {
@@ -76,7 +77,12 @@ describe("assessRisk", () => {
     expect(risk).toEqual({
       level: "high",
       reasons: [
-        { level: "high", text: "is critical in this project", paths: ["docs/legal/terms.md"] },
+        {
+          level: "high",
+          text: "is critical in this project",
+          paths: ["docs/legal/terms.md"],
+          fixed: true,
+        },
         { level: "medium", text: "changes code, but no tests", paths: ["src/a.ts"] },
       ],
     });
@@ -88,15 +94,31 @@ describe("assessRisk", () => {
   });
 });
 
+describe("rateRisk", () => {
+  it("takes the agent's word, except where the rules are fixed", () => {
+    const rate = (path: string, level: "low" | "high") =>
+      rateRisk(assessRisk([file(path)]), { level, summary: "Because." });
+    expect(rate("src/auth/text.ts", "low")).toMatchObject({
+      level: "low",
+      rated: { level: "low", summary: "Because." },
+    });
+    expect(rate("src/auth/text.ts", "low").reasons).not.toHaveLength(0);
+    expect(rate("README.md", "high").level).toBe("high");
+    for (const path of ["factory.yaml", "CLAUDE.md", ".github/workflows/ci.yml"]) {
+      expect(rate(path, "low").level).toBe("high");
+    }
+  });
+});
+
 describe("risk in factory.yaml", () => {
   const parse = (risk: string) =>
     parseFactoryYaml(`version: 1\nrisk: ${risk}\nstages: { check: { gate: manual } }\n`);
 
   it("has defaults for what is left out", () => {
     expect(parse("{}")).toMatchObject({ ok: true, config: { risk: DEFAULT_RISK } });
-    expect(parse("{ auto: medium, harmless: [] }")).toMatchObject({
+    expect(parse("{ autoApprove: medium, harmless: [] }")).toMatchObject({
       ok: true,
-      config: { risk: { auto: "medium", harmless: [], maxLines: 300 } },
+      config: { risk: { autoApprove: "medium", harmless: [], maxLines: 300 } },
     });
   });
 
@@ -114,8 +136,52 @@ stages: { build: { agent: dev, prompt: "repo://prompts/build.md" } }
     expect(level("docs/usage.md")).toBe("low");
   });
 
+  it("takes the company's settings where the project says nothing", () => {
+    const company = RiskInput.parse({
+      assess: { model: "a/small" },
+      autoApprove: "medium",
+      autoMerge: true,
+      critical: ["legal/**"],
+    });
+    const risk = (project: string) => {
+      const text = `version: 1\nmodels: { tiny: a/tiny }\n${project}\nstages: { x: { gate: manual } }\n`;
+      const result = parseFactoryYaml(text, { risk: company });
+      if (!result.ok) throw new Error(JSON.stringify(result.errors));
+      return result.config.risk;
+    };
+    expect(risk("")).toMatchObject({
+      assess: { model: "a/small" },
+      autoApprove: "medium",
+      autoMerge: true,
+      requireChecks: true,
+      critical: ["legal/**"],
+    });
+    const own = risk("risk: { assess: { model: tiny }, autoApprove: none, critical: [pay/**] }");
+    expect(own).toMatchObject({
+      assess: { model: "a/tiny" },
+      autoApprove: "none",
+      autoMerge: true,
+      critical: ["legal/**", "pay/**"],
+    });
+    expect(risk("risk: { assess: rules }")).not.toHaveProperty("assess");
+  });
+
+  it("refuses what cannot work", () => {
+    const errors = (text: string) => {
+      const result = parseFactoryYaml(`version: 1\nmodels: { default: a/b }\n${text}`);
+      return result.ok ? [] : result.errors.map(({ path }) => path);
+    };
+    const stage = "stages: { x: { agent: dev } }";
+    expect(errors(`risk: { assess: { model: ghost } }\n${stage}`)).toEqual(["risk.assess.model"]);
+    const auto = "stages: { x: { agent: dev, gate: auto, autoApprove: false } }";
+    expect(errors(auto)).toEqual(["stages.x.autoApprove"]);
+    expect(errors("stages: { x: { gate: manual, autoApprove: false } }")).toEqual([
+      "stages.x.autoApprove",
+    ]);
+  });
+
   it("never lets changes of high risk pass by themselves", () => {
-    expect(parse("{ auto: high }").ok).toBe(false);
+    expect(parse("{ autoApprove: high }").ok).toBe(false);
     expect(parse("{ critical: [/etc/x] }").ok).toBe(false);
   });
 });

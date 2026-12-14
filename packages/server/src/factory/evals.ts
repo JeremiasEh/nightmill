@@ -312,7 +312,7 @@ export async function readQuality(pool: Pool, orgIds: string[]): Promise<Quality
          left(md5(r.input->>'instructions'), 7) as instructions, t.status
        from runs r join tickets t on t.id = r.ticket_id join projects p on p.id = t.project_id
        where t.org_id = any($1) and t.replay is null and t.status in ('done', 'cancelled')
-         and r.model is not null and r.started_at is not null and r.stage not like '%.review'
+         and r.model is not null and r.started_at is not null and r.stage not like '%.%'
          and t.updated_at > now() - interval '90 days'
        order by r.ticket_id, r.stage, r.attempt)
      select f.project, f.stage, f.model, f.instructions, count(*)::int as tickets,
@@ -324,7 +324,7 @@ export async function readQuality(pool: Pool, orgIds: string[]): Promise<Quality
        select count(*) filter (where r.stage = f.stage and r.status = 'succeeded') as results,
          coalesce(sum(r.cost_microusd), 0) as cost,
          coalesce(sum(extract(epoch from r.finished_at - r.started_at)), 0) as seconds
-       from runs r where r.ticket_id = f.ticket_id and r.stage in (f.stage, f.stage || '.review')) s
+       from runs r where r.ticket_id = f.ticket_id and r.stage in (f.stage, f.stage || '.review', f.stage || '.risk')) s
      group by 1, 2, 3, 4 order by 1, 2, tickets desc, 3, 4`,
     [orgIds],
   );

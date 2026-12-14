@@ -48,7 +48,8 @@ async function check(config: InstanceConfig, pool: Pool): Promise<void> {
           ...project.config.tasks.map(({ stage }) => stage),
         ]) {
           if (stage.kind !== "agent") continue;
-          for (const model of [stage.model, stage.agentReview?.model]) {
+          const rater = project.config.risk?.assess?.model;
+          for (const model of [stage.model, stage.agentReview?.model, rater]) {
             if (model !== undefined && !priceOf(config.prices, model)) unpriced.add(model);
           }
         }

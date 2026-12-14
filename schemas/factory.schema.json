@@ -64,12 +64,72 @@
     "risk": {
       "type": "object",
       "properties": {
-        "auto": {
-          "description": "Up to this risk, `auto` gates let a change pass; above it they wait for a review. Default: `low`.",
+        "assess": {
+          "description": "Who rates changes. `rules`: fixed rules, by the names of files and the size. `agent`, or its settings: an agent that reads the change. Default: `rules`.",
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "rules",
+                "agent"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "agent": {
+                  "description": "Default: the stage's agent.",
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+                },
+                "model": {
+                  "description": "Default: the stage's model. A small one is often enough.",
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+                    },
+                    {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*\\/\\S+$",
+                      "description": "A concrete model as `<provider>/<model>`."
+                    }
+                  ]
+                },
+                "prompt": {
+                  "description": "What counts as risky here, as `repo://<path>` in the repository.",
+                  "type": "string",
+                  "pattern": "^repo:\\/\\/\\S+$"
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        },
+        "autoApprove": {
+          "description": "Up to this risk, nightmill approves changes by itself, also at `review` gates. High risk always waits for a human. Default: `none`.",
           "type": "string",
           "enum": [
+            "none",
             "low",
             "medium"
+          ]
+        },
+        "autoMerge": {
+          "description": "Whether nightmill merges a pull request of its own once it has passed the last gate without a human. It waits for the checks first. Default: `false`.",
+          "type": "boolean"
+        },
+        "requireChecks": {
+          "description": "Whether `autoMerge` needs at least one check on the pull request. `false` also merges where there are none. Failed checks always stop it. Default: `true`.",
+          "type": "boolean"
+        },
+        "mergeMethod": {
+          "description": "How `autoMerge` merges. Default: `merge`.",
+          "type": "string",
+          "enum": [
+            "merge",
+            "squash",
+            "rebase"
           ]
         },
         "critical": {
@@ -215,6 +275,11 @@
               "manual"
             ],
             "description": "What happens after the stage. `auto`: continue when all checks pass. `review`: wait for approval by an approver. `manual`: a human does the stage; nightmill only records it. Default: `review`."
+          },
+          "autoApprove": {
+            "description": "`false`: a human has to approve this stage, whatever `risk.autoApprove` says.",
+            "type": "boolean",
+            "const": false
           },
           "approvers": {
             "minItems": 1,
@@ -487,6 +552,11 @@
               "auto",
               "review"
             ]
+          },
+          "autoApprove": {
+            "description": "`false`: a human has to approve this stage, whatever `risk.autoApprove` says.",
+            "type": "boolean",
+            "const": false
           },
           "approvers": {
             "minItems": 1,

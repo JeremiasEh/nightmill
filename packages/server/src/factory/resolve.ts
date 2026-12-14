@@ -86,6 +86,11 @@ export function checkOffer(config: FactoryConfig, offer: Offer): string[] {
   const { risk, sandbox } = config;
   if (risk !== undefined) {
     attempt("risk.approvers", () => resolveApprovers(risk.approvers, offer.approvers));
+    const { agent, prompt } = risk.assess ?? {};
+    if (agent !== undefined && !offer.agents.includes(agent)) {
+      problems.push(`risk.assess.agent: no agent \`${agent}\` is configured`);
+    }
+    if (prompt !== undefined) attempt("risk.assess.prompt", () => repoPath(prompt));
   }
   if (sandbox !== undefined) {
     attempt("sandbox.network", () => resolveHosts(sandbox.network, offer.networks));

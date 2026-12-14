@@ -223,7 +223,10 @@ export class ConfiguredProjects implements Projects {
     if (commit === undefined) throw new Error(`the repository has no branch ${branch}`);
     const text = await mirror.readFile(repo, commit, project.factory);
     if (text === undefined) throw new Error(`${project.factory} does not exist on ${branch}`);
-    const factory = parseFactoryYaml(text);
+    const factory = parseFactoryYaml(
+      text,
+      this.#options.config.risk && { risk: this.#options.config.risk },
+    );
     if (!factory.ok) {
       throw new Error(factory.errors.map((e) => formatFactoryError(e, project.factory)).join("; "));
     }

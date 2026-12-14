@@ -5,6 +5,8 @@ import {
   type CheckReport,
   type CheckResults,
   type GitRemote,
+  type MergeInput,
+  type MergeOutcome,
   type RepoRef,
   type Review,
   type ReviewComment,
@@ -12,7 +14,7 @@ import {
   type ScmHost,
   Secret,
 } from "@nightmill/sdk";
-import { GitHubApp, type GitHubAppOptions } from "./app.js";
+import { GitHubApp, type GitHubAppOptions, GitHubError } from "./app.js";
 
 /**
  * Asked for separately and only when needed: GitHub refuses a token with a
@@ -24,6 +26,11 @@ const REPORT_PERMISSIONS = { statuses: "write" };
 const REPORT_STATES = { pending: "pending", passed: "success", failed: "failure" };
 /** GitHub refuses longer ones. */
 const MAX_DESCRIPTION = 140;
+
+/** Not allowed, the head has moved, not as the repository wants it. */
+const MERGE_REFUSED = new Set([403, 405, 409, 422]);
+/** What GitHub says if the same request may work a little later. */
+const MERGE_LATER = /try the merge again|required status check/i;
 
 const FAILED = new Set(["failure", "timed_out", "error"]);
 
@@ -216,6 +223,23 @@ export class GitHubAppHost implements ScmHost {
         update,
       ),
     );
+  }
+
+  async mergeChangeRequest(
+    repo: RepoRef,
+    id: string,
+    { sha, method }: MergeInput,
+  ): Promise<MergeOutcome> {
+    const { owner, name } = this.#app.repo(repo);
+    const path = `/repos/${owner}/${name}/pulls/${this.#number(id)}/merge`;
+    try {
+      await this.#app.api(repo, "PUT", path, { sha, merge_method: method });
+      return { merged: true };
+    } catch (error) {
+      if (!(error instanceof GitHubError) || !MERGE_REFUSED.has(error.status)) throw error;
+      const reason = error.detail;
+      return { merged: false, reason: `GitHub says: ${reason}`, retry: MERGE_LATER.test(reason) };
+    }
   }
 
   async listReviews(repo: RepoRef, id: string): Promise<Review[]> {
