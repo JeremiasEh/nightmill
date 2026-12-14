@@ -75,8 +75,7 @@ describe.skipIf(!databaseUrl)("TaskWatcher", () => {
     started = [];
     const store = {
       startTask: async ({ task, cause }: { task: Task; cause?: Cause }) => {
-        const ticket = { ticketId: "t", externalId: `${task.name}-1` };
-        if (busy.has(task.name)) return { ...ticket, started: false };
+        if (busy.has(task.name)) return { started: false, reason: "busy" } as const;
         started.push([task.name, cause?.label].filter(Boolean).join(" "));
         if (cause !== undefined) {
           causes.push(cause);
@@ -86,7 +85,7 @@ describe.skipIf(!databaseUrl)("TaskWatcher", () => {
             [orgId, id, task.name, JSON.stringify(cause)],
           );
         }
-        return { ...ticket, started: true };
+        return { started: true, ticketId: "t", externalId: `${task.name}-1` } as const;
       },
     };
     const scm = {

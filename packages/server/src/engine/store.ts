@@ -17,6 +17,7 @@ import {
 } from "@nightmill/core";
 import type { TrackedTicket } from "@nightmill/sdk";
 import type { Pool, PoolClient } from "pg";
+import { readLessons } from "./lessons.js";
 
 export interface Actor {
   type: ActorType;
@@ -46,6 +47,11 @@ export const TASKS = "tasks";
 export const REPLAYS = "replays";
 /** Later than anything that somebody waits for. */
 const REPLAY_PRIORITY = 10;
+
+/** The task's new ticket, or why there is none. */
+export type StartedTask =
+  | { started: true; ticketId: string; externalId: string }
+  | { started: false; reason: string; externalId?: string };
 
 export interface CommandJob extends TicketRef {
   command: Command;
@@ -175,7 +181,7 @@ export class TicketStore {
   async startTask(
     input: { orgId: string; projectId: string; task: Task; cause?: Cause },
     actor: Actor,
-  ): Promise<{ ticketId: string; externalId: string; started: boolean }> {
+  ): Promise<StartedTask> {
     const { orgId, projectId, task, cause } = input;
     return this.#transaction(async (client) => {
       // One at a time, so that two cannot start the same task. Not a lock on the project's row:
@@ -196,11 +202,12 @@ export class TicketStore {
          from tickets where project_id = $1 and task = $2 order by created_at, id`,
         [projectId, task.name],
       );
-      const found = ({ id, externalId }: { id: string; externalId: string }) => ({
-        ticketId: id,
-        externalId,
-        started: false,
-      });
+      const found = ({ externalId, open }: { externalId: string; open: boolean }) =>
+        ({
+          started: false,
+          externalId,
+          reason: `${externalId} ${open ? "is still open" : "was already about this"}`,
+        }) as const;
       const same = cause && rows.find(({ key }) => key === cause.key);
       if (same !== undefined) return found(same);
       for (const ticket of rows) {
@@ -208,6 +215,9 @@ export class TicketStore {
         const outdated = task.stage.kind === "command" && (ticket.waiting || cause !== undefined);
         if (!outdated) return found(ticket);
         await this.#apply(client, ticket.id, { type: "ticket.cancelled" }, actor);
+      }
+      if (task.learn && (await readLessons(client, { projectId, task: task.name })).length === 0) {
+        return { started: false, reason: "no work was sent back since the last time" };
       }
       // Tickets are never deleted, so the number is free.
       const externalId = `${task.name}-${rows.length + 1}`;

@@ -366,12 +366,12 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       if (found.task.on.type === "pull-request") {
         throw new ApiError(409, "this task needs a pull request to work on; it starts by itself");
       }
-      const { started, ticketId, externalId } = await store.startTask(
+      const result = await store.startTask(
         { orgId: project.orgId, projectId: project.id, task: found.task },
         { type: "user", id },
       );
-      if (!started) throw new ApiError(409, `${externalId} of this task is still open`);
-      return readTicket(pool, orgIds, ticketId);
+      if (!result.started) throw new ApiError(409, `not started: ${result.reason}`);
+      return readTicket(pool, orgIds, result.ticketId);
     },
   );
   app.get("/api/v1/quality", async (request) => {

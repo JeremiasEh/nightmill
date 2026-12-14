@@ -219,6 +219,14 @@ export const TaskInput = z
     agent: StageInput.shape.agent,
     model: StageInput.shape.model,
     prompt: StageInput.shape.prompt,
+    learn: z
+      .literal(true)
+      .optional()
+      .meta({
+        description:
+          "The agent gets the reasons why work was sent back since the last time, and proposes " +
+          "better `principles`. Does not start if there are none. Needs no `prompt`.",
+      }),
     agentReview: StageInput.shape.agentReview,
     gate: z
       .enum(["auto", "review"])
@@ -319,7 +327,7 @@ export const FactoryInput = z
       checkStage(config, ["stages", name], stage, ctx);
     }
     for (const [name, task] of Object.entries(config.tasks ?? {})) {
-      const { description: _, on, command, ...stage } = task;
+      const { description: _, on, command, learn, ...stage } = task;
       const issue = (path: string[], message: string) =>
         ctx.addIssue({ code: "custom", path: ["tasks", name, ...path], message });
       if ((command === undefined) === (stage.agent === undefined)) {
@@ -328,8 +336,18 @@ export const FactoryInput = z
         for (const field of ["model", "prompt", "agentReview", "gate", "approvers"] as const) {
           if (stage[field] !== undefined) issue([field], `\`${field}\` needs an \`agent\``);
         }
+        if (learn) issue(["learn"], "`learn` needs an `agent`");
       } else {
-        if (stage.prompt === undefined) issue([], "needs a `prompt` for its agent");
+        if (stage.prompt === undefined && !learn) issue([], "needs a `prompt` for its agent");
+        if (learn) {
+          if (on.schedule === undefined) issue(["on"], "`learn` needs a `schedule`");
+          if (stage.gate === "auto") {
+            issue(["gate"], "a person has to review what agents are told; use `review`");
+          }
+          if (!config.principles?.some((principle) => principle.startsWith("repo://"))) {
+            issue(["learn"], "needs `principles` in the repository to improve");
+          }
+        }
         checkStage(config, ["tasks", name], stage, ctx);
       }
       checkTrigger(["tasks", name, "on"], on, ctx);

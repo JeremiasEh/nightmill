@@ -17,7 +17,8 @@ tasks:
 | ------------- | ----------------- | -------------------------------------------------------------------------------------------------------- |
 | `on`          | yes               | What starts it, see [below](#what-starts-a-task)                                                         |
 | `agent`       | this or `command` | The agent that does it                                                                                   |
-| `prompt`      | with `agent`      | What to do, as `repo://<path>` of a file in the repository                                               |
+| `prompt`      | with `agent`      | What to do, as `repo://<path>` of a file in the repository. Not needed with `learn`                      |
+| `learn`       | no                | `true`: improve the principles from feedback, see [below](#learning-from-feedback)                       |
 | `command`     | this or `agent`   | A shell script to run instead, see [below](#commands). Only `description`, `on` and `network` go with it |
 | `description` | no                | A few words; becomes the title of the ticket and the pull request, with the date or event                |
 | `model`       | no                | A model alias or `<provider>/<model>`. Default: `models.default`                                         |
@@ -91,6 +92,30 @@ tasks:
 Started by an event, its result is shown at the commit as the check `nightmill/<task>`. Require that check in GitHub's branch protection to keep a release from being merged before it passed. This needs one more [permission](scm-github.md) of the GitHub App. Without it, the command runs all the same, and nightmill's log says that it could not report.
 
 An agent and a command go well together: a task on `checks-failed` also starts if `nightmill/e2e` failed.
+
+## Learning from feedback
+
+Reviewers often say the same thing more than once. A task with `learn` turns that into [principles](factory-yaml.md), the guidelines every agent is given:
+
+```yaml
+tasks:
+  learn:
+    description: Learn from reviews
+    on: { schedule: "0 7 * * 1", timeZone: Europe/Berlin } # Mondays at 7:00
+    agent: developer
+    learn: true
+principles:
+  - repo://docs/principles/*.md
+```
+
+The agent gets the reasons why work was sent back since the task last had a result: from people, on the pull request or in nightmill, and from [agent reviews](factory-yaml.md#agent-review). It looks for what they have in common and proposes better principles in a pull request.
+
+- **You decide.** What agents are told is for a person to approve, so `gate: auto` is refused. With [risk](factory-yaml.md#risk) rules, such a change is always of high risk.
+- **No reasons, no run.** If nothing was sent back, the task does not start and costs nothing.
+- It looks back 90 days at most, and at the latest 100 reasons.
+- It needs at least one file under `principles` with `repo://`. To tell the agent something else than nightmill does, add a `prompt`.
+
+To see whether new principles help, watch how much is accepted at once on the [Quality](quality.md) page.
 
 ## What happens
 

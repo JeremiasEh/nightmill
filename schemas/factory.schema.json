@@ -413,6 +413,11 @@
             "type": "string",
             "pattern": "^repo:\\/\\/\\S+$"
           },
+          "learn": {
+            "description": "The agent gets the reasons why work was sent back since the last time, and proposes better `principles`. Does not start if there are none. Needs no `prompt`.",
+            "type": "boolean",
+            "const": true
+          },
           "agentReview": {
             "description": "A second agent reviews the pull request before its gate. `true`, or its settings.",
             "anyOf": [

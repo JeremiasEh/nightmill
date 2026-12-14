@@ -86,6 +86,8 @@ export interface Task {
   name: string;
   description?: string;
   on: Trigger;
+  /** Its agent is told why work was sent back, and improves the principles. */
+  learn?: true;
   /** Named like the task. */
   stage: AgentStage | CommandStage;
 }
@@ -206,12 +208,13 @@ function normalizeTrigger(on: NonNullable<ValidInput["tasks"]>[string]["on"]): T
 function normalizeTask(
   input: ValidInput,
   name: string,
-  { description, on, command, ...stage }: NonNullable<ValidInput["tasks"]>[string],
+  { description, on, command, learn, ...stage }: NonNullable<ValidInput["tasks"]>[string],
 ): Task {
   return {
     name,
     ...optional("description", description),
     on: normalizeTrigger(on),
+    ...optional("learn", learn),
     stage:
       command === undefined
         ? (normalizeStage(input, name, stage) as AgentStage)
