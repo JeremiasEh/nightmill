@@ -319,12 +319,12 @@ async function startTask(
   if (task.on.type === "pull-request") {
     throw new UsageError(`${slug}/${name} needs a pull request to work on; it starts by itself`);
   }
-  const { started, externalId } = await new TicketStore({ pool, configFor }).startTask(
+  const result = await new TicketStore({ pool, configFor }).startTask(
     { orgId: project.orgId, projectId: project.id, task },
     { type: "user", id: "cli" },
   );
-  if (!started) throw new UsageError(`nothing done: ${slug}/${externalId} is still open`);
-  write(`started ${slug}/${externalId}\n`);
+  if (!result.started) throw new UsageError(`${slug}: not started, ${result.reason}`);
+  write(`started ${slug}/${result.externalId}\n`);
 }
 
 /** Runs `nightmill user …`. */

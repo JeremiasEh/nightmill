@@ -239,7 +239,9 @@ time  nightmill: the run ended: exit code 1
   it("lists tasks and starts them", async () => {
     await nightmill("start", "shop/update");
     expect(output).toBe("started shop/update-1\n");
-    await expect(nightmill("start", "shop/update")).rejects.toThrow("shop/update-1 is still open");
+    await expect(nightmill("start", "shop/update")).rejects.toThrow(
+      "shop: not started, update-1 is still open",
+    );
     await expect(nightmill("start", "shop/nope")).rejects.toThrow("shop has no task nope");
     await expect(nightmill("start", "shop")).rejects.toThrow("<project>/<task>");
     output = "";

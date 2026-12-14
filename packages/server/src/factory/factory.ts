@@ -43,6 +43,7 @@ import {
 } from "@nightmill/sdk";
 import type { Pool } from "pg";
 import type { CommandContext, CommandHandlers } from "../engine/engine.js";
+import { readLessons } from "../engine/lessons.js";
 import type { Actor, TicketStore } from "../engine/store.js";
 import {
   type AgentVerdict,
@@ -54,6 +55,7 @@ import {
 import { assessPrompt, DEFAULT_ASSESS_PROMPT, parseRating } from "./assessment.js";
 import { budgetUsedUp } from "./budget.js";
 import { composePrompt, evalReport, readEvals } from "./evals.js";
+import { LEARN_PROMPT, learningNotes } from "./learning.js";
 import { type MergeResult, mergeApproved } from "./merging.js";
 import { costOf, type Prices } from "./prices.js";
 import type { Project, Projects } from "./projects.js";
@@ -302,6 +304,7 @@ export class Factory {
   async #prompt(
     project: Project,
     ticket: TicketRow,
+    ticketId: string,
     stage: AgentStage,
     main: string,
   ): Promise<Omit<RunInput, "feedback"> | undefined> {
@@ -310,17 +313,28 @@ export class Factory {
       const { assignment, instructions, notes } = await this.#runInput(replay.run);
       return { assignment, instructions: replay.instructions ?? instructions, notes };
     }
+    const task = project.config.tasks.find(({ name }) => name === ticket.task);
     const instructions =
       stage.prompt === undefined
-        ? DEFAULT_PROMPT
+        ? task?.learn
+          ? LEARN_PROMPT
+          : DEFAULT_PROMPT
         : await this.#options.mirror.readFile(project.repo, main, repoPath(stage.prompt));
     if (instructions === undefined) throw new Error(`the prompt ${stage.prompt} does not exist`);
     if (ticket.task !== null) {
+      const lessons =
+        task?.learn &&
+        (await readLessons(this.#options.pool, {
+          projectId: project.id,
+          task: task.name,
+          ticketId,
+        }));
       return {
         assignment: `# Task \`${ticket.task}\``,
         instructions,
         notes: [
           ...(ticket.cause === null ? [] : [`## Why it starts now\n\n${ticket.cause.about}`]),
+          ...(lessons ? [learningNotes(lessons, project.config.principles)] : []),
           taskNote(ticket.cause),
         ].join("\n\n"),
       };
@@ -459,7 +473,7 @@ export class Factory {
     const models: string[] = [];
     let invocation: AgentInvocation;
     if (stage.kind === "agent") {
-      const told = await this.#prompt(project, ticket, about ?? stage, main);
+      const told = await this.#prompt(project, ticket, context.ticketId, about ?? stage, main);
       let prompt = told && composePrompt(told);
       let { feedback } = command;
       if (told !== undefined && about === undefined) {

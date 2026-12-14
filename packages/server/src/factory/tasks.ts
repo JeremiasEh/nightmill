@@ -117,12 +117,14 @@ export class TaskWatcher {
         problem: null,
       };
       const start = async (cause?: Cause) => {
-        const { started, externalId } = await store.startTask(
+        const result = await store.startTask(
           { orgId: project.orgId, projectId: project.id, task, ...(cause && { cause }) },
           { type: "system", id: "tasks" },
         );
-        if (started) logger.info("started a task", { projectId: project.id, ticket: externalId });
-        return started;
+        if (result.started) {
+          logger.info("started a task", { projectId: project.id, ticket: result.externalId });
+        }
+        return result.started;
       };
       let problem: string | null = null;
       let after = seen;

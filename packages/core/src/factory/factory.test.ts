@@ -273,6 +273,30 @@ tasks:
     ]);
   });
 
+  it("reads tasks that learn", () => {
+    const read = (fields: string, principles = '["repo://rules.md"]') => {
+      const result = parseFactoryYaml(
+        withStages(
+          `  build: { agent: developer }\ntasks:\n  learn: { learn: true, ${fields} }\nprinciples: ${principles}\n`,
+        ),
+      );
+      return result.ok ? result.config.tasks[0] : result.errors.map((e) => e.message);
+    };
+    const on = 'on: { schedule: "0 6 * * 1" }';
+    expect(read(`${on}, agent: developer`)).toMatchObject({
+      learn: true,
+      stage: { kind: "agent", gate: { mode: "review" }, autoApprove: false },
+    });
+    expect(read(`${on}, command: x`)).toEqual(["`learn` needs an `agent`"]);
+    expect(read("on: { push: true }, agent: developer")).toEqual(["`learn` needs a `schedule`"]);
+    expect(read(`${on}, agent: developer, gate: auto`)).toEqual([
+      expect.stringContaining("a person has to review"),
+    ]);
+    expect(read(`${on}, agent: developer`, "[]")).toEqual([
+      "needs `principles` in the repository to improve",
+    ]);
+  });
+
   it("reads the events that start a task", () => {
     const on = (trigger: string) => {
       const result = parseFactoryYaml(
