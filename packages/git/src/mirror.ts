@@ -367,6 +367,37 @@ export class GitMirror {
     return output.split("\0").filter(Boolean);
   }
 
+  /** How much each file differs between two commits. A moved file has where it was in `from`. */
+  async changedFiles(
+    repo: RepoRef,
+    from: string,
+    to: string,
+  ): Promise<{ path: string; from?: string; added: number; deleted: number; removed?: true }[]> {
+    if (!SHA.test(from) || !SHA.test(to)) throw new Error("not a commit id");
+    const gitDir = this.directory(repo);
+    const diff = (...args: string[]) =>
+      this.#run(["diff", "--no-ext-diff", "--find-renames", "-z", ...args, from, to], { gitDir });
+    const removed = new Set((await diff("--name-only", "--diff-filter=D")).split("\0"));
+    const fields = (await diff("--numstat")).split("\0");
+    const files = [];
+    for (let i = 0; i < fields.length; i++) {
+      const match = /^(\d+|-)\t(\d+|-)\t(.*)$/s.exec(fields[i] ?? "");
+      if (match === null) continue;
+      // For a moved file the path is empty, and the old and the new one follow.
+      const before = match[3] === "" ? fields[++i] : undefined;
+      const path = before === undefined ? (match[3] as string) : (fields[++i] ?? "");
+      files.push({
+        path,
+        ...(before === undefined ? {} : { from: before }),
+        // Git counts no lines in binary files.
+        added: Number(match[1]) || 0,
+        deleted: Number(match[2]) || 0,
+        ...(removed.has(path) ? { removed: true as const } : {}),
+      });
+    }
+    return files;
+  }
+
   /**
    * Pushes a commit to a branch on the host. Never forced: if someone else
    * pushed to the branch meanwhile, the host refuses and nothing is lost.

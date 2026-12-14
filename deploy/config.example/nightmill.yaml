@@ -37,6 +37,13 @@ networks:
 # approvers:
 #   role:architect: [octocat]
 
+# Which changes need no human, for all projects; see docs/factory-yaml.md#risk.
+# A factory.yaml can set each of these differently.
+# risk:
+#   assess: { model: anthropic/claude-haiku-5-5 } # an agent rates each change
+#   autoApprove: medium # high risk always waits for a human
+#   autoMerge: true # once the checks have passed
+
 projects: []
 # projects:
 #   - slug: shop

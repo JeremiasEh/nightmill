@@ -28,6 +28,10 @@ describe("InstanceConfig", () => {
     refused({ scm: { github: {} }, projects: [{ ...project, repository: "https://x/y/z" }] });
     refused({ networks: { npm: ["https://registry.npmjs.org"] } });
     refused({ approvers: { "role:architect": [] } });
+    refused({ risk: { autoApprove: "high" } });
+    refused({ risk: { assess: { model: "small" } } });
+    refused({ risk: { assess: { agent: "ghost" } } });
+    expect(InstanceConfig.safeParse({ risk: { assess: { model: "a/b" } } }).success).toBe(true);
     refused({ run: { timeoutSeconds: 20_000 } });
     const scm = { github: {} };
     refused({ scm, projects: [{ ...project, budget: {} }] });
@@ -105,6 +109,7 @@ describe.skipIf(!databaseUrl)("ConfiguredProjects", () => {
       agents: {
         developer: { plugin: "claude-code", with: { image: `sha256:${"a".repeat(64)}` } },
       },
+      risk: { autoApprove: "medium" },
       projects: [project],
     });
     const open = () =>
@@ -130,6 +135,7 @@ describe.skipIf(!databaseUrl)("ConfiguredProjects", () => {
     });
     const [loaded] = await projects.list();
     expect(errors).toEqual([]);
+    expect(loaded?.config.risk?.autoApprove).toBe("medium");
     expect(await loaded?.tracker.listTickets()).toMatchObject([{ externalId: "0001-x" }]);
 
     await commit({ "factory.yaml": factory("ghost") });

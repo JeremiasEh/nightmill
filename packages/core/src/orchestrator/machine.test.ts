@@ -435,3 +435,139 @@ describe("agent review", () => {
     expect(commands).toContainEqual({ type: "cancel-run", ...review(1) });
   });
 });
+
+describe("risk", () => {
+  const pipeline = (risk: string) =>
+    factory(`${risk}stages:\n  implement: { agent: developer, gate: auto }\n`);
+  const risk = (level: "low" | "medium" | "high") => ({ level, reasons: [] });
+  const publish = (config: FactoryConfig, level?: "low" | "medium" | "high") =>
+    run(config, [
+      { type: "ticket.imported" },
+      { type: "run.succeeded", ...ref(1) },
+      { type: "change.published", ...ref(1), ...(level && { risk: risk(level) }) },
+    ]).state;
+
+  it("makes auto gates wait for a human if it is too high, or not known", () => {
+    const config = pipeline("risk: {}\n");
+    expect(publish(config, "low").status).toBe("done");
+    expect(publish(config, "medium")).toMatchObject({
+      status: "waiting",
+      phase: "gate",
+      reason: "this change is of medium risk",
+      risk: risk("medium"),
+    });
+    expect(publish(config)).toMatchObject({ phase: "gate" });
+    const upToMedium = pipeline("risk: { autoApprove: medium }\n");
+    expect(publish(upToMedium, "medium").status).toBe("done");
+    expect(publish(upToMedium, "high").phase).toBe("gate");
+  });
+
+  const reviewed = (risk: string, stage = "") =>
+    factory(`${risk}stages:\n  implement: { agent: developer, gate: review${stage} }\n`);
+
+  it("approves at review gates too if the project wants that, but never high risk", () => {
+    const config = reviewed("risk: { autoApprove: low }\n");
+    expect(publish(config, "low").status).toBe("done");
+    expect(publish(config, "medium")).toMatchObject({ phase: "gate" });
+    expect(publish(reviewed("risk: { autoApprove: medium }\n"), "high").phase).toBe("gate");
+    expect(publish(config)).toMatchObject({ phase: "gate" });
+    expect(publish(reviewed("risk: {}\n"), "low")).toMatchObject({ phase: "gate" });
+    const always = reviewed("risk: { autoApprove: medium }\n", ", autoApprove: false");
+    expect(publish(always, "low")).toMatchObject({ phase: "gate" });
+  });
+
+  it("merges what passed the last gate by itself, unless somebody objects", () => {
+    const config = reviewed("risk: { autoApprove: medium, autoMerge: true }\n");
+    const merging = publish(config, "medium");
+    expect(merging).toMatchObject({ status: "running", phase: "merging" });
+    const next = (event: TicketEvent, from = merging) => run(config, [event], from).state;
+    expect(next({ type: "change.merged" }).status).toBe("done");
+    expect(next({ type: "ticket.cancelled" }).status).toBe("cancelled");
+    const reason = "not merged: checks failed: e2e";
+    const failed = next({ type: "change.merge_failed", reason });
+    expect(failed).toMatchObject({ status: "waiting", phase: "gate", reason });
+    const decided = { type: "gate.decided" as const, stage: "implement", feedback: [] };
+    expect(next({ ...decided, decision: "approved" })).toEqual(merging);
+    expect(next({ ...decided, decision: "rejected" })).toMatchObject({
+      phase: "running",
+      rework: 1,
+    });
+    // What a human approves is theirs to merge.
+    const waiting = publish(config, "high");
+    expect(next({ ...decided, decision: "approved" }, waiting).status).toBe("done");
+    expect(next({ type: "change.merge_failed", reason }, waiting)).toEqual(waiting);
+  });
+
+  it("merges only after the last stage, and only change requests of its own", () => {
+    const risk = "risk: { autoApprove: low, autoMerge: true }\n";
+    const two = factory(`${risk}stages:\n  implement: { agent: a }\n  docs: { agent: a }\n`);
+    expect(publish(two, "low")).toMatchObject({ stage: "docs", phase: "running" });
+    const published = { type: "change.published", ...ref(1), theirs: true } as const;
+    const { state } = run(reviewed(risk), [
+      { type: "ticket.imported" },
+      { type: "run.succeeded", ...ref(1) },
+      { ...published, risk: { level: "low", reasons: [] } },
+    ]);
+    expect(state.status).toBe("done");
+  });
+
+  it("has an agent rate the change after its review, and asks a human without a rating", () => {
+    const config = factory(
+      "risk: { assess: agent, autoApprove: medium }\nstages:\n  implement: { agent: developer, agentReview: true }\n",
+    );
+    const review: TicketEvent = {
+      type: "run.succeeded",
+      ...ref(1, "implement.review"),
+      review: { approved: true, feedback: [] },
+    };
+    const { state, commands } = run(config, [
+      { type: "ticket.imported" },
+      { type: "run.succeeded", ...ref(1) },
+      { type: "change.published", ...ref(1), risk: risk("high") },
+      review,
+    ]);
+    expect(state).toMatchObject({ status: "running", phase: "assessing" });
+    expect(commands.at(-1)).toMatchObject({ type: "start-run", stage: "implement.risk" });
+    const next = (event: TicketEvent) => run(config, [event], state);
+    const rating = { ...ref(1, "implement.risk") };
+    const rated = (level: "low" | "medium" | "high") =>
+      next({ type: "run.succeeded", ...rating, risk: risk(level) }).state;
+    expect(rated("medium").status).toBe("done");
+    expect(rated("high")).toMatchObject({ phase: "gate", risk: risk("high") });
+    expect(next({ type: "run.succeeded", ...rating }).state.phase).toBe("gate");
+    expect(next({ type: "run.failed", ...rating, reason: "x" }).state).toMatchObject({
+      phase: "gate",
+      reason: "no agent has rated the risk: x",
+    });
+    expect(next({ type: "run.held", ...rating, reason: "x" }).state.phase).toBe("gate");
+    expect(next({ type: "ticket.cancelled" }).commands).toContainEqual({
+      type: "cancel-run",
+      ...rating,
+    });
+  });
+
+  it("changes nothing in a project that does not ask for it", () => {
+    expect(publish(pipeline(""), "high").status).toBe("done");
+  });
+
+  it("counts after the agent review too, and is rated anew in each round", () => {
+    const config = factory(
+      "risk: {}\nstages:\n  implement: { agent: developer, agentReview: true, gate: auto }\n",
+    );
+    const reviewing = run(config, [
+      { type: "ticket.imported" },
+      { type: "run.succeeded", ...ref(1) },
+      { type: "change.published", ...ref(1), risk: risk("high") },
+    ]).state;
+    const approved = { approved: true, feedback: [] };
+    const review = { type: "run.succeeded", ...ref(1, "implement.review") } as const;
+    const waiting = run(config, [{ ...review, review: approved }], reviewing).state;
+    expect(waiting).toMatchObject({ phase: "gate", reason: "this change is of high risk" });
+    const decide = (decision: "approved" | "rejected") =>
+      run(config, [{ type: "gate.decided", stage: "implement", decision, feedback: [] }], waiting);
+    expect(decide("approved").state.status).toBe("done");
+    const again = decide("rejected").state;
+    expect(again.phase).toBe("running");
+    expect(again.risk).toBeUndefined();
+  });
+});

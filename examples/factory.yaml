@@ -13,22 +13,36 @@ models:
 stages:
   requirements: { agent: analyst, model: planner, gate: auto }
   story: { agent: po, gate: auto }
-  architecture: { agent: architect, model: planner, gate: review, approvers: [role:architect] }
+  architecture:
+    {
+      agent: architect,
+      model: planner,
+      gate: review,
+      autoApprove: false,
+      approvers: [role:architect],
+    }
   planning: { agent: planner, gate: auto }
   implementation:
     agent: developer
     mcp: [github, postgres-readonly]
     network: vpn-internal
     agentReview: { model: planner } # another model looks first
-    gate: review # pull request review by humans
+    gate: review # pull request review by humans, if the risk is not low
   tests:
     suites: [unit, integration, visual, e2e]
     gate: auto
-  verification: { agent: qa, gate: review }
+  verification: { agent: qa, gate: review, autoApprove: false }
   deploy:
     environments:
       staging: { gate: auto }
       production: { gate: manual }
+
+risk:
+  assess: { model: cheap } # an agent rates each change
+  autoApprove: low # needs no human, unless the stage says otherwise
+  autoMerge: true # once the checks have passed
+  critical: ["src/payments/**"] # on top of what nightmill finds risky by itself
+  approvers: [role:architect] # decide about changes of high risk
 
 tasks:
   dependencies:

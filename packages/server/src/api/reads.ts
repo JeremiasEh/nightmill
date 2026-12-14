@@ -139,6 +139,7 @@ const TICKETS = `
   select t.id, p.slug as project, t.external_id as "externalId", t.external_url as url, t.title,
     t.status, t.current_stage as stage, s.state->>'phase' as phase,
     coalesce((s.state->>'attempt')::int, 0) as attempt, s.state->>'reason' as reason,
+    s.state->'risk' as risk,
     (select coalesce(sum(r.cost_microusd), 0)::float8 from runs r where r.ticket_id = t.id)
       as "costMicroUsd",
     (select e.payload->'event'->'change' from ticket_events e

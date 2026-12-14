@@ -27,6 +27,7 @@ are only checked by nightmill itself.
 | `stages`     | yes      | The pipeline. Stages run in the order they are listed.                                                                    |
 | `models`     | no       | Model aliases, e.g. `planner: anthropic/claude-opus`. `default` is the fallback.                                          |
 | `sandbox`    | no       | Tools for the agents' sandbox: `dockerfile` and the `network` its build may use. See [project images](project-images.md). |
+| `risk`       | no       | Who rates changes, and which ones need no human; see [Risk](#risk).                                                       |
 | `tasks`      | no       | Work nightmill starts by itself, such as updating dependencies. See [tasks](tasks.md).                                    |
 | `extends`    | no       | Organization defaults to inherit, e.g. `org://defaults`.                                                                  |
 | `principles` | no       | Guidelines for every agent: `repo://<path or glob>` or `org://<name>`.                                                    |
@@ -53,6 +54,7 @@ Further fields:
 | `approvers`   | all but deploy | Who may decide a `review` or `manual` gate: `role:`, `group:` or `user:`.   |
 | `model`       | agent          | A model alias or `<provider>/<model>`. Default: `models.default`.           |
 | `prompt`      | agent          | Prompt file in the repository, `repo://<path>`.                             |
+| `autoApprove` | agent          | `false`: a human approves, however low the [risk](#risk).                   |
 | `agentReview` | agent          | A second agent reviews the work first; see [below](#agent-review).          |
 | `mcp`         | agent          | MCP servers the agent may use.                                              |
 | `network`     | all            | Network profiles the stage may use. Without it, the sandbox has no network. |
@@ -93,6 +95,81 @@ Every stage ends in a gate; a deploy stage has one gate per environment.
 - `review` — wait until an approver approves; a rejection sends the ticket back with a comment.
   This is the default, so nothing continues unseen unless you say so.
 - `manual` — a human does the stage; nightmill only records it.
+
+## Risk
+
+nightmill rates every change as low, medium or high risk, and shows the rating with its reasons in the pull request and in the inbox. With a `risk` section it also acts on it. For example, this has an agent rate each change, and approves and merges those of low and medium risk without a human:
+
+```yaml
+risk:
+  assess: agent
+  autoApprove: medium
+  autoMerge: true
+  critical: ["src/payments/**"] # always high
+```
+
+| Setting         | Default                | Meaning                                                                                                          |
+| --------------- | ---------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `assess`        | `rules`                | Who rates: fixed `rules`, or an `agent`. For an agent also its settings: `{ agent, model, prompt }`              |
+| `autoApprove`   | `none`                 | `low` or `medium`: up to this risk, nightmill approves by itself, also at `review` gates. High risk always waits |
+| `autoMerge`     | `false`                | Merge what passed the last gate without a human; see [below](#merging)                                           |
+| `requireChecks` | `true`                 | `false`: merge also where a pull request has no checks at all. Failed checks always stop it                      |
+| `mergeMethod`   | `merge`                | Or `squash` or `rebase`. The repository has to allow it                                                          |
+| `critical`      | none                   | Paths or globs that are always high risk                                                                         |
+| `harmless`      | `docs/**`, `**/*.md`   | Paths or globs that do not count for the rules. `critical` and the instructions of agents count all the same     |
+| `maxLines`      | `300`                  | More changed lines than this are medium risk for the rules. Tests and lock files are not counted                 |
+| `approvers`     | the gate's `approvers` | Who decides about high risk, **instead of** the gate's approvers. Fewer people, not a second vote                |
+
+- **`risk: {}`** takes all defaults. Then only `auto` gates change: they let low risk pass, and wait for a review otherwise.
+- **If the risk is not known**, for example because the agent gave no rating, a human decides.
+- **A stage that somebody always has to look at**, such as requirements, gets `autoApprove: false`. Documents are mostly of low risk by the rules.
+
+### For all projects
+
+The same section in [`nightmill.yaml`](deployment.md#nightmillyaml) applies to all projects of the instance. A project's `factory.yaml` can set each setting differently, for example `autoApprove: none`. Only the `critical` paths of both add up.
+
+### Rated by an agent
+
+With `assess: agent`, an agent reads the ticket and the change and says how risky it is and why. It runs after the [agent review](#agent-review), if there is one, as a run of its own called `<stage>.risk`. It has no network and changes nothing.
+
+```yaml
+risk:
+  assess:
+    model: anthropic/claude-haiku-5-5 # default: the stage's model
+    prompt: repo://.nightmill/risk.md # what counts as risky here; there is a built-in one
+```
+
+It knows what the rules found, and can rate the change lower or higher. Some findings count whatever it says: `critical` paths, the instructions of agents, and the definition of CI jobs. Otherwise a change could loosen the rules for the next one.
+
+The agent reads what another agent wrote, and can be wrong or misled by it. So put what must never go wrong under `critical`. Each rating costs a run and counts towards the [budget](deployment.md#budgets).
+
+### Rated by rules
+
+By default, only fixed rules rate the diff of the whole pull request. The most serious finding counts:
+
+| Risk   | The change                                                                                                                                                                               |
+| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| high   | is in a `critical` path                                                                                                                                                                  |
+| high   | touches what instructs agents: `factory.yaml`, `.nightmill/` (but not its tickets), `.claude/`, `CLAUDE.md`, `AGENTS.md`, and the files named under `principles`, `prompt` and `sandbox` |
+| high   | touches database migrations or the definition of CI jobs                                                                                                                                 |
+| high   | touches files named after login, permissions or secrets, such as `src/auth/session.ts`                                                                                                   |
+| medium | touches dependencies, or how the software is built or run (Dockerfile, Compose, Makefile, Terraform)                                                                                     |
+| medium | deletes or shortens tests, or changes code without adding to any test                                                                                                                    |
+| medium | is larger than `maxLines`                                                                                                                                                                |
+| low    | does none of this                                                                                                                                                                        |
+
+The rules go by names. A security-relevant file with an ordinary name looks ordinary to them, so list such paths under `critical`.
+
+### Merging
+
+With `autoMerge`, nightmill merges its own pull request once the last gate let it pass without a human. What a human approves, a human merges.
+
+- **It waits for the checks** of the pull request, up to three hours. If one fails, or there are none, a human decides. `requireChecks: false` is for repositories without CI.
+- **It merges only the commit that was rated.** If there are new commits, a human decides.
+- **Until then you can stop it:** request changes in a review, or cancel the ticket.
+- **The repository's own rules apply.** If they ask for an approving review, GitHub refuses, and the ticket waits for a human with GitHub's reason. nightmill cannot approve its own pull requests there.
+- **Pull requests of others**, which a [task](tasks.md#pull-requests) works on, are never merged.
+- The GitHub App needs [two more permissions](scm-github.md) to read checks.
 
 ## Validation
 

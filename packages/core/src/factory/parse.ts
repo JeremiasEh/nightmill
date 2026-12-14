@@ -1,6 +1,6 @@
 import { isMap, isNode, isScalar, isSeq, LineCounter, type Node, parseDocument } from "yaml";
 import type { z } from "zod";
-import { type FactoryConfig, normalizeFactory } from "./config.js";
+import { type FactoryConfig, type FactoryDefaults, normalizeFactory } from "./config.js";
 import { FactoryInput } from "./schema.js";
 
 export interface FactoryError {
@@ -31,7 +31,7 @@ export function formatFactoryError(error: FactoryError, file = "factory.yaml"): 
  * approvers). The second pass only runs once the structure is valid, so a
  * file with typos may show more errors after those are fixed.
  */
-export function parseFactoryYaml(text: string): FactoryResult {
+export function parseFactoryYaml(text: string, defaults?: FactoryDefaults): FactoryResult {
   const lineCounter = new LineCounter();
   const doc = parseDocument(text, { lineCounter, prettyErrors: false, uniqueKeys: true });
   const at = (offset: number | undefined) => {
@@ -52,7 +52,7 @@ export function parseFactoryYaml(text: string): FactoryResult {
   }
 
   const result = FactoryInput.safeParse(doc.toJS() ?? {});
-  if (result.success) return { ok: true, config: normalizeFactory(result.data) };
+  if (result.success) return { ok: true, config: normalizeFactory(result.data, defaults) };
 
   const errors = result.error.issues.flatMap((issue) => toErrors(issue, doc.contents, at));
   return { ok: false, errors: errors.sort((a, b) => (a.line ?? 0) - (b.line ?? 0)) };

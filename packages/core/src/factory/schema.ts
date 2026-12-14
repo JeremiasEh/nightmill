@@ -9,6 +9,7 @@
  */
 import { z } from "zod";
 import { GATE_MODES } from "../domain.js";
+import { AUTO_APPROVE, DEFAULT_RISK, MERGE_METHODS } from "./risk.js";
 import { isTimeZone, scheduleProblem } from "./schedule.js";
 import { PULL_REQUEST_EVENTS } from "./trigger.js";
 
@@ -126,6 +127,9 @@ export const StageInput = z
           "A second agent reviews the pull request before its gate. `true`, or its settings.",
       }),
     gate: GateModeSchema.optional(),
+    autoApprove: z.literal(false).optional().meta({
+      description: "`false`: a human has to approve this stage, whatever `risk.autoApprove` says.",
+    }),
     approvers: Approvers.optional(),
     mcp: z.array(Name).min(1).optional().meta({ description: "MCP servers the agent may use." }),
     network: NetworkProfiles.optional(),
@@ -227,11 +231,97 @@ export const TaskInput = z
           "What happens once there is a pull request. `review`: wait for approval. " +
           "`auto`: the task is done. Default: `review`.",
       }),
+    autoApprove: StageInput.shape.autoApprove,
     approvers: Approvers.optional(),
     network: NetworkProfiles.optional(),
   })
   .strict()
   .meta({ description: "Work that nightmill starts by itself, again and again." });
+
+const PathPattern = z
+  .string()
+  .regex(/^(?!\/)\S+$/, "must be a path or glob in the repository, such as `src/auth/**`");
+
+const RiskAssessment = z
+  .object({
+    agent: Name.optional().meta({ description: "Default: the stage's agent." }),
+    model: ModelRef.optional().meta({
+      description: "Default: the stage's model. A small one is often enough.",
+    }),
+    prompt: z
+      .string()
+      .regex(/^repo:\/\/\S+$/, "must be `repo://<path>`")
+      .optional()
+      .meta({ description: "What counts as risky here, as `repo://<path>` in the repository." }),
+  })
+  .strict();
+
+export const RiskInput = z
+  .object({
+    assess: z
+      .union([z.enum(["rules", "agent"]), RiskAssessment])
+      .optional()
+      .meta({
+        description:
+          "Who rates changes. `rules`: fixed rules, by the names of files and the size. `agent`, " +
+          "or its settings: an agent that reads the change. Default: `rules`.",
+      }),
+    autoApprove: z
+      .enum(AUTO_APPROVE)
+      .optional()
+      .meta({
+        description:
+          "Up to this risk, nightmill approves changes by itself, also at `review` gates. " +
+          "High risk always waits for a human. Default: `none`.",
+      }),
+    autoMerge: z
+      .boolean()
+      .optional()
+      .meta({
+        description:
+          "Whether nightmill merges a pull request of its own once it has passed the last gate " +
+          "without a human. It waits for the checks first. Default: `false`.",
+      }),
+    requireChecks: z
+      .boolean()
+      .optional()
+      .meta({
+        description:
+          "Whether `autoMerge` needs at least one check on the pull request. `false` also merges " +
+          "where there are none. Failed checks always stop it. Default: `true`.",
+      }),
+    mergeMethod: z
+      .enum(MERGE_METHODS)
+      .optional()
+      .meta({ description: "How `autoMerge` merges. Default: `merge`." }),
+    critical: z.array(PathPattern).min(1).optional().meta({
+      description: "Paths that are always of high risk, e.g. `src/payments/**`.",
+    }),
+    harmless: z
+      .array(PathPattern)
+      .optional()
+      .meta({
+        description:
+          "Paths that do not count, unless they are critical. " +
+          `Default: ${DEFAULT_RISK.harmless.map((path) => `\`${path}\``).join(", ")}.`,
+      }),
+    maxLines: z
+      .int()
+      .min(1)
+      .optional()
+      .meta({
+        description: `More changed lines than this are of medium risk. Default: ${DEFAULT_RISK.maxLines}.`,
+      }),
+    approvers: Approvers.optional().meta({
+      description: "Who decides about changes of high risk, in place of the gate's approvers.",
+    }),
+  })
+  .strict()
+  .meta({
+    description:
+      "nightmill rates the risk of every change. With this section, even `{}`, `auto` gates wait " +
+      "for a review if it is too high.",
+  });
 
 export const FactoryInput = z
   .object({
@@ -247,6 +337,7 @@ export const FactoryInput = z
       .optional()
       .meta({ description: "Model aliases. `default` is used by agent stages without `model`." }),
     sandbox: Sandbox.optional(),
+    risk: RiskInput.optional(),
     stages: z.record(Name, StageInput).meta({
       description: "The pipeline. Stages run in the order they are listed.",
     }),
@@ -270,6 +361,12 @@ export const FactoryInput = z
     if (stages.length === 0) {
       ctx.addIssue({ code: "custom", path: ["stages"], message: "needs at least one stage" });
     }
+    const { assess } = config.risk ?? {};
+    const rater = typeof assess === "object" ? assess.model : undefined;
+    if (rater !== undefined && NAME_PATTERN.test(rater) && config.models?.[rater] === undefined) {
+      const message = `model alias \`${rater}\` is not defined under \`models\``;
+      ctx.addIssue({ code: "custom", path: ["risk", "assess", "model"], message });
+    }
     for (const [name, stage] of stages) {
       checkStage(config, ["stages", name], stage, ctx);
     }
@@ -280,7 +377,14 @@ export const FactoryInput = z
       if ((command === undefined) === (stage.agent === undefined)) {
         issue([], "needs either an `agent` or a `command`");
       } else if (command !== undefined) {
-        for (const field of ["model", "prompt", "agentReview", "gate", "approvers"] as const) {
+        for (const field of [
+          "model",
+          "prompt",
+          "agentReview",
+          "gate",
+          "autoApprove",
+          "approvers",
+        ] as const) {
           if (stage[field] !== undefined) issue([field], `\`${field}\` needs an \`agent\``);
         }
       } else {
@@ -360,7 +464,7 @@ function checkStage(
   }
 
   if (stage.agent === undefined) {
-    for (const field of ["model", "prompt", "agentReview", "mcp"] as const) {
+    for (const field of ["model", "prompt", "agentReview", "autoApprove", "mcp"] as const) {
       if (stage[field] !== undefined) issue(field, `\`${field}\` needs an \`agent\``);
     }
   } else if (stage.model === undefined) {
@@ -400,5 +504,8 @@ function checkStage(
     }
   } else if (stage.approvers !== undefined && (stage.gate ?? "review") === "auto") {
     issue("approvers", "an `auto` gate has no approvers");
+  }
+  if (stage.autoApprove === false && stage.gate === "auto") {
+    issue("autoApprove", "an `auto` gate has no human to approve; use `gate: review`");
   }
 }

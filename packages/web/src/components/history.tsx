@@ -51,6 +51,9 @@ function describe(event: TicketEventView["event"]): [title: string, detail?: str
           comments(event.review.feedback),
         ];
       }
+      if (event.risk) {
+        return [`${event.stage}: rated as ${event.risk.level} risk`, event.risk.rated?.summary];
+      }
       return event.unchanged
         ? [`${event.stage}: done, nothing to change`, event.summary]
         : [`${event.stage}: run ${event.attempt} finished`];
@@ -59,7 +62,7 @@ function describe(event: TicketEventView["event"]): [title: string, detail?: str
     case "run.held":
       return [`${event.stage}: run ${event.attempt} has to wait`, event.reason];
     case "change.published":
-      return [`${event.stage}: published`];
+      return [`${event.stage}: published`, event.risk && `Risk: ${event.risk.level}`];
     case "change.publish_failed":
       return [`${event.stage}: publishing failed`, event.reason];
     case "gate.decided":
@@ -68,6 +71,8 @@ function describe(event: TicketEventView["event"]): [title: string, detail?: str
         : [`${event.stage}: changes requested`, comments(event.feedback)];
     case "change.merged":
       return ["The pull request was merged"];
+    case "change.merge_failed":
+      return ["nightmill did not merge the pull request", event.reason];
     case "change.closed":
       return ["The pull request was closed without merging"];
     case "ticket.retried":
