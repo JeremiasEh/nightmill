@@ -12,6 +12,7 @@ import {
   type Risk,
   type RunRef,
   reviewName,
+  riskRules,
 } from "@nightmill/core";
 import type { GitMirror } from "@nightmill/git";
 import {
@@ -923,7 +924,7 @@ export class Factory {
       const base = await mirror.head(repo, target);
       if (base === undefined) throw new Error(`there is no branch ${target}`);
       const from = await mirror.mergeBase(repo, base, sha);
-      return assessRisk(await mirror.changedFiles(repo, from, sha), config.risk);
+      return assessRisk(await mirror.changedFiles(repo, from, sha), riskRules(config));
     } catch (error) {
       context.logger.warn("cannot tell the risk of a change", {
         ticketId: context.ticketId,

@@ -217,8 +217,21 @@ function normalizeTask(
   };
 }
 
+/** How to rate changes to this project, also if it says nothing about risk. */
+export function riskRules(config: FactoryConfig): RiskRules {
+  const stages = [...config.stages, ...config.tasks.map(({ stage }) => stage)];
+  const prompts = stages.flatMap((stage) =>
+    stage.kind === "agent" ? [stage.prompt, stage.agentReview?.prompt] : [],
+  );
+  const paths = [...config.principles, ...prompts, config.sandbox?.dockerfile].flatMap((file) =>
+    file?.startsWith("repo://") ? [file.slice("repo://".length)] : [],
+  );
+  return { ...(config.risk ?? DEFAULT_RISK), instructions: paths };
+}
+
 function normalizeRisk(input: NonNullable<ValidInput["risk"]>): RiskRules {
   return {
+    ...DEFAULT_RISK,
     auto: input.auto ?? DEFAULT_RISK.auto,
     critical: input.critical ?? DEFAULT_RISK.critical,
     harmless: input.harmless ?? DEFAULT_RISK.harmless,
