@@ -15,6 +15,7 @@ import { Oidc } from "./api/oidc.js";
 import { readPages } from "./api/pages.js";
 import { createApi, OIDC_CALLBACK } from "./api/server.js";
 import { Engine } from "./engine/engine.js";
+import { startEval } from "./factory/evals.js";
 import { Factory } from "./factory/factory.js";
 import { readInstanceConfig } from "./instance/config.js";
 import { jsonLogger, openMirror, openPool, openRunLogs, readSecret } from "./instance/instance.js";
@@ -107,6 +108,11 @@ async function main(): Promise<void> {
     isConfigured: (slug) => projects.slugs().has(slug),
     budgetOf: (slug) => config.projects.find((project) => project.slug === slug)?.budget,
     tasks: () => projects.tasks(),
+    startEval: async (projectId, input, userId) =>
+      startEval({ pool, store: engine.store, mirror }, await projects.get(projectId), input, {
+        type: "user",
+        id: userId,
+      }),
     publicUrl: config.http.publicUrl,
     pages,
     logger,

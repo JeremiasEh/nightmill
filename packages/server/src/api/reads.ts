@@ -42,7 +42,8 @@ export async function readProjects(
        (select r.url from repositories r
         where r.project_id = p.id and r.factory_path is not null) as "repositoryUrl",
        (select coalesce(jsonb_object_agg(c.status, c.n), '{}') from
-         (select t.status, count(*) as n from tickets t where t.project_id = p.id group by 1) c
+         (select t.status, count(*) as n from tickets t where t.project_id = p.id and t.replay is null
+          group by 1) c
        ) as tickets,
        (select coalesce(sum(r.cost_microusd), 0)::float8 from runs r
         join tickets t on t.id = r.ticket_id where t.project_id = p.id) as "costMicroUsd",
@@ -140,6 +141,8 @@ const TICKETS = `
     t.status, t.current_stage as stage, s.state->>'phase' as phase,
     coalesce((s.state->>'attempt')::int, 0) as attempt, s.state->>'reason' as reason,
     s.state->'risk' as risk,
+    case when t.replay is not null then jsonb_build_object('run', t.replay->'run',
+      'ticket', t.replay->'ticket', 'promptRef', t.replay->'promptRef') end as replay,
     (select coalesce(sum(r.cost_microusd), 0)::float8 from runs r where r.ticket_id = t.id)
       as "costMicroUsd",
     (select e.payload->'event'->'change' from ticket_events e
@@ -168,7 +171,7 @@ export async function readTickets(
 ) {
   const { rows } = await pool.query(
     `${TICKETS}
-     where t.org_id = any($1) and t.status::text = any($2) and ($3::text is null or p.slug = $3)
+     where t.org_id = any($1) and t.replay is null and t.status::text = any($2) and ($3::text is null or p.slug = $3)
      order by t.updated_at desc, t.id limit $4`,
     [orgIds, filter.status, filter.project ?? null, filter.limit + 1],
   );
@@ -185,6 +188,7 @@ export async function readTicket(pool: Pool, orgIds: string[], id: string) {
     `select id, stage, attempt, status, agent_runtime as agent, model,
        input_tokens::float8 as "inputTokens", output_tokens::float8 as "outputTokens",
        cost_microusd::float8 as "costMicroUsd", error,
+       input is not null and status = 'succeeded' as repeatable,
        created_at as "createdAt", started_at as "startedAt", finished_at as "finishedAt"
      from runs where ticket_id = $1 order by created_at, attempt`,
     [id],

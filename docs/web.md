@@ -42,6 +42,10 @@ The same actions are on the ticket's page. You only see those your [role](login.
 
 The [tasks](tasks.md) of all projects: what starts them and when, what became of the last ticket, and a button to start one now.
 
+## Quality
+
+How the work of each stage was received, by model and prompt. Admins can repeat earlier runs with others and compare; see [Quality](quality.md).
+
 ## Costs
 
 What finished runs cost today, this month or in total, by project, stage and model, and how much of each project's [budget](deployment.md#budgets) is used.

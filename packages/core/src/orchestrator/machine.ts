@@ -84,6 +84,13 @@ export interface PublishedChange {
   sha: string;
 }
 
+/** How much a change request changes in all. */
+export interface ChangeSize {
+  files: number;
+  added: number;
+  deleted: number;
+}
+
 /** Identifies a run, so that events of an earlier run are recognized as stale. */
 export interface RunRef {
   stage: string;
@@ -109,6 +116,7 @@ export type TicketEvent =
       type: "change.published";
       change?: PublishedChange;
       risk?: Risk;
+      size?: ChangeSize;
       /** It was there before, for a task to work on. */
       theirs?: true;
     } & RunRef)
@@ -264,7 +272,8 @@ function advance(config: FactoryConfig, before: TicketState): Transition {
 }
 
 /** A human decides, also if the gate is `auto`. */
-function askHuman(before: TicketState, reason: string): Transition {
+function askHuman(config: FactoryConfig, before: TicketState, reason: string): Transition {
+  if (config.unattended) return to(before, { ...INITIAL_STATE, status: "done", reason }, []);
   return to(before, { ...before, phase: "gate", status: "waiting", reason }, []);
 }
 
@@ -276,13 +285,13 @@ function reviewed(
   review: { approved: boolean; feedback: Feedback[] } | undefined,
 ): Transition {
   if (stage?.kind !== "agent" || review === undefined) {
-    return askHuman(state, "the agent review left no result");
+    return askHuman(config, state, "the agent review left no result");
   }
   if (review.approved) return reachGate(config, state, stage);
   const { feedback } = review;
   const reviews = state.reviews ?? 0;
   if (reviews >= (stage.agentReview?.rounds ?? 0)) {
-    return askHuman(state, "the agent review still asks for changes");
+    return askHuman(config, state, "the agent review still asks for changes");
   }
   const attempt = state.attempt + 1;
   const extra = { attempt, tries: 1, rework: state.rework, reviews: reviews + 1, feedback };
@@ -313,8 +322,9 @@ function decideGate(config: FactoryConfig, before: TicketState, stage: Stage): T
     return to(before, { ...before, phase: "gate", status: "waiting" }, []);
   }
   const { risk } = before;
-  if (risk === undefined) return askHuman(before, "the risk of this change is not known");
-  if (!atMost(risk.level, upTo)) return askHuman(before, `this change is of ${risk.level} risk`);
+  if (risk === undefined) return askHuman(config, before, "the risk of this change is not known");
+  if (!atMost(risk.level, upTo))
+    return askHuman(config, before, `this change is of ${risk.level} risk`);
   const isLast = config.stages.at(-1)?.name === stage.name;
   if (isLast && rules.autoMerge && !before.theirs) {
     return to(before, { ...before, phase: "merging", status: "running" }, []);
@@ -353,7 +363,7 @@ export function decide(
       if (isReview(state, event)) return reviewed(config, state, stage, event.review);
       if (isAssessment(state, event)) {
         if (stage === undefined || event.risk === undefined) {
-          return askHuman(state, "the risk of this change is not known");
+          return askHuman(config, state, "the risk of this change is not known");
         }
         return decideGate(config, { ...state, risk: event.risk }, stage);
       }
@@ -368,13 +378,16 @@ export function decide(
     case "run.failed": {
       // A review is a help, not a condition: without one, a human decides.
       if (isReview(state, event)) {
-        return askHuman(state, `there is no agent review: ${event.reason}`);
+        return askHuman(config, state, `there is no agent review: ${event.reason}`);
       }
       if (isAssessment(state, event)) {
-        return askHuman(state, `no agent has rated the risk: ${event.reason}`);
+        return askHuman(config, state, `no agent has rated the risk: ${event.reason}`);
       }
       if (state.phase !== "running" || !isCurrent(state, event)) {
         return ignore(state, "not the current run");
+      }
+      if (config.unattended) {
+        return to(state, { ...state, status: "cancelled", reason: event.reason }, []);
       }
       // A command that failed has given its answer; an agent may do better the next time.
       if (state.tries < options.maxAttempts && stage?.kind !== "command") {
@@ -392,10 +405,10 @@ export function decide(
 
     case "run.held": {
       if (isReview(state, event)) {
-        return askHuman(state, `there is no agent review: ${event.reason}`);
+        return askHuman(config, state, `there is no agent review: ${event.reason}`);
       }
       if (isAssessment(state, event)) {
-        return askHuman(state, `no agent has rated the risk: ${event.reason}`);
+        return askHuman(config, state, `no agent has rated the risk: ${event.reason}`);
       }
       if (state.phase !== "running" || !isCurrent(state, event)) {
         return ignore(state, "not the current run");
@@ -443,7 +456,7 @@ export function decide(
       }
       if (state.rework >= options.maxReworkRounds) {
         // Nothing failed to repeat: a human decides, or takes over the change request.
-        return askHuman(state, `the gate sent the stage back ${state.rework} times`);
+        return askHuman(config, state, `the gate sent the stage back ${state.rework} times`);
       }
       return enter(state, stage, state.rework + 1, event.feedback);
     }
@@ -453,7 +466,7 @@ export function decide(
 
     case "change.merge_failed":
       if (state.phase !== "merging") return ignore(state, "nightmill is not merging it");
-      return askHuman(state, event.reason);
+      return askHuman(config, state, event.reason);
 
     case "change.closed":
       return to(

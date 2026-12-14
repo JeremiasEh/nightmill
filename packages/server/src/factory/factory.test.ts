@@ -35,6 +35,7 @@ import type {
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { Engine } from "../engine/engine.js";
 import type { Budget } from "./budget.js";
+import { readEvals, readQuality, startEval } from "./evals.js";
 import { branchSegment, Factory, type InputBundles } from "./factory.js";
 import type { Project } from "./projects.js";
 import { RunLogs } from "./run-logs.js";
@@ -416,13 +417,14 @@ describe.skipIf(!databaseUrl)("Factory", () => {
       },
     };
     const logs = new RunLogs({ directory: path.join(dir, "logs"), logger: silent });
+    const mirror = new GitMirror({ root: path.join(dir, "mirrors"), protocols: ["file"] });
     const factory = new Factory({
       logs,
       pool: db.pool,
       projects: { get: async () => project, list: async () => [project] },
       runner,
       bundles,
-      mirror: new GitMirror({ root: path.join(dir, "mirrors"), protocols: ["file"] }),
+      mirror,
       logger: silent,
       publicUrl: "https://nightmill.example.com",
       prices: { "a/m": { input: 4, output: 20, cacheRead: 0.2 } },
@@ -454,6 +456,7 @@ describe.skipIf(!databaseUrl)("Factory", () => {
     const submit = (id: string, event: TicketEvent) =>
       e.store.submit(id, event, { type: "user", id: "test" });
     return {
+      mirror,
       submit,
       project,
       store: e.store,
@@ -917,6 +920,107 @@ stages:
       { stage: "implement", attempt: 2, cost: 1500 },
       { stage: "implement.review", attempt: 2, cost: 1500 },
     ]);
+  });
+
+  it("repeats runs with another model and prompt, publishes nothing, and reports the result", async () => {
+    const verdict = (text: string) =>
+      `\`\`\`json\n${JSON.stringify({ verdict: text, comments: [] })}\n\`\`\``;
+    const t = await setUp(
+      commitFile("feature.txt", "v1\n"),
+      factoryConfig(
+        "stages:\n  implement: { agent: developer, prompt: 'repo://prompt.md', network: registry }\n",
+      ),
+      { "prompt.md": "Old words." },
+    );
+    t.tracker.tickets.push({ externalId: "E-1", title: "Echo", body: "Echo\0 it.", labels: [] });
+    await t.poll();
+    await until(
+      () => t.state("E-1"),
+      (s) => s.phase === "gate",
+    );
+    const start = (input: Partial<Parameters<typeof startEval>[2]>) =>
+      startEval(
+        { pool: db.pool, store: t.store, mirror: t.mirror },
+        t.project,
+        { stage: "implement", runs: { last: 5 }, judge: true, ...input },
+        { type: "user", id: "test" },
+      );
+    // Not finished yet, and things that do not exist.
+    await expect(start({})).rejects.toThrow("no finished ticket");
+    await expect(start({ stage: "nope" })).rejects.toThrow("no agent stage");
+    await expect(start({ promptRef: "nope" })).rejects.toThrow("no branch");
+    await expect(start({ model: "nope" })).rejects.toThrow("neither");
+    const ticketId = await t.ticketId("E-1");
+    await t.submit(ticketId, {
+      type: "gate.decided",
+      stage: "implement",
+      decision: "approved",
+      feedback: [],
+    });
+
+    // Meanwhile main has moved on, and a branch tries other words.
+    const seed = path.join(dir, "seed");
+    await commitFile("later.txt", "x\n")(seed, {} as AgentTask);
+    git(seed, "push", "--quiet", "origin", "HEAD:main");
+    await commitFile("prompt.md", "New words.")(seed, {} as AgentTask);
+    git(seed, "push", "--quiet", "origin", "HEAD:refs/heads/better-prompt");
+    await t.scm.openChangeRequest(undefined, {
+      head: "better-prompt",
+      base: "main",
+      title: "Better prompt",
+      body: "",
+    });
+    const pushed = git(t.origin, "for-each-ref");
+
+    t.agent.answers = [verdict("approve")];
+    t.runner.behaviour = async (work) => {
+      expect(git(work, "log", "--oneline").split("\n")).toHaveLength(1);
+      return commitFile("other.txt", "a\nb\n")(work, {} as AgentTask);
+    };
+    const { eval: id, started } = await start({ model: "other/model", promptRef: "better-prompt" });
+    expect(started).toBe(1);
+    const [result] = await until(
+      () => readEvals(db.pool, { orgIds: [orgId], id }),
+      ([first]) => ["done", "cancelled"].includes(first?.items[0]?.status ?? ""),
+    );
+    expect(result).toMatchObject({
+      project: "shop",
+      stage: "implement",
+      model: "other/model",
+      promptRef: "better-prompt",
+      items: [
+        {
+          status: "done",
+          size: { files: 1, added: 2, deleted: 0 },
+          review: { approved: true, comments: 0 },
+          costMicroUsd: 1500,
+          reviewCostMicroUsd: 1500,
+          original: { ticket: ticketId, outcome: "accepted", size: { files: 1, added: 1 } },
+        },
+      ],
+    });
+
+    const [original, again, review] = t.agent.tasks;
+    expect(again).toMatchObject({ stage: "implement", model: "other/model" });
+    expect(again?.prompt).toBe(
+      original?.prompt.replace("Old words.", "New words.").replace("\0", ""),
+    );
+    expect(review).toMatchObject({ readOnly: true, model: "anthropic/claude-opus-5-5" });
+    expect(t.runner.specs[1]?.egress).toEqual(["registry.npmjs.org"]);
+    // Nothing left nightmill, and nothing waits.
+    expect(git(t.origin, "for-each-ref")).toBe(pushed);
+    expect(t.scm.changes).toHaveLength(2);
+    expect(t.scm.comments).toEqual([]);
+
+    await t.poll();
+    await t.poll();
+    expect(t.scm.comments).toHaveLength(1);
+    expect(t.scm.comments[0]).toMatchObject({ id: "2" });
+    expect(t.scm.comments[0]?.body).toContain("| accepted | [approved](https://nightmill");
+
+    const quality = await readQuality(db.pool, [orgId]);
+    expect(quality.filter(({ model }) => model === "other/model")).toEqual([]);
+    expect(quality.some(({ instructions }) => instructions !== null)).toBe(true);
   });
 
   it("asks a human if the agent review gives no verdict, also at an auto gate", async () => {

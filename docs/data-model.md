@@ -37,11 +37,12 @@ organizations ─┬─ memberships ── users ─┬─ user_passwords
   of passwords (scrypt) and of session tokens (SHA-256).
 - **`tickets`** — `status` is the overall state (`open`, `running`, `waiting`, `done`,
   `cancelled`); `current_stage` is the stage name. A tracker ticket is imported once per project.
-  Tickets made by a [task](tasks.md) name it in `task`, with `tasks` as their tracker, and the event behind them in `cause`.
+  Tickets made by a [task](tasks.md) name it in `task`, with `tasks` as their tracker, and the event behind them in `cause`. Tickets that [repeat a run](quality.md) say which and how in `replay`, with `replays` as their tracker.
 - **`tasks`** — until when each task's schedule was looked at, which commits, tags and pull requests it has `seen`, and the `problem` that keeps it from looking. What tasks do is in `factory.yaml`.
-- **`runs`** — a retry, replay or rework round is a new run with the next `attempt`. Token
+- **`runs`** — a retry or rework round is a new run with the next `attempt`. Token
   usage and cost (`cost_microusd`, millionths of a US dollar) are recorded per run, as are the
   commit it started from (`base_commit`) and the commit it produced (`result_commit`).
+  `input` is what the agent was told, so that the run can be repeated.
 - **`ticket_events`** — the append-only history of a ticket. Audit, crash recovery and reporting
   read from here. Event types are dotted names such as `ticket.imported` or `gate.decided`.
 - **`gate_decisions`** — `approved` or `rejected`, with an optional comment. `auto` gates are

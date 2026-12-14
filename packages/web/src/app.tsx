@@ -33,6 +33,7 @@ import { BoardPage } from "./pages/board.js";
 import { CostsPage } from "./pages/costs.js";
 import { InboxPage } from "./pages/inbox.js";
 import { LoginPage } from "./pages/login.js";
+import { QualityPage } from "./pages/quality.js";
 import { TasksPage } from "./pages/tasks.js";
 import { TicketPage } from "./pages/ticket.js";
 
@@ -75,13 +76,25 @@ const costs = createRoute({
   component: CostsPage,
 });
 const tasks = createRoute({ getParentRoute: () => root, path: "/tasks", component: TasksPage });
+const quality = createRoute({
+  getParentRoute: () => root,
+  path: "/quality",
+  /** The run to repeat, if it is a certain one. */
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { run?: string; project?: string; stage?: string } => {
+    const [run, project, stage] = [search.run, search.project, search.stage].map(text);
+    return run && project && stage ? { run, project, stage } : {};
+  },
+  component: QualityPage,
+});
 const account = createRoute({
   getParentRoute: () => root,
   path: "/account",
   component: AccountPage,
 });
 
-const routeTree = root.addChildren([board, inbox, tasks, costs, account, ticket]);
+const routeTree = root.addChildren([board, inbox, tasks, quality, costs, account, ticket]);
 const makeRouter = (history?: RouterHistory) =>
   createRouter({ routeTree, scrollRestoration: true, ...(history && { history }) });
 
@@ -159,6 +172,7 @@ function Layout() {
               Inbox <InboxCount />
             </NavLink>
             <NavLink to="/tasks">Tasks</NavLink>
+            <NavLink to="/quality">Quality</NavLink>
             <NavLink to="/costs">Costs</NavLink>
           </nav>
           <div className="flex min-w-0 items-center gap-3 text-sm">
@@ -185,7 +199,7 @@ function NavLink({
   className,
   children,
 }: {
-  to: "/" | "/inbox" | "/tasks" | "/costs" | "/account";
+  to: "/" | "/inbox" | "/tasks" | "/quality" | "/costs" | "/account";
   title?: string;
   className?: string;
   children: ReactNode;

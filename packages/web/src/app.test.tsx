@@ -47,6 +47,7 @@ const ticket = (fields: Partial<TicketView> = {}): TicketView => ({
   change: null,
   summary: null,
   risk: null,
+  replay: null,
   since: AT,
   costMicroUsd: 500_000,
   createdAt: AT,
@@ -63,6 +64,7 @@ const run = (fields: Partial<RunView> = {}): RunView => ({
   inputTokens: 1200,
   outputTokens: 300,
   costMicroUsd: 500_000,
+  repeatable: true,
   error: null,
   createdAt: AT,
   startedAt: AT,
@@ -632,5 +634,93 @@ describe("log", () => {
   it("says when a log was deleted", async () => {
     follow({ 0: () => [200, log([], { next: 0, deleted: true })] });
     await screen.findByText("This log was deleted because of its age.");
+  });
+});
+
+describe("quality", () => {
+  const quality = {
+    project: "shop",
+    stage: "implementation",
+    model: "a/one",
+    instructions: "abc1234",
+    tickets: 4,
+    accepted: 3,
+    cancelled: 0,
+    rounds: 1.25,
+    costMicroUsd: 400_000,
+    seconds: 65,
+  };
+  const comparison = {
+    id: "e1",
+    project: "shop",
+    stage: "implementation",
+    model: "a/two",
+    promptRef: null,
+    createdAt: AT,
+    items: [
+      {
+        id: "t9",
+        status: "done",
+        reason: null,
+        size: { files: 1, added: 3, deleted: 1 },
+        seconds: 30,
+        costMicroUsd: 100_000,
+        reviewCostMicroUsd: 50_000,
+        review: { approved: false, comments: 2 },
+        original: {
+          run: "r1",
+          ticket: "t1",
+          externalId: "0001-cart",
+          title: "Add a cart",
+          model: "a/one",
+          outcome: "accepted",
+          size: null,
+          seconds: 60,
+          costMicroUsd: 400_000,
+        },
+      },
+    ],
+  };
+
+  it("shows how work was received, and compares runs with another model", async () => {
+    const evals: unknown[] = [];
+    const sent: unknown[] = [];
+    answers["GET /quality"] = () => [200, { quality: [quality], evals }];
+    answers["POST /projects/shop/evals"] = ({ body }) => {
+      sent.push(body);
+      evals.push(comparison);
+      return [200, comparison];
+    };
+    open("/quality");
+    expect(await screen.findByText("75%")).toBeTruthy();
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText("Model"), "a/two");
+    await user.click(screen.getByRole("button", { name: "Start" }));
+    const result = within(await screen.findByRole("region", { name: /with a\/two/ }));
+    expect(result.getByText("Changes requested (2)")).toBeTruthy();
+    expect(result.getByText("0 of 1 approved by the agent review")).toBeTruthy();
+    expect(sent).toEqual([
+      { stage: "implementation", model: "a/two", runs: { last: 3 }, judge: true },
+    ]);
+  });
+
+  it("repeats a single run from its ticket, and only for admins", async () => {
+    answers["GET /quality"] = () => [200, { quality: [], evals: [] }];
+    let sent: unknown;
+    answers["POST /projects/shop/evals"] = ({ body }) => {
+      sent = body;
+      return [409, { error: "this run cannot be repeated" }];
+    };
+    const address = "/quality?run=r1&project=shop&stage=implementation";
+    open(address);
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Start" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("this run cannot be repeated");
+    expect(sent).toEqual({ stage: "implementation", runs: { id: "r1" }, judge: true });
+
+    cleanup();
+    answers["GET /session"] = () => [200, { ...USER, role: "reviewer" }];
+    open(address);
+    expect(await screen.findByText("No ticket has finished yet.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Start" })).toBeNull();
   });
 });

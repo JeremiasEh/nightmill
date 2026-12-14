@@ -8,6 +8,8 @@ import {
   INITIAL_STATE,
   type OrchestratorOptions,
   pipelineOf,
+  type Replay,
+  replayPipeline,
   type Task,
   type TicketEvent,
   type TicketState,
@@ -40,6 +42,10 @@ export const COMMAND_TASKS: Record<Command["type"], { task: string; maxAttempts:
 const REPORT_QUEUES = 4;
 /** In place of a tracker's name for the tickets that tasks make. */
 export const TASKS = "tasks";
+/** The same for tickets that repeat a run. */
+export const REPLAYS = "replays";
+/** Later than anything that somebody waits for. */
+const REPLAY_PRIORITY = 10;
 
 export interface CommandJob extends TicketRef {
   command: Command;
@@ -225,6 +231,36 @@ export class TicketStore {
     });
   }
 
+  /** Makes a ticket for each replay and starts them: all or none. */
+  async startReplays(
+    input: { orgId: string; projectId: string; replays: { title: string; replay: Replay }[] },
+    actor: Actor,
+  ): Promise<string[]> {
+    const { orgId, projectId, replays } = input;
+    return this.#transaction(async (client) => {
+      await client.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [
+        `nightmill:replays:${projectId}`,
+      ]);
+      const { rows } = await client.query<{ n: number }>(
+        "select count(*)::int as n from tickets where project_id = $1 and tracker = $2",
+        [projectId, REPLAYS],
+      );
+      let number = rows[0]?.n ?? 0;
+      const ids: string[] = [];
+      for (const { title, replay } of replays) {
+        const ticket = await client.query<{ id: string }>(
+          `insert into tickets (org_id, project_id, tracker, external_id, title, replay)
+           values ($1, $2, $3, $4, $5, $6) returning id`,
+          [orgId, projectId, REPLAYS, `replay-${++number}`, title, JSON.stringify(replay)],
+        );
+        const { id } = ticket.rows[0] as { id: string };
+        await this.#apply(client, id, { type: "ticket.imported" }, actor);
+        ids.push(id);
+      }
+      return ids;
+    });
+  }
+
   /** Records an event, applies the orchestrator's rules and queues the commands. */
   async submit(
     ticketId: string,
@@ -247,13 +283,15 @@ export class TicketStore {
       org_id: string;
       project_id: string;
       task: string | null;
-    }>("select org_id, project_id, task from tickets where id = $1 for update", [ticketId]);
+      replay: Replay | null;
+    }>("select org_id, project_id, task, replay from tickets where id = $1 for update", [ticketId]);
     const row = ticket.rows[0];
     if (row === undefined) throw new Error(`unknown ticket ${ticketId}`);
     const ref: TicketRef = { ticketId, orgId: row.org_id, projectId: row.project_id };
 
     const state = await this.#currentState(client, ticketId);
-    const config = pipelineOf(await this.#configFor(ref.projectId), row.task);
+    const whole = await this.#configFor(ref.projectId);
+    const config = row.replay ? replayPipeline(whole, row.replay) : pipelineOf(whole, row.task);
     check?.(state, config);
     const transition = decide(config, state, event, this.#options);
 
@@ -289,6 +327,7 @@ export class TicketStore {
         jobKey(ticketId, command),
         this.#maxAttempts[command.type] ?? maxAttempts,
         this.#queue(ticketId, command.type),
+        row.replay && command.type === "start-run" ? REPLAY_PRIORITY : 0,
       ]);
     }
     return transition;
@@ -302,7 +341,7 @@ export class TicketStore {
   async #addJob(client: PoolClient, values: unknown[]): Promise<void> {
     for (let attempt = 0; attempt < 5; attempt++) {
       const { rows } = await client.query<{ id: string | null }>(
-        "select id from graphile_worker.add_job($1, $2::json, job_key => $3, max_attempts => $4, queue_name => $5)",
+        "select id from graphile_worker.add_job($1, $2::json, job_key => $3, max_attempts => $4, queue_name => $5, priority => $6)",
         values,
       );
       if (rows[0]?.id != null) return;

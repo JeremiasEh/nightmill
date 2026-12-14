@@ -50,6 +50,13 @@
       "when": 1797201494490,
       "tag": "0006_user-identities",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797245177626,
+      "tag": "0007_replays",
+      "breakpoints": true
     }
   ]
 }

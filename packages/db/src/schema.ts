@@ -14,8 +14,10 @@ import {
   ACTOR_TYPES,
   ARTIFACT_STORAGES,
   type Cause,
+  type Feedback,
   GATE_DECISIONS,
   GATE_MODES,
+  type Replay,
   RUN_STATUSES,
   TICKET_STATUSES,
 } from "@nightmill/core";
@@ -214,6 +216,8 @@ export const tickets = pgTable(
     task: text("task"),
     /** The event that made the task start, see `Cause` in `@nightmill/core`; null for a schedule or a human. */
     cause: jsonb("cause").$type<Cause>(),
+    /** Set if the ticket does a run of another ticket again; see `Replay` in `@nightmill/core`. */
+    replay: jsonb("replay").$type<Replay>(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -227,8 +231,21 @@ export const tickets = pgTable(
     unique("tickets_id_org_id_key").on(t.id, t.orgId),
     index("tickets_org_id_status_idx").on(t.orgId, t.status),
     index("tickets_project_id_task_idx").on(t.projectId, t.task).where(sql`${t.task} is not null`),
+    index("tickets_project_id_replay_idx")
+      .on(t.projectId, t.createdAt)
+      .where(sql`${t.replay} is not null`),
   ],
 );
+
+/** What an agent was told, so that its run can be repeated. */
+export interface RunInput {
+  /** What comes before the stage's instructions, such as the ticket. Empty for a task. */
+  assignment: string;
+  instructions: string;
+  /** What comes after them. */
+  notes: string;
+  feedback: Feedback[];
+}
 
 /** Tasks of `factory.yaml` nightmill keeps an eye on. What they do is not stored. */
 export const tasks = pgTable(
@@ -279,6 +296,8 @@ export const runs = pgTable(
     baseCommit: text("base_commit"),
     /** Commit the run produced, once its result is taken in. */
     resultCommit: text("result_commit"),
+    /** Null for commands, agent reviews, and runs from before nightmill kept it. */
+    input: jsonb("input").$type<RunInput>(),
     /** Location of the full run log, such as `file:<run id>.ndjson`. */
     logUri: text("log_uri"),
     error: text("error"),

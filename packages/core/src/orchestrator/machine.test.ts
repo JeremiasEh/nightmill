@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { FactoryConfig } from "../factory/config.js";
 import { parseFactoryYaml } from "../factory/parse.js";
+import { replayPipeline } from "../factory/replay.js";
 import {
   type Command,
   decide,
@@ -433,6 +434,59 @@ describe("agent review", () => {
   it("is stopped with the ticket", () => {
     const { commands } = run(config, [...start, { type: "ticket.cancelled" }]);
     expect(commands).toContainEqual({ type: "cancel-run", ...review(1) });
+  });
+});
+
+describe("replays", () => {
+  const config = factory(`
+risk: {}
+stages:
+  plan: { agent: planner }
+  implement: { agent: developer, gate: review, network: npm }
+`);
+  const replay = {
+    eval: "e",
+    run: "r",
+    ticket: "t",
+    task: null,
+    stage: "implement",
+    model: "other/model",
+    base: "b",
+    start: "s",
+    judge: true,
+  };
+  const start: TicketEvent[] = [
+    { type: "ticket.imported" },
+    { type: "run.succeeded", ...ref(1) },
+    { type: "change.published", ...ref(1) },
+  ];
+
+  it("repeat one stage with another model, judged by the usual one", () => {
+    const pipeline = replayPipeline(config, replay);
+    expect(pipeline.stages).toMatchObject([
+      {
+        name: "implement",
+        model: "other/model",
+        network: ["npm"],
+        agentReview: { agent: "developer", model: "anthropic/claude-opus-5-5", rounds: 0 },
+      },
+    ]);
+    expect(run(pipeline, start).state.phase).toBe("reviewing");
+    expect(replayPipeline(config, { ...replay, stage: "gone" }).stages).toEqual([]);
+  });
+
+  it("never wait for a human", () => {
+    const pipeline = replayPipeline(config, replay);
+    const review = { type: "run.succeeded", ...ref(1, "implement.review") } as const;
+    const rejected = { approved: false, feedback: [{ author: "x", body: "No." }] };
+    expect(run(pipeline, [...start, { ...review, review: rejected }]).state.status).toBe("done");
+    const failed = run(pipeline, [
+      { type: "ticket.imported" },
+      { type: "run.failed", ...ref(1), reason: "broken" },
+    ]);
+    expect(failed.state).toMatchObject({ status: "cancelled", reason: "broken" });
+    const unjudged = replayPipeline(config, { ...replay, judge: false });
+    expect(run(unjudged, start).state.status).toBe("done");
   });
 });
 

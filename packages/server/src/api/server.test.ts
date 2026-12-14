@@ -8,6 +8,7 @@ import { createTestDatabase, databaseUrl, type TestDatabase } from "@nightmill/d
 import type { FastifyInstance, InjectOptions } from "fastify";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { Engine } from "../engine/engine.js";
+import { EvalRefusedError } from "../factory/evals.js";
 import { RunLogs } from "../factory/run-logs.js";
 import { Accounts } from "./accounts.js";
 import { type ApiOptions, createApi } from "./server.js";
@@ -127,6 +128,11 @@ describe.skipIf(!databaseUrl)("API", () => {
       agent: async (name) => (name === "developer" ? agent : undefined),
       approvers: { "role:architect": ["octocat", "Ada@example.com"] },
       isConfigured: (slug) => slug === "shop",
+      startEval: async (_project, { stage }) => {
+        if (stage !== "implement")
+          throw new EvalRefusedError(`there is no agent stage \`${stage}\``);
+        return { eval: "e1" };
+      },
       tasks: async () =>
         [ids.project, ids.otherProject].flatMap((projectId) =>
           config.tasks.map((task) => ({ projectId, task })),
@@ -611,6 +617,50 @@ describe.skipIf(!databaseUrl)("API", () => {
       expect(await post("retry")).toBe("running");
       expect(await post("cancel")).toBe("cancelled");
       expect(await post("cancel")).toBe(409);
+    });
+
+    it("repeats runs for admins, and keeps replays out of the board", async () => {
+      const original = await ticket();
+      const { rows } = await db.pool.query(
+        `insert into runs (org_id, ticket_id, stage, attempt, model, status, input, base_commit)
+         values ($1, $2, 'implement', 1, 'a/one', 'succeeded', '{}', 'abc') returning id`,
+        [ids.org, original],
+      );
+      const replay = {
+        eval: "e1",
+        run: rows[0].id,
+        ticket: original,
+        task: null,
+        stage: "implement",
+        model: "a/two",
+        base: "abc",
+        start: "abc",
+        judge: false,
+      };
+      const [id] = await engine.store.startReplays(
+        { orgId: ids.org, projectId: ids.project, replays: [{ title: "Again", replay }] },
+        { type: "system" },
+      );
+      const post = (body: unknown, slug = "shop") =>
+        call("POST", `/projects/${slug}/evals`, { body });
+      const started = await post({ stage: "implement", model: "a/two", runs: { last: 1 } });
+      expect(started.json()).toMatchObject({
+        id: "e1",
+        model: "a/two",
+        items: [{ id, status: "running", original: { ticket: original, model: "a/one" } }],
+      });
+      expect((await post({ stage: "nope", runs: { last: 1 } })).statusCode).toBe(409);
+      expect((await post({ stage: "implement", runs: { last: 21 } })).statusCode).toBe(400);
+      expect((await post({ stage: "implement", runs: { last: 1 } }, "secret")).statusCode).toBe(
+        404,
+      );
+
+      const all = (await call("GET", "/tickets?status=all&limit=500")).json().tickets;
+      expect(all.map((each: TicketView) => each.id)).not.toContain(id);
+      expect((await call("GET", `/tickets/${id}`)).json()).toMatchObject({
+        replay: { run: rows[0].id, ticket: original, promptRef: null },
+      });
+      expect((await call("GET", "/quality")).json().evals).toHaveLength(1);
     });
 
     it("lets each role do only what it may", async () => {

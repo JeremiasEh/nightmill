@@ -351,6 +351,17 @@ export class GitMirror {
     }
   }
 
+  /** Whether the commit is here. Work of a deleted branch goes away after a while. */
+  async hasCommit(repo: RepoRef, commit: string): Promise<boolean> {
+    if (!SHA.test(commit)) throw new Error(`not a commit id: ${commit}`);
+    return this.#run(["cat-file", "-e", `${commit}^{commit}`], {
+      gitDir: this.directory(repo),
+    }).then(
+      () => true,
+      () => false,
+    );
+  }
+
   /** The commit at which two lines of history parted. */
   async mergeBase(repo: RepoRef, one: string, other: string): Promise<string> {
     if (!SHA.test(one) || !SHA.test(other)) throw new Error("not a commit id");

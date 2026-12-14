@@ -103,6 +103,8 @@ export interface FactoryConfig {
   sandbox?: { dockerfile: string; network: string[] };
   /** If set, the risk of a change counts at the gates. */
   risk?: RiskRules;
+  /** Nobody looks at the tickets of this pipeline: what would wait for a human ends them. */
+  unattended?: true;
   /** In pipeline order. */
   stages: Stage[];
   tasks: Task[];

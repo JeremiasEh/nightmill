@@ -1,7 +1,9 @@
 import type {
   CostView,
+  Eval,
   LoginView,
   ProjectView,
+  Quality,
   RunLogView,
   SessionView,
   TaskView,
@@ -108,6 +110,23 @@ export const costsQuery = (period: CostPeriod) =>
       request<{ costs: CostView[] }>("GET", `/costs?period=${period}`, { signal }),
     refetchInterval: 15_000,
   });
+
+export const qualityQuery = queryOptions({
+  queryKey: ["quality"],
+  queryFn: ({ signal }) =>
+    request<{ quality: Quality[]; evals: Eval[] }>("GET", "/quality", { signal }),
+  refetchInterval: 10_000,
+});
+export interface EvalStart {
+  project: string;
+  stage: string;
+  model?: string | undefined;
+  promptRef?: string | undefined;
+  runs: { id: string } | { last: number };
+  judge: boolean;
+}
+export const startEval = ({ project, ...body }: EvalStart) =>
+  request<Eval>("POST", `/projects/${encodeURIComponent(project)}/evals`, { body });
 
 export interface TicketFilter {
   project?: string | undefined;

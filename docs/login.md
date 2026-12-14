@@ -4,11 +4,11 @@ People log in to the [web interface](web.md) with an account on this nightmill, 
 
 ## Roles
 
-| Role       | May                                                        |
-| ---------- | ---------------------------------------------------------- |
-| `viewer`   | See everything: tickets, run logs, costs                   |
-| `reviewer` | Also approve stages and request changes                    |
-| `admin`    | Also retry and cancel tickets, and start [tasks](tasks.md) |
+| Role       | May                                                                                   |
+| ---------- | ------------------------------------------------------------------------------------- |
+| `viewer`   | See everything: tickets, run logs, costs                                              |
+| `reviewer` | Also approve stages and request changes                                               |
+| `admin`    | Also retry and cancel tickets, start [tasks](tasks.md), and [repeat runs](quality.md) |
 
 If a gate in `factory.yaml` names `approvers`, only they may decide it, and only as `reviewer` or `admin`. Name people by their e-mail address: as `user:you@example.com`, or behind a `role:` in `nightmill.yaml`.
 
