@@ -122,16 +122,16 @@ risk:
 
 Only by the diff of the whole pull request, with fixed rules. No model takes part, so nothing an agent writes can talk the risk down. The most serious finding counts:
 
-| Risk   | The change                                                                                                               |
-| ------ | ------------------------------------------------------------------------------------------------------------------------ |
-| high   | is in a `critical` path                                                                                                  |
+| Risk   | The change                                                                                                                                                                               |
+| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| high   | is in a `critical` path                                                                                                                                                                  |
 | high   | touches what instructs agents: `factory.yaml`, `.nightmill/` (but not its tickets), `.claude/`, `CLAUDE.md`, `AGENTS.md`, and the files named under `principles`, `prompt` and `sandbox` |
-| high   | touches database migrations or the definition of CI jobs                                                                 |
-| high   | touches files named after login, permissions or secrets, such as `src/auth/session.ts`                                   |
-| medium | touches dependencies, or how the software is built or run (Dockerfile, Compose, Makefile, Terraform)                     |
-| medium | deletes or shortens tests, or changes code without adding to any test                                                    |
-| medium | is larger than `maxLines`                                                                                                |
-| low    | does none of this                                                                                                        |
+| high   | touches database migrations or the definition of CI jobs                                                                                                                                 |
+| high   | touches files named after login, permissions or secrets, such as `src/auth/session.ts`                                                                                                   |
+| medium | touches dependencies, or how the software is built or run (Dockerfile, Compose, Makefile, Terraform)                                                                                     |
+| medium | deletes or shortens tests, or changes code without adding to any test                                                                                                                    |
+| medium | is larger than `maxLines`                                                                                                                                                                |
+| low    | does none of this                                                                                                                                                                        |
 
 The rules go by names. A security-relevant file with an ordinary name looks ordinary to them, so list such paths under `critical`.
 
