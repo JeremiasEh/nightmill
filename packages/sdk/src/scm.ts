@@ -100,6 +100,17 @@ export interface Review {
   comments: ReviewComment[];
 }
 
+export interface MergeInput {
+  /** Merge only if the change request still points to this commit. */
+  sha: string;
+  method: "merge" | "squash" | "rebase";
+}
+
+export type MergeOutcome =
+  | { merged: true }
+  /** `retry`: the reason may go away by itself, such as a check that has not reported yet. */
+  | { merged: false; reason: string; retry: boolean };
+
 export interface ScmHost {
   /** Short-lived git access for the control plane. */
   remote(repo: RepoRef): Promise<GitRemote>;
@@ -119,6 +130,8 @@ export interface ScmHost {
     id: string,
     update: { title?: string; body?: string },
   ): Promise<ChangeRequest>;
+  /** Merges, as far as the rules of the repository allow it. Never overrides them. */
+  mergeChangeRequest(repo: RepoRef, id: string, input: MergeInput): Promise<MergeOutcome>;
   /** Submitted reviews, oldest first. */
   listReviews(repo: RepoRef, id: string): Promise<Review[]>;
   comment(repo: RepoRef, id: string, body: string): Promise<void>;

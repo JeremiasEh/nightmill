@@ -257,6 +257,32 @@ describe("GitHubAppHost", () => {
     });
   });
 
+  it("merges only the commit it is told to, and says why GitHub refuses", async () => {
+    const sha = "c".repeat(40);
+    const merge = () => host().mergeChangeRequest(repo, "7", { sha, method: "squash" });
+    const answer = (status: number, message: string) => {
+      routes["PUT /repos/acme/shop/pulls/7/merge"] = (_request, response) =>
+        json(response, status, { message });
+    };
+    answer(200, "merged");
+    expect(await merge()).toEqual({ merged: true });
+    expect(requests.at(-1)?.body).toEqual({ sha, merge_method: "squash" });
+
+    answer(405, "At least 1 approving review is required by reviewers with write access.");
+    expect(await merge()).toEqual({
+      merged: false,
+      reason:
+        "GitHub says: At least 1 approving review is required by reviewers with write access.",
+      retry: false,
+    });
+    answer(409, "Head branch was modified. Review and try the merge again.");
+    expect(await merge()).toMatchObject({ merged: false, retry: true });
+    answer(405, 'Required status check "e2e" is expected.');
+    expect(await merge()).toMatchObject({ merged: false, retry: true });
+    answer(500, "Oops");
+    await expect(merge()).rejects.toThrow("Oops");
+  });
+
   it("says which permissions the app lacks", async () => {
     routes["POST /app/installations/77/access_tokens"] = (_request, response) =>
       json(response, 422, { message: "The permissions requested are not granted" });

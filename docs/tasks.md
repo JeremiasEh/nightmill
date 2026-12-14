@@ -13,19 +13,19 @@ tasks:
     gate: review
 ```
 
-| Field         | Required          | Description                                                                                              |
-| ------------- | ----------------- | -------------------------------------------------------------------------------------------------------- |
-| `on`          | yes               | What starts it, see [below](#what-starts-a-task)                                                         |
-| `agent`       | this or `command` | The agent that does it                                                                                   |
-| `prompt`      | with `agent`      | What to do, as `repo://<path>` of a file in the repository. Not needed with `learn`                      |
-| `learn`       | no                | `true`: improve the principles from feedback, see [below](#learning-from-feedback)                       |
-| `command`     | this or `agent`   | A shell script to run instead, see [below](#commands). Only `description`, `on` and `network` go with it |
-| `description` | no                | A few words; becomes the title of the ticket and the pull request, with the date or event                |
-| `model`       | no                | A model alias or `<provider>/<model>`. Default: `models.default`                                         |
-| `agentReview` | no                | A second agent [reviews](factory-yaml.md#agent-review) the pull request first                            |
-| `network`     | no                | Network profiles the agent or command may use                                                            |
-| `gate`        | no                | `review` (default): wait for approval. `auto`: done once there is a pull request. It is not merged       |
-| `approvers`   | no                | Who may approve                                                                                          |
+| Field         | Required          | Description                                                                                                                               |
+| ------------- | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `on`          | yes               | What starts it, see [below](#what-starts-a-task)                                                                                          |
+| `agent`       | this or `command` | The agent that does it                                                                                                                    |
+| `prompt`      | with `agent`      | What to do, as `repo://<path>` of a file in the repository. Not needed with `learn`                                                       |
+| `learn`       | no                | `true`: improve the principles from feedback, see [below](#learning-from-feedback)                                                        |
+| `command`     | this or `agent`   | A shell script to run instead, see [below](#commands). Only `description`, `on` and `network` go with it                                  |
+| `description` | no                | A few words; becomes the title of the ticket and the pull request, with the date or event                                                 |
+| `model`       | no                | A model alias or `<provider>/<model>`. Default: `models.default`                                                                          |
+| `agentReview` | no                | A second agent [reviews](factory-yaml.md#agent-review) the pull request first                                                             |
+| `network`     | no                | Network profiles the agent or command may use                                                                                             |
+| `gate`        | no                | `review` (default): wait for approval. `auto`: done once there is a pull request. Merged only with [`autoMerge`](factory-yaml.md#merging) |
+| `approvers`   | no                | Who may approve                                                                                                                           |
 
 ## What starts a task
 
@@ -110,7 +110,7 @@ principles:
 
 The agent gets the reasons why work was sent back since the task last had a result: from people, on the pull request or in nightmill, and from [agent reviews](factory-yaml.md#agent-review). It looks for what they have in common and proposes better principles in a pull request.
 
-- **You decide.** What agents are told is for a person to approve, so `gate: auto` is refused. With [risk](factory-yaml.md#risk) rules, such a change is always of high risk.
+- **You decide.** What agents are told is for a person to approve, so `gate: auto` is refused, and nightmill never approves or merges such a change by itself, whatever the [risk](factory-yaml.md#risk) settings say.
 - **No reasons, no run.** If nothing was sent back, the task does not start and costs nothing.
 - It looks back 90 days at most, and at the latest 100 reasons.
 - It needs at least one file under `principles` with `repo://`. To tell the agent something else than nightmill does, add a `prompt`.

@@ -21,6 +21,8 @@ import type {
   ImageBuilder,
   ImageBuildSpec,
   Logger,
+  MergeInput,
+  MergeOutcome,
   Review,
   RunHandle,
   Runner,
@@ -131,7 +133,15 @@ class FakeScm implements ScmHost {
     this.reports.push({ sha, ...check });
   }
   async getChangeRequest(_repo: unknown, id: string) {
-    return this.changes.find((change) => change.id === id) as ChangeRequest;
+    const change = this.changes.find((candidate) => candidate.id === id) as ChangeRequest;
+    if (change.state !== "open") return change;
+    return { ...change, headSha: git(this.origin, "rev-parse", `refs/heads/${change.head}`) };
+  }
+  merges: (MergeInput & { id: string })[] = [];
+  async mergeChangeRequest(_repo: unknown, id: string, input: MergeInput): Promise<MergeOutcome> {
+    this.merges.push({ id, ...input });
+    (this.changes.find((change) => change.id === id) as ChangeRequest).state = "merged";
+    return { merged: true };
   }
   async updateChangeRequest(): Promise<ChangeRequest> {
     throw new Error("unused");
@@ -574,7 +584,12 @@ stages:
       (s) => s.phase === "gate",
     );
     const reasons = [
-      { level: "high", text: "changes the instructions of agents", paths: ["factory.yaml"] },
+      {
+        level: "high",
+        text: "changes the instructions of agents",
+        paths: ["factory.yaml"],
+        fixed: true,
+      },
     ];
     expect(waiting).toMatchObject({
       reason: "this change is of high risk",
@@ -603,6 +618,92 @@ stages:
     t.scm.review("1", { author: "alice", verdict: "approved", body: "", commitSha: head() });
     await t.poll();
     expect((await t.state("SHOP-9")).status).toBe("done");
+  });
+
+  const RISKY = "src/auth/text.ts";
+  const automatic = factoryConfig(`
+risk: { assess: { model: a/small }, autoApprove: medium, autoMerge: true, mergeMethod: squash }
+stages:
+  implement: { agent: developer, gate: review }
+`);
+  const rating = (risk: string, summary = "Only a text.") =>
+    `I looked.\n\n\`\`\`json\n${JSON.stringify({ risk, summary })}\n\`\`\``;
+  const write =
+    (name: string): Behaviour =>
+    async (work, task) => {
+      await mkdir(path.dirname(path.join(work, name)), { recursive: true });
+      return commitFile(name, `${task.runId}\n`)(work, task);
+    };
+
+  it("has an agent rate the change, and merges it once its checks have passed", async () => {
+    const t = await setUp(write(RISKY), automatic);
+    t.agent.answers = [rating("low")];
+    t.tracker.tickets.push({ externalId: "AM-1", title: "Text", body: "New text.", labels: [] });
+    t.scm.results = { state: "pending", failures: [] };
+    await t.poll();
+    const merging = await until(
+      () => t.state("AM-1"),
+      (s) => s.phase === "merging",
+    );
+    expect(merging.risk).toMatchObject({ level: "low", rated: { summary: "Only a text." } });
+    const [, rater] = t.agent.tasks;
+    expect(rater).toMatchObject({ stage: "implement.risk", model: "a/small", readOnly: true });
+    expect(rater?.prompt).toContain("New text.");
+    expect(rater?.prompt).toContain(`touches login, permissions or secrets: \`${RISKY}\``);
+    expect(t.scm.bodies.get("1")).not.toContain("Risk");
+    expect(t.scm.comments.at(-1)?.body).toContain(
+      "**Risk: low**\n\nAn agent rated it low: Only a text.",
+    );
+
+    await t.poll();
+    expect(t.scm.merges).toEqual([]);
+    t.scm.results = { state: "passed", failures: [] };
+    await t.poll();
+    const sha = git(t.origin, "rev-parse", "refs/heads/nightmill/am-1");
+    expect(t.scm.merges).toEqual([{ id: "1", sha, method: "squash" }]);
+    expect((await t.state("AM-1")).status).toBe("done");
+  });
+
+  it("leaves to a human what is risky, unrated, or did not pass its checks", async () => {
+    const t = await setUp(write("src/a.ts"), automatic);
+    const gate = async (externalId: string, answer: string, phase = "gate") => {
+      t.agent.answers = [answer];
+      t.tracker.tickets = [{ externalId, title: externalId, body: "", labels: [] }];
+      await t.poll();
+      return until(
+        () => t.state(externalId),
+        (s) => s.phase === phase,
+      );
+    };
+    expect((await gate("AM-2", rating("high"))).reason).toBe("this change is of high risk");
+    expect((await gate("AM-3", "All good!")).reason).toBe(
+      "no agent has rated the risk: the agent's answer has no valid rating",
+    );
+    t.scm.results = { state: "pending", failures: [] };
+    await gate("AM-4", rating("medium"), "merging");
+    t.scm.results = { state: "failed", failures: [{ name: "e2e" }] };
+    await t.poll();
+    expect(await t.state("AM-4")).toMatchObject({
+      phase: "gate",
+      reason: "not merged: checks failed: e2e",
+    });
+    // Someone objects before the checks are through.
+    t.scm.results = { state: "pending", failures: [] };
+    await gate("AM-5", rating("low"), "merging");
+    const change = t.scm.changes.at(-1) as ChangeRequest;
+    t.agent.answers = [rating("high")];
+    t.scm.review(change.id, {
+      author: "bob",
+      verdict: "changes_requested",
+      body: "Wait.",
+      commitSha: git(t.origin, "rev-parse", `refs/heads/${change.head}`),
+    });
+    await t.poll();
+    await until(
+      () => t.state("AM-5"),
+      (s) => s.phase === "gate" && s.rework === 1,
+    );
+    expect(t.scm.merges).toEqual([]);
   });
 
   it("reads prompt and principles from the repository, and resolves networks and approvers", async () => {
@@ -1134,25 +1235,26 @@ stages:
     await expect(read(all.sha)).rejects.toThrow("no such earlier state");
   });
 
-  it("gives MCP servers to the stage that asks, but not to its review", async () => {
+  it("gives MCP servers to the stage that asks, but not to those that only look", async () => {
     const t = await setUp(
       commitFile("feature.txt", "v1\n"),
       factoryConfig(
-        "stages:\n  implement: { agent: developer, mcp: [issues], network: registry, agentReview: true }\n",
+        "risk: { assess: agent }\nstages:\n  implement: { agent: developer, mcp: [issues], network: registry, agentReview: true }\n",
       ),
     );
-    t.agent.answers = ['```json\n{"verdict":"approve","comments":[]}\n```'];
+    t.agent.answers = ['```json\n{"verdict":"approve","comments":[]}\n```', rating("low")];
     t.tracker.tickets.push({ externalId: "T-1", title: "Tools", body: "", labels: [] });
     await t.poll();
     await until(
       () => t.state("T-1"),
       (s) => s.phase === "gate",
     );
-    const [work, review] = t.agent.tasks;
+    const [work, review, rater] = t.agent.tasks;
     expect(work?.mcpServers).toEqual([
       { name: "issues", url: "http://nightmill-egress:3128/mcp/issues" },
     ]);
     expect(review?.mcpServers).toEqual([]);
+    expect(rater?.mcpServers).toEqual([]);
     const model = "anthropic/claude-opus-5-5";
     expect(t.runner.specs).toMatchObject([
       {
@@ -1160,6 +1262,7 @@ stages:
         about: { project: "shop", stage: "implement", agent: "developer", model, task: "" },
       },
       { mcp: [], about: { stage: "implement.review" } },
+      { mcp: [], egress: [], about: { stage: "implement.risk" } },
     ]);
   });
 

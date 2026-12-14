@@ -17,9 +17,11 @@ export interface GitHubAppOptions {
 export class GitHubError extends Error {
   constructor(
     readonly status: number,
-    message: string,
+    request: string,
+    /** GitHub's own words. */
+    readonly detail: string,
   ) {
-    super(`GitHub: ${message} (HTTP ${status})`);
+    super(`GitHub: ${request}: ${detail} (HTTP ${status})`);
     this.name = "GitHubError";
   }
 }
@@ -109,7 +111,7 @@ export class GitHubApp {
       try {
         message = (JSON.parse(text) as { message?: string }).message ?? message;
       } catch {}
-      throw new GitHubError(response.status, `${method} ${path.split("?")[0]}: ${message}`);
+      throw new GitHubError(response.status, `${method} ${path.split("?")[0]}`, message);
     }
     const next = /<([^>]+)>;\s*rel="next"/.exec(response.headers.get("link") ?? "")?.[1];
     return { data: (text === "" ? undefined : JSON.parse(text)) as T, next };

@@ -1,6 +1,7 @@
 import path from "node:path/posix";
 import {
   type AgentStage,
+  assessName,
   assessRisk,
   type Cause,
   type ChangeSize,
@@ -8,15 +9,18 @@ import {
   type FactoryConfig,
   type Feedback,
   gatePrincipals,
+  isAssessName,
   isReviewName,
   type PublishedChange,
   pipelineOf,
   type Replay,
   type Risk,
   type RunRef,
+  rateRisk,
   replayPipeline,
   reviewName,
   riskRules,
+  type TicketEvent,
 } from "@nightmill/core";
 import type { RunInput } from "@nightmill/db";
 import type { GitMirror } from "@nightmill/git";
@@ -49,9 +53,11 @@ import {
   reviewComment,
   reviewPrompt,
 } from "./agent-review.js";
+import { assessPrompt, DEFAULT_ASSESS_PROMPT, parseRating } from "./assessment.js";
 import { budgetUsedUp } from "./budget.js";
 import { composePrompt, evalReport, readEvals } from "./evals.js";
 import { LEARN_PROMPT, learningNotes } from "./learning.js";
+import { type MergeResult, mergeApproved } from "./merging.js";
 import { costOf, type Prices } from "./prices.js";
 import type { Project, Projects } from "./projects.js";
 import { repoPath, resolveApprovers, resolveHosts, resolvePrinciples } from "./resolve.js";
@@ -94,6 +100,8 @@ const BUILD_ERROR_LINES = 5;
 /** The same for a command that failed. */
 const COMMAND_ERROR_LINES = 20;
 const MAX_ERROR_LINE = 500;
+/** How long errors are taken for passing ones when a change is to be merged. */
+const GIVE_UP_MERGING_MS = 15 * 60_000;
 const AGENT: Actor = { type: "agent" };
 const SYSTEM: Actor = { type: "system", id: "factory" };
 
@@ -119,6 +127,8 @@ interface Reviewable {
   risk: Risk | null;
   /** The id of the pull request it was made for. */
   given: string | null;
+  /** Since when it is in its phase. */
+  since: Date;
 }
 
 interface TicketRow {
@@ -233,6 +243,12 @@ export class Factory {
         // It looks at work of others, and has no use for tools that can change something.
         return { ...rest, ...reviewed.agentReview, mcp: [], name };
       }
+      const assessed = this.#assessedStage(project, ticket, name);
+      const assess = project.config.risk?.assess;
+      if (assessed !== undefined && assess !== undefined) {
+        const { prompt: _, agentReview: __, ...rest } = assessed;
+        return { ...rest, ...assess, network: [], mcp: [], name };
+      }
     }
     if (stage?.kind !== "agent" && stage?.kind !== "command") {
       throw new Error(`stage ${name} has nothing to run`);
@@ -247,6 +263,14 @@ export class Factory {
         stage.kind === "agent" &&
         stage.agentReview !== undefined &&
         reviewName(stage.name) === name,
+    );
+  }
+
+  /** The stage whose work a run rates, if it is one that rates the risk. */
+  #assessedStage(project: Project, ticket: TicketRow, name: string): AgentStage | undefined {
+    if (project.config.risk?.assess === undefined) return undefined;
+    return pipelineOf(project.config, ticket.task).stages.find(
+      (stage): stage is AgentStage => stage.kind === "agent" && assessName(stage.name) === name,
     );
   }
 
@@ -367,7 +391,11 @@ export class Factory {
       this.#options.projects.get(context.projectId),
     ]);
     const reviewed = this.#reviewedStage(project, ticket, command.stage);
-    if (reviewed === undefined && isReviewName(command.stage)) {
+    const assessed = this.#assessedStage(project, ticket, command.stage);
+    /** It only looks at the work of this stage. */
+    const about = reviewed ?? assessed;
+    const onlyLooks = isReviewName(command.stage) || isAssessName(command.stage);
+    if (about === undefined && onlyLooks) {
       const reason = "factory.yaml does not ask for one any more";
       await context.submit({ type: "run.failed", ...ref, reason }, AGENT);
       return;
@@ -376,7 +404,7 @@ export class Factory {
     const run = await this.#runRow(context, stage, command.attempt);
 
     // An earlier try of this job got this far; finish what it began.
-    if (run.status === "succeeded" && reviewed !== undefined) {
+    if (run.status === "succeeded" && about !== undefined) {
       const reason = "its result was lost when nightmill restarted";
       await context.submit({ type: "run.failed", ...ref, reason }, AGENT);
       return;
@@ -447,10 +475,10 @@ export class Factory {
     const models: string[] = [];
     let invocation: AgentInvocation;
     if (stage.kind === "agent") {
-      const told = await this.#prompt(project, ticket, context.ticketId, reviewed ?? stage, main);
+      const told = await this.#prompt(project, ticket, context.ticketId, about ?? stage, main);
       let prompt = told && composePrompt(told);
       let { feedback } = command;
-      if (told !== undefined && reviewed === undefined) {
+      if (told !== undefined && about === undefined) {
         if (replay !== null) feedback = (await this.#runInput(replay.run)).feedback;
         // Postgres takes no NUL in JSON.
         const input = JSON.stringify({ ...told, feedback }, (_, value) =>
@@ -458,16 +486,27 @@ export class Factory {
         );
         await pool.query("update runs set input = $2 where id = $1", [run.id, input]);
       }
-      if (prompt !== undefined && reviewed !== undefined) {
+      if (prompt !== undefined && about !== undefined) {
         const file = stage.prompt;
         const instructions = file && (await mirror.readFile(project.repo, main, repoPath(file)));
         if (file && instructions === undefined)
           throw new Error(`the prompt ${file} does not exist`);
-        prompt = reviewPrompt({
-          assignment: prompt,
-          instructions: instructions ?? DEFAULT_REVIEW_PROMPT,
-          base: replay?.start ?? (await mirror.mergeBase(project.repo, main, base)),
-        });
+        const start = replay?.start ?? (await mirror.mergeBase(project.repo, main, base));
+        if (reviewed !== undefined) {
+          prompt = reviewPrompt({
+            assignment: prompt,
+            instructions: instructions ?? DEFAULT_REVIEW_PROMPT,
+            base: start,
+          });
+        } else {
+          const rules = await this.#rulesRisk(project, base, main);
+          prompt = assessPrompt({
+            assignment: prompt,
+            instructions: instructions ?? DEFAULT_ASSESS_PROMPT,
+            base: start,
+            rules,
+          });
+        }
       }
       if (prompt === undefined) {
         await this.#finish(context, run.id, ref, {
@@ -486,7 +525,7 @@ export class Factory {
         model: stage.model,
         modelEndpoint: modelEndpoint(provider),
         prompt,
-        ...(reviewed && { readOnly: true as const }),
+        ...(about && { readOnly: true as const }),
         principles: resolvePrinciples(
           project.config.principles,
           project.config.principles.length === 0 ? [] : await mirror.files(project.repo, base),
@@ -741,6 +780,10 @@ export class Factory {
       await this.#finishReview(context, project, ticket, runId, ref, base, result.summary);
       return;
     }
+    if (this.#assessedStage(project, ticket, ref.stage) !== undefined) {
+      await this.#finishAssessment(context, project, ticket, runId, ref, base, result.summary);
+      return;
+    }
     if (end.resultBundle === undefined) {
       await this.#finish(context, runId, ref, { ok: false, reason: "the run left no result" });
       return;
@@ -793,21 +836,52 @@ export class Factory {
       await this.#finish(context, runId, ref, { ok: false, reason });
       return;
     }
+    await this.#say(context, project, ticket, reviewComment(sha, review));
+    await this.#finish(context, runId, ref, { ok: true, summary: answer, review });
+  }
+
+  async #finishAssessment(
+    context: CommandContext,
+    project: Project,
+    ticket: TicketRow,
+    runId: string,
+    ref: RunRef,
+    sha: string,
+    answer: string,
+  ): Promise<void> {
+    const rated = parseRating(answer);
+    if (rated === undefined) {
+      const reason = "the agent's answer has no valid rating";
+      await this.#finish(context, runId, ref, { ok: false, reason });
+      return;
+    }
+    const { repo, scm } = project;
+    const main = await this.#options.mirror.head(repo, await scm.defaultBranch(repo));
+    if (main === undefined) throw new Error("the repository has no default branch");
+    const risk = rateRisk(await this.#rulesRisk(project, sha, main), rated);
+    await this.#say(context, project, ticket, riskNote(risk));
+    await this.#finish(context, runId, ref, { ok: true, summary: answer, risk });
+  }
+
+  /** Comments on the ticket's pull request. Nothing depends on it: it is in nightmill as well. */
+  async #say(
+    context: CommandContext,
+    project: Project,
+    ticket: TicketRow,
+    text: string,
+  ): Promise<void> {
+    if (ticket.replay !== null) return;
     try {
       const { repo, scm } = project;
-      if (ticket.replay !== null)
-        return await this.#finish(context, runId, ref, { ok: true, summary: answer, review });
       const id =
         ticket.cause?.change?.id ?? (await scm.findChangeRequest(repo, this.#branch(ticket)))?.id;
-      if (id !== undefined) await scm.comment(repo, id, reviewComment(sha, review));
+      if (id !== undefined) await scm.comment(repo, id, text);
     } catch (error) {
-      // It is in nightmill as well.
-      context.logger.warn("cannot show the agent review in the pull request", {
+      context.logger.warn("cannot comment on the pull request", {
         ticketId: context.ticketId,
         reason: errorMessage(error),
       });
     }
-    await this.#finish(context, runId, ref, { ok: true, summary: answer, review });
   }
 
   async #finish(
@@ -815,7 +889,7 @@ export class Factory {
     runId: string,
     ref: RunRef,
     outcome: /** Without a commit there was nothing to do. */
-      | { ok: true; sha?: string; summary: string; review?: AgentVerdict }
+      | { ok: true; sha?: string; summary: string; review?: AgentVerdict; risk?: Risk }
       | { ok: false; reason: string; cancelled?: boolean },
   ): Promise<void> {
     const status = outcome.ok ? "succeeded" : outcome.cancelled ? "cancelled" : "failed";
@@ -843,7 +917,10 @@ export class Factory {
           ...ref,
           summary: outcome.summary.slice(0, 20_000),
           ...(outcome.review && { review: outcome.review }),
-          ...(outcome.sha === undefined && !outcome.review ? { unchanged: true as const } : {}),
+          ...(outcome.risk && { risk: outcome.risk }),
+          ...(outcome.sha === undefined &&
+            !outcome.review &&
+            !outcome.risk && { unchanged: true as const }),
         },
         AGENT,
       );
@@ -979,7 +1056,9 @@ export class Factory {
       .then((head) => head && mirror.mergeBase(repo, head, run.resultCommit as string))
       .catch(() => undefined);
     const rated = await this.#assess(context, project, from, run.resultCommit);
-    const note = rated === undefined ? [] : ["", riskNote(rated.risk)];
+    // If an agent rates it, that comes as a comment of its own.
+    const isFinal = project.config.risk?.assess === undefined;
+    const note = rated === undefined || !isFinal ? [] : ["", riskNote(rated.risk)];
     if (change === undefined) {
       change = await scm.openChangeRequest(repo, {
         head: branch,
@@ -1012,7 +1091,16 @@ export class Factory {
       sha: run.resultCommit,
       ...(from !== undefined && { base: from }),
     };
-    await context.submit({ type: "change.published", ...ref, change: published, ...rated }, SYSTEM);
+    await context.submit(
+      {
+        type: "change.published",
+        ...ref,
+        change: published,
+        ...rated,
+        ...(given && { theirs: true as const }),
+      },
+      SYSTEM,
+    );
   }
 
   /**
@@ -1038,6 +1126,12 @@ export class Factory {
       });
       return undefined;
     }
+  }
+
+  async #rulesRisk({ repo, config }: Project, sha: string, target: string): Promise<Risk> {
+    const { mirror } = this.#options;
+    const from = await mirror.mergeBase(repo, target, sha);
+    return assessRisk(await mirror.changedFiles(repo, from, sha), riskRules(config));
   }
 
   #body(ticket: TicketRow, summary: string, closes?: string): string {
@@ -1137,21 +1231,23 @@ export class Factory {
   }
 
   async #reviewable(project: Project): Promise<Reviewable[]> {
-    // Tickets at a gate, with the change their stage published last. And blocked ones
+    // Tickets at a gate or to be merged, with the change their stage published last. And blocked ones
     // that work on someone's pull request: they end with it.
     const { rows } = await this.#options.pool.query<Reviewable>(
-      `select t.id as "ticketId", t.current_stage as stage, t.task, s.phase, s.risk,
+      `select t.id as "ticketId", t.current_stage as stage, t.task, s.phase, s.risk, s.since,
          t.cause->'change'->>'id' as given,
          (select e.payload->'event'->'change' from ticket_events e
           where e.ticket_id = t.id and e.type = 'change.published' and e.stage = t.current_stage
           order by e.id desc limit 1) as change
        from tickets t
        cross join lateral (
-         select e.payload->'state'->>'phase' as phase, e.payload->'state'->'risk' as risk
+         select e.payload->'state'->>'phase' as phase, e.payload->'state'->'risk' as risk,
+           e.created_at as since
          from ticket_events e
-         where e.ticket_id = t.id and e.payload ? 'state' order by e.id desc limit 1) s
-       where t.project_id = $1 and t.status = 'waiting'
-         and (s.phase = 'gate' or (s.phase = 'blocked' and t.cause ? 'change'))`,
+         where e.ticket_id = t.id and e.payload ? 'state' and not e.payload ? 'ignored'
+         order by e.id desc limit 1) s
+       where t.project_id = $1 and t.status in ('waiting', 'running')
+         and (s.phase in ('gate', 'merging') or (s.phase = 'blocked' and t.cause ? 'change'))`,
       [project.id],
     );
     return rows;
@@ -1169,7 +1265,7 @@ export class Factory {
       await store.submit(row.ticketId, { type: "change.closed" }, { type: "system", id: "scm" });
       return;
     }
-    if (row.phase !== "gate" || row.change === null) return;
+    if (row.phase === "blocked" || row.change === null) return;
     const config = pipelineOf(project.config, row.task);
     const stage = config.stages.find((candidate) => candidate.name === row.stage);
     const approvers = resolveApprovers(
@@ -1183,6 +1279,10 @@ export class Factory {
       commit: row.change.sha,
       ...(approvers ? { approvers } : {}),
     });
+    if (row.phase === "merging" && decision?.decision !== "rejected") {
+      await this.#merge(store, project, row, row.change);
+      return;
+    }
     if (decision === undefined) return;
     await store.submit(
       row.ticketId,
@@ -1194,5 +1294,28 @@ export class Factory {
       },
       { type: "user", id: decision.by },
     );
+  }
+
+  async #merge(
+    store: TicketStore,
+    { repo, scm, config }: Project,
+    { ticketId, since }: Reviewable,
+    change: PublishedChange,
+  ): Promise<void> {
+    const elapsed = Date.now() - since.getTime();
+    let result: MergeResult;
+    try {
+      result = await mergeApproved(scm, repo, change, config.risk, elapsed);
+    } catch (error) {
+      // Perhaps the host is down for a moment, perhaps a permission is missing.
+      if (elapsed < GIVE_UP_MERGING_MS) throw error;
+      result = { state: "refused", reason: `not merged: ${errorMessage(error)}` };
+    }
+    if (result.state === "waiting") return;
+    const event: TicketEvent =
+      result.state === "refused"
+        ? { type: "change.merge_failed", reason: result.reason }
+        : { type: result.state === "merged" ? "change.merged" : "change.closed" };
+    await store.submit(ticketId, event, SYSTEM);
   }
 }

@@ -6,7 +6,7 @@
 import type { z } from "zod";
 import type { GateMode } from "../domain.js";
 import { DEFAULT_RISK, type Risk, type RiskRules } from "./risk.js";
-import type { FactoryInput } from "./schema.js";
+import type { FactoryInput, RiskInput } from "./schema.js";
 import type { Trigger } from "./trigger.js";
 
 /** Applies when a stage or environment does not set `gate`: a human looks before anything continues. */
@@ -37,6 +37,8 @@ export interface AgentStage extends StageBase {
   mcp: string[];
   /** A second agent looks at the published work before the gate. */
   agentReview?: AgentReview;
+  /** `false`: a human approves, however low the risk. */
+  autoApprove?: false;
 }
 
 export interface AgentReview {
@@ -51,6 +53,9 @@ export interface AgentReview {
 /** Runs of a stage's agent review go by this name. No stage can have it, because of the dot. */
 export const reviewName = (stage: string) => `${stage}.review`;
 export const isReviewName = (name: string) => name.endsWith(".review");
+/** The same for the runs that rate the risk of a stage's work. */
+export const assessName = (stage: string) => `${stage}.risk`;
+export const isAssessName = (name: string) => name.endsWith(".risk");
 
 export interface TestStage extends StageBase {
   kind: "tests";
@@ -98,7 +103,7 @@ export interface FactoryConfig {
   models: Record<string, string>;
   /** The image agents work in, if the project defines one. */
   sandbox?: { dockerfile: string; network: string[] };
-  /** If set, `auto` gates stop changes that are too risky. */
+  /** If set, the risk of a change counts at the gates. */
   risk?: RiskRules;
   /** Nobody looks at the tickets of this pipeline: what would wait for a human ends them. */
   unattended?: true;
@@ -177,6 +182,7 @@ function normalizeStage(input: ValidInput, name: string, stage: ValidStage): Sta
       model,
       ...optional("prompt", stage.prompt),
       mcp: stage.mcp ?? [],
+      ...optional("autoApprove", stage.autoApprove),
       ...optional(
         "agentReview",
         review && {
@@ -217,7 +223,11 @@ function normalizeTask(
     ...optional("learn", learn),
     stage:
       command === undefined
-        ? (normalizeStage(input, name, stage) as AgentStage)
+        ? ({
+            ...normalizeStage(input, name, stage),
+            // What agents are told is for a person to approve.
+            ...(learn && { autoApprove: false as const }),
+          } as AgentStage)
         : { kind: "command", name, command, network: list(stage.network) },
   };
 }
@@ -228,25 +238,55 @@ export function riskRules(config: FactoryConfig): RiskRules {
   const prompts = stages.flatMap((stage) =>
     stage.kind === "agent" ? [stage.prompt, stage.agentReview?.prompt] : [],
   );
-  const paths = [...config.principles, ...prompts, config.sandbox?.dockerfile].flatMap((file) =>
-    file?.startsWith("repo://") ? [file.slice("repo://".length)] : [],
-  );
+  const paths = [
+    ...config.principles,
+    ...prompts,
+    config.risk?.assess?.prompt,
+    config.sandbox?.dockerfile,
+  ].flatMap((file) => (file?.startsWith("repo://") ? [file.slice("repo://".length)] : []));
   return { ...(config.risk ?? DEFAULT_RISK), instructions: paths };
 }
 
-function normalizeRisk(input: NonNullable<ValidInput["risk"]>): RiskRules {
+type ValidRisk = z.output<typeof RiskInput>;
+
+/** Setting by setting, the project's word counts; but what is critical for the company stays so. */
+function normalizeRisk(
+  project: ValidRisk = {},
+  company: ValidRisk = {},
+  models: Record<string, string> = {},
+): RiskRules {
+  const input = { ...company, ...project };
+  const assess =
+    input.assess === "agent" ? {} : input.assess === "rules" ? undefined : input.assess;
   return {
     ...DEFAULT_RISK,
-    auto: input.auto ?? DEFAULT_RISK.auto,
-    critical: input.critical ?? DEFAULT_RISK.critical,
+    ...optional(
+      "assess",
+      assess && {
+        ...optional("agent", assess.agent),
+        ...optional("model", assess.model && (models[assess.model] ?? assess.model)),
+        ...optional("prompt", assess.prompt),
+      },
+    ),
+    autoApprove: input.autoApprove ?? DEFAULT_RISK.autoApprove,
+    autoMerge: input.autoMerge ?? DEFAULT_RISK.autoMerge,
+    requireChecks: input.requireChecks ?? DEFAULT_RISK.requireChecks,
+    mergeMethod: input.mergeMethod ?? DEFAULT_RISK.mergeMethod,
+    critical: [...new Set([...(company.critical ?? []), ...(project.critical ?? [])])],
     harmless: input.harmless ?? DEFAULT_RISK.harmless,
     maxLines: input.maxLines ?? DEFAULT_RISK.maxLines,
     approvers: input.approvers ?? DEFAULT_RISK.approvers,
   };
 }
 
+/** What a company sets for all its projects. A project's own settings come first. */
+export interface FactoryDefaults {
+  risk?: ValidRisk;
+}
+
 /** Turns input that passed `FactoryInput` validation into a `FactoryConfig`. */
-export function normalizeFactory(input: ValidInput): FactoryConfig {
+export function normalizeFactory(input: ValidInput, defaults: FactoryDefaults = {}): FactoryConfig {
+  const hasRisk = input.risk !== undefined || defaults.risk !== undefined;
   return {
     version: input.version,
     ...optional("extends", input.extends),
@@ -258,7 +298,7 @@ export function normalizeFactory(input: ValidInput): FactoryConfig {
         network: list(input.sandbox.network),
       },
     ),
-    ...optional("risk", input.risk && normalizeRisk(input.risk)),
+    ...(hasRisk && { risk: normalizeRisk(input.risk, defaults.risk, input.models) }),
     stages: Object.entries(input.stages).map(([name, stage]) => normalizeStage(input, name, stage)),
     tasks: Object.entries(input.tasks ?? {}).map(([name, task]) =>
       normalizeTask(input, name, task),
