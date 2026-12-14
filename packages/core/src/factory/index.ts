@@ -1,12 +1,15 @@
 export {
   type AgentReview,
   type AgentStage,
+  assessName,
   type CommandStage,
   DEFAULT_GATE,
   type DeployStage,
   type FactoryConfig,
+  type FactoryDefaults,
   type Gate,
   gatePrincipals,
+  isAssessName,
   isReviewName,
   type ManualStage,
   normalizeFactory,
@@ -29,13 +32,15 @@ export {
   atMost,
   type ChangedFile,
   DEFAULT_RISK,
+  type MergeMethod,
   RISK_LEVELS,
   type Risk,
   type RiskLevel,
   type RiskRules,
+  rateRisk,
 } from "./risk.js";
 export { isTimeZone, nextTime, type Schedule } from "./schedule.js";
-export { FACTORY_SCHEMA_ID, FactoryInput, StageInput, TaskInput } from "./schema.js";
+export { FACTORY_SCHEMA_ID, FactoryInput, RiskInput, StageInput, TaskInput } from "./schema.js";
 export {
   type Cause,
   describeTrigger,

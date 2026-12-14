@@ -62,6 +62,7 @@ const scm = definePlugin({
         headers: { Authorization: token },
       }),
       defaultBranch: async () => "main",
+      mergeChangeRequest: async () => ({ merged: true }),
       findChangeRequest: async (_repo, head) => open.get(head),
       openChangeRequest: async (_repo, input) => {
         const request: ChangeRequest = {

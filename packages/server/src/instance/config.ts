@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { DEFAULT_OPTIONS } from "@nightmill/core";
+import { DEFAULT_OPTIONS, RiskInput } from "@nightmill/core";
 import { ISOLATIONS, isEgressHost } from "@nightmill/sdk";
 import { parse } from "yaml";
 import { z } from "zod";
@@ -166,11 +166,23 @@ export const InstanceConfig = z
     approvers: z
       .record(z.string().regex(/^(role|group):\S+$/), z.array(z.string().min(1)).min(1))
       .default({}),
+    /** For all projects, setting by setting, as far as their `factory.yaml` says nothing else. */
+    risk: RiskInput.optional(),
     projects: z.array(ProjectConfig).default([]),
   })
   .superRefine((config, context) => {
     const issue = (path: (string | number)[], message: string) =>
       context.addIssue({ code: "custom", path, message });
+    const { assess } = config.risk ?? {};
+    if (typeof assess === "object") {
+      // Here are no aliases, and each project would fail for an agent that does not exist.
+      if (assess.model !== undefined && !assess.model.includes("/")) {
+        issue(["risk", "assess", "model"], "use `<provider>/<model>`");
+      }
+      if (assess.agent !== undefined && !(assess.agent in config.agents)) {
+        issue(["risk", "assess", "agent"], "name one of the agents under `agents`");
+      }
+    }
     const slugs = new Set<string>();
     config.projects.forEach((project, index) => {
       if (slugs.has(project.slug)) issue(["projects", index, "slug"], "is used twice");

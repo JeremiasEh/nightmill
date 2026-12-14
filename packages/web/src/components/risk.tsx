@@ -15,9 +15,15 @@ export function RiskBadge({ risk }: { risk: Risk }) {
 
 /** What makes the change risky. */
 export function RiskReasons({ risk }: { risk: Risk }) {
-  if (risk.reasons.length === 0) return null;
+  const { rated } = risk;
+  if (risk.reasons.length === 0 && rated === undefined) return null;
   return (
     <ul className="space-y-1 text-sm" aria-label="Why it is risky">
+      {rated && (
+        <li className="whitespace-pre-wrap break-words">
+          An agent rated it {rated.level}: {rated.summary}
+        </li>
+      )}
       {risk.reasons.map(({ text, paths }) => (
         <li key={text} className="break-words">
           This {text}:{" "}
