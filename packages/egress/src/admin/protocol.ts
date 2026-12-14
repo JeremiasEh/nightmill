@@ -3,7 +3,7 @@
  *
  * | Method | Path             | Does                                         |
  * |--------|------------------|----------------------------------------------|
- * | GET    | /v1/health       | Model providers the proxy has credentials for |
+ * | GET    | /v1/health       | Model providers and MCP servers it knows     |
  * | PUT    | /v1/runs/:runId  | Registers a run (body: `RunRegistration`)    |
  * | DELETE | /v1/runs/:runId  | Unregisters it, closes its connections       |
  *
@@ -15,11 +15,22 @@ import { z } from "zod";
 
 export const ADMIN_PREFIX = "/v1";
 
+const label = z.string().max(300);
+
 export const RunRegistrationSchema = z.strictObject({
   /** The proxy's address on the run's network. */
   address: z.string().refine((value) => isIP(value) !== 0, "must be an IP address"),
   hosts: z.array(z.string().refine(isEgressHost, "must be a hostname or `*.` and a hostname")),
   models: z.array(z.string().regex(PROVIDER_NAME)),
+  mcp: z.array(z.string().regex(PROVIDER_NAME)),
+  /** What the run is for; policies refer to it. */
+  about: z.strictObject({
+    project: label,
+    stage: label,
+    agent: label,
+    model: label,
+    task: label,
+  }),
 });
 export type RunRegistration = z.infer<typeof RunRegistrationSchema>;
 
@@ -42,7 +53,10 @@ export const RunSummarySchema = z.strictObject({
   usage: z.array(ModelUsageSchema),
 });
 
-export const AdminHealthSchema = z.strictObject({ providers: z.array(z.string()) });
+export const AdminHealthSchema = z.strictObject({
+  providers: z.array(z.string()),
+  mcp: z.array(z.string()),
+});
 export type AdminHealth = z.infer<typeof AdminHealthSchema>;
 
 export const AdminErrorSchema = z.object({ error: z.string() });

@@ -27,6 +27,8 @@ const spec: RunSpec = {
   workspace: { bundle: "file:runs/run-1/input.bundle", branch: "nightmill/t-1", path: "/work" },
   egress: [],
   models: [],
+  mcp: [],
+  about: { project: "shop", stage: "build", agent: "developer", model: "a/b", task: "" },
   isolation: "gvisor",
   limits: { cpus: 2, memoryMb: 1024, pids: 256, timeoutSeconds: 60 },
 };

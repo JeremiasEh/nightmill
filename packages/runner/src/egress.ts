@@ -1,4 +1,4 @@
-import { EGRESS_HOSTNAME, EGRESS_URL, type ModelUsage } from "@nightmill/sdk";
+import { EGRESS_HOSTNAME, EGRESS_URL, type ModelUsage, type RunAbout } from "@nightmill/sdk";
 
 /**
  * How a run reaches the outside: not at all, or through the egress proxy.
@@ -14,6 +14,9 @@ export interface EgressRequest {
   hosts: readonly string[];
   /** Allowed model providers. */
   models: readonly string[];
+  /** MCP servers the run may use. */
+  mcp: readonly string[];
+  about: RunAbout;
 }
 
 export interface EgressAttachment {
@@ -34,7 +37,7 @@ export interface EgressGateway {
 /** No way out. Runs that ask for egress or models are refused. */
 export const closedEgress: EgressGateway = {
   async attach(request) {
-    if (request.hosts.length > 0 || request.models.length > 0) {
+    if (request.hosts.length + request.models.length + request.mcp.length > 0) {
       throw new Error("the run asks for egress, but this runner has no egress proxy configured");
     }
     return { env: {}, hosts: {} };

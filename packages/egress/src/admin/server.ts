@@ -23,6 +23,7 @@ const silent: Logger = { debug() {}, info() {}, warn() {}, error() {} };
 export class AdminServer {
   readonly #registry: Registry;
   readonly #providers: readonly string[];
+  readonly #mcp: readonly string[];
   readonly #token: Buffer;
   readonly #logger: Logger;
   readonly #server: Server;
@@ -30,6 +31,8 @@ export class AdminServer {
   constructor(options: {
     registry: Registry;
     providers: readonly string[];
+    /** Names of the MCP servers. */
+    mcp?: readonly string[];
     token: Secret;
     logger?: Logger;
   }) {
@@ -37,6 +40,7 @@ export class AdminServer {
     if (token.length < 32) throw new Error("the admin token must have at least 32 characters");
     this.#registry = options.registry;
     this.#providers = options.providers;
+    this.#mcp = options.mcp ?? [];
     this.#token = digest(token);
     this.#logger = options.logger ?? silent;
     this.#server = createServer((request, response) => {
@@ -94,7 +98,7 @@ export class AdminServer {
     const method = request.method ?? "GET";
     if (path === `${ADMIN_PREFIX}/health`) {
       if (method !== "GET") throw new HttpError(405, "use GET");
-      const health: AdminHealth = { providers: [...this.#providers] };
+      const health: AdminHealth = { providers: [...this.#providers], mcp: [...this.#mcp] };
       return send(response, 200, health);
     }
     const match = new RegExp(`^${ADMIN_PREFIX}/runs/([^/]+)$`).exec(path);
@@ -110,6 +114,10 @@ export class AdminServer {
       const unknown = parsed.data.models.filter((name) => !this.#providers.includes(name));
       if (unknown.length > 0) {
         throw new HttpError(400, `no credentials for the model provider(s) ${unknown.join(", ")}`);
+      }
+      const unknownServers = parsed.data.mcp.filter((name) => !this.#mcp.includes(name));
+      if (unknownServers.length > 0) {
+        throw new HttpError(400, `no such MCP server(s): ${unknownServers.join(", ")}`);
       }
       try {
         this.#registry.register({ runId, ...parsed.data });

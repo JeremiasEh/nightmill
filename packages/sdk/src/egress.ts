@@ -16,5 +16,14 @@ export function modelEndpoint(provider: string): string {
   return `${EGRESS_URL}/model/${provider}`;
 }
 
-/** A provider name as used in `factory.yaml` model ids and in `RunSpec.models`. */
+/**
+ * Address of an MCP server for a run, such as
+ * `http://nightmill-egress:3128/mcp/issues`. The proxy forwards to the real
+ * one, adds the credential, and checks each call.
+ */
+export function mcpEndpoint(server: string): string {
+  return `${EGRESS_URL}/mcp/${server}`;
+}
+
+/** A provider name as used in `factory.yaml` model ids and in `RunSpec.models`. MCP servers are named alike. */
 export const PROVIDER_NAME = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;

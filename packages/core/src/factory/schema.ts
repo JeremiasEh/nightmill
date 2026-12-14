@@ -128,7 +128,11 @@ export const StageInput = z
       }),
     gate: GateModeSchema.optional(),
     approvers: Approvers.optional(),
-    mcp: z.array(Name).min(1).optional().meta({ description: "MCP servers the agent may use." }),
+    mcp: z
+      .array(Name)
+      .min(1)
+      .optional()
+      .meta({ description: "MCP servers the agent may use, of those the project is given." }),
     network: NetworkProfiles.optional(),
     suites: z
       .array(Name)

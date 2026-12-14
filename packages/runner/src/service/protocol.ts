@@ -34,6 +34,14 @@ const LimitsSchema = z.strictObject({
   timeoutSeconds: finite,
 });
 
+const AboutSchema = z.strictObject({
+  project: z.string(),
+  stage: z.string(),
+  agent: z.string(),
+  model: z.string(),
+  task: z.string(),
+});
+
 /** Shape only; `checkRunSpec` and the runner check the content. */
 export const RunSpecSchema: z.ZodType<RunSpec> = z.strictObject({
   runId: z.string(),
@@ -44,6 +52,8 @@ export const RunSpecSchema: z.ZodType<RunSpec> = z.strictObject({
   workspace: z.strictObject({ bundle: z.string(), branch: z.string(), path: z.string() }),
   egress: z.array(z.string()),
   models: z.array(z.string()),
+  mcp: z.array(z.string()),
+  about: AboutSchema,
   isolation: z.enum(ISOLATIONS),
   limits: LimitsSchema,
 });
@@ -57,6 +67,7 @@ export const ImageBuildSpecSchema: z.ZodType<ImageBuildSpec> = z.strictObject({
   contextId: z.string(),
   dockerfile: z.string(),
   egress: z.array(z.string()),
+  about: AboutSchema,
   isolation: z.enum(ISOLATIONS),
   limits: LimitsSchema,
 });

@@ -9,6 +9,8 @@ export interface Offer {
   networks: Readonly<Record<string, readonly string[]>>;
   /** Logins behind `role:<name>` and `group:<name>`. */
   approvers: Readonly<Record<string, readonly string[]>>;
+  /** MCP servers this project may use. */
+  mcp: readonly string[];
 }
 
 const REPO = "repo://";
@@ -101,7 +103,9 @@ export function checkOffer(config: FactoryConfig, offer: Offer): string[] {
     if (!offer.agents.includes(stage.agent)) {
       problems.push(`${where}.agent: no agent \`${stage.agent}\` is configured`);
     }
-    if (stage.mcp.length > 0) problems.push(`${where}.mcp: MCP servers are not supported yet`);
+    for (const server of stage.mcp.filter((name) => !offer.mcp.includes(name))) {
+      problems.push(`${where}.mcp: this project may not use an MCP server \`${server}\``);
+    }
     const { prompt } = stage;
     if (prompt !== undefined) attempt(`${where}.prompt`, () => repoPath(prompt));
     const review = stage.agentReview;

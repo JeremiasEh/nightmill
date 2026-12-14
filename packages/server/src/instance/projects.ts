@@ -232,6 +232,7 @@ export class ConfiguredProjects implements Projects {
       agents: [...agents.keys()],
       networks,
       approvers,
+      mcp: project.mcp,
     });
     if (problems.length > 0) throw new Error(`${project.factory}: ${problems.join("; ")}`);
 
@@ -253,6 +254,7 @@ export class ConfiguredProjects implements Projects {
       image: runtime.image,
       id: projectId,
       orgId,
+      slug: project.slug,
       config: factory.config,
       repo,
       scm,

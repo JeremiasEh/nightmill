@@ -269,6 +269,9 @@ importers:
 
   packages/egress:
     dependencies:
+      '@cedar-policy/cedar-wasm':
+        specifier: ^4.15.0
+        version: 4.15.0
       '@nightmill/sdk':
         specifier: workspace:*
         version: link:../sdk
@@ -512,6 +515,9 @@ packages:
     engines: {node: '>=14.21.3'}
     cpu: [x64]
     os: [win32]
+
+  '@cedar-policy/cedar-wasm@4.15.0':
+    resolution: {integrity: sha512-j/5dIUzaEy9MsCOGiFewmeptRTmS3lrnZSYIZlPKw6123725oLHFkIaxVSNJXkmxLNcOT/uMLYQl94RYf4i2og==}
 
   '@drizzle-team/brocli@0.10.2':
     resolution: {integrity: sha512-z33Il7l5dKjUgGULTqBsQBQwckHh5AbIuxhdsIxDDiZAzBOrZO6q9ogcWC65kU382AfynTfgNumVcNIjuIua6w==}
@@ -2498,6 +2504,8 @@ snapshots:
 
   '@biomejs/cli-win32-x64@2.6.11':
     optional: true
+
+  '@cedar-policy/cedar-wasm@4.15.0': {}
 
   '@drizzle-team/brocli@0.10.2': {}
 

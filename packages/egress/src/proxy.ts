@@ -14,6 +14,16 @@ import { Agent as HttpsAgent, request as httpsRequest } from "node:https";
 import { connect as netConnect, type Socket } from "node:net";
 import type { Duplex } from "node:stream";
 import { EGRESS_HOSTNAME, type Logger, type ModelProvider, type UsageMeter } from "@nightmill/sdk";
+import {
+  EventReader,
+  filterAnswer,
+  type McpServer,
+  readRequest,
+  refusedCall,
+  toolAllowed,
+  unsupportedMethod,
+} from "./mcp.js";
+import { Policies } from "./policies.js";
 import { hostAllowed, isPublicAddress, normalizeHost, plainAddress } from "./policy.js";
 import type { RegisteredRun, Registry } from "./registry.js";
 
@@ -21,6 +31,10 @@ export interface EgressProxyOptions {
   registry: Registry;
   /** Model providers by name, such as `anthropic`. */
   providers: ReadonlyMap<string, ModelProvider>;
+  /** MCP servers by name. */
+  mcp?: ReadonlyMap<string, McpServer>;
+  /** What no run may do, whatever else allows it. */
+  policies?: Policies;
   logger?: Logger;
   /** Ports a run may open tunnels to. Default: 443 only. */
   ports?: readonly number[];
@@ -50,11 +64,14 @@ const HOP_BY_HOP = new Set([
 /** Whatever a run sends here is replaced by the provider's credential. */
 const CREDENTIAL_HEADERS = new Set(["authorization", "x-api-key", "cookie"]);
 
+const MCP_PATH = /^\/mcp\/([^/?#]+)$/;
+const MAX_MCP_REQUEST = 4 * 1024 * 1024;
+const MAX_MCP_ANSWER = 16 * 1024 * 1024;
 const MODEL_PATH = /^\/model\/([^/?#]+)(\/[^?#]*)?(\?[^#]*)?$/;
 
 interface Entry {
   runId: string | undefined;
-  kind: "tunnel" | "model";
+  kind: "tunnel" | "model" | "mcp";
   target: string;
   started: number;
 }
@@ -62,12 +79,14 @@ interface Entry {
 const silent: Logger = { debug() {}, info() {}, warn() {}, error() {} };
 
 /**
- * The only way out of a run. It does two things, for registered runs only:
+ * The only way out of a run. It does three things, for registered runs only:
  *
  * - `CONNECT host:443`: a TLS tunnel to an allowed host. The proxy resolves the
  *   name and refuses private addresses. It cannot read the traffic.
  * - `/model/<provider>/...`: forwards to the provider's API and adds the
  *   credential, replacing whatever the run sent.
+ * - `/mcp/<server>`: forwards calls of allowed tools to an MCP server, with its
+ *   credential.
  *
  * Everything else is refused, plain HTTP to the internet included. Every
  * decision is logged without credentials.
@@ -75,6 +94,8 @@ const silent: Logger = { debug() {}, info() {}, warn() {}, error() {} };
 export class EgressProxy {
   readonly #registry: Registry;
   readonly #providers: ReadonlyMap<string, ModelProvider>;
+  readonly #mcpServers: ReadonlyMap<string, McpServer>;
+  readonly #policies: Policies;
   readonly #logger: Logger;
   readonly #ports: readonly number[];
   readonly #idleMs: number;
@@ -91,6 +112,8 @@ export class EgressProxy {
   constructor(options: EgressProxyOptions) {
     this.#registry = options.registry;
     this.#providers = options.providers;
+    this.#mcpServers = options.mcp ?? new Map();
+    this.#policies = options.policies ?? new Policies("");
     this.#logger = options.logger ?? silent;
     this.#ports = options.ports ?? [443];
     this.#idleMs = (options.idleTimeoutSeconds ?? 600) * 1000;
@@ -107,8 +130,8 @@ export class EgressProxy {
       });
     });
     this.#server.on("request", (request: IncomingMessage, response: ServerResponse) => {
-      void this.#model(request, response).catch((error: unknown) => {
-        this.#logger.error("model request failed", { error: String(error) });
+      void this.#request(request, response).catch((error: unknown) => {
+        this.#logger.error("request failed", { error: String(error) });
         response.destroy();
       });
     });
@@ -185,6 +208,10 @@ export class EgressProxy {
       return refuse(403, `${host} is not on the run's allowlist`);
     }
 
+    const { runId, about } = run.registration;
+    const policy = this.#policies.connect(runId, about, host);
+    if (!policy.allowed) return refuse(403, policy.reason);
+
     let addresses: string[];
     try {
       addresses = await this.#lookup(host);
@@ -230,7 +257,7 @@ export class EgressProxy {
     }
   }
 
-  async #model(request: IncomingMessage, response: ServerResponse): Promise<void> {
+  async #request(request: IncomingMessage, response: ServerResponse): Promise<void> {
     const run = this.#runOf(request.socket);
     let path = request.url ?? "/";
     const entry: Entry = {
@@ -267,8 +294,14 @@ export class EgressProxy {
       entry.target = `${request.method} ${url.pathname}`;
     }
 
+    const server = MCP_PATH.exec(path)?.[1];
+    if (server !== undefined) {
+      entry.kind = "mcp";
+      entry.target = server;
+      return this.#mcp(run, server, entry, refuse, request, response);
+    }
     const match = MODEL_PATH.exec(path);
-    if (match === null) return refuse(404, "use /model/<provider>/...");
+    if (match === null) return refuse(404, "use /model/<provider>/... or /mcp/<server>");
     const name = match[1] as string;
     const rest = match[2] ?? "/";
     const query = match[3] ?? "";
@@ -338,6 +371,200 @@ export class EgressProxy {
       this.#log(entry, { decision: "allowed", provider: name, status, bytesSent, bytesReceived });
     });
   }
+
+  /** The MCP transport "Streamable HTTP", as far as it takes to call tools. */
+  async #mcp(
+    run: RegisteredRun,
+    name: string,
+    entry: Entry,
+    refuse: (status: number, reason: string) => void,
+    request: IncomingMessage,
+    response: ServerResponse,
+  ): Promise<void> {
+    const server = this.#mcpServers.get(name);
+    if (server === undefined || !run.registration.mcp.includes(name)) {
+      return refuse(403, `the run may not use the MCP server ${name}`);
+    }
+    const end = request.method === "DELETE";
+    // Without a stream of its own (GET), a server answers within the request. That is allowed.
+    if (request.method !== "POST" && !end) {
+      response.writeHead(405, { allow: "POST, DELETE" }).end();
+      return;
+    }
+    const header = (key: string) => {
+      const value = request.headers[key];
+      return typeof value === "string" ? value : undefined;
+    };
+    const session = header("mcp-session-id");
+    if (session !== undefined && !run.sessions.has(`${name} ${session}`)) {
+      return refuse(404, "not a session of this run");
+    }
+
+    const answer = (body: unknown) => {
+      const text = JSON.stringify(body);
+      response.writeHead(200, {
+        "content-type": "application/json",
+        "content-length": Buffer.byteLength(text),
+      });
+      response.end(text);
+    };
+    let payload: string | undefined;
+    let asked: { id: string | number; method: string } | undefined;
+    if (!end) {
+      const body = await readBody(request, MAX_MCP_REQUEST);
+      if (body === undefined) return refuse(413, "the request is too large");
+      let wanted: ReturnType<typeof readRequest>;
+      try {
+        wanted = readRequest(body);
+      } catch (error) {
+        return refuse(400, (error as Error).message);
+      }
+      if (wanted.type === "ignore") {
+        response.writeHead(202).end();
+        return;
+      }
+      if (wanted.type === "unsupported") {
+        return answer(unsupportedMethod(wanted.id, wanted.method));
+      }
+      if (wanted.type === "call") {
+        const { id, tool, args } = wanted;
+        entry.target = `${name} ${tool}`;
+        const { runId, about } = run.registration;
+        const policy = toolAllowed(tool, server.tools)
+          ? this.#policies.callTool(runId, about, { server: name, tool, args })
+          : ({ allowed: false, reason: `the tool ${tool} is not allowed` } as const);
+        if (!policy.allowed) {
+          this.#deny(entry, run, 200, policy.reason);
+          return answer(refusedCall(id, policy.reason));
+        }
+        asked = { id, method: "tools/call" };
+      } else {
+        entry.target = `${name} ${wanted.method}`;
+        if (wanted.type === "forward") asked = { id: wanted.id, method: wanted.method };
+      }
+      payload = JSON.stringify(wanted.message);
+    }
+
+    const version = header("mcp-protocol-version");
+    const headers: OutgoingHttpHeaders = {
+      accept: "application/json, text/event-stream",
+      "accept-encoding": "identity",
+      "user-agent": "nightmill",
+      ...(payload !== undefined && {
+        "content-type": "application/json",
+        "content-length": Buffer.byteLength(payload),
+      }),
+      ...(session !== undefined && { "mcp-session-id": session }),
+      ...(version !== undefined && { "mcp-protocol-version": version }),
+    };
+    try {
+      for (const [key, value] of Object.entries(await server.headers())) {
+        headers[key] = value.reveal();
+      }
+    } catch (error) {
+      this.#logger.error("MCP credential unavailable", { server: name, error: String(error) });
+      return refuse(502, `no credential for the MCP server ${name}`);
+    }
+
+    const target = new URL(server.url);
+    const secure = target.protocol === "https:";
+    const outgoing = (secure ? httpsRequest : httpRequest)(target, {
+      method: end ? "DELETE" : "POST",
+      headers,
+      agent: secure ? this.#agents.https : this.#agents.http,
+      timeout: this.#idleMs,
+    });
+    let bytesReceived = 0;
+    let status = 0;
+    response.on("close", () => {
+      outgoing.destroy();
+      if (status === 0) return;
+      const bytesSent = payload === undefined ? 0 : Buffer.byteLength(payload);
+      run.summary.bytesSent += bytesSent;
+      run.summary.bytesReceived += bytesReceived;
+      this.#log(entry, { decision: "allowed", status, bytesSent, bytesReceived });
+    });
+    const fail = (reason: string) => {
+      this.#logger.warn("MCP server failed", { server: name, reason });
+      if (!response.headersSent) return refuse(502, `the MCP server ${name} ${reason}`);
+      response.destroy();
+    };
+    outgoing.on("timeout", () => outgoing.destroy(new Error("timeout")));
+    outgoing.on("error", () => {
+      if (!response.writableEnded) fail("cannot be reached");
+    });
+    outgoing.on("response", (upstream) => {
+      status = upstream.statusCode ?? 502;
+      upstream.on("error", () => fail("broke off its answer"));
+      if (status < 200 || status >= 300) {
+        upstream.resume();
+        // 404: the session is over, and the run has to start a new one.
+        if (status === 404 && session !== undefined) return refuse(404, "the session is over");
+        // Not passed on as it is: a 401 would make the agent try to log in.
+        return fail(`answers with status ${status}`);
+      }
+      const started = upstream.headers["mcp-session-id"];
+      if (typeof started === "string" && asked?.method === "initialize") {
+        run.sessions.add(`${name} ${started}`);
+        response.setHeader("mcp-session-id", started);
+      }
+      if (asked === undefined) {
+        upstream.resume();
+        response.writeHead(202).end();
+        return;
+      }
+      const about = asked;
+      const filter = (text: string) => {
+        const message = filterAnswer(JSON.parse(text), about, server.tools);
+        return message === undefined ? undefined : JSON.stringify(message);
+      };
+      const type = (upstream.headers["content-type"] ?? "").split(";")[0]?.trim().toLowerCase();
+      if (type === "text/event-stream") {
+        const events = new EventReader(MAX_MCP_ANSWER);
+        response.writeHead(200, { "content-type": type, "cache-control": "no-store" });
+        upstream.on("data", (chunk: Buffer) => {
+          bytesReceived += chunk.length;
+          try {
+            for (const data of events.write(chunk)) {
+              const text = data.trim() === "" ? undefined : filter(data);
+              if (text !== undefined) response.write(`event: message\ndata: ${text}\n\n`);
+            }
+          } catch (error) {
+            fail(`sent something unexpected: ${(error as Error).message}`);
+          }
+        });
+        upstream.on("end", () => response.end());
+        return;
+      }
+      void readBody(upstream, MAX_MCP_ANSWER).then(
+        (text) => {
+          bytesReceived += Buffer.byteLength(text ?? "");
+          let filtered: string | undefined;
+          try {
+            filtered = text === undefined ? undefined : filter(text);
+          } catch {
+            // Not JSON.
+          }
+          if (filtered === undefined) return fail("sent something unexpected");
+          answer(JSON.parse(filtered));
+        },
+        () => fail("broke off its answer"),
+      );
+    });
+    outgoing.end(payload);
+  }
+}
+
+/** Undefined if it is larger than `limit`. */
+async function readBody(message: IncomingMessage, limit: number): Promise<string | undefined> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of message) {
+    size += (chunk as Buffer).length;
+    if (size > limit) return undefined;
+    chunks.push(chunk as Buffer);
+  }
+  return Buffer.concat(chunks).toString("utf8");
 }
 
 function connectionHeaders(headers: IncomingHttpHeaders): Set<string> {

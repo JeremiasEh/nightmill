@@ -1,6 +1,27 @@
 import { EGRESS_PORT, PROVIDER_NAME } from "@nightmill/sdk";
 import { z } from "zod";
 
+const McpServerConfig = z.strictObject({
+  /** Its address for the transport "Streamable HTTP". */
+  url: z.url({ protocol: /^https?$/ }).refine((text) => {
+    const { username, password, hash } = new URL(text);
+    return username === "" && password === "" && hash === "";
+  }, "must not contain a login or fragment"),
+  /**
+   * How to log in, with the secret `mcp_<name>_token`: as `Authorization:
+   * Bearer`, or in the header with this name.
+   */
+  credential: z
+    .union([
+      z.enum(["none", "bearer"]),
+      z.strictObject({ header: z.string().regex(/^[A-Za-z][A-Za-z0-9-]*$/) }),
+    ])
+    .default("none"),
+  /** The tools runs may call. `*` stands for anything: `get_*`. */
+  tools: z.array(z.string().regex(/^[\w./*-]+$/)).min(1),
+  allowHttp: z.boolean().default(false),
+});
+
 /** The egress proxy's config file. */
 export const EgressConfig = z
   .strictObject({
@@ -26,8 +47,21 @@ export const EgressConfig = z
     models: z
       .record(z.string().regex(PROVIDER_NAME), z.record(z.string(), z.unknown()))
       .default({}),
+    /** Remote MCP servers by name. A project may use those `nightmill.yaml` gives it. */
+    mcp: z.record(z.string().regex(PROVIDER_NAME), McpServerConfig).default({}),
+    /** File with Cedar policies. Default: `/etc/nightmill/policies.cedar`, if there is one. */
+    policies: z.string().min(1).optional(),
   })
   .superRefine((config, context) => {
+    for (const [name, { url, allowHttp }] of Object.entries(config.mcp)) {
+      if (url.startsWith("http:") && !allowHttp) {
+        context.addIssue({
+          code: "custom",
+          path: ["mcp", name, "url"],
+          message: "use https, or set `allowHttp: true` for a server in the same Docker network",
+        });
+      }
+    }
     for (const [name, settings] of Object.entries(config.models)) {
       if (settings.credential === "oauth" && !config.allowSubscription) {
         context.addIssue({

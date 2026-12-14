@@ -26,6 +26,18 @@ export interface RunLimits {
   timeoutSeconds: number;
 }
 
+/** What a run is for. Text that does not apply is empty. */
+export interface RunAbout {
+  /** The project's short name. */
+  project: string;
+  stage: string;
+  agent: string;
+  /** `<provider>/<model>`. */
+  model: string;
+  /** The task that started it, if it was not a ticket. */
+  task: string;
+}
+
 export interface RunSpec {
   runId: string;
   /** Image reference pinned by digest (`name@sha256:...`) or an image id (`sha256:...`). */
@@ -45,6 +57,10 @@ export interface RunSpec {
   egress: string[];
   /** Model providers the run may call through the egress proxy, such as `anthropic`; see `modelEndpoint`. */
   models: string[];
+  /** MCP servers the run may use through the egress proxy; see `mcpEndpoint`. */
+  mcp: string[];
+  /** For the policies of the egress proxy. */
+  about: RunAbout;
   isolation: Isolation;
   limits: RunLimits;
 }

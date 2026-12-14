@@ -33,8 +33,11 @@ another run.
   `modelEndpoint(provider)` from `@nightmill/sdk`, such as
   `http://nightmill-egress:3128/model/anthropic`, and may only use the providers
   in its `models`.
+- **`/mcp/<server>`:** [MCP servers](mcp.md). The proxy passes on calls of allowed tools and adds the credential. A run may only use the servers in its `mcp`.
 - **Everything else is refused:** other ports, plain HTTP to the internet, IP
   addresses as targets, and connections from addresses of no registered run.
+
+[Policies](mcp.md#policies) can forbid more of it: hosts, and tools by their arguments.
 
 Each run may have 64 open connections. A tunnel without traffic for 10 minutes
 is closed. When a run ends, the runner unregisters it, which closes all its
@@ -71,11 +74,11 @@ with `allowSubscription: true`.
 The runner registers runs over a unix socket that only it shares with the
 proxy. Every request needs `Authorization: Bearer <token>`.
 
-| Method | Path           | Does                                              |
-| ------ | -------------- | ------------------------------------------------- |
-| GET    | `/v1/health`   | Model providers the proxy has credentials for     |
-| PUT    | `/v1/runs/:id` | Registers a run: address, hosts, models           |
-| DELETE | `/v1/runs/:id` | Unregisters it and returns its traffic and tokens |
+| Method | Path           | Does                                                                 |
+| ------ | -------------- | -------------------------------------------------------------------- |
+| GET    | `/v1/health`   | Model providers and MCP servers it knows                             |
+| PUT    | `/v1/runs/:id` | Registers a run: address, hosts, models, MCP servers, what it is for |
+| DELETE | `/v1/runs/:id` | Unregisters it and returns its traffic and tokens                    |
 
 Registrations are kept in memory. If the proxy restarts, active runs lose their
 way out, which fails closed.
@@ -93,14 +96,16 @@ way out, which fails closed.
 }
 ```
 
-| Setting                | Default                            | Meaning                                                 |
-| ---------------------- | ---------------------------------- | ------------------------------------------------------- |
-| `port`                 | `3128`                             | Port for runs                                           |
-| `adminSocket`          | `/run/nightmill-egress/admin.sock` | Admin socket, shared with the runner only               |
-| `tokenFile`            | `/run/secrets/egress_token`        | Admin token, shared with the runner                     |
-| `secretsDirectory`     | `/run/secrets`                     | Model credentials as `<provider>_<name>` files          |
-| `ports`                | `[443]`                            | Ports runs may open tunnels to                          |
-| `idleTimeoutSeconds`   | `600`                              | Idle tunnels are closed                                 |
-| `maxConnectionsPerRun` | `64`                               | Open connections per run                                |
-| `allowSubscription`    | `false`                            | Allows `credential: oauth`                              |
-| `models`               | `{}`                               | Providers and their settings (`credential`, `upstream`) |
+| Setting                | Default                            | Meaning                                                                    |
+| ---------------------- | ---------------------------------- | -------------------------------------------------------------------------- |
+| `port`                 | `3128`                             | Port for runs                                                              |
+| `adminSocket`          | `/run/nightmill-egress/admin.sock` | Admin socket, shared with the runner only                                  |
+| `tokenFile`            | `/run/secrets/egress_token`        | Admin token, shared with the runner                                        |
+| `secretsDirectory`     | `/run/secrets`                     | Model credentials as `<provider>_<name>` files                             |
+| `ports`                | `[443]`                            | Ports runs may open tunnels to                                             |
+| `idleTimeoutSeconds`   | `600`                              | Idle tunnels are closed                                                    |
+| `maxConnectionsPerRun` | `64`                               | Open connections per run                                                   |
+| `allowSubscription`    | `false`                            | Allows `credential: oauth`                                                 |
+| `models`               | `{}`                               | Providers and their settings (`credential`, `upstream`)                    |
+| `mcp`                  | `{}`                               | [MCP servers](mcp.md) by name                                              |
+| `policies`             | `/etc/nightmill/policies.cedar`    | File with [policies](mcp.md#policies). Only the default one may be missing |

@@ -137,6 +137,12 @@ export function checkRunSpec(spec: RunSpec, options: CheckRunSpecOptions = {}): 
     }
   });
 
+  spec.mcp.forEach((server, index) => {
+    if (!PROVIDER_NAME.test(server)) {
+      problem(`mcp[${index}]`, "use the name of an MCP server, such as `issues`");
+    }
+  });
+
   for (const [name, value] of Object.entries(spec.env)) {
     if (CREDENTIAL_NAME.test(name) && value !== SECRET_PLACEHOLDER) {
       problem(

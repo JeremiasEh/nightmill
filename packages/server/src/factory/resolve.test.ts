@@ -4,6 +4,7 @@ import { checkOffer, resolveApprovers, resolveHosts, resolvePrinciples } from ".
 
 const offer = {
   agents: ["developer"],
+  mcp: ["issues"],
   networks: { npm: ["registry.npmjs.org"], empty: [] },
   approvers: { "role:architect": ["alice"], "role:nobody": [] },
 };
@@ -46,7 +47,7 @@ describe("checkOffer", () => {
   it("accepts what the instance can do", () => {
     expect(
       problems(
-        "stages:\n  implement: { agent: developer, network: npm, approvers: [role:architect] }\n",
+        "stages:\n  implement: { agent: developer, network: npm, mcp: [issues], approvers: [role:architect] }\n",
       ),
     ).toEqual([]);
   });
@@ -55,7 +56,7 @@ describe("checkOffer", () => {
     expect(
       problems(`extends: org://defaults
 stages:
-  implement: { agent: ghost, network: vpn, approvers: [role:cto], mcp: [github] }
+  implement: { agent: ghost, network: vpn, approvers: [role:cto], mcp: [issues, github] }
 principles: [org://security]
 `),
     ).toEqual([
@@ -64,7 +65,7 @@ principles: [org://security]
       "stages.implement.network: unknown network profile `vpn`",
       "stages.implement.approvers: nobody is configured for `role:cto`",
       "stages.implement.agent: no agent `ghost` is configured",
-      "stages.implement.mcp: MCP servers are not supported yet",
+      "stages.implement.mcp: this project may not use an MCP server `github`",
     ]);
   });
 });

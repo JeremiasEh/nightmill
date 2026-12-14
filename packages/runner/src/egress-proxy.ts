@@ -43,12 +43,16 @@ export class ProxyEgressGateway implements EgressGateway {
   }
 
   async attach(request: EgressRequest): Promise<EgressAttachment> {
-    if (request.hosts.length === 0 && request.models.length === 0) return { env: {}, hosts: {} };
+    if (request.hosts.length + request.models.length + request.mcp.length === 0) {
+      return { env: {}, hosts: {} };
+    }
     const address = await this.#docker.connectNetwork(request.network, this.#container);
     await this.#admin.register(request.runId, {
       address,
       hosts: [...request.hosts],
       models: [...request.models],
+      mcp: [...request.mcp],
+      about: request.about,
     });
     return { env: proxyEnv(), hosts: { [EGRESS_HOSTNAME]: address } };
   }
