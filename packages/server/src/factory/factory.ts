@@ -247,7 +247,7 @@ export class Factory {
       const assess = project.config.risk?.assess;
       if (assessed !== undefined && assess !== undefined) {
         const { prompt: _, agentReview: __, ...rest } = assessed;
-        return { ...rest, ...assess, network: [], name };
+        return { ...rest, ...assess, network: [], mcp: [], name };
       }
     }
     if (stage?.kind !== "agent" && stage?.kind !== "command") {

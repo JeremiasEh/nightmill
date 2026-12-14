@@ -1143,25 +1143,26 @@ stages:
     );
   });
 
-  it("gives MCP servers to the stage that asks, but not to its review", async () => {
+  it("gives MCP servers to the stage that asks, but not to those that only look", async () => {
     const t = await setUp(
       commitFile("feature.txt", "v1\n"),
       factoryConfig(
-        "stages:\n  implement: { agent: developer, mcp: [issues], network: registry, agentReview: true }\n",
+        "risk: { assess: agent }\nstages:\n  implement: { agent: developer, mcp: [issues], network: registry, agentReview: true }\n",
       ),
     );
-    t.agent.answers = ['```json\n{"verdict":"approve","comments":[]}\n```'];
+    t.agent.answers = ['```json\n{"verdict":"approve","comments":[]}\n```', rating("low")];
     t.tracker.tickets.push({ externalId: "T-1", title: "Tools", body: "", labels: [] });
     await t.poll();
     await until(
       () => t.state("T-1"),
       (s) => s.phase === "gate",
     );
-    const [work, review] = t.agent.tasks;
+    const [work, review, rater] = t.agent.tasks;
     expect(work?.mcpServers).toEqual([
       { name: "issues", url: "http://nightmill-egress:3128/mcp/issues" },
     ]);
     expect(review?.mcpServers).toEqual([]);
+    expect(rater?.mcpServers).toEqual([]);
     const model = "anthropic/claude-opus-5-5";
     expect(t.runner.specs).toMatchObject([
       {
@@ -1169,6 +1170,7 @@ stages:
         about: { project: "shop", stage: "implement", agent: "developer", model, task: "" },
       },
       { mcp: [], about: { stage: "implement.review" } },
+      { mcp: [], egress: [], about: { stage: "implement.risk" } },
     ]);
   });
 

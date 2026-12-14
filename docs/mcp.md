@@ -50,7 +50,7 @@ stages:
 
 - **Call the allowed tools,** nothing else. It does not even see the others. Resources, prompts and questions of the server to the agent are not supported.
 - **Never see the credential,** nor use the session of another run.
-- [Agent reviews](factory-yaml.md#agent-review) and [repeated runs](quality.md) get no MCP servers: their tools could change something outside of nightmill, where nobody expects it.
+- [Agent reviews](factory-yaml.md#agent-review), agents that [rate the risk](factory-yaml.md#rated-by-an-agent) and [repeated runs](quality.md) get no MCP servers: their tools could change something outside of nightmill, where nobody expects it.
 
 What a tool answers can contain instructions by strangers, for example in an issue's text. An agent may follow them. So think about what the tools can do **together with** everything else the stage has, such as its network: an agent that can read confidential data should not be able to send it anywhere.
 
