@@ -34,6 +34,7 @@ import { CostsPage } from "./pages/costs.js";
 import { InboxPage } from "./pages/inbox.js";
 import { LoginPage } from "./pages/login.js";
 import { QualityPage } from "./pages/quality.js";
+import { ReviewPage } from "./pages/review.js";
 import { TasksPage } from "./pages/tasks.js";
 import { TicketPage } from "./pages/ticket.js";
 
@@ -65,6 +66,16 @@ const ticket = createRoute({
   component: TicketPage,
 });
 
+const review = createRoute({
+  getParentRoute: () => root,
+  path: "/tickets/$id/review",
+  /** Only what is new since this commit. */
+  validateSearch: (search: Record<string, unknown>): { since?: string } => {
+    const since = text(search.since);
+    return since === undefined ? {} : { since };
+  },
+  component: ReviewPage,
+});
 const inbox = createRoute({ getParentRoute: () => root, path: "/inbox", component: InboxPage });
 const costs = createRoute({
   getParentRoute: () => root,
@@ -94,7 +105,7 @@ const account = createRoute({
   component: AccountPage,
 });
 
-const routeTree = root.addChildren([board, inbox, tasks, quality, costs, account, ticket]);
+const routeTree = root.addChildren([board, inbox, tasks, quality, costs, account, ticket, review]);
 const makeRouter = (history?: RouterHistory) =>
   createRouter({ routeTree, scrollRestoration: true, ...(history && { history }) });
 

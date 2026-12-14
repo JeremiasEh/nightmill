@@ -12,6 +12,7 @@ import type { Pool } from "pg";
 import { z } from "zod";
 import type { TicketStore } from "../engine/store.js";
 import { BUDGET_PERIODS, type Budget } from "../factory/budget.js";
+import { type Changes, NoChangesError } from "../factory/changes.js";
 import {
   type EvalInput,
   EvalRefusedError,
@@ -67,6 +68,8 @@ export interface ApiOptions {
   tasks: () => Promise<ProjectTask[]>;
   /** Repeats earlier runs to compare them. Throws `EvalRefusedError` if that cannot be done. */
   startEval: (projectId: string, input: EvalInput, userId: string) => Promise<{ eval: string }>;
+  /** A ticket's changes for its review. Throws `NoChangesError` if there are none. */
+  readChanges: (projectId: string, ticketId: string, since?: string) => Promise<Changes>;
   /** The built web interface; without it there is only the API. */
   pages?: Pages | undefined;
   /** The address people open in their browser. */
@@ -126,6 +129,12 @@ const EvalBody = z.strictObject({
   judge: z.boolean().default(true),
 });
 const TaskParams = z.object({ slug: z.string(), name: z.string() });
+const ChangesQuery = z.strictObject({
+  since: z
+    .string()
+    .regex(/^[0-9a-f]{40,64}$/)
+    .optional(),
+});
 const LogQuery = z.strictObject({ after: z.coerce.number().int().min(0).default(0) });
 /** Names the run it is about: what is decided must be what the human has seen. */
 const Decision = z
@@ -134,10 +143,26 @@ const Decision = z
     attempt: z.int().min(0),
     decision: z.enum(["approved", "rejected"]),
     comment: z.string().trim().max(20_000).default(""),
+    /** On files and lines, for the agent. */
+    comments: z
+      .array(
+        z.strictObject({
+          path: z.string().min(1).max(1000),
+          line: z.int().positive().optional(),
+          body: z.string().trim().min(1).max(4000),
+        }),
+      )
+      .max(50)
+      .default([]),
   })
-  .refine((body) => body.decision === "approved" || body.comment !== "", {
-    path: ["comment"],
-    message: "say what should change",
+  .refine(
+    ({ decision, comment, comments }) =>
+      decision === "approved" || comment !== "" || comments.length > 0,
+    { path: ["comment"], message: "say what should change" },
+  )
+  .refine(({ decision, comments }) => decision === "rejected" || comments.length === 0, {
+    path: ["comments"],
+    message: "nobody works on them after an approval",
   });
 
 function parse<T>(schema: z.ZodType<T>, value: unknown): T {
@@ -415,6 +440,23 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
     return ticket;
   };
   app.get("/api/v1/tickets/:id", ticketOf);
+  app.get("/api/v1/tickets/:id/changes", async (request) => {
+    const { since } = parse(ChangesQuery, request.query);
+    const { id, project } = await ticketOf(request);
+    if (!options.isConfigured(project)) {
+      throw new ApiError(409, "the ticket's project is no longer configured");
+    }
+    const { rows } = await pool.query<{ project: string }>(
+      "select project_id as project from tickets where id = $1",
+      [id],
+    );
+    try {
+      return await options.readChanges((rows[0] as { project: string }).project, id, since);
+    } catch (error) {
+      if (error instanceof NoChangesError) throw new ApiError(404, error.message);
+      throw error;
+    }
+  });
 
   app.get("/api/v1/runs/:id/log", async (request) => {
     const { id } = parse(Id, request.params);
@@ -440,10 +482,22 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
     return ticketOf(request);
   };
 
-  app.post("/api/v1/tickets/:id/decision", { config: { role: "reviewer" } }, async (request) => {
-    const { stage, attempt, decision, comment } = parse(Decision, request.body);
+  const decisionRoute = { config: { role: "reviewer" }, bodyLimit: 512 * 1024 } as const;
+  app.post("/api/v1/tickets/:id/decision", decisionRoute, async (request) => {
+    const { stage, attempt, decision, comment, comments } = parse(Decision, request.body);
     const { email, name } = accountOf(request);
-    const feedback = decision === "rejected" ? [{ author: name, body: comment }] : [];
+    const feedback =
+      decision === "rejected"
+        ? [
+            ...(comment === "" ? [] : [{ author: name, body: comment }]),
+            ...comments.map(({ path, line, body }) => ({
+              author: name,
+              body,
+              path,
+              ...(line !== undefined && { line }),
+            })),
+          ]
+        : [];
     return act(request, { type: "gate.decided", stage, decision, feedback }, (state, config) => {
       if (state.phase !== "gate" && state.phase !== "manual") {
         throw new ApiError(409, "the ticket is not waiting for a decision");

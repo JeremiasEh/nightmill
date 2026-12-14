@@ -60,16 +60,20 @@ export interface ChangedFile {
   removed?: boolean;
 }
 
+export interface RiskReason {
+  level: RiskLevel;
+  text: string;
+  paths: string[];
+  /** It is about the change as a whole, not about each of these files. */
+  overall?: true;
+  /** It counts whatever an agent says. */
+  fixed?: true;
+}
+
 export interface Risk {
   level: RiskLevel;
   /** Why, the most serious first. */
-  reasons: {
-    level: RiskLevel;
-    text: string;
-    paths: string[];
-    /** It counts whatever an agent says. */
-    fixed?: true;
-  }[];
+  reasons: RiskReason[];
   /** What an agent said, if one rated the change. */
   rated?: { level: RiskLevel; summary: string };
 }
@@ -109,6 +113,7 @@ const BUILT_IN: { level: RiskLevel; text: string; path: RegExp; fixed?: true }[]
 
 const LOCK_FILE =
   /(^|\/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|go\.sum|[^/]+\.lock)$/i;
+export const isLockFile = (path: string) => LOCK_FILE.test(path);
 const TEST =
   /(^|\/)(tests?|specs?|__tests__|e2e)\/|[._-](test|spec)\.[^/]+$|(^|\/)test_[^/]+\.py$|(Test|Tests|Spec)\.(java|kt|cs|scala|swift)$/;
 const CODE =
@@ -122,9 +127,14 @@ export const atMost = (level: RiskLevel, limit: RiskLevel) =>
 
 export function assessRisk(files: readonly ChangedFile[], rules: RiskRules = DEFAULT_RISK): Risk {
   const reasons: Risk["reasons"] = [];
-  const add = (level: RiskLevel, text: string, found: readonly ChangedFile[], fixed?: true) => {
+  const add = (
+    level: RiskLevel,
+    text: string,
+    found: readonly ChangedFile[],
+    about: Pick<RiskReason, "overall" | "fixed"> = {},
+  ) => {
     if (found.length === 0) return;
-    reasons.push({ level, text, paths: found.map(({ path }) => path), ...(fixed && { fixed }) });
+    reasons.push({ level, text, paths: found.map(({ path }) => path), ...about });
   };
   // A moved file counts as what it was, too.
   const matching = (test: (path: string) => boolean, among = files) =>
@@ -134,13 +144,13 @@ export function assessRisk(files: readonly ChangedFile[], rules: RiskRules = DEF
     "high",
     "is critical in this project",
     matching((path) => isOneOf(rules.critical, path)),
-    true,
+    { fixed: true },
   );
   add(
     "high",
     "changes the instructions of agents",
     matching((path) => INSTRUCTIONS.test(path) || isOneOf(rules.instructions, path)),
-    true,
+    { fixed: true },
   );
 
   const harmless = (path: string) => isOneOf(rules.harmless, path);
@@ -152,7 +162,7 @@ export function assessRisk(files: readonly ChangedFile[], rules: RiskRules = DEF
       level,
       text,
       matching((path) => pattern.test(path), relevant),
-      fixed,
+      fixed && { fixed },
     );
   }
 
@@ -169,11 +179,13 @@ export function assessRisk(files: readonly ChangedFile[], rules: RiskRules = DEF
       "medium",
       "changes code, but no tests",
       code.filter(({ added, deleted }) => added + deleted > 0),
+      { overall: true },
     );
   }
-  const counted = relevant.filter((file) => !isTest(file) && !LOCK_FILE.test(file.path));
+  const counted = relevant.filter((file) => !isTest(file) && !isLockFile(file.path));
   const lines = counted.reduce((sum, { added, deleted }) => sum + added + deleted, 0);
-  if (lines > rules.maxLines) add("medium", `is large: ${lines} changed lines`, counted);
+  if (lines > rules.maxLines)
+    add("medium", `is large: ${lines} changed lines`, counted, { overall: true });
 
   reasons.sort((a, b) => RISK_LEVELS.indexOf(b.level) - RISK_LEVELS.indexOf(a.level));
   return { level: reasons[0]?.level ?? "low", reasons };

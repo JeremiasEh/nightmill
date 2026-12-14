@@ -59,6 +59,15 @@ function Ticket({ ticket, error }: { ticket: TicketDetailView; error: Error | nu
           <span>{ticket.externalId}</span>
         )}
         {change && <ExternalLink href={change.url}>Pull request #{change.id}</ExternalLink>}
+        {(change || (ticket.replay && ticket.status === "done")) && (
+          <Link
+            to="/tickets/$id/review"
+            params={{ id: ticket.id }}
+            className="text-primary underline underline-offset-4"
+          >
+            Review the changes
+          </Link>
+        )}
         {ticket.stage && <span>Stage: {ticket.stage}</span>}
         <span>{formatCost(ticket.costMicroUsd)}</span>
         {ticket.replay && (

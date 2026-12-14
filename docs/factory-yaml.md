@@ -73,7 +73,7 @@ stages:
     agentReview: true
 ```
 
-It gets the ticket, the stage's prompt and the changes, and either approves or asks for changes. Its findings appear as a comment on the pull request. If it asks for changes, the first agent works on them, and the review looks again. After that, the stage's gate decides as usual.
+It gets the ticket, the stage's prompt and the changes, and either approves or asks for changes. It also goes through what the ticket asks for and says what is done. Its findings appear as a comment on the pull request and on the [review page](web.md#review). If it asks for changes, the first agent works on them, and the review looks again. After that, the stage's gate decides as usual.
 
 | Setting in `agentReview` | Default           | Description                                                                     |
 | ------------------------ | ----------------- | ------------------------------------------------------------------------------- |

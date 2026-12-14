@@ -1,0 +1,215 @@
+import {
+  assessRisk,
+  type ChangedFile,
+  type Criterion,
+  type DiffHunk,
+  type Feedback,
+  type FilePatch,
+  parsePatch,
+  quietReason,
+  type Replay,
+  RISK_LEVELS,
+  type RiskLevel,
+  reviewName,
+  riskRules,
+  saysGenerated,
+} from "@nightmill/core";
+import type { GitMirror } from "@nightmill/git";
+import type { Pool } from "pg";
+import type { Project } from "./projects.js";
+
+/** A published state of the work. */
+export interface Round {
+  sha: string;
+  stage: string;
+  attempt: number;
+  at: string;
+}
+
+export interface FileChange {
+  path: string;
+  from: string | null;
+  added: number;
+  deleted: number;
+  removed: boolean;
+  /** Why this file is risky, the most serious first. */
+  risks: { level: RiskLevel; text: string }[];
+  /** What one should know that the lines do not show. */
+  notes: string[];
+  binary: boolean;
+  /** Why it is most likely not worth a look; null if it has to be seen. */
+  quiet: string | null;
+  hunks: DiffHunk[];
+  /** Number of lines left out, because there are too many. */
+  cut: number;
+}
+
+export interface Changes {
+  /** What is shown: the work at this commit. */
+  sha: string;
+  /** The change request; null for a replay, which has none. */
+  url: string | null;
+  /** All published states, the current one last. */
+  rounds: Round[];
+  /** If set, only what is new since this commit. */
+  since: string | null;
+  /** The riskiest first, those that are not worth a look last. */
+  files: FileChange[];
+  /** What the agent review of this very state says. */
+  review: { approved: boolean; feedback: Feedback[]; criteria: Criterion[] } | null;
+}
+
+/** There is nothing to show, for a reason that is worth telling. */
+export class NoChangesError extends Error {}
+
+const MAX_PATCH_BYTES = 20 * 1024 * 1024;
+const MAX_LINES_PER_FILE = 2000;
+const MAX_LINES = 20_000;
+/** Longer lines are no code somebody reads, and slow down the browser. */
+const MAX_LINE = 2000;
+/** Small files are quicker looked at than looked up. */
+const GENERATED_FROM_LINES = 30;
+
+const EMPTY: FilePatch = { notes: [], binary: false, hunks: [] };
+
+interface Published extends Round {
+  url: string | null;
+  base: string | null;
+}
+
+/** Leaves out what is beyond `limit` lines, and says how many those are. */
+function cutHunks(hunks: readonly DiffHunk[], limit: number) {
+  let left = limit;
+  let cut = 0;
+  const kept: DiffHunk[] = [];
+  for (const { title, lines } of hunks) {
+    const some = lines.slice(0, Math.max(0, left)).map((line) => ({
+      ...line,
+      text: line.text.length > MAX_LINE ? `${line.text.slice(0, MAX_LINE)}…` : line.text,
+    }));
+    cut += lines.length - some.length;
+    left -= some.length;
+    if (some.length > 0) kept.push({ title, lines: some });
+  }
+  return { hunks: kept, cut, used: limit - Math.max(0, left) };
+}
+
+/** The work of a ticket for the person who reviews it; `since`: only what is new after that commit. */
+export async function readChanges(
+  { pool, mirror }: { pool: Pool; mirror: GitMirror },
+  project: Project,
+  ticketId: string,
+  since?: string,
+): Promise<Changes> {
+  const { rows } = await pool.query<Omit<Published, "at"> & { at: Date; replay: Replay | null }>(
+    `select coalesce(e.payload->'event'->'change'->>'sha', r.result_commit) as sha,
+       e.payload->'event'->'change'->>'url' as url, e.payload->'event'->'change'->>'base' as base,
+       e.stage, (e.payload->'event'->>'attempt')::int as attempt, e.created_at as at, t.replay
+     from ticket_events e
+     join tickets t on t.id = e.ticket_id
+     left join runs r on r.ticket_id = t.id and r.stage = e.stage
+       and r.attempt = (e.payload->'event'->>'attempt')::int
+     where e.ticket_id = $1 and t.project_id = $2 and e.type = 'change.published'
+       and not e.payload ? 'ignored'
+     order by e.id`,
+    [ticketId, project.id],
+  );
+  const rounds = rows.filter(({ sha }) => sha !== null);
+  const current = rounds.at(-1);
+  if (current === undefined) throw new NoChangesError("there are no changes yet");
+  if (since !== undefined && !rounds.slice(0, -1).some(({ sha }) => sha === since)) {
+    throw new NoChangesError("there is no such earlier state");
+  }
+
+  const { repo, config, scm } = project;
+  const { sha } = current;
+  const gone = new NoChangesError("nightmill no longer has these commits");
+  if (!(await mirror.hasCommit(repo, sha))) throw gone;
+  let base = current.replay?.start ?? current.base;
+  if (base === null) {
+    // Published before nightmill kept it.
+    const head = await mirror.head(repo, await scm.defaultBranch(repo));
+    if (head === undefined) throw gone;
+    base = await mirror.mergeBase(repo, head, sha);
+  }
+  for (const commit of [base, ...(since === undefined ? [] : [since])]) {
+    if (!(await mirror.hasCommit(repo, commit))) throw gone;
+  }
+
+  // Risk is that of the whole change, also where only a part of it is shown.
+  const all = await mirror.changedFiles(repo, base, sha);
+  const { reasons } = assessRisk(all, riskRules(config));
+  const from = since ?? base;
+  const listed = since === undefined ? all : await mirror.changedFiles(repo, since, sha);
+  const text = await mirror.patch(repo, from, sha, MAX_PATCH_BYTES);
+  const patches = text === undefined ? undefined : parsePatch(text);
+  if (patches !== undefined && patches.length !== listed.length) {
+    throw new Error(`git lists ${listed.length} files, but shows ${patches.length}`);
+  }
+
+  const generated = async (file: ChangedFile) =>
+    file.added + file.deleted >= GENERATED_FROM_LINES &&
+    saysGenerated((await mirror.readFile(repo, base, file.from ?? file.path)) ?? "");
+  // What came in from the default branch meanwhile is not this ticket's.
+  const own = new Set(all.map(({ path }) => path));
+  const files: FileChange[] = [];
+  for (const [index, file] of listed.entries()) {
+    if (since !== undefined && !own.has(file.path) && !file.removed) continue;
+    const patch = patches?.[index] ?? EMPTY;
+    const risks = reasons
+      .filter(({ overall, paths }) => !overall && paths.includes(file.path))
+      .map(({ level, text: why }) => ({ level, text: why }));
+    const highRisk = risks.some(({ level }) => level === "high");
+    const quiet =
+      patches === undefined
+        ? undefined
+        : quietReason(file, patch, { highRisk, generated: !highRisk && (await generated(file)) });
+    files.push({
+      path: file.path,
+      from: file.from ?? null,
+      added: file.added,
+      deleted: file.deleted,
+      removed: file.removed ?? false,
+      risks,
+      notes: patch.notes,
+      binary: patch.binary,
+      quiet: quiet ?? null,
+      hunks: patch.hunks,
+      cut: patches === undefined ? file.added + file.deleted : 0,
+    });
+  }
+  const level = ({ risks }: FileChange) => RISK_LEVELS.indexOf(risks[0]?.level ?? "low");
+  files.sort((a, b) => Number(a.quiet !== null) - Number(b.quiet !== null) || level(b) - level(a));
+  // In this order, so that what is left out is what matters least.
+  let left = MAX_LINES;
+  for (const file of files) {
+    if (file.cut > 0) continue;
+    const { hunks, cut, used } = cutHunks(file.hunks, Math.min(left, MAX_LINES_PER_FILE));
+    Object.assign(file, { hunks, cut });
+    left -= used;
+  }
+
+  const reviews = await pool.query<{
+    review: { approved: boolean; feedback: Feedback[]; criteria?: Criterion[] };
+  }>(
+    `select payload->'event'->'review' as review from ticket_events
+     where ticket_id = $1 and type = 'run.succeeded' and stage = $2
+       and (payload->'event'->>'attempt')::int = $3 and payload->'event' ? 'review'
+     order by id desc limit 1`,
+    [ticketId, reviewName(current.stage), current.attempt],
+  );
+  const review = reviews.rows[0]?.review;
+  return {
+    sha,
+    url: current.url,
+    rounds: rounds.map(({ sha: commit, stage, attempt, at }) => ({
+      sha: commit,
+      stage,
+      attempt,
+      at: at.toISOString(),
+    })),
+    since: since ?? null,
+    files,
+    review: review === undefined ? null : { ...review, criteria: review.criteria ?? [] },
+  };
+}

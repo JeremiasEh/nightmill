@@ -1,4 +1,5 @@
 import type {
+  Changes,
   CostView,
   Eval,
   LoginView,
@@ -50,11 +51,18 @@ export const changePassword = (current: string, password: string) =>
 export const getRunLog = (runId: string, after: number, signal: AbortSignal) =>
   request<RunLogView>("GET", `/runs/${encodeURIComponent(runId)}/log?after=${after}`, { signal });
 
+/** What a person says about a file, or a line of it as it is after the change. */
+export interface LineComment {
+  path: string;
+  line?: number;
+  body: string;
+}
 export interface DecisionInput {
   stage: string;
   attempt: number;
   decision: "approved" | "rejected";
   comment: string;
+  comments?: LineComment[];
 }
 /** What a human can do to a ticket. Answers with the ticket as it is afterwards. */
 export type TicketAction =
@@ -149,6 +157,19 @@ export const ticketsQuery = ({ project, status, limit }: TicketFilter) =>
 
 /** Everything that waits for a human. */
 export const inboxQuery = ticketsQuery({ status: "waiting", limit: 200 });
+
+/** At a commit, so that what someone is reading does not change under their eyes. */
+export const changesQuery = (id: string, sha: string | null, since: string | undefined) =>
+  queryOptions({
+    queryKey: ["changes", id, sha, since],
+    queryFn: ({ signal }) => {
+      const query = since === undefined ? "" : `?since=${since}`;
+      return request<Changes>("GET", `/tickets/${encodeURIComponent(id)}/changes${query}`, {
+        signal,
+      });
+    },
+    staleTime: Number.POSITIVE_INFINITY,
+  });
 
 export const ticketQuery = (id: string) =>
   queryOptions({

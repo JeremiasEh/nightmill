@@ -8,6 +8,7 @@ import { createTestDatabase, databaseUrl, type TestDatabase } from "@nightmill/d
 import type { FastifyInstance, InjectOptions } from "fastify";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { Engine } from "../engine/engine.js";
+import { NoChangesError } from "../factory/changes.js";
 import { EvalRefusedError } from "../factory/evals.js";
 import { RunLogs } from "../factory/run-logs.js";
 import { Accounts } from "./accounts.js";
@@ -133,6 +134,10 @@ describe.skipIf(!databaseUrl)("API", () => {
           throw new EvalRefusedError(`there is no agent stage \`${stage}\``);
         return { eval: "e1" };
       },
+      readChanges: async (projectId, ticketId, since) => {
+        if (since !== undefined) throw new NoChangesError("there is no such earlier state");
+        return { sha: `${projectId} ${ticketId}` } as never;
+      },
       tasks: async () =>
         [ids.project, ids.otherProject].flatMap((projectId) =>
           config.tasks.map((task) => ({ projectId, task })),
@@ -171,6 +176,7 @@ describe.skipIf(!databaseUrl)("API", () => {
         ["GET", "/tickets"],
         ["GET", `/tickets/${id}`],
         ["GET", `/runs/${id}/log`],
+        ["GET", `/tickets/${id}/changes`],
         ["POST", `/tickets/${id}/decision`],
         ["POST", `/tickets/${id}/retry`],
         ["POST", `/tickets/${id}/cancel`],
@@ -617,6 +623,38 @@ describe.skipIf(!databaseUrl)("API", () => {
       expect(await post("retry")).toBe("running");
       expect(await post("cancel")).toBe("cancelled");
       expect(await post("cancel")).toBe(409);
+    });
+
+    it("shows changes to whoever may see the ticket", async () => {
+      const id = await ticket();
+      expect((await call("GET", `/tickets/${id}/changes`)).json()).toEqual({
+        sha: `${ids.project} ${id}`,
+      });
+      const earlier = await call("GET", `/tickets/${id}/changes?since=${"a".repeat(40)}`);
+      expect(earlier.statusCode).toBe(404);
+      expect((await call("GET", `/tickets/${id}/changes?since=main`)).statusCode).toBe(400);
+      const foreign = await ticket(ids.otherProject, ids.otherOrg);
+      expect((await call("GET", `/tickets/${foreign}/changes`)).statusCode).toBe(404);
+    });
+
+    it("takes comments on lines along when changes are requested", async () => {
+      const id = await ticket();
+      await toGate(id);
+      const decide = (body: object) =>
+        call("POST", `/tickets/${id}/decision`, {
+          body: { stage: "implement", attempt: 1, ...body },
+        });
+      const comments = [
+        { path: "a.ts", line: 3, body: " Why? " },
+        { path: "b.ts", body: "Typo." },
+      ];
+      expect((await decide({ decision: "approved", comments })).statusCode).toBe(400);
+      expect((await decide({ decision: "rejected", comments })).statusCode).toBe(200);
+      const { history } = (await call("GET", `/tickets/${id}`)).json();
+      expect(history.at(-1).event.feedback).toEqual([
+        { author: "Jo", body: "Why?", path: "a.ts", line: 3 },
+        { author: "Jo", body: "Typo.", path: "b.ts" },
+      ]);
     });
 
     it("repeats runs for admins, and keeps replays out of the board", async () => {

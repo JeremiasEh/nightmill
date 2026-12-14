@@ -83,7 +83,7 @@ describe("assessRisk", () => {
           paths: ["docs/legal/terms.md"],
           fixed: true,
         },
-        { level: "medium", text: "changes code, but no tests", paths: ["src/a.ts"] },
+        { level: "medium", overall: true, text: "changes code, but no tests", paths: ["src/a.ts"] },
       ],
     });
   });

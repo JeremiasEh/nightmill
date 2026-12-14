@@ -20,6 +20,14 @@ export {
   type Task,
   type TestStage,
 } from "./config.js";
+export {
+  type DiffHunk,
+  type DiffLine,
+  type FilePatch,
+  parsePatch,
+  quietReason,
+  saysGenerated,
+} from "./diff.js";
 export { factoryJsonSchema } from "./json-schema.js";
 export {
   type FactoryError,
