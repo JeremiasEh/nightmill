@@ -438,7 +438,7 @@ export class Factory {
         if (replay !== null) feedback = (await this.#runInput(replay.run)).feedback;
         // Postgres takes no NUL in JSON.
         const input = JSON.stringify({ ...told, feedback }, (_, value) =>
-          typeof value === "string" ? value.replaceAll(" ", "") : value,
+          typeof value === "string" ? value.replaceAll("\0", "") : value,
         );
         await pool.query("update runs set input = $2 where id = $1", [run.id, input]);
       }
