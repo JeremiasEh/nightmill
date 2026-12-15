@@ -16,6 +16,7 @@ describe("mergeApproved", () => {
       outcome?: MergeOutcome;
       rules?: typeof rules;
       minutes?: number;
+      conflict?: boolean;
     } = {},
   ) => {
     let merged = false;
@@ -32,7 +33,15 @@ describe("mergeApproved", () => {
     } as unknown as ScmHost;
     const elapsed = (options.minutes ?? 0) * MINUTE;
     const repo = { host: "example.com", path: "a/b" };
-    const result = await mergeApproved(scm, repo, change, options.rules ?? rules, elapsed);
+    const conflicts = async () => (options.conflict ? { target: "main" } : undefined);
+    const result = await mergeApproved(
+      scm,
+      repo,
+      change,
+      options.rules ?? rules,
+      elapsed,
+      conflicts,
+    );
     return { ...result, merged };
   };
 
@@ -72,6 +81,15 @@ describe("mergeApproved", () => {
     expect(await merge({ outcome: outcome(false) })).toMatchObject({
       state: "refused",
       reason: "not merged: No.",
+    });
+  });
+
+  it("says when the host refused for conflicts with the target branch", async () => {
+    const outcome = { merged: false as const, reason: "Not mergeable.", retry: false };
+    expect(await merge({ outcome, conflict: true })).toMatchObject({
+      state: "conflict",
+      target: "main",
+      reason: "not merged: Not mergeable.",
     });
   });
 });

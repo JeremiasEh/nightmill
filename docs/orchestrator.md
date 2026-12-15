@@ -35,6 +35,7 @@ events (`replay`) after a crash.
 
 - **[Risk](factory-yaml.md#risk):** in a project with a `risk` section, a gate passes by itself if the published change is not too risky, and waits for a human otherwise. An agent may rate the risk, as a run of `<stage>.risk`.
 - **With `risk.autoMerge`**, a change that passed the last gate that way is merged. If that does not work (`change.merge_failed`), it goes back to the gate for a human.
+  If it conflicts with the target branch (`change.merge_failed` with `conflict`), the stage runs again instead, on the same branch: the run gets that branch as the tag `nightmill/target/<branch>` and is told to merge it and resolve the conflicts. Its result goes through review, rating and gate like any other. After `maxConflictRounds` (default 2) such rounds, a human decides.
 - **Changes requested** send the stage back with the review comments: a new
   run on the same branch, which updates the same change request. After
   `maxReworkRounds` (default 3) the ticket stays at the gate for a human.

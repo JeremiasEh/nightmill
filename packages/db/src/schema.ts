@@ -245,6 +245,8 @@ export interface RunInput {
   /** What comes after them. */
   notes: string;
   feedback: Feedback[];
+  /** The branch the run got to merge, to resolve conflicts with it. */
+  target?: { branch: string; sha: string };
 }
 
 /** Tasks of `factory.yaml` nightmill keeps an eye on. What they do is not stored. */

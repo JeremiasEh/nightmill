@@ -72,7 +72,9 @@ function describe(event: TicketEventView["event"]): [title: string, detail?: str
     case "change.merged":
       return ["The pull request was merged"];
     case "change.merge_failed":
-      return ["nightmill did not merge the pull request", event.reason];
+      return event.conflict
+        ? [`It conflicts with ${event.conflict.target}: the agent resolves that`, event.reason]
+        : ["nightmill did not merge the pull request", event.reason];
     case "change.closed":
       return ["The pull request was closed without merging"];
     case "ticket.retried":

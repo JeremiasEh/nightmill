@@ -6,6 +6,7 @@ import {
   type Cause,
   type ChangeSize,
   type CommandStage,
+  conflictTag,
   type FactoryConfig,
   type Feedback,
   gatePrincipals,
@@ -382,7 +383,7 @@ export class Factory {
   }
 
   async #startRun(
-    command: { stage: string; attempt: number; feedback: Feedback[] },
+    command: { stage: string; attempt: number; feedback: Feedback[]; target?: string },
     context: CommandContext,
   ): Promise<void> {
     const ref: RunRef = { stage: command.stage, attempt: command.attempt };
@@ -467,9 +468,22 @@ export class Factory {
       }
       base = existing ?? main;
     }
+    // A run that resolves conflicts gets the branch to merge, as it is now; a replay as it was then.
+    let target: RunInput["target"];
+    if (replay !== null && agent && about === undefined)
+      target = (await this.#runInput(replay.run)).target;
+    else if (command.target !== undefined && agent && about === undefined) {
+      const sha = await mirror.head(project.repo, command.target);
+      if (sha === undefined) throw new Error(`the branch ${command.target} does not exist`);
+      target = { branch: command.target, sha };
+    }
     const bundle = await bundles.writeInput(
       run.id,
-      await mirror.bundle(project.repo, { at: base, branch }),
+      await mirror.bundle(project.repo, {
+        at: base,
+        branch,
+        ...(target && { tags: { [conflictTag(target.branch)]: target.sha } }),
+      }),
     );
 
     const models: string[] = [];
@@ -481,8 +495,9 @@ export class Factory {
       if (told !== undefined && about === undefined) {
         if (replay !== null) feedback = (await this.#runInput(replay.run)).feedback;
         // Postgres takes no NUL in JSON.
-        const input = JSON.stringify({ ...told, feedback }, (_, value) =>
-          typeof value === "string" ? value.replaceAll("\0", "") : value,
+        const input = JSON.stringify(
+          { ...told, feedback, ...(target && { target }) },
+          (_, value) => (typeof value === "string" ? value.replaceAll("\0", "") : value),
         );
         await pool.query("update runs set input = $2 where id = $1", [run.id, input]);
       }
@@ -1303,9 +1318,17 @@ export class Factory {
     change: PublishedChange,
   ): Promise<void> {
     const elapsed = Date.now() - since.getTime();
+    const { mirror } = this.#options;
+    const conflicts = async () => {
+      await mirror.sync(repo, await scm.remote(repo));
+      const target = await scm.defaultBranch(repo);
+      const head = await mirror.head(repo, target);
+      if (head === undefined || !(await mirror.conflicts(repo, change.sha, head))) return undefined;
+      return { target };
+    };
     let result: MergeResult;
     try {
-      result = await mergeApproved(scm, repo, change, config.risk, elapsed);
+      result = await mergeApproved(scm, repo, change, config.risk, elapsed, conflicts);
     } catch (error) {
       // Perhaps the host is down for a moment, perhaps a permission is missing.
       if (elapsed < GIVE_UP_MERGING_MS) throw error;
@@ -1313,9 +1336,15 @@ export class Factory {
     }
     if (result.state === "waiting") return;
     const event: TicketEvent =
-      result.state === "refused"
-        ? { type: "change.merge_failed", reason: result.reason }
-        : { type: result.state === "merged" ? "change.merged" : "change.closed" };
+      result.state === "conflict"
+        ? {
+            type: "change.merge_failed",
+            reason: result.reason,
+            conflict: { target: result.target },
+          }
+        : result.state === "refused"
+          ? { type: "change.merge_failed", reason: result.reason }
+          : { type: result.state === "merged" ? "change.merged" : "change.closed" };
     await store.submit(ticketId, event, SYSTEM);
   }
 }

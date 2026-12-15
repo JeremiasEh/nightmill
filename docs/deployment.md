@@ -96,6 +96,7 @@ Whoever may use Docker on the host may use all of them.
 | `projects[].budget.dayUsd`, `.monthUsd`     | no limit                | What the project may spend on models; see [Budgets](#budgets)                                                                 |
 | `orchestrator.maxAttempts`                  | `2`                     | Runs per round before a ticket is blocked                                                                                     |
 | `orchestrator.maxReworkRounds`              | `3`                     | Times a review may send a stage back                                                                                          |
+| `orchestrator.maxConflictRounds`            | `2`                     | Times a stage may run again to resolve merge conflicts before a human decides; `0` never                                      |
 | `run.cpus`, `run.memoryMb`, `run.pids`      | `2`, `4096`, `512`      | Limits of a run                                                                                                               |
 | `run.timeoutSeconds`                        | `3600`                  | Time limit of a run, at most three hours                                                                                      |
 | `login.oidc`                                | none                    | Login through your own provider; see [Accounts and login](login.md#login-through-openid-connect)                              |

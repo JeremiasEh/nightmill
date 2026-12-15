@@ -4,6 +4,8 @@ import { parseFactoryYaml } from "../factory/parse.js";
 import { replayPipeline } from "../factory/replay.js";
 import {
   type Command,
+  conflictFeedback,
+  DEFAULT_OPTIONS,
   decide,
   INITIAL_STATE,
   replay,
@@ -550,6 +552,75 @@ describe("risk", () => {
     const waiting = publish(config, "high");
     expect(next({ ...decided, decision: "approved" }, waiting).status).toBe("done");
     expect(next({ type: "change.merge_failed", reason }, waiting)).toEqual(waiting);
+  });
+
+  it("lets the stage resolve merge conflicts, and rates the result again", () => {
+    const config = reviewed("risk: { autoApprove: medium, autoMerge: true }\n");
+    const merging = publish(config, "medium");
+    const conflict = {
+      type: "change.merge_failed",
+      reason: "not merged: GitHub says: Pull Request is not mergeable",
+      conflict: { target: "main" },
+    } as const;
+    const first = decide(config, merging, conflict);
+    const feedback = [conflictFeedback("main")];
+    expect(first.state).toMatchObject({
+      phase: "running",
+      attempt: 2,
+      conflicts: 1,
+      target: "main",
+      feedback,
+    });
+    expect(first.commands).toEqual([
+      { type: "start-run", stage: "implement", attempt: 2, feedback, target: "main" },
+    ]);
+    expect(feedback[0]?.body).toContain("git merge nightmill/target/main");
+    // A second try of the round merges the branch too.
+    const failed = decide(config, first.state, {
+      type: "run.failed",
+      ...ref(2),
+      reason: "timeout",
+    });
+    expect(failed.commands).toEqual([
+      { type: "start-run", stage: "implement", attempt: 3, feedback, target: "main" },
+    ]);
+    // The result is published and rated like any other work.
+    const resolved = (level: "low" | "medium" | "high") =>
+      run(
+        config,
+        [
+          { type: "run.succeeded", ...ref(2) },
+          { type: "change.published", ...ref(2), risk: risk(level) },
+        ],
+        first.state,
+      ).state;
+    expect(resolved("medium")).toMatchObject({ phase: "merging", conflicts: 1 });
+    expect(resolved("high")).toMatchObject({
+      phase: "gate",
+      reason: "this change is of high risk",
+    });
+    // Up to `maxConflictRounds` times; then a human.
+    const again = decide(config, resolved("medium"), conflict).state;
+    expect(again).toMatchObject({ phase: "running", attempt: 3, conflicts: 2 });
+    const third = run(
+      config,
+      [
+        { type: "run.succeeded", ...ref(3) },
+        { type: "change.published", ...ref(3), risk: risk("low") },
+        conflict,
+      ],
+      again,
+    ).state;
+    expect(third).toMatchObject({
+      phase: "gate",
+      status: "waiting",
+      reason: `${conflict.reason}; 2 runs did not resolve the conflicts`,
+    });
+    const never = { ...DEFAULT_OPTIONS, maxConflictRounds: 0 };
+    expect(decide(config, merging, conflict, never).state).toMatchObject({
+      phase: "gate",
+      reason: conflict.reason,
+    });
   });
 
   it("merges only after the last stage, and only change requests of its own", () => {
