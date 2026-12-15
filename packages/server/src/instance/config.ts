@@ -136,6 +136,10 @@ export const InstanceConfig = z
       .strictObject({
         maxAttempts: z.int().positive().default(DEFAULT_OPTIONS.maxAttempts),
         maxReworkRounds: z.int().nonnegative().default(DEFAULT_OPTIONS.maxReworkRounds),
+        maxConflictRounds: z
+          .int()
+          .nonnegative()
+          .default(DEFAULT_OPTIONS.maxConflictRounds ?? 0),
       })
       .prefault({}),
     /** SCM hosts: plugin name and its settings. */

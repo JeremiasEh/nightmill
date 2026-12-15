@@ -19,6 +19,11 @@
  *
  * A rejected gate sends the stage back with the review comments, on the same
  * branch and change request, up to `maxReworkRounds` times.
+ *
+ * If a change nightmill is merging conflicts with its target branch, the stage
+ * runs again to merge that branch and resolve the conflicts, up to
+ * `maxConflictRounds` times. The result is published, reviewed and rated like
+ * any other work, so it is merged by itself only if its risk is still low enough.
  */
 
 import type { TicketStatus } from "../domain.js";
@@ -61,6 +66,10 @@ export interface TicketState {
   rework: number;
   /** Times an agent review sent the work back since a human last did. */
   reviews?: number;
+  /** Times the stage ran again to resolve merge conflicts. */
+  conflicts?: number;
+  /** In a round that resolves merge conflicts: the branch its runs merge. */
+  target?: string;
   /** What the gate or the agent review asked to change in this round; every run of the round gets it. */
   feedback?: Feedback[];
   /** How risky the published work is. */
@@ -136,8 +145,12 @@ export type TicketEvent =
   | { type: "gate.decided"; stage: string; decision: "approved" | "rejected"; feedback: Feedback[] }
   /** The change request was merged: the work is accepted as it is. */
   | { type: "change.merged" }
-  /** nightmill cannot merge it by itself: a human has to look. */
-  | { type: "change.merge_failed"; reason: string }
+  /**
+   * nightmill cannot merge it by itself. With `conflict`, it conflicts with
+   * `target`, the branch it is to be merged into, and the stage may resolve that;
+   * otherwise a human has to look.
+   */
+  | { type: "change.merge_failed"; reason: string; conflict?: { target: string } }
   /** The change request was closed without merging. */
   | { type: "change.closed" }
   /** A human asks to try the blocked stage again. */
@@ -145,7 +158,8 @@ export type TicketEvent =
   | { type: "ticket.cancelled" };
 
 export type Command =
-  | ({ type: "start-run"; feedback: Feedback[] } & RunRef)
+  /** `target`: the branch the run gets to merge, as the feedback asks. */
+  | ({ type: "start-run"; feedback: Feedback[]; target?: string } & RunRef)
   | ({ type: "cancel-run" } & RunRef)
   /** Push the run's branch and open or update the change request. */
   | ({ type: "publish" } & RunRef)
@@ -157,9 +171,44 @@ export interface OrchestratorOptions {
   maxAttempts: number;
   /** Times a gate may send a stage back before a human has to step in. */
   maxReworkRounds: number;
+  /** Times the stage may run again to resolve merge conflicts before a human has to; 0 never. */
+  maxConflictRounds?: number;
 }
 
-export const DEFAULT_OPTIONS: OrchestratorOptions = { maxAttempts: 2, maxReworkRounds: 3 };
+export const DEFAULT_OPTIONS: OrchestratorOptions = {
+  maxAttempts: 2,
+  maxReworkRounds: 3,
+  maxConflictRounds: 2,
+};
+
+/** The tag under which a run that resolves conflicts finds `target`. */
+export function conflictTag(target: string): string {
+  return `nightmill/target/${target}`;
+}
+
+/** What a run is told when its change conflicts with `target`. */
+export function conflictFeedback(target: string): Feedback {
+  const tag = conflictTag(target);
+  return {
+    author: "nightmill",
+    body: [
+      `Your work was approved, but it cannot be merged: it conflicts with changes on \`${target}\`, the branch it is to be merged into. Your workspace has that branch as the tag \`${tag}\`.`,
+      "",
+      `Merge it into your branch with \`git merge ${tag}\` and resolve every conflict so that both the changes on \`${target}\` and yours keep working. Then run the tests and commit the merge. Do not rebase or rewrite the commits that are there, and change nothing the merge does not need: the result is rated again before it is merged.`,
+    ].join("\n"),
+  };
+}
+
+/** The start of a run, with the branch it merges if its round resolves conflicts. */
+function startRun(
+  state: TicketState,
+  stage: string,
+  attempt: number,
+  feedback: Feedback[],
+): Command {
+  const { target } = state;
+  return { type: "start-run", stage, attempt, feedback, ...(target !== undefined && { target }) };
+}
 
 export interface Transition {
   state: TicketState;
@@ -225,12 +274,22 @@ function inPhase(stage: string, phase: StagePhase, extra: Partial<TicketState>):
 }
 
 /** What stays the same within a round, however often a run or publication is tried. */
-function round({ attempt, tries, rework, reviews, feedback }: TicketState): Partial<TicketState> {
+function round({
+  attempt,
+  tries,
+  rework,
+  reviews,
+  conflicts,
+  target,
+  feedback,
+}: TicketState): Partial<TicketState> {
   return {
     attempt,
     tries,
     rework,
     ...(reviews === undefined ? {} : { reviews }),
+    ...(conflicts === undefined ? {} : { conflicts }),
+    ...(target === undefined ? {} : { target }),
     ...(feedback === undefined ? {} : { feedback }),
   };
 }
@@ -306,10 +365,15 @@ function reviewed(
     return askHuman(config, state, "the agent review still asks for changes");
   }
   const attempt = state.attempt + 1;
-  const extra = { attempt, tries: 1, rework: state.rework, reviews: reviews + 1, feedback };
-  return to(state, inPhase(stage.name, "running", extra), [
-    { type: "start-run", stage: stage.name, attempt, feedback },
-  ]);
+  // The rest of the round stays: a review of a merge asks for changes on the same terms.
+  const after = inPhase(stage.name, "running", {
+    ...round(state),
+    attempt,
+    tries: 1,
+    reviews: reviews + 1,
+    feedback,
+  });
+  return to(state, after, [startRun(after, stage.name, attempt, feedback)]);
 }
 
 /** After the work of a stage is done (and published): the gate, once the risk is rated. */
@@ -405,7 +469,7 @@ export function decide(
       if (state.tries < options.maxAttempts && stage?.kind !== "command") {
         const attempt = state.attempt + 1;
         return to(state, { ...state, attempt, tries: state.tries + 1 }, [
-          { type: "start-run", stage: event.stage, attempt, feedback: state.feedback ?? [] },
+          startRun(state, event.stage, attempt, state.feedback ?? []),
         ]);
       }
       return to(
@@ -476,9 +540,30 @@ export function decide(
     case "change.merged":
       return to(state, { ...INITIAL_STATE, status: "done" }, running());
 
-    case "change.merge_failed":
+    case "change.merge_failed": {
       if (state.phase !== "merging") return ignore(state, "nightmill is not merging it");
-      return askHuman(config, state, event.reason);
+      const conflicts = state.conflicts ?? 0;
+      const max = options.maxConflictRounds ?? DEFAULT_OPTIONS.maxConflictRounds ?? 0;
+      if (event.conflict === undefined || stage?.kind !== "agent") {
+        return askHuman(config, state, event.reason);
+      }
+      if (conflicts >= max) {
+        const tried = conflicts === 0 ? "" : `; ${conflicts} runs did not resolve the conflicts`;
+        return askHuman(config, state, `${event.reason}${tried}`);
+      }
+      const { target } = event.conflict;
+      const attempt = state.attempt + 1;
+      const feedback = [conflictFeedback(target)];
+      const after = inPhase(stage.name, "running", {
+        ...round(state),
+        attempt,
+        tries: 1,
+        conflicts: conflicts + 1,
+        target,
+        feedback,
+      });
+      return to(state, after, [startRun(after, stage.name, attempt, feedback)]);
+    }
 
     case "change.closed":
       return to(
@@ -501,7 +586,7 @@ export function decide(
       const attempt = state.attempt + 1;
       const again = { ...round(state), attempt, tries: state.tries + 1 };
       return to(state, inPhase(stage.name, "running", again), [
-        { type: "start-run", stage: stage.name, attempt, feedback: state.feedback ?? [] },
+        startRun(state, stage.name, attempt, state.feedback ?? []),
       ]);
     }
 

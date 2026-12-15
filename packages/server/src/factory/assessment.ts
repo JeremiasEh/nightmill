@@ -12,7 +12,9 @@ export const DEFAULT_ASSESS_PROMPT = [
   "",
   "- `low`: little can go wrong, it is easy to undo, and it does what the assignment says. Texts, styling, tests, small and well-tested changes to ordinary behaviour.",
   "- `medium`: ordinary behaviour changes in a way that tests or users would notice soon, and that can be undone.",
-  "- `high`: it could lose or expose data, weaken login, permissions or other protection, cost money, break an interface others rely on, or be hard to undo. Also if it does something that the assignment does not ask for.",
+  "- `high`: it could lose or expose data, cost money, break an interface others rely on, or be hard to undo. Also if it does something that the assignment does not ask for.",
+  "",
+  "Always `high`, however small or well-tested, and also if it only adds protection: a change to how the code decides who someone is or what they may do (login, sessions, tokens, roles, permissions, access checks, which routes or data are public), to how secrets, keys or personal data are stored, sent or logged, or to how input from outside is checked before it is trusted. Such a change does what it should only if a human agrees on what it should do; a mistake in it is rarely noticed by tests or users.",
   "",
   "Look at what the code does, not only at which files it touches: a change of a comment in a login module is harmless, and a small change of a query can be dangerous. Check that changed behaviour is tested. Between two levels, take the higher one.",
 ].join("\n");

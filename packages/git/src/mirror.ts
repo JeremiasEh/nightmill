@@ -9,6 +9,8 @@ export class GitError extends Error {
   constructor(
     message: string,
     readonly stderr: string,
+    /** How git exited, if it ran. */
+    readonly code?: number | null,
   ) {
     super(message);
     this.name = "GitError";
@@ -147,6 +149,7 @@ export class GitMirror {
             new GitError(
               `git ${args[0]} failed (exit ${code}): ${stderr.trim().split("\n").at(-1) ?? ""}`,
               stderr,
+              code,
             ),
           );
       });
@@ -248,12 +251,20 @@ export class GitMirror {
   }
 
   /**
-   * A bundle for a run: `branch` pointing at commit `at`, with its history.
+   * A bundle for a run: `branch` pointing at commit `at`, with its history, and
+   * the `tags`, name to commit, that the run needs besides.
    * The mirror's own branches are not touched.
    */
-  async bundle(repo: RepoRef, input: { at: string; branch: string }): Promise<Buffer> {
+  async bundle(
+    repo: RepoRef,
+    input: { at: string; branch: string; tags?: Record<string, string> },
+  ): Promise<Buffer> {
     if (!SHA.test(input.at)) throw new Error(`not a commit id: ${input.at}`);
     const branch = this.#branch(input.branch);
+    const tags = Object.entries(input.tags ?? {}).map(([name, sha]) => {
+      if (!SHA.test(sha)) throw new Error(`not a commit id: ${sha}`);
+      return [`refs/tags/${this.#branch(name)}`, sha] as const;
+    });
     const mirror = this.directory(repo);
     const scratch = await mkdtemp(path.join(path.dirname(mirror), ".bundle-"));
     try {
@@ -267,10 +278,10 @@ export class GitMirror {
       await this.#run(["update-ref", `refs/heads/${branch}`, input.at], {
         gitDir: scratch,
       });
+      for (const [ref, sha] of tags) await this.#run(["update-ref", ref, sha], { gitDir: scratch });
       const file = path.join(scratch, "run.bundle");
-      await this.#run(["bundle", "create", "--quiet", file, `refs/heads/${branch}`], {
-        gitDir: scratch,
-      });
+      const refs = [`refs/heads/${branch}`, ...tags.map(([ref]) => ref)];
+      await this.#run(["bundle", "create", "--quiet", file, ...refs], { gitDir: scratch });
       return await readFile(file);
     } finally {
       await rm(scratch, { recursive: true, force: true });
@@ -385,6 +396,22 @@ export class GitMirror {
     if (!SHA.test(one) || !SHA.test(other)) throw new Error("not a commit id");
     const gitDir = this.directory(repo);
     return (await this.#run(["merge-base", one, other], { gitDir })).trim();
+  }
+
+  /** Whether merging the two commits leaves conflicts. */
+  async conflicts(repo: RepoRef, one: string, other: string): Promise<boolean> {
+    if (!SHA.test(one) || !SHA.test(other)) throw new Error("not a commit id");
+    const gitDir = this.directory(repo);
+    try {
+      await this.#run(["merge-tree", "--write-tree", "--name-only", "--no-messages", one, other], {
+        gitDir,
+      });
+      return false;
+    } catch (error) {
+      // 1 is git's answer for conflicts; anything else is an error.
+      if (error instanceof GitError && error.code === 1) return true;
+      throw error;
+    }
   }
 
   /** Files that differ between two commits. */

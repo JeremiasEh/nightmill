@@ -139,7 +139,7 @@ risk:
     prompt: repo://.nightmill/risk.md # what counts as risky here; there is a built-in one
 ```
 
-It knows what the rules found, and can rate the change lower or higher. Some findings count whatever it says: `critical` paths, the instructions of agents, and the definition of CI jobs. Otherwise a change could loosen the rules for the next one.
+It knows what the rules found, and can rate the change lower or higher. The built-in prompt always rates changes to login, permissions, secrets, personal data and the checking of input as high, even those that only add protection: whether they do what they should is for a human to say. Some findings count whatever it says: `critical` paths, the instructions of agents, and the definition of CI jobs. Otherwise a change could loosen the rules for the next one.
 
 The agent reads what another agent wrote, and can be wrong or misled by it. So put what must never go wrong under `critical`. Each rating costs a run and counts towards the [budget](deployment.md#budgets).
 
@@ -166,6 +166,7 @@ With `autoMerge`, nightmill merges its own pull request once the last gate let i
 
 - **It waits for the checks** of the pull request, up to three hours. If one fails, or there are none, a human decides. `requireChecks: false` is for repositories without CI.
 - **It merges only the commit that was rated.** If there are new commits, a human decides.
+- **Merge conflicts the agent resolves.** If the pull request conflicts with its target branch, the stage runs again: the agent merges that branch into its own and resolves the conflicts. The result is published, reviewed and rated again, and merged by itself only if its risk is still low enough. After two such runs (`orchestrator.maxConflictRounds` in [`nightmill.yaml`](deployment.md#nightmillyaml)), a human decides.
 - **Until then you can stop it:** request changes in a review, or cancel the ticket.
 - **The repository's own rules apply.** If they ask for an approving review, GitHub refuses, and the ticket waits for a human with GitHub's reason. nightmill cannot approve its own pull requests there.
 - **Pull requests of others**, which a [task](tasks.md#pull-requests) works on, are never merged.

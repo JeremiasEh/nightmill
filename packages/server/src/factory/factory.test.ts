@@ -138,7 +138,11 @@ class FakeScm implements ScmHost {
     return { ...change, headSha: git(this.origin, "rev-parse", `refs/heads/${change.head}`) };
   }
   merges: (MergeInput & { id: string })[] = [];
+  /** What the next merges answer, before they succeed. */
+  refusals: MergeOutcome[] = [];
   async mergeChangeRequest(_repo: unknown, id: string, input: MergeInput): Promise<MergeOutcome> {
+    const refusal = this.refusals.shift();
+    if (refusal !== undefined) return refusal;
     this.merges.push({ id, ...input });
     (this.changes.find((change) => change.id === id) as ChangeRequest).state = "merged";
     return { merged: true };
@@ -662,6 +666,50 @@ stages:
     const sha = git(t.origin, "rev-parse", "refs/heads/nightmill/am-1");
     expect(t.scm.merges).toEqual([{ id: "1", sha, method: "squash" }]);
     expect((await t.state("AM-1")).status).toBe("done");
+  });
+
+  it("lets the agent resolve conflicts with the target branch, and rates the result again", async () => {
+    const resolve: Behaviour = async (work, task) => {
+      if (task.feedback.at(-1)?.author !== "nightmill")
+        return commitFile("a.txt", "ours\n")(work, task);
+      // As in a sandbox: only the work's branch and the tag to merge.
+      expect(() => git(work, "merge", "--quiet", "nightmill/target/main")).toThrow();
+      await writeFile(path.join(work, "a.txt"), "theirs and ours\n");
+      git(work, "commit", "--quiet", "--all", "--no-edit");
+      return "succeeded";
+    };
+    const t = await setUp(resolve, automatic, { "a.txt": "a\n" });
+    t.agent.answers = [rating("low"), rating("medium", "Merged a.txt.")];
+    t.tracker.tickets.push({ externalId: "AM-9", title: "A", body: "Change a.", labels: [] });
+    t.scm.results = { state: "passed", failures: [] };
+    t.scm.refusals = [{ merged: false, reason: "Pull Request is not mergeable", retry: false }];
+    await t.poll();
+    await until(
+      () => t.state("AM-9"),
+      (s) => s.phase === "merging",
+    );
+    // Meanwhile someone changed the same line on main.
+    const other = path.join(dir, "other");
+    git(dir, "clone", "--quiet", t.origin, other);
+    await writeFile(path.join(other, "a.txt"), "theirs\n");
+    git(other, "commit", "--quiet", "--all", "-m", "Theirs");
+    git(other, "push", "--quiet", "origin", "HEAD:main");
+    const main = git(other, "rev-parse", "HEAD");
+
+    await t.poll();
+    const resolving = await until(
+      () => t.state("AM-9"),
+      (s) => s.conflicts === 1 && s.phase === "merging",
+    );
+    expect(resolving).toMatchObject({ attempt: 2, target: "main", risk: { level: "medium" } });
+    const [, , again, rater] = t.agent.tasks;
+    expect(again?.feedback.at(-1)?.body).toContain("git merge nightmill/target/main");
+    expect(rater?.stage).toBe("implement.risk");
+    const head = git(t.origin, "rev-parse", "refs/heads/nightmill/am-9");
+    expect(git(t.origin, "merge-base", head, main)).toBe(main);
+    await t.poll();
+    expect(t.scm.merges).toEqual([{ id: "1", sha: head, method: "squash" }]);
+    expect((await t.state("AM-9")).status).toBe("done");
   });
 
   it("leaves to a human what is risky, unrated, or did not pass its checks", async () => {

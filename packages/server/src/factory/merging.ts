@@ -11,7 +11,9 @@ export type MergeResult =
   | { state: "merged" | "closed" }
   /** It may still be merged: look again later. */
   | { state: "waiting"; for: string }
-  | { state: "refused"; reason: string };
+  | { state: "refused"; reason: string }
+  /** It conflicts with `target`, the branch it is to be merged into. */
+  | { state: "conflict"; reason: string; target: string };
 
 /** Merges a change nightmill approved by itself, if it is still what was approved and its checks passed. */
 export async function mergeApproved(
@@ -21,6 +23,8 @@ export async function mergeApproved(
   rules: RiskRules | undefined,
   /** How long ago it was approved. */
   elapsedMs: number,
+  /** Whether the change conflicts with its target branch, as the host says it has to be merged. */
+  conflicts: () => Promise<{ target: string } | undefined>,
 ): Promise<MergeResult> {
   const refused = (reason: string): MergeResult => ({ state: "refused", reason });
   const { state, headSha } = await scm.getChangeRequest(repo, change.id);
@@ -54,5 +58,9 @@ export async function mergeApproved(
   });
   if (result.merged) return { state: "merged" };
   if (result.retry && elapsedMs < CHECKS_END_MS) return { state: "waiting", for: result.reason };
+  // Hosts say it in their own words; git knows.
+  const conflict = await conflicts();
+  if (conflict !== undefined)
+    return { state: "conflict", reason: `not merged: ${result.reason}`, ...conflict };
   return refused(`not merged: ${result.reason}`);
 }

@@ -120,6 +120,51 @@ describe.each(["sha1", "sha256"])("GitMirror, %s repository", (format) => {
     expect(await mirror.result(repo, "run1")).toBeUndefined();
   });
 
+  it("finds conflicts, and gives a run the branch to merge as a tag", async () => {
+    const seed = path.join(dir, "seed");
+    const commit = async (file: string, text: string) => {
+      await writeFile(path.join(seed, file), text);
+      git(seed, "add", "--all");
+      git(seed, "commit", "--quiet", "-m", `Change ${file}`);
+      return git(seed, "rev-parse", "HEAD");
+    };
+    git(seed, "checkout", "--quiet", "-b", "work");
+    const work = await commit("README.md", "# Our shop\n");
+    git(seed, "push", "--quiet", "origin", "work");
+    git(seed, "checkout", "--quiet", "main");
+    const other = await commit("other.txt", "x\n");
+    git(seed, "push", "--quiet", "origin", "main");
+    await mirror.sync(repo, remote);
+    expect(await mirror.conflicts(repo, work, other)).toBe(false);
+
+    const target = await commit("README.md", "# The shop\n");
+    git(seed, "push", "--quiet", "origin", "main");
+    await mirror.sync(repo, remote);
+    expect(await mirror.conflicts(repo, work, target)).toBe(true);
+
+    const bundle = await mirror.bundle(repo, {
+      at: work,
+      branch: "work",
+      tags: { "nightmill/target/main": target },
+    });
+    const result = await run(bundle, "work", async (dir) => {
+      git(dir, "remote", "remove", "origin");
+      expect(() => git(dir, "merge", "--quiet", "nightmill/target/main")).toThrow();
+      await writeFile(path.join(dir, "README.md"), "# The shop, ours\n");
+      git(dir, "commit", "--quiet", "--all", "--no-edit");
+    });
+    const sha = await mirror.importResult(repo, {
+      runId: "run1",
+      bundle: result,
+      branch: "work",
+      base: work,
+    });
+    expect(await mirror.conflicts(repo, sha, target)).toBe(false);
+    expect(await mirror.mergeBase(repo, sha, target)).toBe(target);
+    // It builds on what was published: no force needed.
+    await mirror.push(repo, remote, { sha, branch: "work" });
+  });
+
   it("says how much each file changed, also if it was moved or deleted", async () => {
     const seed = path.join(dir, "seed");
     const commit = (message: string) => {
