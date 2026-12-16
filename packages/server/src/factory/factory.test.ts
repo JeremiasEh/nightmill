@@ -674,7 +674,8 @@ stages:
         return commitFile("a.txt", "ours\n")(work, task);
       // As in a sandbox: only the work's branch and the tag to merge.
       expect(() => git(work, "merge", "--quiet", "nightmill/target/main")).toThrow();
-      await writeFile(path.join(work, "a.txt"), "theirs and ours\n");
+      // It keeps its own side: the merge commit changes no file, and is the work all the same.
+      await writeFile(path.join(work, "a.txt"), "ours\n");
       git(work, "commit", "--quiet", "--all", "--no-edit");
       return "succeeded";
     };
@@ -710,6 +711,36 @@ stages:
     await t.poll();
     expect(t.scm.merges).toEqual([{ id: "1", sha: head, method: "squash" }]);
     expect((await t.state("AM-9")).status).toBe("done");
+  });
+
+  it("does not take work that was to resolve conflicts but did not merge", async () => {
+    const t = await setUp(
+      async (work, task) =>
+        commitFile("a.txt", task.feedback.length === 0 ? "ours\n" : "ours, again\n")(work, task),
+      automatic,
+      { "a.txt": "a\n" },
+    );
+    t.agent.answers = [rating("low")];
+    t.tracker.tickets.push({ externalId: "AM-8", title: "A", body: "Change a.", labels: [] });
+    t.scm.results = { state: "passed", failures: [] };
+    t.scm.refusals = [{ merged: false, reason: "Pull Request is not mergeable", retry: false }];
+    await t.poll();
+    await until(
+      () => t.state("AM-8"),
+      (s) => s.phase === "merging",
+    );
+    const other = path.join(dir, "other");
+    git(dir, "clone", "--quiet", t.origin, other);
+    await writeFile(path.join(other, "a.txt"), "theirs\n");
+    git(other, "commit", "--quiet", "--all", "-m", "Theirs");
+    git(other, "push", "--quiet", "origin", "HEAD:main");
+    await t.poll();
+    const blocked = await until(
+      () => t.state("AM-8"),
+      (s) => s.phase === "blocked",
+    );
+    expect(blocked.reason).toContain("the run did not merge main");
+    expect(t.scm.merges).toEqual([]);
   });
 
   it("leaves to a human what is risky, unrated, or did not pass its checks", async () => {
