@@ -357,6 +357,15 @@ export class Factory {
   }
 
   /** What the agent of an earlier run was told. */
+  /** The branch a run got to merge, if it resolves conflicts. */
+  async #target(runId: string): Promise<RunInput["target"]> {
+    const { rows } = await this.#options.pool.query<{ target: RunInput["target"] | null }>(
+      "select input->'target' as target from runs where id = $1",
+      [runId],
+    );
+    return rows[0]?.target ?? undefined;
+  }
+
   async #runInput(runId: string): Promise<RunInput> {
     const { rows } = await this.#options.pool.query<{ input: RunInput | null }>(
       "select input from runs where id = $1",
@@ -819,7 +828,24 @@ export class Factory {
       });
       return;
     }
-    if ((await this.#options.mirror.changedPaths(project.repo, base, sha)).length === 0) {
+    // A run that resolves conflicts has to merge its target. If it keeps its own side,
+    // the merge commit changes no file and is still the work.
+    const target = await this.#target(runId);
+    if (target !== undefined) {
+      const merged =
+        (await this.#options.mirror.mergeBase(project.repo, target.sha, sha)) === target.sha;
+      if (!merged) {
+        await this.#options.mirror.dropResult(project.repo, runId);
+        const reason = `the run did not merge ${target.branch}`;
+        await this.#finish(context, runId, ref, { ok: false, reason });
+        return;
+      }
+    }
+    if (
+      sha === base ||
+      (target === undefined &&
+        (await this.#options.mirror.changedPaths(project.repo, base, sha)).length === 0)
+    ) {
       await this.#options.mirror.dropResult(project.repo, runId);
       // A task may find nothing to do. But if a reviewer asked for changes, there was something.
       const { rowCount: earlier } = await this.#options.pool.query(
