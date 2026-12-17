@@ -99,6 +99,18 @@ export type EventEnvelope = z.infer<typeof EventEnvelopeSchema>;
 export const HealthSchema = z.strictObject({ isolations: z.array(z.enum(ISOLATIONS)) });
 export type Health = z.infer<typeof HealthSchema>;
 
+/** `GET /v1/models`: the egress proxy's model credentials. */
+export const ModelAccessStatusSchema = z.strictObject({
+  sealingKey: z.string().optional(),
+  credentials: z.record(
+    z.string(),
+    z.strictObject({ name: z.string(), source: z.enum(["file", "sealed", "missing"]) }),
+  ),
+});
+
+/** `PUT /v1/models/credentials/<name>`: a credential sealed for the egress proxy. */
+export const SealedCredentialSchema = z.strictObject({ sealed: z.unknown() });
+
 export const RunStateSchema = z.strictObject({
   runId: z.string(),
   state: z.enum(["running", "ended"]),

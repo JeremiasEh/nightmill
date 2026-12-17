@@ -1,5 +1,12 @@
-import { EgressAdminClient } from "@nightmill/egress/client";
-import { EGRESS_HOSTNAME, type Logger, type ModelUsage, type Secret } from "@nightmill/sdk";
+import { EgressAdminClient, EgressAdminError } from "@nightmill/egress/client";
+import {
+  EGRESS_HOSTNAME,
+  type Logger,
+  type ModelAccess,
+  ModelAccessError,
+  type ModelUsage,
+  type Secret,
+} from "@nightmill/sdk";
 import type { DockerClient } from "./docker/client.js";
 import {
   type EgressAttachment,
@@ -36,6 +43,23 @@ export class ProxyEgressGateway implements EgressGateway {
     this.#admin = new EgressAdminClient(settings.adminSocket, settings.token);
     this.#logger = logger;
   }
+
+  readonly modelAccess: ModelAccess = {
+    status: async () => {
+      const { sealingKey, credentials } = await this.#admin.health();
+      return { ...(sealingKey ? { sealingKey } : {}), credentials: credentials ?? {} };
+    },
+    set: async (name, sealed) => {
+      try {
+        await this.#admin.setCredential(name, sealed);
+      } catch (error) {
+        if (error instanceof EgressAdminError && error.status >= 400 && error.status < 500) {
+          throw new ModelAccessError(error.status, error.reason);
+        }
+        throw error;
+      }
+    },
+  };
 
   /** The model providers the proxy has credentials for. Fails if it is unreachable. */
   async verify(): Promise<string[]> {

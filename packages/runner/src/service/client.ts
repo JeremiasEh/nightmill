@@ -4,6 +4,8 @@ import {
   type ImageBuilder,
   type ImageBuildSpec,
   type Isolation,
+  type ModelAccess,
+  ModelAccessError,
   type RunHandle,
   type Runner,
   type RunnerEvent,
@@ -16,6 +18,7 @@ import {
   ErrorBodySchema,
   EventEnvelopeSchema,
   HealthSchema,
+  ModelAccessStatusSchema,
   RunStateSchema,
 } from "./protocol.js";
 
@@ -33,9 +36,10 @@ export interface RemoteRunnerOptions {
 export class RunnerServiceError extends Error {
   constructor(
     readonly status: number,
-    message: string,
+    /** What the service said, without saying who. */
+    readonly reason: string,
   ) {
-    super(`runner service: ${message} (HTTP ${status})`);
+    super(`runner service: ${reason} (HTTP ${status})`);
     this.name = "RunnerServiceError";
   }
 }
@@ -56,6 +60,26 @@ export class RemoteRunner implements Runner, ImageBuilder {
   ) {
     this.#options = { reconnectAttempts: 10, reconnectDelayMs: 500, ...options };
   }
+
+  /** The egress proxy's model credentials, through the runner service. */
+  readonly modelAccess: ModelAccess = {
+    status: async () => {
+      try {
+        return ModelAccessStatusSchema.parse(await this.#call("GET", "/models")) as Awaited<
+          ReturnType<ModelAccess["status"]>
+        >;
+      } catch (error) {
+        throw accessError(error);
+      }
+    },
+    set: async (name, sealed) => {
+      try {
+        await this.#call("PUT", `/models/credentials/${encodeURIComponent(name)}`, { sealed });
+      } catch (error) {
+        throw accessError(error);
+      }
+    },
+  };
 
   /** Connects and asks the service which isolations it offers. */
   static async connect(options: RemoteRunnerOptions): Promise<RemoteRunner> {
@@ -150,6 +174,14 @@ export class RemoteRunner implements Runner, ImageBuilder {
       outgoing.end(payload);
     });
   }
+}
+
+/** What the egress proxy refused, as such; anything else as it was. */
+function accessError(error: unknown): unknown {
+  if (error instanceof RunnerServiceError && error.status >= 400 && error.status < 500) {
+    return new ModelAccessError(error.status, error.reason);
+  }
+  return error;
 }
 
 async function serviceError(response: IncomingMessage): Promise<Error> {

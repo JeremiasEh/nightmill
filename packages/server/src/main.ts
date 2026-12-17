@@ -126,6 +126,7 @@ async function main(): Promise<void> {
       readChanges({ pool, mirror }, await projects.get(projectId), ticketId, since),
     publicUrl: config.http.publicUrl,
     settings: store,
+    modelAccess: runner.modelAccess,
     projectSetup: new ProjectSetup({
       config,
       settings: store,

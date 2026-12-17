@@ -9,7 +9,7 @@ import {
   type TicketState,
 } from "@nightmill/core";
 import { appManifest, convertManifest, newAppUrl } from "@nightmill/scm-github";
-import type { Logger } from "@nightmill/sdk";
+import { type Logger, type ModelAccess, ModelAccessError } from "@nightmill/sdk";
 import fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
 import type { Pool } from "pg";
 import { z } from "zod";
@@ -84,6 +84,8 @@ export interface ApiOptions {
   projectSetup?: Pick<ProjectSetup, "repositories" | "create"> | undefined;
   /** For tests: how the code from GitHub becomes an app. */
   convertManifest?: typeof convertManifest;
+  /** The egress proxy's model credentials, sealed for it: the server only passes them on. */
+  modelAccess?: ModelAccess | undefined;
   /** For tests: whether an OpenID Connect provider answers. */
   checkOidc?: (settings: OidcSettings) => Promise<void>;
   /** Secrets set in nightmill, and whether a file of a name wins over them. */
@@ -97,6 +99,16 @@ export interface ApiOptions {
 
 /** Where the provider sends the browser back to. */
 export const OIDC_CALLBACK = "/api/v1/login/oidc/callback";
+const CredentialName = z.strictObject({ name: z.string().regex(/^[a-z0-9]+(_[a-z0-9]+)+$/) });
+/** Only the shape: what is inside, only the egress proxy can read. */
+const SealedCredential = z.strictObject({
+  sealed: z.strictObject({
+    v: z.literal(1),
+    key: z.string().max(200),
+    nonce: z.string().max(100),
+    data: z.string().max(64 * 1024),
+  }),
+});
 const LoginSetup = z.strictObject({
   /** As under `login.oidc` in nightmill.yaml. */
   oidc: z.record(z.string(), z.unknown()),
@@ -777,6 +789,36 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       } catch (error) {
         return hostProblem(error);
       }
+    });
+  }
+
+  const modelAccess = options.modelAccess;
+  if (modelAccess !== undefined) {
+    // The browser seals the credential for the egress proxy; the server never sees it.
+    const unreachable = (error: unknown): never => {
+      if (error instanceof ModelAccessError) {
+        throw new ApiError(error.status, error.message);
+      }
+      logger.warn("the egress proxy cannot be reached", { reason: (error as Error).message });
+      throw new ApiError(502, "the egress proxy cannot be reached: see the runner's log");
+    };
+    app.get("/api/v1/setup/model", { config: { role: "admin" } }, async () => {
+      try {
+        return await modelAccess.status();
+      } catch (error) {
+        return unreachable(error);
+      }
+    });
+    app.put("/api/v1/setup/model/:name", { config: { role: "admin" } }, async (request, reply) => {
+      const { name } = parse(CredentialName, request.params);
+      const { sealed } = parse(SealedCredential, request.body);
+      try {
+        await modelAccess.set(name, sealed);
+      } catch (error) {
+        return unreachable(error);
+      }
+      logger.info("model credential set", { name, userId: accountOf(request).id });
+      return reply.code(204).send();
     });
   }
 

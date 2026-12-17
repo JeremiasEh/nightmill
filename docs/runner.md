@@ -58,14 +58,16 @@ rules) and refuses anything else.
 socket. The control plane talks to it with `RemoteRunner` (the `remote` runner
 plugin, from `@nightmill/runner/client`) and never gets the Docker socket.
 
-| Method | Path                         | Does                                                  |
-| ------ | ---------------------------- | ----------------------------------------------------- |
-| GET    | `/v1/health`                 | Isolations the runner offers                          |
-| POST   | `/v1/runs`                   | Starts a run; the body is a run spec                  |
-| POST   | `/v1/images`                 | Starts an image build; its id then works like a run's |
-| GET    | `/v1/runs/:id`               | State of a run                                        |
-| GET    | `/v1/runs/:id/events?after=` | Events as NDJSON (`{seq, event}`), live to the end    |
-| POST   | `/v1/runs/:id/cancel`        | Cancels a run                                         |
+| Method | Path                           | Does                                                                                 |
+| ------ | ------------------------------ | ------------------------------------------------------------------------------------ |
+| GET    | `/v1/health`                   | Isolations the runner offers                                                         |
+| POST   | `/v1/runs`                     | Starts a run; the body is a run spec                                                 |
+| POST   | `/v1/images`                   | Starts an image build; its id then works like a run's                                |
+| GET    | `/v1/runs/:id`                 | State of a run                                                                       |
+| GET    | `/v1/runs/:id/events?after=`   | Events as NDJSON (`{seq, event}`), live to the end                                   |
+| POST   | `/v1/runs/:id/cancel`          | Cancels a run                                                                        |
+| GET    | `/v1/models`                   | The egress proxy's model credentials: the key to seal for, and where each comes from |
+| PUT    | `/v1/models/credentials/:name` | Passes `{ sealed }` on to the egress proxy, which alone can open it                  |
 
 - **Access:** the socket is readable and writable by owner and group only, and
   every request needs `Authorization: Bearer <token>`, a shared secret of at

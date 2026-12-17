@@ -1,4 +1,10 @@
-import { EGRESS_HOSTNAME, EGRESS_URL, type ModelUsage, type RunAbout } from "@nightmill/sdk";
+import {
+  EGRESS_HOSTNAME,
+  EGRESS_URL,
+  type ModelAccess,
+  type ModelUsage,
+  type RunAbout,
+} from "@nightmill/sdk";
 
 /**
  * How a run reaches the outside: not at all, or through the egress proxy.
@@ -27,6 +33,8 @@ export interface EgressAttachment {
 }
 
 export interface EgressGateway {
+  /** The proxy's model credentials, if it has them. */
+  readonly modelAccess?: ModelAccess | undefined;
   attach(request: EgressRequest): Promise<EgressAttachment>;
   /** Closes the run's way out and says what models it used. */
   close(runId: string): Promise<ModelUsage[]>;
