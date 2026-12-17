@@ -14,7 +14,13 @@ import {
 import { gitTrackerPlugin } from "@nightmill/tracker-git";
 import type { Pool } from "pg";
 import type { Project, Projects } from "../factory/projects.js";
-import { checkOffer, organizationPrinciples, repoPath } from "../factory/resolve.js";
+import {
+  checkOffer,
+  DEFAULTS,
+  fromLibrary,
+  organizationPrinciples,
+  repoPath,
+} from "../factory/resolve.js";
 import type { InstanceConfig, ProjectConfig } from "./config.js";
 import { pluginSecrets, type SecretStore } from "./secrets.js";
 
@@ -244,6 +250,7 @@ export class ConfiguredProjects implements Projects {
       approvers,
       mcp: project.mcp,
       principles: Object.keys(library.principles),
+      skills: Object.keys(library.skills),
     });
     if (problems.length > 0) throw new Error(`${project.factory}: ${problems.join("; ")}`);
 
@@ -277,6 +284,14 @@ export class ConfiguredProjects implements Projects {
       organizationPrinciples: organizationPrinciples(factory.config, library.principles).map(
         (name) => ({ name, text: library.principles[name]?.text ?? "" }),
       ),
+      organizationSkills: fromLibrary(
+        factory.config.extends === DEFAULTS,
+        factory.config.skills,
+        library.skills,
+      ).map((name) => {
+        const { description = "", text = "" } = library.skills[name] ?? {};
+        return { name, description, text };
+      }),
       agent: (name) => {
         const agent = agents.get(name);
         if (agent === undefined) throw new Error(`no agent \`${name}\` is configured`);

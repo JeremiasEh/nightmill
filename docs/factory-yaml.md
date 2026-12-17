@@ -29,8 +29,9 @@ are only checked by nightmill itself.
 | `sandbox`    | no       | Tools for the agents' sandbox: `dockerfile` and the `network` its build may use. See [project images](project-images.md). |
 | `risk`       | no       | Who rates changes, and which ones need no human; see [Risk](#risk).                                                       |
 | `tasks`      | no       | Work nightmill starts by itself, such as updating dependencies. See [tasks](tasks.md).                                    |
-| `extends`    | no       | `org://defaults`: all principles of the organization's [library](#principles).                                            |
+| `extends`    | no       | `org://defaults`: all principles and skills of the organization's [library](#principles).                                 |
 | `principles` | no       | Guidelines for every agent: `repo://<path or glob>`, or `org://<name>` from the [library](#principles).                   |
+| `skills`     | no       | Skills of the organization's [library](#skills) the agents may use: `org://<name>`.                                       |
 
 Names of stages, environments, agents, model aliases, MCP servers and network profiles use lower
 case letters, digits and single dashes, e.g. `code-review`.
@@ -224,6 +225,16 @@ principles:
 ```
 
 A principle that does not exist, in the repository or in the library, stops the project with a message, rather than being skipped. The library's principles are given to the agent as files outside the repository, so they are never committed. See [the library](deployment.md#the-library).
+
+## Skills
+
+Skills are instructions for a kind of work, such as writing release notes or a database migration. The agent reads a skill's description and uses the skill when it fits the work at hand. Skills in the repository's own `.claude/skills` work as they are. The organization's library adds its own: a **required** one is in every project; a project takes the others by name, or all of them with `extends: org://defaults`.
+
+```yaml
+skills: [org://release-notes]
+```
+
+Claude Code gets them as personal skills, in `~/.claude/skills` of its sandbox, outside the repository. A skill that the library does not have stops the project with a message.
 
 ## Validation
 

@@ -28,7 +28,7 @@ For administrators: where each setting comes from (`nightmill.yaml`, stored in n
 
 ## Library
 
-What the organization gives all of its projects: principles for their agents, in Markdown. A **required** one goes to every project; the others to projects whose `factory.yaml` names them, as `org://<name>`, or extends `org://defaults`. Administrators add, change and remove them here; everyone can read them. See [Principles](factory-yaml.md#principles).
+What the organization gives all of its projects: principles for their agents, and skills they use when the work fits, in Markdown. A **required** entry goes to every project; the others to projects whose `factory.yaml` names them, as `org://<name>`, or extends `org://defaults`. Administrators add, change and remove them here; everyone can read them. See [Principles](factory-yaml.md#principles) and [Skills](factory-yaml.md#skills).
 
 ## Audit log
 

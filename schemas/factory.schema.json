@@ -623,6 +623,14 @@
         "type": "string",
         "pattern": "^(repo|org):\\/\\/\\S+$"
       }
+    },
+    "skills": {
+      "description": "Skills of the organization's library every agent may use, e.g. `org://release-notes`. Skills in the repository's own `.claude/skills` need no entry.",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^org:\\/\\/[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+      }
     }
   },
   "required": [

@@ -124,6 +124,8 @@ export interface FactoryConfig {
   stages: Stage[];
   tasks: Task[];
   principles: string[];
+  /** `org://<name>`: skills of the organization's library. */
+  skills: string[];
 }
 
 /**
@@ -319,5 +321,6 @@ export function normalizeFactory(input: ValidInput, defaults: FactoryDefaults = 
       normalizeTask(input, name, task),
     ),
     principles: input.principles ?? [],
+    skills: input.skills ?? [],
   };
 }

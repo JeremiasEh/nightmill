@@ -1,4 +1,3 @@
-import type { LibraryView } from "@nightmill/server/api";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 import { Message } from "../components/message.js";
@@ -7,15 +6,72 @@ import { Button } from "../components/ui/button.js";
 import { Card } from "../components/ui/card.js";
 import { Input } from "../components/ui/input.js";
 import { Textarea } from "../components/ui/textarea.js";
-import { libraryQuery, removePrinciple, sessionQuery, setPrinciple } from "../lib/api.js";
+import {
+  type LibraryKind,
+  libraryQuery,
+  removeLibraryEntry,
+  sessionQuery,
+  setLibraryEntry,
+} from "../lib/api.js";
 
-type Principle = LibraryView["principles"][number];
+interface Entry {
+  name: string;
+  text: string;
+  required: boolean;
+  description?: string;
+}
 
-/** What the organization gives all of its projects: for now, principles. */
+/** How each part of the library is named and explained. */
+const KINDS: Record<
+  LibraryKind,
+  {
+    title: string;
+    one: string;
+    intro: React.ReactNode;
+    empty: string;
+    textLabel: string;
+    placeholder: string;
+    requiredLabel: string;
+  }
+> = {
+  principles: {
+    title: "Principles",
+    one: "principle",
+    intro: (
+      <>
+        Guidelines every agent reads before it works, besides those in each repository: how you
+        write code, what is never allowed. A project takes an optional one with{" "}
+        <code>principles: [org://&lt;name&gt;]</code> in its <code>factory.yaml</code>.
+      </>
+    ),
+    empty:
+      "No principles yet. Start with what every change must respect, such as how secrets are handled.",
+    textLabel: "The principle, in Markdown",
+    placeholder: "# Secrets\n\nNever log or commit secrets. Read them from files…",
+    requiredLabel: "Required: the agents of every project follow it, whatever they name.",
+  },
+  skills: {
+    title: "Skills",
+    one: "skill",
+    intro: (
+      <>
+        Instructions for a kind of work, such as writing release notes or a migration, which an
+        agent uses when its description fits. A project takes an optional one with{" "}
+        <code>skills: [org://&lt;name&gt;]</code>. Skills in a repository's own{" "}
+        <code>.claude/skills</code> need nothing here.
+      </>
+    ),
+    empty: "No skills yet.",
+    textLabel: "The instructions, in Markdown",
+    placeholder: "# Release notes\n\nGroup the changes by feature…",
+    requiredLabel: "Required: the agents of every project may use it.",
+  },
+};
+
+/** What the organization gives all of its projects. */
 export function LibraryPage() {
   const { data: session } = useQuery(sessionQuery);
   const library = useQuery(libraryQuery);
-  const [editing, setEditing] = useState<Principle | "new">();
   const admin = session?.role === "admin";
   const changeable = admin && library.data?.changeable === true;
 
@@ -24,72 +80,99 @@ export function LibraryPage() {
       <title>Library · nightmill</title>
       <h1 className="font-semibold text-xl">Library</h1>
       <p className="mt-1 mb-4 max-w-2xl text-muted-foreground text-sm">
-        Principles of your organization for the agents of every project, besides those in each
-        repository: how you write code, what is never allowed. A <strong>required</strong> one goes
-        to every project. A project takes the others by naming them in its <code>factory.yaml</code>
-        , as <code>principles: [org://&lt;name&gt;]</code>, or all of them with{" "}
-        <code>extends: org://defaults</code>. Every change is a new version of the settings, and
-        nightmill restarts to apply it.
+        What your organization gives the agents of every project. A <strong>required</strong> entry
+        goes to every project; a project takes the others by name, or all of them with{" "}
+        <code>extends: org://defaults</code> in its <code>factory.yaml</code>. Every change is a new
+        version of the settings, and nightmill restarts to apply it.
       </p>
       {library.isError && <Message error>Cannot load the library: {library.error.message}</Message>}
       {library.data && !library.data.changeable && admin && (
         <Message>nightmill.yaml sets the library, or locks the settings: change it there.</Message>
       )}
-      {editing !== undefined && (
-        <PrincipleForm
-          principle={editing === "new" ? undefined : editing}
-          taken={library.data?.principles.map(({ name }) => name) ?? []}
-          onDone={() => setEditing(undefined)}
-        />
-      )}
-      {library.data && library.data.principles.length === 0 && editing === undefined && (
-        <Card className="mb-4 p-4 text-sm">
-          No principles yet. Start with what every change must respect, such as how secrets are
-          handled, or how errors are reported.
-        </Card>
-      )}
-      <div className="space-y-3">
-        {library.data?.principles.map((principle) => (
-          <PrincipleCard
-            key={principle.name}
-            principle={principle}
-            changeable={changeable}
-            onEdit={() => setEditing(principle)}
-          />
-        ))}
-      </div>
-      {changeable && editing === undefined && (
-        <Button className="mt-4" onClick={() => setEditing("new")}>
-          Add a principle
-        </Button>
+      {library.data && (
+        <>
+          <Section kind="principles" entries={library.data.principles} changeable={changeable} />
+          <Section kind="skills" entries={library.data.skills} changeable={changeable} />
+        </>
       )}
     </>
   );
 }
 
-function PrincipleCard({
-  principle,
+function Section({
+  kind,
+  entries,
+  changeable,
+}: {
+  kind: LibraryKind;
+  entries: Entry[];
+  changeable: boolean;
+}) {
+  const [editing, setEditing] = useState<Entry | "new">();
+  const words = KINDS[kind];
+  return (
+    <section className="mb-8" aria-labelledby={`${kind}-title`}>
+      <h2 id={`${kind}-title`} className="font-semibold text-lg">
+        {words.title}
+      </h2>
+      <p className="mt-1 mb-3 max-w-2xl text-muted-foreground text-sm">{words.intro}</p>
+      {editing !== undefined && (
+        <EntryForm
+          kind={kind}
+          entry={editing === "new" ? undefined : editing}
+          taken={entries.map(({ name }) => name)}
+          onDone={() => setEditing(undefined)}
+        />
+      )}
+      {entries.length === 0 && editing === undefined && (
+        <Card className="mb-3 p-4 text-sm">{words.empty}</Card>
+      )}
+      <div className="space-y-3">
+        {entries.map((entry) => (
+          <EntryCard
+            key={entry.name}
+            kind={kind}
+            entry={entry}
+            changeable={changeable}
+            onEdit={() => setEditing(entry)}
+          />
+        ))}
+      </div>
+      {changeable && editing === undefined && (
+        <Button className="mt-3" onClick={() => setEditing("new")}>
+          Add a {words.one}
+        </Button>
+      )}
+    </section>
+  );
+}
+
+function EntryCard({
+  kind,
+  entry,
   changeable,
   onEdit,
 }: {
-  principle: Principle;
+  kind: LibraryKind;
+  entry: Entry;
   changeable: boolean;
   onEdit: () => void;
 }) {
   const client = useQueryClient();
   const remove = useMutation({
-    mutationFn: () => removePrinciple(principle.name),
+    mutationFn: () => removeLibraryEntry(kind, entry.name),
     onSuccess: () => client.invalidateQueries({ queryKey: ["library"] }),
   });
+  const reference = `org://${entry.name}`;
   return (
     <Card className="p-4">
       <div className="flex flex-wrap items-center gap-2">
-        <h2 className="font-medium">{principle.name}</h2>
-        {principle.required ? (
+        <h3 className="font-medium">{entry.name}</h3>
+        {entry.required ? (
           <Badge tone="info">required: every project</Badge>
         ) : (
           <Badge>
-            optional: <code>org://{principle.name}</code>
+            optional: <code>{reference}</code>
           </Badge>
         )}
         {changeable && (
@@ -104,7 +187,7 @@ function PrincipleCard({
               onClick={() => {
                 if (
                   window.confirm(
-                    `Remove ${principle.name}? A project that names org://${principle.name} stops until its factory.yaml no longer does.`,
+                    `Remove ${entry.name}? A project that names ${reference} stops until its factory.yaml no longer does.`,
                   )
                 ) {
                   remove.mutate();
@@ -116,8 +199,9 @@ function PrincipleCard({
           </span>
         )}
       </div>
+      {entry.description && <p className="mt-1 text-sm">{entry.description}</p>}
       <pre className="mt-2 max-h-60 overflow-auto whitespace-pre-wrap font-sans text-muted-foreground text-sm">
-        {principle.text}
+        {entry.text}
       </pre>
       {remove.isError && (
         <p role="alert" className="mt-2 text-destructive text-sm">
@@ -128,26 +212,32 @@ function PrincipleCard({
   );
 }
 
-function PrincipleForm({
-  principle,
+function EntryForm({
+  kind,
+  entry,
   taken,
   onDone,
 }: {
-  principle: Principle | undefined;
+  kind: LibraryKind;
+  entry: Entry | undefined;
   taken: string[];
   onDone: () => void;
 }) {
   const client = useQueryClient();
-  const [name, setName] = useState(principle?.name ?? "");
+  const words = KINDS[kind];
+  const [name, setName] = useState(entry?.name ?? "");
   const save = useMutation({
-    mutationFn: (input: { name: string; text: string; required: boolean }) =>
-      setPrinciple(input.name, { text: input.text, required: input.required }),
+    mutationFn: (input: { name: string } & Omit<Entry, "name">) => {
+      const { name: entryName, ...body } = input;
+      return setLibraryEntry(kind, entryName, body);
+    },
     onSuccess: async () => {
       await client.invalidateQueries({ queryKey: ["library"] });
       onDone();
     },
   });
-  const clash = principle === undefined && taken.includes(name);
+  const clash = entry === undefined && taken.includes(name);
+  const id = (field: string) => `${kind}-${field}`;
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -156,50 +246,68 @@ function PrincipleForm({
       name: name.trim(),
       text: String(data.get("text") ?? ""),
       required: data.get("required") === "on",
+      ...(kind === "skills" ? { description: String(data.get("description") ?? "") } : {}),
     });
   };
 
   return (
-    <Card className="mb-4 p-4">
+    <Card className="mb-3 p-4">
       <form onSubmit={submit} className="space-y-4">
-        <h2 className="font-medium">
-          {principle ? `Change ${principle.name}` : "Add a principle"}
-        </h2>
-        {principle === undefined && (
+        <h3 className="font-medium">{entry ? `Change ${entry.name}` : `Add a ${words.one}`}</h3>
+        {entry === undefined && (
           <div className="space-y-2">
-            <label htmlFor="principle-name" className="block text-sm">
+            <label htmlFor={id("name")} className="block text-sm">
               Name
             </label>
             <Input
-              id="principle-name"
+              id={id("name")}
               value={name}
               onChange={(event) => setName(event.target.value.toLowerCase())}
               pattern="[a-z][a-z0-9]*(-[a-z0-9]+)*"
-              placeholder="security"
-              aria-describedby="principle-name-hint"
+              maxLength={64}
+              aria-describedby={id("name-hint")}
               required
             />
-            <p id="principle-name-hint" className="text-muted-foreground text-xs">
+            <p id={id("name-hint")} className="text-muted-foreground text-xs">
               Lowercase letters, digits and dashes; projects name it as org://
               {name || "<name>"}.
             </p>
             {clash && (
               <p role="alert" className="text-destructive text-sm">
-                There is a principle {name} already: change that one instead.
+                There is a {words.one} {name} already: change that one instead.
               </p>
             )}
           </div>
         )}
+        {kind === "skills" && (
+          <div className="space-y-2">
+            <label htmlFor={id("description")} className="block text-sm">
+              When to use it
+            </label>
+            <Input
+              id={id("description")}
+              name="description"
+              defaultValue={entry?.description}
+              maxLength={1024}
+              placeholder="When release notes are asked for, or a release is prepared."
+              aria-describedby={id("description-hint")}
+              required
+            />
+            <p id={id("description-hint")} className="text-muted-foreground text-xs">
+              The agent reads this to decide whether the skill fits the work at hand.
+            </p>
+          </div>
+        )}
         <div className="space-y-2">
-          <label htmlFor="principle-text" className="block text-sm">
-            The principle, in Markdown
+          <label htmlFor={id("text")} className="block text-sm">
+            {words.textLabel}
           </label>
           <Textarea
-            id="principle-text"
+            id={id("text")}
             name="text"
-            defaultValue={principle?.text}
+            defaultValue={entry?.text}
             rows={12}
-            placeholder={"# Secrets\n\nNever log or commit secrets. Read them from files…"}
+            placeholder={words.placeholder}
             required
           />
         </div>
@@ -207,10 +315,10 @@ function PrincipleForm({
           <input
             type="checkbox"
             name="required"
-            defaultChecked={principle?.required ?? false}
+            defaultChecked={entry?.required ?? false}
             className="mt-1"
           />
-          <span>Required: the agents of every project follow it, whatever they name.</span>
+          <span>{words.requiredLabel}</span>
         </label>
         {save.isError && (
           <p role="alert" className="text-destructive text-sm">

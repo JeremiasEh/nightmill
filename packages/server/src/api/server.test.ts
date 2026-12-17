@@ -1636,6 +1636,7 @@ describe.skipIf(!databaseUrl)("API", () => {
       await start();
       expect((await call("GET", "/library", {}, api)).json()).toEqual({
         principles: [],
+        skills: [],
         changeable: true,
       });
       expect(
@@ -1669,9 +1670,37 @@ describe.skipIf(!databaseUrl)("API", () => {
       await start({ library: { principles: { security: { text: "x" } } } });
       expect((await call("GET", "/library", {}, api)).json()).toEqual({
         principles: [{ name: "security", text: "x", required: false }],
+        skills: [],
         changeable: false,
       });
       expect((await put("style", { text: "x", required: false })).statusCode).toBe(409);
+    });
+
+    it("keeps skills with what they are for", async () => {
+      await start();
+      const skill = {
+        description: "When release notes are asked for.",
+        text: "Group by feature.",
+        required: false,
+      };
+      expect(
+        (await call("PUT", "/library/skills/release-notes", { body: skill }, api)).statusCode,
+      ).toBe(200);
+      expect((await call("GET", "/library", {}, api)).json().skills).toEqual([
+        { name: "release-notes", ...skill },
+      ]);
+      const missing = { text: "x", required: false };
+      expect((await call("PUT", "/library/skills/other", { body: missing }, api)).statusCode).toBe(
+        400,
+      );
+      expect((await call("PUT", "/library/tools/other", { body: skill }, api)).statusCode).toBe(
+        400,
+      );
+      expect((await call("DELETE", "/library/skills/release-notes", {}, api)).statusCode).toBe(200);
+      expect((await settingsStore.history()).map((version) => version.comment)).toEqual([
+        "skill release-notes removed",
+        "skill release-notes added",
+      ]);
     });
 
     it("may be read by everyone, changed by admins", async () => {

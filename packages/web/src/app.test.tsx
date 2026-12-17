@@ -897,7 +897,8 @@ describe("audit log", () => {
 
   it("keeps the organization's principles in the library", async () => {
     let principles = [{ name: "security", text: "Never log secrets.", required: true }];
-    answers["GET /library"] = () => [200, { principles, changeable: true }];
+    let skills: unknown[] = [];
+    answers["GET /library"] = () => [200, { principles, skills, changeable: true }];
     const sent: unknown[] = [];
     answers["PUT /library/principles/style"] = ({ body }) => {
       sent.push(body);
@@ -926,6 +927,24 @@ describe("audit log", () => {
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByText("org://style")).toBeTruthy();
     expect(sent).toEqual([{ text: "Short functions.", required: false }]);
+
+    answers["PUT /library/skills/release-notes"] = ({ body }) => {
+      sent.push(body);
+      skills = [{ name: "release-notes", ...(body as object) }];
+      return [200, { version: 3 }];
+    };
+    await user.click(screen.getByRole("button", { name: "Add a skill" }));
+    await user.type(screen.getByLabelText("Name"), "release-notes");
+    await user.type(screen.getByLabelText("When to use it"), "When release notes are asked for.");
+    await user.type(screen.getByLabelText("The instructions, in Markdown"), "Group by feature.");
+    await user.click(screen.getByLabelText("Required: the agents of every project may use it."));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("When release notes are asked for.")).toBeTruthy();
+    expect(sent.at(-1)).toEqual({
+      text: "Group by feature.",
+      required: true,
+      description: "When release notes are asked for.",
+    });
   });
 });
 

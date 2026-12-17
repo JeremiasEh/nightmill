@@ -77,12 +77,17 @@ export const libraryQuery = queryOptions({
   queryKey: ["library"],
   queryFn: ({ signal }) => request<LibraryView>("GET", "/library", { signal }),
 });
-export const setPrinciple = (name: string, input: { text: string; required: boolean }) =>
-  request<{ version: number }>("PUT", `/library/principles/${encodeURIComponent(name)}`, {
+export type LibraryKind = "principles" | "skills";
+export const setLibraryEntry = (
+  kind: LibraryKind,
+  name: string,
+  input: { text: string; required: boolean; description?: string },
+) =>
+  request<{ version: number }>("PUT", `/library/${kind}/${encodeURIComponent(name)}`, {
     body: input,
   });
-export const removePrinciple = (name: string) =>
-  request<{ version: number }>("DELETE", `/library/principles/${encodeURIComponent(name)}`);
+export const removeLibraryEntry = (kind: LibraryKind, name: string) =>
+  request<{ version: number }>("DELETE", `/library/${kind}/${encodeURIComponent(name)}`);
 
 export const usersQuery = queryOptions({
   queryKey: ["users"],

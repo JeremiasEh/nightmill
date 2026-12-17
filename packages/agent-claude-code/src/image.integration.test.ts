@@ -62,6 +62,7 @@ describe.skipIf(!enabled)("agent image", () => {
       prompt: "x",
       principles: [],
       organizationPrinciples: [],
+      organizationSkills: [],
       feedback: [],
       mcpServers: [],
       workspace: "/tmp",
