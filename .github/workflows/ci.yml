@@ -101,18 +101,30 @@ jobs:
           curl -fsSLo colima https://github.com/abiosoft/colima/releases/download/v0.10.3/colima-Linux-x86_64
           echo "54ea35f4847815d0a1445dbc2bc3dd6469518a38a9e960449e96b044d248d00d  colima" | sha256sum -c
           sudo install colima /usr/local/bin/colima
+          ls -l /dev/kvm
+      # The VM's disk grows on the runner's, which has little room left.
+      - name: Make room
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
       - name: Start nightmill in the VM
         env:
           NIGHTMILL_VM: colima
           NIGHTMILL_VM_CPUS: 3
+          NIGHTMILL_VM_MEMORY_GB: 6
+          NIGHTMILL_VM_DISK_GB: 30
         run: scripts/smoke-deployment.sh
       - name: Run a sandbox with gVisor in the VM
         run: docker --context colima-nightmill run --rm --runtime runsc nightmill/git-helper:local dmesg | grep -i gvisor
-      - name: Show the VM's mounts
+      - name: Show what happened
         if: failure()
         run: |
-          cat ~/.colima/nightmill/colima.yaml
-          colima ssh --profile nightmill -- sh -c 'mount | grep -v -e cgroup -e proc -e sys; ls -la "$HOME"'
+          df -h /
+          free -m
+          sudo dmesg | tail -n 20
+          pgrep -a qemu | grep -o -e 'accel=[a-z]*' -e '-enable-kvm' || echo "QEMU is not running"
+          tail -n 30 ~/.colima/_lima/colima-nightmill/ha.stderr.log || true
+          colima ssh --profile nightmill -- sh -c 'df -h /; free -m; mount | grep -e 9p -e virtiofs' || true
 
   # A release of this commit, installed and updated with its installer.
   installer:
