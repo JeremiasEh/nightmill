@@ -233,12 +233,42 @@ export interface BackupView {
   bytes: number;
 }
 
-/** The backups that nightmill makes itself; `tracked: false` where it does not, as on Kubernetes. */
+/** The backups that the deployment makes; `tracked: false` where it makes none. */
+/** Copies of the backups elsewhere, and how the latest attempt went. */
+export interface CopiesView {
+  /** Such as `s3://bucket/nightmill/`. */
+  where: string;
+  keep: number;
+  /** When it last looked; not yet after a start. */
+  checkedAt?: string | undefined;
+  /** Why the latest attempt failed. */
+  error?: string | undefined;
+  /** Newest first. */
+  copies: { name: string; at: string }[];
+}
+
 export interface BackupsView {
   tracked: boolean;
   backups: BackupView[];
   /** Where it runs, if on Kubernetes: the commands differ from Compose. */
   kubernetes?: { namespace: string; release: string; deployment: string } | undefined;
+  /** Copies elsewhere, if set up. */
+  copies?: CopiesView | undefined;
+  /** Whether copies can be set up here; not where nightmill.yaml sets them, or locks the settings. */
+  copiesChangeable: boolean;
+  /** How they are set up, without the key: to change it. */
+  copiesSettings?:
+    | {
+        s3: {
+          endpoint: string;
+          region: string;
+          bucket: string;
+          prefix: string;
+          pathStyle: boolean;
+        };
+        keep: number;
+      }
+    | undefined;
 }
 
 export interface NewPasswordView {

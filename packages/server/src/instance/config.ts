@@ -38,6 +38,39 @@ export const OidcConfig = z.strictObject({
     .refine((roles) => Object.values(roles).some((rules) => rules?.length), "give someone a role"),
 });
 
+/** S3-compatible storage for copies of the backups; the key is in the secrets `s3_access_key_id` and `s3_secret_access_key`. */
+export const S3Copies = z.strictObject({
+  /** Such as `https://s3.eu-central-1.amazonaws.com`; plain http only on this host. */
+  endpoint: z
+    .url({ protocol: /^https?$/ })
+    .refine((text) => {
+      const { protocol, hostname } = new URL(text);
+      return protocol === "https:" || LOCAL.has(hostname);
+    }, "must be an https address")
+    .refine((text) => {
+      const { pathname, search, username } = new URL(text);
+      return pathname === "/" && search === "" && username === "";
+    }, "only the address of the storage, without a path"),
+  region: z
+    .string()
+    .regex(/^[a-z0-9-]+$/, "such as `eu-central-1`")
+    .default("us-east-1"),
+  bucket: z
+    .string()
+    .regex(
+      /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/,
+      "a bucket name: lowercase letters, digits, `.` and `-`",
+    ),
+  /** Where in the bucket, such as `nightmill/`; empty for the bucket's top. */
+  prefix: z
+    .string()
+    .max(200)
+    .regex(/^([A-Za-z0-9._-]+\/)*$/, "folders ending in `/`, such as `nightmill/`")
+    .default("nightmill/"),
+  /** The bucket in the path, as MinIO and some others want it. */
+  pathStyle: z.boolean().default(false),
+});
+
 const Price = z.number().nonnegative();
 
 const ProjectConfig = z.strictObject({
@@ -90,6 +123,18 @@ export const InstanceConfig = z
     bundleDirectory: z.string().min(1).default("/var/lib/nightmill/bundles"),
     /** The deployment's backups, read-only; where there is none, nightmill does not make them. */
     backupDirectory: z.string().min(1).default("/var/lib/nightmill/backups"),
+    backups: z
+      .strictObject({
+        /** Copies of the backups elsewhere, in case the disk is lost. */
+        copies: z
+          .strictObject({
+            s3: S3Copies,
+            /** The latest so many are kept there. */
+            keep: z.int().positive().max(1000).default(30),
+          })
+          .optional(),
+      })
+      .prefault({}),
     /** The output of runs. */
     logs: z
       .strictObject({
@@ -230,6 +275,7 @@ export const SETTINGS_KEYS = [
   "approvers",
   "risk",
   "projects",
+  "backups",
 ] as const;
 export type SettingsKey = (typeof SETTINGS_KEYS)[number];
 

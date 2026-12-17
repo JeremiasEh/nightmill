@@ -113,6 +113,7 @@ Whoever may use Docker on the host may use all of them.
 | `orchestrator.maxQuestionRounds`            | `3`                     | Times the agent of a stage may [ask](factory-yaml.md#questions) before it has to decide alone                                 |
 | `run.cpus`, `run.memoryMb`, `run.pids`      | `2`, `4096`, `512`      | Limits of a run                                                                                                               |
 | `run.timeoutSeconds`                        | `3600`                  | Time limit of a run, at most three hours                                                                                      |
+| `backups.copies`                            | none                    | Copies of the backups in S3-compatible storage; see [Copies elsewhere](#copies-elsewhere)                                     |
 | `login.oidc`                                | none                    | Login through your own provider; see [Accounts and login](login.md#login-through-openid-connect)                              |
 | `http.publicUrl`                            | `http://localhost:7080` | The address people open in their browser; see [API](api.md#reaching-it)                                                       |
 | `logs.maxMegabytesPerRun`                   | `20`                    | A longer run log loses its middle; the beginning and the last lines are kept                                                  |
@@ -127,7 +128,7 @@ Not supported yet, and refused rather than ignored: `extends` and `org://` princ
 
 ## Settings stored in nightmill
 
-Most settings can also be stored in nightmill's database instead of `nightmill.yaml`: `login`, `run`, `orchestrator`, `scm`, `agents`, `prices`, `networks`, `approvers`, `risk` and `projects`. This is how nightmill's own setup will change them. The rest (`database`, the directories, `http`, `logs`, `runner`) is only in the file, because the server needs it before it reaches the database. So is `run.isolation`: how runs are isolated is part of the host's security.
+Most settings can also be stored in nightmill's database instead of `nightmill.yaml`: `login`, `run`, `orchestrator`, `scm`, `agents`, `prices`, `networks`, `approvers`, `risk`, `projects` and `backups`. This is how nightmill's own setup will change them. The rest (`database`, the directories, `http`, `logs`, `runner`) is only in the file, because the server needs it before it reaches the database. So is `run.isolation`: how runs are isolated is part of the host's security.
 
 - **The file wins**, key by key: what `nightmill.yaml` sets, such as `projects`, cannot be stored; the stored one counts only for keys the file leaves out.
 - **Every change is a new version**, with who made it, when and why: `nightmill config history`, or Settings in the web interface, which also goes back to an earlier version. Nothing is overwritten.
@@ -228,7 +229,27 @@ The `backup` service backs up the database every day at 03:00 UTC into `backups/
 
 - **Now:** `docker compose run --rm backup now`.
 - **Restore:** `docker compose stop server backup`, then `docker compose run --rm backup restore nightmill-<time>.dump`, then `docker compose start server backup`. The database is backed up first, as `backups/before-restore-<time>.dump`, and replaced only if the backup restores in full. A backup of an older version is migrated when the server starts.
-- **Elsewhere:** copy `backups/` to another disk or host regularly, together with `config/` and `secrets/`. The database alone is not enough: `secrets/` holds the keys of what it keeps encrypted, and the passwords of the services. Keep these copies as safe as the secrets themselves.
+- **Elsewhere:** let nightmill copy the backups to S3-compatible storage (below), or copy `backups/` to another disk or host yourself. Either way, keep `config/` and `secrets/` elsewhere too: the database alone is not enough, as `secrets/` holds the keys of what it keeps encrypted, and the passwords of the services. Keep these copies as safe as the secrets themselves.
 - **Not in the backup:** the model credential set in the web interface, which only the egress proxy holds (the `egress-state` volume): after a move to another host, set it again under Setup. The run logs (the `logs` volume; copy it if you need them), and the git copies, which are fetched again.
 
-On Kubernetes, the database is yours: see [Keeping it](kubernetes.md#keeping-it).
+On Kubernetes, see [Backups](kubernetes.md#backups) there.
+
+### Copies elsewhere
+
+The server copies each checked backup to S3-compatible storage, such as AWS S3, Cloudflare R2, Backblaze B2, Hetzner Object Storage, Wasabi or MinIO, and keeps the latest 30 there. It looks every 15 minutes, so a new backup is copied soon after it is made. It deletes only its own copies, never other objects in the bucket. Set it up in Setup, under Backups: nightmill writes, lists and deletes a test object before it stores anything, and Setup then shows how the latest copy went. In `nightmill.yaml`:
+
+```yaml
+backups:
+  copies:
+    s3:
+      endpoint: https://s3.eu-central-1.amazonaws.com # plain http only for localhost
+      region: eu-central-1 # us-east-1 where there are none; auto for R2
+      bucket: acme-nightmill
+      prefix: nightmill/ # the folder in the bucket
+      pathStyle: false # true: the bucket in the path, as MinIO wants it
+    keep: 30
+```
+
+The key is in the secrets `s3_access_key_id` and `s3_secret_access_key`, as files in `secrets/server/` or stored in nightmill. Give nightmill a key that may only list, write and delete objects in this bucket (`s3:ListBucket`, `s3:PutObject`, `s3:DeleteObject` on AWS). A copy is one upload of at most 5 GB.
+
+The copies hold the database: the secrets in it stay encrypted with the key in `secrets/`, which is not copied, but the tickets and accounts are readable to whoever can read the bucket. Keep the bucket private, and let the storage encrypt it if it can. To restore a copy, download it into `backups/` with any S3 tool, and restore it as above.

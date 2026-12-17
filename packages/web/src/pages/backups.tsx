@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { backupsQuery } from "../lib/api.js";
 import { formatAge, formatBytes, formatDateTime } from "../lib/format.js";
 import { useNow } from "../lib/use-now.js";
+import { BackupCopies } from "./backup-copies.js";
 
 /** A day, and some slack for a backup that takes long or a computer that slept. */
 const FRESH_MS = 26 * 3600_000;
@@ -29,7 +30,8 @@ export function useBackups() {
   const { data } = useQuery(backupsQuery);
   if (!data?.tracked) return undefined;
   const state = stateOf(data, now);
-  return { view: data, now, ...state, done: state.fresh && state.failed === undefined };
+  const copied = data.copies?.error === undefined;
+  return { view: data, now, ...state, done: state.fresh && state.failed === undefined && copied };
 }
 
 const KINDS: Record<BackupView["kind"], string> = {
@@ -39,7 +41,7 @@ const KINDS: Record<BackupView["kind"], string> = {
 };
 
 /** The commands for this installation: Compose, or the Helm chart. */
-function commandsOf({ kubernetes }: BackupsView) {
+function commandsOf({ kubernetes, copies }: BackupsView) {
   if (kubernetes === undefined) {
     return {
       logs: "docker compose logs backup",
@@ -48,7 +50,12 @@ function commandsOf({ kubernetes }: BackupsView) {
         `docker compose stop server backup\ndocker compose run --rm backup restore ${file}\ndocker compose start server backup`,
       restoreNote:
         "The database as it is now is backed up first, and replaced only if the backup restores in full.",
-      where: (
+      where: copies ? (
+        <>
+          They are in <code>backups/</code>, and copied elsewhere. Keep <code>config/</code> and{" "}
+          <code>secrets/</code> elsewhere too: they hold the keys, and are not copied.
+        </>
+      ) : (
         <>
           They are in <code>backups/</code>, on the same disk as nightmill. Copy them elsewhere
           regularly, together with <code>config/</code> and <code>secrets/</code>, which hold the
@@ -67,7 +74,13 @@ function commandsOf({ kubernetes }: BackupsView) {
       `helm upgrade ${release} <chart> -n ${namespace} --reuse-values --set backup.restore=${file}`,
     restoreNote:
       'The server restarts and restores it once before it starts, after a backup of the database as it is. Then set backup.restore back to "".',
-    where: (
+    where: copies ? (
+      <>
+        They are on the server's volume, <code>{fullname}-data</code>, and copied elsewhere. Keep
+        the Secret <code>{fullname}-internal</code> elsewhere too: it holds the keys, and is not
+        copied.
+      </>
+    ) : (
       <>
         They are on the server's volume, <code>{fullname}-data</code>. Copy them elsewhere
         regularly, together with the Secret <code>{fullname}-internal</code>, which holds the keys.
@@ -126,6 +139,7 @@ export function Backups({
           </tbody>
         </table>
       )}
+      <BackupCopies view={view} now={now} />
       <details>
         <summary className="cursor-pointer">Restoring a backup</summary>
         <pre className="mt-2 overflow-x-auto rounded bg-muted p-2 text-xs">

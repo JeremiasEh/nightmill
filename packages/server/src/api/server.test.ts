@@ -6,7 +6,7 @@ import { claudeCodePlugin } from "@nightmill/agent-claude-code";
 import { parseFactoryYaml, type TicketEvent } from "@nightmill/core";
 import { runMigrations } from "@nightmill/db";
 import { createTestDatabase, databaseUrl, type TestDatabase } from "@nightmill/db/testing";
-import { ModelAccessError } from "@nightmill/sdk";
+import { ModelAccessError, Secret } from "@nightmill/sdk";
 import type { FastifyInstance, InjectOptions } from "fastify";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { Engine } from "../engine/engine.js";
@@ -14,6 +14,7 @@ import { NoChangesError } from "../factory/changes.js";
 import { EvalRefusedError } from "../factory/evals.js";
 import { RunLogs } from "../factory/run-logs.js";
 import { ProjectSetupError } from "../instance/project-setup.js";
+import { S3Error } from "../instance/s3.js";
 import { SecretStore } from "../instance/secrets.js";
 import { SettingsError, SettingsStore } from "../instance/settings.js";
 import { Accounts } from "./accounts.js";
@@ -1430,10 +1431,15 @@ describe.skipIf(!databaseUrl)("API", () => {
       expect((await call("GET", "/setup/backups", {}, api)).json()).toEqual({
         tracked: true,
         backups: [backup],
+        copiesChangeable: false,
       });
       await api.close();
 
-      expect((await call("GET", "/setup/backups")).json()).toEqual({ tracked: false, backups: [] });
+      expect((await call("GET", "/setup/backups")).json()).toEqual({
+        tracked: false,
+        backups: [],
+        copiesChangeable: false,
+      });
       const secret = await accounts.add("viewer@example.com");
       await accounts.setRole("viewer@example.com", "viewer");
       const viewer = (await login("viewer@example.com", secret)).cookie;
@@ -1441,6 +1447,169 @@ describe.skipIf(!databaseUrl)("API", () => {
         (await call("GET", "/setup/backups", { headers: { cookie: viewer } })).statusCode,
       ).toBe(403);
       await accounts.remove("viewer@example.com");
+    });
+  });
+
+  describe("copies of the backups", () => {
+    let api: FastifyInstance;
+    let secretStore: SecretStore;
+    let settingsStore: SettingsStore;
+    const checked: unknown[] = [];
+    let files = new Map<string, string>();
+    const status = { where: "s3://acme-backups/nightmill/", keep: 30, copies: [] };
+    let runs = 0;
+
+    const start = async (file: Record<string, unknown> = {}) => {
+      await api?.close();
+      await db.pool.query("delete from settings_versions");
+      await db.pool.query("delete from secrets");
+      secretStore = new SecretStore({ pool: db.pool, key: randomBytes(32) });
+      settingsStore = new SettingsStore({ pool: db.pool, file, source: "nightmill.yaml" });
+      api = await createApi({
+        ...options,
+        settings: settingsStore,
+        backups: async () => [],
+        secrets: {
+          store: secretStore,
+          isFile: async (name) => files.has(name),
+          read: async (name) => {
+            const text = files.get(name);
+            return text === undefined ? secretStore.get(name) : new Secret(text);
+          },
+        },
+        copies: {
+          status: () => status,
+          run: async () => {
+            runs++;
+            return status;
+          },
+        },
+        checkCopies: async (s3, credentials) => {
+          checked.push({ ...s3, accessKeyId: credentials.accessKeyId });
+          if (credentials.secretAccessKey.reveal() === "wrong") {
+            throw new S3Error("s3.example.com answered 403 SignatureDoesNotMatch", 403);
+          }
+        },
+      });
+    };
+
+    afterEach(() => {
+      files = new Map();
+      checked.length = 0;
+    });
+
+    afterAll(async () => {
+      await api?.close();
+      await db.pool.query("delete from secrets");
+      await db.pool.query("delete from settings_versions");
+    });
+
+    const s3 = { endpoint: "https://s3.example.com", bucket: "acme-backups" };
+    const put = (body: object) => call("PUT", "/setup/backups/copies", { body }, api);
+
+    it("checks the storage, keeps the key encrypted and stores the settings", async () => {
+      await start();
+      const view = (await call("GET", "/setup/backups", {}, api)).json();
+      expect(view).toMatchObject({ copies: status, copiesChangeable: true });
+      expect(view.copiesSettings).toBeUndefined();
+      const answer = await put({ s3, keep: 10, accessKeyId: "AKIA1", secretAccessKey: " k3y " });
+      expect(answer.statusCode).toBe(200);
+      expect(checked).toEqual([
+        {
+          ...s3,
+          region: "us-east-1",
+          prefix: "nightmill/",
+          pathStyle: false,
+          accessKeyId: "AKIA1",
+        },
+      ]);
+      expect((await secretStore.get("s3_secret_access_key"))?.reveal()).toBe("k3y");
+      expect(await settingsStore.latest()).toMatchObject({
+        document: { backups: { copies: { s3, keep: 10 } } },
+        comment: "copies of the backups to s3://acme-backups/nightmill/",
+      });
+      // Another folder, with the stored key.
+      expect((await put({ s3: { ...s3, prefix: "mill/" } })).statusCode).toBe(200);
+      expect(checked[1]).toMatchObject({ prefix: "mill/", accessKeyId: "AKIA1" });
+      expect((await call("GET", "/setup/backups", {}, api)).json().copiesSettings).toEqual({
+        s3: { ...s3, region: "us-east-1", prefix: "mill/", pathStyle: false },
+        keep: 30,
+      });
+      const settingsView = (await call("GET", "/settings", {}, api)).json();
+      expect(JSON.stringify(settingsView)).not.toContain("k3y");
+
+      expect((await call("POST", "/setup/backups/copies/run", {}, api)).json()).toEqual(status);
+      expect(runs).toBe(1);
+
+      expect((await call("DELETE", "/setup/backups/copies", {}, api)).statusCode).toBe(200);
+      expect(await secretStore.list()).toEqual([]);
+      expect(await settingsStore.latest()).toMatchObject({
+        document: {},
+        comment: "no more copies of the backups",
+      });
+    });
+
+    it("says what is wrong before it stores anything", async () => {
+      await start();
+      const missing = await put({ s3 });
+      expect(missing.statusCode).toBe(400);
+      expect(missing.json().error).toBe("enter the access key ID and the secret access key");
+      expect((await put({ s3, accessKeyId: "AK IA", secretAccessKey: "k" })).statusCode).toBe(400);
+      expect((await put({ s3, accessKeyId: "AKIA1" })).json().error).toBe(
+        "enter both the access key ID and the secret access key",
+      );
+      const wrong = await put({ s3, accessKeyId: "AKIA1", secretAccessKey: "wrong" });
+      expect(wrong.statusCode).toBe(400);
+      expect(wrong.json().error).toBe(
+        "copies cannot be written there: s3.example.com answered 403 SignatureDoesNotMatch",
+      );
+      const plain = await put({
+        s3: { ...s3, endpoint: "http://s3.example.com" },
+        accessKeyId: "AKIA1",
+        secretAccessKey: "k",
+      });
+      expect(plain.statusCode).toBe(400);
+      expect(
+        (await put({ s3: { ...s3, bucket: "No_Bucket" }, accessKeyId: "a", secretAccessKey: "k" }))
+          .statusCode,
+      ).toBe(400);
+      expect(await secretStore.list()).toEqual([]);
+      expect(await settingsStore.latest()).toBeUndefined();
+    });
+
+    it("leaves copies that nightmill.yaml sets, and key files, alone", async () => {
+      await start({ backups: { copies: { s3 } } });
+      expect((await call("GET", "/setup/backups", {}, api)).json().copiesChangeable).toBe(false);
+      expect((await put({ s3, accessKeyId: "a", secretAccessKey: "k" })).statusCode).toBe(409);
+      expect((await call("DELETE", "/setup/backups/copies", {}, api)).statusCode).toBe(409);
+      await start();
+      files = new Map([
+        ["s3_access_key_id", "AKIAFILE"],
+        ["s3_secret_access_key", "k"],
+      ]);
+      expect((await put({ s3, accessKeyId: "a", secretAccessKey: "k" })).statusCode).toBe(409);
+      // The files are the key.
+      expect((await put({ s3 })).statusCode).toBe(200);
+      expect(checked.at(-1)).toMatchObject({ accessKeyId: "AKIAFILE" });
+    });
+
+    it("is only for admins", async () => {
+      await start();
+      const as = await login("q@example.com", await accounts.add("q@example.com", "Q", "reviewer"));
+      for (const [method, path] of [
+        ["PUT", "/setup/backups/copies"],
+        ["DELETE", "/setup/backups/copies"],
+        ["POST", "/setup/backups/copies/run"],
+      ] as const) {
+        const answer = await call(
+          method,
+          path,
+          { body: { s3 }, headers: { cookie: as.cookie } },
+          api,
+        );
+        expect(answer.statusCode).toBe(403);
+      }
+      await accounts.remove("q@example.com");
     });
   });
 

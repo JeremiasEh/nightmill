@@ -51,6 +51,15 @@ jobs:
         run: echo "NIGHTMILL_TEST_BUILDER_IMAGE=$(docker build --quiet images/image-builder)" >> "$GITHUB_ENV"
       - name: Build the Claude Code agent image
         run: echo "NIGHTMILL_TEST_AGENT_IMAGE=$(docker build --quiet images/agent-claude-code)" >> "$GITHUB_ENV"
+      # S3-compatible storage, for the copies of backups.
+      - name: Start MinIO
+        run: |
+          docker run -d --name minio -p 9000:9000 -e MINIO_ROOT_USER=nightmill -e MINIO_ROOT_PASSWORD=nightmill-test \
+            minio/minio:RELEASE.2025-09-07T16-13-09Z server /data
+          for _ in $(seq 30); do curl -fs http://localhost:9000/minio/health/ready && break; sleep 1; done
+          docker exec minio sh -c 'mc alias set local http://localhost:9000 nightmill nightmill-test >/dev/null && mc mb local/backups'
+          echo '{"endpoint":"http://localhost:9000","region":"us-east-1","bucket":"backups","pathStyle":true,"accessKeyId":"nightmill","secretAccessKey":"nightmill-test"}' > "$RUNNER_TEMP/s3.json"
+          echo "NIGHTMILL_TEST_S3=$RUNNER_TEMP/s3.json" >> "$GITHUB_ENV"
       - run: pnpm test
       - name: Start the deployment
         run: scripts/smoke-deployment.sh

@@ -265,7 +265,15 @@ describe("login", () => {
       let asked = false;
       answers["GET /setup/backups"] = () => {
         asked = true;
-        return [200, { tracked: backups !== null, backups: backups ?? [], kubernetes }];
+        return [
+          200,
+          {
+            tracked: backups !== null,
+            backups: backups ?? [],
+            kubernetes,
+            copiesChangeable: false,
+          },
+        ];
       };
       open("/setup");
       await screen.findByRole("heading", { name: /Sign-in for your team/ });
@@ -301,6 +309,86 @@ describe("login", () => {
       "helm upgrade nm <chart> -n mill --reuse-values --set backup.restore=",
     );
     expect(onKubernetes).not.toContain("docker compose");
+  });
+
+  it("sets up copies of the backups, and says how they go", async () => {
+    answers["GET /settings"] = () => [
+      200,
+      { version: 0, locked: false, sources: {}, settings: {}, stored: {} },
+    ];
+    const at = new Date(Date.now() - 2 * 3600_000).toISOString();
+    const backups = [{ name: "nightmill-1.dump", kind: "backup", at, bytes: 70_000 }];
+    answers["GET /setup/backups"] = () => [200, { tracked: true, backups, copiesChangeable: true }];
+    const sent: unknown[] = [];
+    answers["PUT /setup/backups/copies"] = ({ body }) => {
+      sent.push(body);
+      return (body as { secretAccessKey?: string }).secretAccessKey === "wrong"
+        ? [400, { error: "copies cannot be written there: s3 answered 403 SignatureDoesNotMatch" }]
+        : [200, { version: 1 }];
+    };
+    open("/setup");
+    const user = userEvent.setup();
+    await user.click(await screen.findByText("Copy the backups to S3-compatible storage"));
+    await user.type(screen.getByLabelText("Address of the storage"), "https://s3.example.com/");
+    await user.type(screen.getByLabelText("Bucket"), "acme-backups");
+    await user.type(screen.getByLabelText("Access key ID"), "AKIA1");
+    await user.type(screen.getByLabelText("Secret access key"), "wrong");
+    await user.click(screen.getByRole("button", { name: "Check and save" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("SignatureDoesNotMatch");
+    await user.clear(screen.getByLabelText("Secret access key"));
+    await user.type(screen.getByLabelText("Secret access key"), "k3y");
+    await user.click(screen.getByRole("button", { name: "Check and save" }));
+    expect((await screen.findByRole("status")).textContent).toContain("Copies are set up");
+    expect(sent.at(-1)).toEqual({
+      s3: {
+        endpoint: "https://s3.example.com",
+        region: "us-east-1",
+        bucket: "acme-backups",
+        prefix: "nightmill/",
+        pathStyle: false,
+      },
+      keep: 30,
+      accessKeyId: "AKIA1",
+      secretAccessKey: "k3y",
+    });
+    cleanup();
+
+    // Set up: how the latest went, and copying now.
+    const copies = {
+      where: "s3://acme-backups/nightmill/",
+      keep: 30,
+      checkedAt: at,
+      copies: [{ name: "nightmill-1.dump", at }],
+    };
+    let runs = 0;
+    answers["POST /setup/backups/copies/run"] = () => {
+      runs++;
+      return [200, copies];
+    };
+    answers["GET /setup/backups"] = () => [
+      200,
+      {
+        tracked: true,
+        backups,
+        copiesChangeable: true,
+        copies: { ...copies, error: "s3 answered 403" },
+      },
+    ];
+    open("/setup");
+    const failing = (await screen.findByText(/could not be copied/)).closest("li");
+    expect(failing?.textContent).toContain("s3://acme-backups/nightmill/");
+    expect(failing?.textContent).not.toMatch(/^5\. Backupsdone/);
+    cleanup();
+    answers["GET /setup/backups"] = () => [
+      200,
+      { tracked: true, backups, copiesChangeable: true, copies },
+    ];
+    open("/setup");
+    const fine = (await screen.findByText(/Copied to/)).closest("li");
+    expect(fine?.textContent).toMatch(/^5\. Backupsdone/);
+    expect(fine?.textContent).toContain("the latest 1 of 30 are kept there");
+    await user.click(screen.getByRole("button", { name: "Copy now" }));
+    await waitFor(() => expect(runs).toBe(1));
   });
 
   it("adds a project, and links the pull request with factory.yaml", async () => {

@@ -46,12 +46,12 @@ check() {
   # A database of one's own, as on some hosted PostgreSQL, allows no scratch database.
   if [ "$(psql -d "$db" -tAc "select rolcreatedb or rolsuper from pg_roles where rolname = current_user")" != t ]; then
     pg_restore --list "$1" >/dev/null || return 1
-    log "checked $(basename "$1"): the archive is whole; to restore it into a scratch database, the role $PGUSER needs CREATEDB"
+    log "checked $(basename "$1" | sed "s/^\.unchecked-//"): the archive is whole; to restore it into a scratch database, the role $PGUSER needs CREATEDB"
     return 0
   fi
   restore_into "$1" "${db}_check" || return 1
   scratch "drop database \"${db}_check\""
-  log "checked $(basename "$1"): it restores, with $tables tables"
+  log "checked $(basename "$1" | sed "s/^\.unchecked-//"): it restores, with $tables tables"
 }
 
 # Dumps the database into $1, through a temporary file.
@@ -62,11 +62,15 @@ dump() {
 
 now() {
   file=$dir/nightmill-$(date -u +%Y%m%dT%H%M%SZ).dump
-  dump "$file" || fail "the database could not be backed up"
-  if ! check "$file"; then
-    mv "$file" "$file.failed"
+  # Named as a backup only once it is checked: the server copies backups elsewhere.
+  unchecked=$dir/.unchecked-$(basename "$file")
+  rm -f "$dir"/.unchecked-*.dump # left by a backup that was stopped
+  dump "$unchecked" || fail "the database could not be backed up"
+  if ! check "$unchecked"; then
+    mv "$unchecked" "$file.failed"
     fail "$(basename "$file") does not restore; kept as $(basename "$file").failed"
   fi
+  mv "$unchecked" "$file"
   log "backed up to backups/$(basename "$file") ($(du -h "$file" | cut -f1))"
   # Only the scheduled and manual backups; the one before a restore stays.
   ls -1 "$dir"/nightmill-*.dump | sort -r | tail -n "+$((keep + 1))" | while read -r old; do

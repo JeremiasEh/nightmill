@@ -123,8 +123,10 @@ them off, for instance where your provider backs up the database.
   The server restarts, and before it starts the backup is restored, once: the
   database is backed up first, as `before-restore-<time>.dump`, and replaced
   only if the backup restores in full. Then set `backup.restore` back to `""`.
-- **Elsewhere:** the backups share a volume with the server, so copy them
-  off the cluster, see below.
+- **Elsewhere:** the backups share a volume with the server. nightmill copies
+  them to S3-compatible storage once that is set up under Setup, or in
+  `config.backups.copies` with the key in `serverSecret`; see
+  [Copies elsewhere](deployment.md#copies-elsewhere).
 
 ## Keeping it
 

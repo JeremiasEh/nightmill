@@ -9,7 +9,7 @@ import {
   type TicketState,
 } from "@nightmill/core";
 import { appManifest, convertManifest, newAppUrl } from "@nightmill/scm-github";
-import { type Logger, type ModelAccess, ModelAccessError } from "@nightmill/sdk";
+import { type Logger, type ModelAccess, ModelAccessError, Secret } from "@nightmill/sdk";
 import fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
 import type { Pool } from "pg";
 import { z } from "zod";
@@ -25,8 +25,10 @@ import {
 } from "../factory/evals.js";
 import { resolveApprovers } from "../factory/resolve.js";
 import type { RunLogs } from "../factory/run-logs.js";
-import { OidcConfig, SETTINGS_KEYS } from "../instance/config.js";
+import { type BackupCopies, S3Target } from "../instance/backup-copies.js";
+import { OidcConfig, S3Copies, SETTINGS_KEYS } from "../instance/config.js";
 import { NewProject, type ProjectSetup, ProjectSetupError } from "../instance/project-setup.js";
+import { S3Bucket, type S3Credentials, S3Error } from "../instance/s3.js";
 import { type SecretStore, SecretStoreError } from "../instance/secrets.js";
 import { SettingsError, type SettingsStore } from "../instance/settings.js";
 import { type Account, AccountError, type Accounts, BusyError } from "./accounts.js";
@@ -99,13 +101,24 @@ export interface ApiOptions {
   /** For tests: whether an OpenID Connect provider answers. */
   checkOidc?: (settings: OidcSettings) => Promise<void>;
   /** Secrets set in nightmill, and whether a file of a name wins over them. */
-  secrets?: { store: SecretStore; isFile: (name: string) => Promise<boolean> } | undefined;
+  secrets?:
+    | {
+        store: SecretStore;
+        isFile: (name: string) => Promise<boolean>;
+        /** A secret as plugins get it: the file, or else the stored one. */
+        read?: (name: string) => Promise<Secret | undefined>;
+      }
+    | undefined;
   /** The built web interface; without it there is only the API. */
   pages?: Pages | undefined;
   /** The backups of the deployment; `undefined` where it makes none. */
   backups?: (() => Promise<BackupView[] | undefined>) | undefined;
   /** Where nightmill runs, if on Kubernetes. */
   kubernetes?: BackupsView["kubernetes"];
+  /** Copies of the backups elsewhere, if set up. */
+  copies?: Pick<BackupCopies, "status" | "run"> | undefined;
+  /** For tests: whether copies can be written where they are to go. */
+  checkCopies?: (settings: S3CopiesSettings, credentials: S3Credentials) => Promise<void>;
   /** The address people open in their browser. */
   publicUrl: string;
   logger: Logger;
@@ -123,6 +136,20 @@ const SealedCredential = z.strictObject({
     data: z.string().max(64 * 1024),
   }),
 });
+type S3CopiesSettings = z.infer<typeof S3Copies>;
+const CopiesSetup = z.strictObject({
+  /** As under `backups.copies.s3` in nightmill.yaml. */
+  s3: z.record(z.string(), z.unknown()),
+  keep: z.int().positive().max(1000).optional(),
+  /** Both, or neither to keep the stored ones. */
+  accessKeyId: z
+    .string()
+    .trim()
+    .regex(/^[\x21-\x7e]{1,256}$/, "an access key ID has no spaces")
+    .optional(),
+  secretAccessKey: z.string().trim().min(1).max(4096).optional(),
+});
+const S3_SECRETS = { accessKeyId: "s3_access_key_id", secretAccessKey: "s3_secret_access_key" };
 const LoginSetup = z.strictObject({
   /** As under `login.oidc` in nightmill.yaml. */
   oidc: z.record(z.string(), z.unknown()),
@@ -496,13 +523,28 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
     { config: { role: "admin" } },
     async (): Promise<BackupsView> => {
       const backups = await options.backups?.();
+      const current = await options.settings?.load();
       return {
         tracked: backups !== undefined,
         backups: backups ?? [],
         ...(options.kubernetes ? { kubernetes: options.kubernetes } : {}),
+        ...(options.copies ? { copies: options.copies.status() } : {}),
+        ...(current?.config.backups.copies
+          ? { copiesSettings: current.config.backups.copies }
+          : {}),
+        copiesChangeable:
+          current !== undefined &&
+          options.secrets !== undefined &&
+          !current.locked &&
+          current.sources.backups !== "file",
       };
     },
   );
+
+  app.post("/api/v1/setup/backups/copies/run", { config: { role: "admin" } }, async () => {
+    if (options.copies === undefined) throw new ApiError(409, "copies are not set up");
+    return options.copies.run();
+  });
 
   app.get("/api/v1/session", async (request) => session(accountOf(request)));
 
@@ -826,6 +868,98 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
           comment: `sign-in through ${oidcSettings.name}`,
         });
         logger.info("sign-in set up", { issuer: oidcSettings.issuer, userId: author.id });
+        return { version };
+      } catch (error) {
+        if (!(error instanceof SettingsError)) throw error;
+        throw new ApiError(error.code === "invalid" ? 400 : 409, error.message);
+      }
+    });
+
+    // Copies of the backups in S3-compatible storage.
+    const copiesChangeable = async () => {
+      const current = await settings.load();
+      if (current.locked || current.sources.backups === "file") {
+        throw new ApiError(409, "nightmill.yaml sets `backups`: change it there");
+      }
+    };
+    const checkCopies =
+      options.checkCopies ??
+      ((s3: S3CopiesSettings, credentials: S3Credentials) =>
+        new S3Target(new S3Bucket(s3, credentials), s3, s3.prefix).check());
+    app.put("/api/v1/setup/backups/copies", { config: { role: "admin" } }, async (request) => {
+      const body = parse(CopiesSetup, request.body);
+      await copiesChangeable();
+      const s3 = parse(S3Copies, body.s3);
+      const given = body.accessKeyId !== undefined || body.secretAccessKey !== undefined;
+      let credentials: S3Credentials;
+      if (given) {
+        if (body.accessKeyId === undefined || body.secretAccessKey === undefined) {
+          throw new ApiError(400, "enter both the access key ID and the secret access key");
+        }
+        if (!secrets.store.available) {
+          throw new ApiError(409, "secrets cannot be stored without secrets_key: run ./setup.sh");
+        }
+        for (const name of Object.values(S3_SECRETS)) {
+          if (await secrets.isFile(name)) {
+            throw new ApiError(409, `the file ${name} exists and would win over this secret`);
+          }
+        }
+        credentials = {
+          accessKeyId: body.accessKeyId,
+          secretAccessKey: new Secret(body.secretAccessKey),
+        };
+      } else {
+        const accessKeyId = await secrets.read?.(S3_SECRETS.accessKeyId);
+        const secretAccessKey = await secrets.read?.(S3_SECRETS.secretAccessKey);
+        if (accessKeyId === undefined || secretAccessKey === undefined) {
+          throw new ApiError(400, "enter the access key ID and the secret access key");
+        }
+        credentials = { accessKeyId: accessKeyId.reveal(), secretAccessKey };
+      }
+      try {
+        await checkCopies(s3, credentials);
+      } catch (error) {
+        if (!(error instanceof S3Error)) throw error;
+        throw new ApiError(400, `copies cannot be written there: ${error.message}`);
+      }
+      const author = { id: accountOf(request).id, name: accountOf(request).email };
+      if (given) {
+        await secrets.store.set(S3_SECRETS.accessKeyId, credentials.accessKeyId, author);
+        await secrets.store.set(
+          S3_SECRETS.secretAccessKey,
+          credentials.secretAccessKey.reveal(),
+          author,
+        );
+      }
+      const latest = await settings.latest();
+      const copies = { s3: body.s3, ...(body.keep === undefined ? {} : { keep: body.keep }) };
+      try {
+        const version = await settings.write({
+          base: latest?.version ?? 0,
+          document: { ...(latest?.document ?? {}), backups: { copies } },
+          author,
+          comment: `copies of the backups to s3://${s3.bucket}/${s3.prefix}`,
+        });
+        logger.info("copies of the backups set up", { bucket: s3.bucket, userId: author.id });
+        return { version };
+      } catch (error) {
+        if (!(error instanceof SettingsError)) throw error;
+        throw new ApiError(error.code === "invalid" ? 400 : 409, error.message);
+      }
+    });
+    app.delete("/api/v1/setup/backups/copies", { config: { role: "admin" } }, async (request) => {
+      await copiesChangeable();
+      const latest = await settings.latest();
+      const { backups: _, ...document } = latest?.document ?? {};
+      const author = { id: accountOf(request).id, name: accountOf(request).email };
+      for (const name of Object.values(S3_SECRETS)) await secrets.store.remove(name, author);
+      try {
+        const version = await settings.write({
+          base: latest?.version ?? 0,
+          document,
+          author,
+          comment: "no more copies of the backups",
+        });
         return { version };
       } catch (error) {
         if (!(error instanceof SettingsError)) throw error;

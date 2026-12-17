@@ -2,6 +2,7 @@ import type {
   AuditEventView,
   BackupsView,
   Changes,
+  CopiesView,
   CostView,
   Eval,
   GitHubAppForm,
@@ -167,6 +168,16 @@ export const setModelCredential = (name: string, sealed: unknown) =>
 /** Sign-in through OpenID Connect: `oidc` as under `login.oidc` in nightmill.yaml. */
 export const setUpLogin = (input: { oidc: Record<string, unknown>; clientSecret?: string }) =>
   request<{ version: number }>("PUT", "/setup/login", { body: input });
+
+/** Copies of the backups in S3-compatible storage: `s3` as under `backups.copies.s3` in nightmill.yaml. */
+export const setUpCopies = (input: {
+  s3: Record<string, unknown>;
+  keep: number;
+  accessKeyId?: string;
+  secretAccessKey?: string;
+}) => request<{ version: number }>("PUT", "/setup/backups/copies", { body: input });
+export const stopCopies = () => request<{ version: number }>("DELETE", "/setup/backups/copies");
+export const copyNow = () => request<CopiesView>("POST", "/setup/backups/copies/run");
 
 /** `null` without a login. */
 export const sessionQuery = queryOptions({
