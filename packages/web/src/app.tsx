@@ -14,6 +14,7 @@ import {
   Outlet,
   type RouterHistory,
   RouterProvider,
+  useRouterState,
 } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { Message } from "./components/message.js";
@@ -213,9 +214,7 @@ function Layout() {
             <NavLink to="/tasks">Tasks</NavLink>
             <NavLink to="/quality">Quality</NavLink>
             <NavLink to="/costs">Costs</NavLink>
-            {session.data.role === "admin" && <NavLink to="/people">People</NavLink>}
-            {session.data.role === "admin" && <NavLink to="/setup">Setup</NavLink>}
-            {session.data.role === "admin" && <NavLink to="/settings">Settings</NavLink>}
+            {session.data.role === "admin" && <AdminLink />}
           </nav>
           <div className="flex min-w-0 items-center gap-3 text-sm">
             <NavLink to="/account" className="truncate" title="Your account">
@@ -229,9 +228,55 @@ function Layout() {
       </header>
       <main className="mx-auto max-w-[100rem] p-4">
         {leave.isError && <Message error>Cannot log out: {leave.error.message}</Message>}
+        {session.data.role === "admin" && <AdminNav />}
         <Outlet />
       </main>
     </>
+  );
+}
+
+/** The administrators' pages: one entry in the header, and these tabs on each. */
+const ADMIN_PAGES = [
+  { to: "/setup", label: "Setup" },
+  { to: "/people", label: "People" },
+  { to: "/settings", label: "Settings" },
+] as const;
+
+function useAdminPage() {
+  const path = useRouterState({ select: (state) => state.location.pathname });
+  return ADMIN_PAGES.some(({ to }) => to === path);
+}
+
+function AdminLink() {
+  const active = useAdminPage();
+  return (
+    <Link
+      to="/setup"
+      className={cn(
+        "text-muted-foreground hover:text-foreground",
+        active && "font-medium text-foreground",
+      )}
+    >
+      Admin
+    </Link>
+  );
+}
+
+function AdminNav() {
+  if (!useAdminPage()) return null;
+  return (
+    <nav aria-label="Admin" className="mb-4 flex gap-4 border-b text-sm">
+      {ADMIN_PAGES.map(({ to, label }) => (
+        <Link
+          key={to}
+          to={to}
+          activeOptions={{ exact: true, includeSearch: false }}
+          className="-mb-px border-transparent border-b-2 pb-2 text-muted-foreground hover:text-foreground aria-[current=page]:border-primary aria-[current=page]:text-foreground"
+        >
+          {label}
+        </Link>
+      ))}
+    </nav>
   );
 }
 

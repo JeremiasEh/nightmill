@@ -12,6 +12,8 @@ Shows what nightmill is working on and what waits for you. `server` serves it at
 
 2. Later, open `http://localhost:7080` on the host. From another computer, use an SSH tunnel (`ssh -L 7080:localhost:7080 <host>`) or a reverse proxy; see [Reaching it](api.md#reaching-it).
 
+Administrators find Setup, People and Settings under **Admin**.
+
 ## Setup
 
 For administrators: what nightmill still needs, step by step, and what is done. **Create GitHub App** connects GitHub with one click; see [GitHub](scm-github.md#with-one-click). **Add a project** picks a repository the app is installed on, where tickets come from, how nightmill works and how much goes in without a human; nightmill proposes its `factory.yaml` as a pull request. See [Adding projects](deployment.md#adding-projects-in-the-web-interface). **Model access** takes the Anthropic API key (or subscription token): the browser encrypts it for the egress proxy, so nightmill's server never sees it; see [Egress](egress.md#entered-in-the-web-interface-sealed-for-the-proxy). **Backups** shows whether the daily backup ran and restored, and how to restore one; it appears where nightmill makes them itself, see [Backups](deployment.md#backups). **Sign-in** lets the team log in through the company's identity provider; see [Login](login.md#login-through-openid-connect).
