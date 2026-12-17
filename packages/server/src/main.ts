@@ -237,6 +237,12 @@ async function startCopies(
   const { s3, keep } = settings;
   const secret = pluginSecrets(config.secretsDirectory, "s3", secrets);
   try {
+    const secretsKey = await readSecretsKey(config.secretsDirectory);
+    if (secretsKey === undefined) {
+      throw new Error(
+        "the copies are encrypted with secrets_key, which is missing: run ./setup.sh",
+      );
+    }
     const credentials = {
       accessKeyId: (await secret("access_key_id")).reveal(),
       secretAccessKey: await secret("secret_access_key"),
@@ -245,6 +251,7 @@ async function startCopies(
       directory: config.backupDirectory,
       target: new S3Target(new S3Bucket(s3, credentials), s3, s3.prefix),
       keep,
+      secretsKey,
       logger,
     });
     copies.start();

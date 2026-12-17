@@ -132,8 +132,9 @@ function CopiesForm({
         <p className="text-muted-foreground">
           nightmill copies each checked backup there, such as to AWS S3, Cloudflare R2, Backblaze
           B2, Hetzner, Wasabi or MinIO, and keeps the latest. Give it a key that may only list,
-          write and delete in this bucket. The copies hold the database; what nightmill keeps
-          encrypted in it stays so, with the key in <code>secrets/</code>, which is not copied.
+          write and delete in this bucket. The copies are encrypted with the key in{" "}
+          <code>secrets/</code>, which is not copied: the storage cannot read them, and without that
+          key nobody can. Keep it elsewhere, too.
         </p>
         <Field
           id="endpoint"

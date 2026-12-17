@@ -24,6 +24,12 @@ export interface S3Credentials {
   secretAccessKey: Secret;
 }
 
+/** What an object is made of, as often as it is read. */
+export interface ObjectSource {
+  bytes: number;
+  open(): AsyncIterable<Buffer | string> | Iterable<Buffer | string>;
+}
+
 export interface S3Object {
   key: string;
   bytes: number;
@@ -80,13 +86,27 @@ export class S3Bucket {
   /** Uploads a file; an object of the same key is replaced. */
   async putFile(key: string, path: string, signal?: AbortSignal): Promise<void> {
     const { size } = await stat(path);
-    if (size > MAX_OBJECT_BYTES) {
+    await this.put(key, { bytes: size, open: () => createReadStream(path) }, signal);
+  }
+
+  /**
+   * Uploads what `open` gives, which must be the same `bytes` each time: it is
+   * read twice, to sign its hash, then to send it.
+   */
+  async put(key: string, source: ObjectSource, signal?: AbortSignal): Promise<void> {
+    if (source.bytes > MAX_OBJECT_BYTES) {
       throw new S3Error(`${key} is larger than 5 GB, more than one upload may hold`, 0);
     }
     const hash = createHash("sha256");
-    for await (const chunk of createReadStream(path)) hash.update(chunk as Buffer);
-    const body = Readable.toWeb(createReadStream(path)) as ReadableStream<Uint8Array>;
-    await this.#send("PUT", key, {}, { body, bytes: size, sha256: hash.digest("hex") }, signal);
+    for await (const chunk of source.open()) hash.update(chunk as Buffer);
+    const body = Readable.toWeb(Readable.from(source.open())) as ReadableStream<Uint8Array>;
+    await this.#send(
+      "PUT",
+      key,
+      {},
+      { body, bytes: source.bytes, sha256: hash.digest("hex") },
+      signal,
+    );
   }
 
   async putText(key: string, text: string): Promise<void> {

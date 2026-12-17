@@ -126,7 +126,10 @@ them off, for instance where your provider backs up the database.
 - **Elsewhere:** the backups share a volume with the server. nightmill copies
   them to S3-compatible storage once that is set up under Setup, or in
   `config.backups.copies` with the key in `serverSecret`; see
-  [Copies elsewhere](deployment.md#copies-elsewhere).
+  [Copies elsewhere](deployment.md#copies-elsewhere). To restore a copy, decrypt
+  it with `kubectl exec -i deploy/<release>-server -c server -- nightmill backup decrypt <name>.enc < <name>.enc > <name>`,
+  then `kubectl cp` it into the `backup` container's `/backups/` and restore
+  it as above.
 
 ## Keeping it
 

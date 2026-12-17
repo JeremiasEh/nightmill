@@ -1,8 +1,10 @@
+import { stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { Logger } from "@nightmill/sdk";
 import type { CopiesView } from "../api/types.js";
 import { listBackups, NAME } from "./backups.js";
-import { type S3Bucket, S3Error, type S3Location } from "./s3.js";
+import { ENCRYPTED, encryptedFile } from "./copy-crypto.js";
+import { type ObjectSource, type S3Bucket, S3Error, type S3Location } from "./s3.js";
 
 /** Somewhere backups are copied to. S3 for now; others can follow. */
 export interface CopyTarget {
@@ -10,7 +12,7 @@ export interface CopyTarget {
   readonly where: string;
   /** The names of the copies there. */
   list(): Promise<string[]>;
-  put(name: string, path: string): Promise<void>;
+  put(name: string, source: ObjectSource): Promise<void>;
   delete(name: string): Promise<void>;
   /** Throws unless copies can be written, listed and deleted. */
   check(): Promise<void>;
@@ -18,11 +20,11 @@ export interface CopyTarget {
 
 export class S3Target implements CopyTarget {
   readonly where: string;
-  readonly #bucket: Pick<S3Bucket, "list" | "putFile" | "putText" | "delete">;
+  readonly #bucket: Pick<S3Bucket, "list" | "put" | "putText" | "delete">;
   readonly #prefix: string;
 
   constructor(
-    bucket: Pick<S3Bucket, "list" | "putFile" | "putText" | "delete">,
+    bucket: Pick<S3Bucket, "list" | "put" | "putText" | "delete">,
     location: Pick<S3Location, "bucket">,
     prefix: string,
   ) {
@@ -37,9 +39,9 @@ export class S3Target implements CopyTarget {
       .filter((name) => !name.includes("/"));
   }
 
-  async put(name: string, path: string): Promise<void> {
+  async put(name: string, source: ObjectSource): Promise<void> {
     // An hour is enough for 5 GB at 12 Mbit/s.
-    await this.#bucket.putFile(this.#prefix + name, path, AbortSignal.timeout(3600_000));
+    await this.#bucket.put(this.#prefix + name, source, AbortSignal.timeout(3600_000));
   }
 
   async delete(name: string): Promise<void> {
@@ -58,19 +60,29 @@ export class S3Target implements CopyTarget {
 const EVERY_MS = 15 * 60_000;
 
 /**
- * Copies the deployment's backups to a target, and keeps the latest `keep`
- * there: the copies it made, never other objects.
+ * Copies the deployment's backups to a target, encrypted (see
+ * `copy-crypto.ts`), and keeps the latest `keep` there: the copies it made,
+ * never other objects.
  */
 export class BackupCopies {
   readonly #directory: string;
   readonly #target: CopyTarget;
   readonly #keep: number;
+  readonly #secretsKey: Buffer;
   readonly #logger: Logger;
   #status: CopiesView;
   #running: Promise<CopiesView> | undefined;
   #timer: NodeJS.Timeout | undefined;
 
-  constructor(options: { directory: string; target: CopyTarget; keep: number; logger: Logger }) {
+  constructor(options: {
+    directory: string;
+    target: CopyTarget;
+    keep: number;
+    /** What the copies are encrypted with. */
+    secretsKey: Buffer;
+    logger: Logger;
+  }) {
+    this.#secretsKey = options.secretsKey;
     this.#directory = options.directory;
     this.#target = options.target;
     this.#keep = options.keep;
@@ -106,7 +118,13 @@ export class BackupCopies {
       const local = ((await listBackups(this.#directory, Number.POSITIVE_INFINITY)) ?? []).filter(
         (backup) => backup.kind !== "failed",
       );
-      const there = new Set((await this.#target.list()).filter((name) => NAME.test(name)));
+      // By the backup's name; there, each has `ENCRYPTED` after it.
+      const there = new Set(
+        (await this.#target.list())
+          .filter((name) => name.endsWith(ENCRYPTED))
+          .map((name) => name.slice(0, -ENCRYPTED.length))
+          .filter((name) => NAME.test(name)),
+      );
       // Names begin with their kind, then the time: newest first by time alone.
       const byTime = (a: string, b: string) => timeOf(b).localeCompare(timeOf(a));
       const wanted = [...new Set([...local.map((backup) => backup.name), ...there])]
@@ -115,7 +133,12 @@ export class BackupCopies {
       for (const name of [...wanted].reverse()) {
         if (there.has(name)) continue;
         try {
-          await this.#target.put(name, join(this.#directory, name));
+          const path = join(this.#directory, name);
+          const { size } = await stat(path);
+          await this.#target.put(
+            name + ENCRYPTED,
+            encryptedFile(path, name, this.#secretsKey, size),
+          );
         } catch (error) {
           // Removed here meanwhile, as the oldest are.
           if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
@@ -126,14 +149,16 @@ export class BackupCopies {
       }
       for (const name of there) {
         if (wanted.includes(name)) continue;
-        await this.#target.delete(name);
+        await this.#target.delete(name + ENCRYPTED);
         there.delete(name);
       }
       this.#status = {
         where: this.#target.where,
         keep: this.#keep,
         checkedAt,
-        copies: [...there].sort(byTime).map((name) => ({ name, at: dateOf(name) })),
+        copies: [...there]
+          .sort(byTime)
+          .map((name) => ({ name: name + ENCRYPTED, at: dateOf(name) })),
       };
     } catch (error) {
       const message = error instanceof S3Error ? error.message : (error as Error).message;

@@ -889,6 +889,12 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
     app.put("/api/v1/setup/backups/copies", { config: { role: "admin" } }, async (request) => {
       const body = parse(CopiesSetup, request.body);
       await copiesChangeable();
+      if (!secrets.store.available) {
+        throw new ApiError(
+          409,
+          "copies are encrypted with secrets_key, which is missing: run ./setup.sh",
+        );
+      }
       const s3 = parse(S3Copies, body.s3);
       const given = body.accessKeyId !== undefined || body.secretAccessKey !== undefined;
       let credentials: S3Credentials;

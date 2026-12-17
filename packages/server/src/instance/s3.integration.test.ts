@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -69,11 +70,17 @@ describe.skipIf(settings === undefined)("S3Bucket against real storage", () => {
     const target = new S3Target(bucket, location, `${prefix}copies/`);
     await target.check();
     const logger = { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} };
-    const status = await new BackupCopies({ directory, target, keep: 2, logger }).run();
+    const status = await new BackupCopies({
+      directory,
+      target,
+      keep: 2,
+      secretsKey: randomBytes(32),
+      logger,
+    }).run();
     expect(status.error).toBeUndefined();
     expect((await bucket.list(`${prefix}copies/`)).map((object) => object.key).sort()).toEqual([
-      `${prefix}copies/nightmill-20261202T030000Z.dump`,
-      `${prefix}copies/nightmill-20261203T030000Z.dump`,
+      `${prefix}copies/nightmill-20261202T030000Z.dump.enc`,
+      `${prefix}copies/nightmill-20261203T030000Z.dump.enc`,
     ]);
     for (const name of await target.list()) await target.delete(name);
   });

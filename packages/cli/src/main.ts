@@ -2,10 +2,15 @@
 /** `nightmill`: looks at and steers a nightmill instance. Runs next to the server, with its config. */
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { formatFactoryError, parseFactoryYaml } from "@nightmill/core";
 import {
   ConfiguredProjects,
+  CopyDecryptionError,
+  decryptCopy,
+  ENCRYPTED,
   type InstanceConfig,
   jsonLogger,
   openMirror,
@@ -78,6 +83,27 @@ async function check(config: InstanceConfig, pool: Pool, secrets: SecretStore): 
   }
 }
 
+/** `backup decrypt <name>`: a copy from standard input, the backup to standard output. */
+async function decryptBackup(args: string[], config: InstanceConfig): Promise<void> {
+  const [verb, given] = args;
+  if (verb !== "decrypt" || given === undefined || args.length !== 2) {
+    throw new UsageError("nightmill backup decrypt <name> < copy > backup");
+  }
+  const file = basename(given);
+  const name = file.endsWith(ENCRYPTED) ? file.slice(0, -ENCRYPTED.length) : file;
+  const key = await readSecretsKey(config.secretsDirectory);
+  if (key === undefined) {
+    throw new UsageError("secrets_key is missing: copy secrets/ from the old host first");
+  }
+  if (process.stdout.isTTY) throw new UsageError("send the output to a file: > backups/<name>");
+  try {
+    await pipeline(Readable.from(decryptCopy(process.stdin, name, key)), process.stdout);
+  } catch (error) {
+    if (error instanceof CopyDecryptionError) throw new UsageError(error.message);
+    throw error;
+  }
+}
+
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
   const [command] = args;
@@ -95,6 +121,10 @@ async function main(): Promise<void> {
   if (path === undefined)
     throw new UsageError("set NIGHTMILL_CONFIG to the path of nightmill.yaml");
   const file = await readConfigFile(path);
+  // Needs only secrets_key: it is for a new host, before the database is back.
+  if (command === "backup") {
+    return decryptBackup(args.slice(1), parseInstanceConfig(withoutSettings(file), path));
+  }
   const pool = await openPool(parseInstanceConfig(withoutSettings(file), path), logger);
   try {
     const store = new SettingsStore({ pool, file, source: path });
