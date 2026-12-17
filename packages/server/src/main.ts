@@ -21,6 +21,7 @@ import { startEval } from "./factory/evals.js";
 import { Factory } from "./factory/factory.js";
 import { parseInstanceConfig, readConfigFile } from "./instance/config.js";
 import { jsonLogger, openMirror, openPool, openRunLogs, readSecret } from "./instance/instance.js";
+import { ProjectSetup } from "./instance/project-setup.js";
 import { ConfiguredProjects } from "./instance/projects.js";
 import { pluginSecrets, readSecretsKey, SecretStore } from "./instance/secrets.js";
 import { SettingsStore, withoutSettings } from "./instance/settings.js";
@@ -125,6 +126,13 @@ async function main(): Promise<void> {
       readChanges({ pool, mirror }, await projects.get(projectId), ticketId, since),
     publicUrl: config.http.publicUrl,
     settings: store,
+    projectSetup: new ProjectSetup({
+      config,
+      settings: store,
+      host: (name) => projects.host(name),
+      mirror,
+      logger,
+    }),
     secrets: {
       store: secrets,
       isFile: (name) =>

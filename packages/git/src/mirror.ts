@@ -101,6 +101,8 @@ export class GitMirror {
       protocols?: string[];
       /** More output than this is an `OutputTooLargeError`. */
       maxBytes?: number;
+      /** Only GIT_INDEX_FILE and the identity of a commit. */
+      env?: Record<string, string>;
     } = {},
   ): Promise<string> {
     const env: Record<string, string> = {
@@ -113,6 +115,7 @@ export class GitMirror {
       LC_ALL: "C",
       ...this.#config(options.remote, options.protocols),
       ...(options.gitDir ? { GIT_DIR: options.gitDir } : {}),
+      ...options.env,
     };
     for (const name of [
       "HTTPS_PROXY",
@@ -498,6 +501,67 @@ export class GitMirror {
       ],
       { gitDir: this.directory(repo), remote },
     );
+  }
+
+  /**
+   * A commit on top of `parent` that adds or replaces `files`, made without a
+   * working tree. Not on any branch until it is pushed. Returns its id.
+   */
+  async commitFiles(
+    repo: RepoRef,
+    input: {
+      parent: string;
+      files: Record<string, string>;
+      message: string;
+      author: { name: string; email: string };
+    },
+  ): Promise<string> {
+    if (!SHA.test(input.parent)) throw new Error(`not a commit id: ${input.parent}`);
+    const paths = Object.keys(input.files);
+    if (paths.length === 0) throw new Error("no files to commit");
+    for (const file of paths) {
+      const segments = file.split("/");
+      if (
+        file.startsWith("/") ||
+        segments.some((segment) => segment === "" || segment === "." || segment === "..") ||
+        segments.some((segment) => segment.toLowerCase() === ".git") ||
+        /[\0\n\r\\]/.test(file)
+      ) {
+        throw new Error(`not a file path in a repository: ${file}`);
+      }
+    }
+    const gitDir = this.directory(repo);
+    const temporary = path.join(path.dirname(gitDir), `.commit-${randomBytes(8).toString("hex")}`);
+    await mkdir(temporary, { mode: 0o700 });
+    const env = { GIT_INDEX_FILE: path.join(temporary, "index") };
+    try {
+      await this.#run(["read-tree", input.parent], { gitDir, env });
+      for (const [index, [file, content]] of Object.entries(input.files).entries()) {
+        const source = path.join(temporary, `blob-${index}`);
+        await writeFile(source, content, { mode: 0o600 });
+        const blob = (await this.#run(["hash-object", "-w", "--", source], { gitDir })).trim();
+        await this.#run(["update-index", "--add", "--cacheinfo", `100644,${blob},${file}`], {
+          gitDir,
+          env,
+        });
+      }
+      const tree = (await this.#run(["write-tree"], { gitDir, env })).trim();
+      const { name, email } = input.author;
+      const identity = {
+        GIT_AUTHOR_NAME: name,
+        GIT_AUTHOR_EMAIL: email,
+        GIT_COMMITTER_NAME: name,
+        GIT_COMMITTER_EMAIL: email,
+      };
+      return (
+        await this.#run(["commit-tree", tree, "-p", input.parent, "-m", input.message], {
+          gitDir,
+          env: identity,
+        })
+      ).trim();
+    } finally {
+      await rm(temporary, { recursive: true, force: true });
+    }
   }
 
   /** The commit of a run's imported result, if it is still kept. */

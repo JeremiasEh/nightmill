@@ -120,6 +120,41 @@ describe.each(["sha1", "sha256"])("GitMirror, %s repository", (format) => {
     expect(await mirror.result(repo, "run1")).toBeUndefined();
   });
 
+  it("commits files without a working tree, and pushes them to a new branch", async () => {
+    await mirror.sync(repo, remote);
+    const sha = await mirror.commitFiles(repo, {
+      parent: main,
+      files: { "factory.yaml": "version: 1\n", ".nightmill/story.md": "# Story\n" },
+      message: "Add factory.yaml",
+      author: { name: "nightmill", email: "nightmill@example.com" },
+    });
+    expect(await mirror.changedPaths(repo, main, sha)).toEqual([
+      ".nightmill/story.md",
+      "factory.yaml",
+    ]);
+    expect(await mirror.readFile(repo, sha, "README.md")).toBe("# Shop\n");
+    expect(await mirror.readFile(repo, sha, ".nightmill/story.md")).toBe("# Story\n");
+    await mirror.push(repo, remote, { sha, branch: "nightmill/setup" });
+    expect(git(dir, "--git-dir", origin, "log", "-1", "--format=%an %s", "nightmill/setup")).toBe(
+      "nightmill Add factory.yaml",
+    );
+    // Nothing on a branch of the mirror, and nothing left behind.
+    expect(await mirror.head(repo, "nightmill/setup")).toBeUndefined();
+    const left = (await import("node:fs/promises")).readdir(path.dirname(mirror.directory(repo)));
+    expect((await left).filter((name) => name.startsWith(".commit-"))).toEqual([]);
+
+    for (const bad of ["/abs", "a/../b", ".git/config", "a//b", "x/.GIT/y", "a\nb"]) {
+      await expect(
+        mirror.commitFiles(repo, {
+          parent: main,
+          files: { [bad]: "x" },
+          message: "m",
+          author: { name: "n", email: "e@example.com" },
+        }),
+      ).rejects.toThrow(/not a file path/);
+    }
+  });
+
   it("finds conflicts, and gives a run the branch to merge as a tag", async () => {
     const seed = path.join(dir, "seed");
     const commit = async (file: string, text: string) => {

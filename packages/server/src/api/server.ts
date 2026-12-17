@@ -26,6 +26,7 @@ import {
 import { resolveApprovers } from "../factory/resolve.js";
 import type { RunLogs } from "../factory/run-logs.js";
 import { SETTINGS_KEYS } from "../instance/config.js";
+import { NewProject, type ProjectSetup, ProjectSetupError } from "../instance/project-setup.js";
 import { type SecretStore, SecretStoreError } from "../instance/secrets.js";
 import { SettingsError, type SettingsStore } from "../instance/settings.js";
 import { type Account, AccountError, type Accounts, BusyError } from "./accounts.js";
@@ -79,6 +80,8 @@ export interface ApiOptions {
   readChanges: (projectId: string, ticketId: string, since?: string) => Promise<Changes>;
   /** The settings stored in nightmill; without it, they cannot be read or changed here. */
   settings?: SettingsStore | undefined;
+  /** Adds projects from the web interface. */
+  projectSetup?: Pick<ProjectSetup, "repositories" | "create"> | undefined;
   /** For tests: how the code from GitHub becomes an app. */
   convertManifest?: typeof convertManifest;
   /** Secrets set in nightmill, and whether a file of a name wins over them. */
@@ -300,6 +303,10 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
   app.setErrorHandler((error: Error & { statusCode?: number }, request, reply) => {
     const status = error.statusCode ?? 500;
     if (status >= 400 && status < 500) return reply.code(status).send({ error: error.message });
+    // What another service answered, as worded here: not a problem of nightmill's own.
+    if (error instanceof ApiError && status === 502) {
+      return reply.code(502).send({ error: error.message });
+    }
     logger.error("request failed", {
       method: request.method,
       route: request.routeOptions.url,
@@ -676,6 +683,35 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
         }
       },
     );
+  }
+
+  const projectSetup = options.projectSetup;
+  if (projectSetup !== undefined) {
+    // Asking the code host can fail for reasons of its own; those are said, not hidden.
+    const hostProblem = (error: unknown): never => {
+      if (error instanceof ProjectSetupError) {
+        throw new ApiError(error.code === "invalid" ? 400 : 409, error.message);
+      }
+      if (error instanceof ApiError) throw error;
+      logger.warn("project setup failed", { reason: (error as Error).message });
+      throw new ApiError(502, `the code host: ${(error as Error).message}`);
+    };
+    app.get("/api/v1/setup/repositories", { config: { role: "admin" } }, async () => {
+      try {
+        return { repositories: await projectSetup.repositories() };
+      } catch (error) {
+        return hostProblem(error);
+      }
+    });
+    app.post("/api/v1/projects", { config: { role: "admin" } }, async (request) => {
+      const input = parse(NewProject, request.body);
+      const { id, email } = accountOf(request);
+      try {
+        return await projectSetup.create(input, { id, name: email });
+      } catch (error) {
+        return hostProblem(error);
+      }
+    });
   }
 
   app.get("/api/v1/tickets", async (request) =>

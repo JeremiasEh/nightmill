@@ -68,6 +68,11 @@ export class ConfiguredProjects implements Projects {
     };
   }
 
+  /** The SCM host of that name under `scm`. */
+  host(name: string): Promise<ScmHost> {
+    return this.#host(name);
+  }
+
   #host(name: string): Promise<ScmHost> {
     let host = this.#scm.get(name);
     if (host === undefined) {
