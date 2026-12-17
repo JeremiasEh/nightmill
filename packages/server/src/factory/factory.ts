@@ -636,6 +636,7 @@ export class Factory {
             : [],
         ),
         organizationPrinciples: project.organizationPrinciples,
+        organizationSkills: project.organizationSkills,
         feedback,
         mcpServers: stage.mcp.map((server) => ({ name: server, url: mcpEndpoint(server) })),
         workspace: WORKSPACE,

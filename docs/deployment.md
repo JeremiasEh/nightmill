@@ -114,6 +114,7 @@ Whoever may use Docker on the host may use all of them.
 | `run.cpus`, `run.memoryMb`, `run.pids`      | `2`, `4096`, `512`      | Limits of a run                                                                                                               |
 | `run.timeoutSeconds`                        | `3600`                  | Time limit of a run, at most three hours                                                                                      |
 | `library.principles.<name>`                 | none                    | A principle of the organization, `text` and `required`; see [The library](#the-library)                                       |
+| `library.skills.<name>`                     | none                    | A skill of the organization, `description`, `text` and `required`; see [The library](#the-library)                            |
 | `backups.copies`                            | none                    | Copies of the backups in S3-compatible storage; see [Copies elsewhere](#copies-elsewhere)                                     |
 | `login.oidc`                                | none                    | Login through your own provider; see [Accounts and login](login.md#login-through-openid-connect)                              |
 | `http.publicUrl`                            | `http://localhost:7080` | The address people open in their browser; see [API](api.md#reaching-it)                                                       |
@@ -147,7 +148,7 @@ docker compose exec -T server nightmill config apply /dev/stdin --comment "more 
 
 ## The library
 
-What the organization gives all of its projects, kept under Admin → Library or in `nightmill.yaml`. For now: principles for the agents, besides those in each repository.
+What the organization gives all of its projects, kept under Admin → Library or in `nightmill.yaml`: principles and skills for the agents, besides those in each repository.
 
 ```yaml
 library:
@@ -159,9 +160,14 @@ library:
     api-style: # projects that name org://api-style, or extend org://defaults
       text: |
         Errors are RFC 9457 problem details.
+  skills:
+    release-notes:
+      description: When release notes are asked for, or a release is prepared.
+      text: |
+        Group the changes by feature, newest first; link each pull request.
 ```
 
-A change is a new version of the settings, with who made it, and nightmill restarts to apply it. How projects take them: [Principles](factory-yaml.md#principles).
+A change is a new version of the settings, with who made it, and nightmill restarts to apply it. How projects take them: [Principles](factory-yaml.md#principles) and [Skills](factory-yaml.md#skills).
 
 ## Adding projects in the web interface
 

@@ -92,8 +92,14 @@ export class ClaudeCodeRuntime implements AgentRuntime {
       path: posix.join(dir, "principles", `${name}.md`),
       content: `${text.trim()}\n`,
     }));
+    // Claude Code finds personal skills here, and uses one when its description fits.
+    const skills = task.organizationSkills.map(({ name, description, text }) => ({
+      path: posix.join(home, ".claude", "skills", name, "SKILL.md"),
+      content: skillFile(name, description, text),
+    }));
     const files = [
       ...principles,
+      ...skills,
       {
         path: promptFile,
         content: buildPrompt(
@@ -136,4 +142,11 @@ export class ClaudeCodeRuntime implements AgentRuntime {
   parseLine(line: string): AgentEvent[] {
     return parseStreamLine(line);
   }
+}
+
+/** A skill as Claude Code reads it: YAML front matter, then the instructions. */
+export function skillFile(name: string, description: string, text: string): string {
+  // JSON strings are YAML strings: no line of the description can end the front matter.
+  const front = `name: ${name}\ndescription: ${JSON.stringify(description.replace(/\s+/g, " ").trim())}`;
+  return `---\n${front}\n---\n\n${text.trim()}\n`;
 }

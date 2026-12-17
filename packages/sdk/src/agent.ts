@@ -21,6 +21,15 @@ export interface OrganizationPrinciple {
   text: string;
 }
 
+/** A skill of the organization's library. */
+export interface OrganizationSkill {
+  name: string;
+  /** When to use it. */
+  description: string;
+  /** The instructions, in Markdown. */
+  text: string;
+}
+
 /** An MCP server, always reached through the factory's MCP proxy. */
 export interface McpServerRef {
   name: string;
@@ -47,6 +56,12 @@ export interface AgentTask {
    * tells the agent to follow them like the others.
    */
   organizationPrinciples: OrganizationPrinciple[];
+  /**
+   * The organization's skills the agent may use: the plugin installs them as
+   * the agent CLI's skills, or the like, where the agent finds them by their
+   * description.
+   */
+  organizationSkills: OrganizationSkill[];
   /** Review comments to address, when the stage runs again after "changes requested". */
   feedback: ReviewComment[];
   mcpServers: McpServerRef[];

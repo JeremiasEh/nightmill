@@ -242,6 +242,22 @@ export const InstanceConfig = z
             }),
           )
           .default({}),
+        /**
+         * Skills the agents may use, as Claude Code skills: a required one in
+         * every project; the others where `factory.yaml` names `org://<name>` in
+         * `skills`, or has `extends: org://defaults`.
+         */
+        skills: z
+          .record(
+            Name.max(64),
+            z.strictObject({
+              /** When the agent should use it: the agent decides by this. */
+              description: z.string().trim().min(1).max(1024),
+              text: z.string().trim().min(1).max(100_000),
+              required: z.boolean().default(false),
+            }),
+          )
+          .default({}),
       })
       .prefault({}),
     projects: z.array(ProjectConfig).default([]),

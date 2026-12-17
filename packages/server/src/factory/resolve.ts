@@ -13,6 +13,8 @@ export interface Offer {
   mcp: readonly string[];
   /** The principles of the organization's library, by name. */
   principles: readonly string[];
+  /** The skills of the organization's library, by name. */
+  skills: readonly string[];
 }
 
 /** The library's principles, as `library.principles` in nightmill.yaml. */
@@ -78,23 +80,31 @@ export function resolvePrinciples(
 }
 
 /**
- * The library's principles a project gets, by name: the required ones, then
- * all if it extends `org://defaults`, or else those it names.
+ * What a project gets of a part of the library, by name: the required ones,
+ * then all if it extends `org://defaults`, or else those it names.
  */
+export function fromLibrary(
+  extendsDefaults: boolean,
+  references: readonly string[],
+  entries: Readonly<Record<string, { required: boolean }>>,
+): string[] {
+  const names = Object.keys(entries).sort();
+  const required = names.filter((name) => entries[name]?.required);
+  const chosen = extendsDefaults
+    ? names
+    : references
+        .filter((reference) => reference.startsWith(ORG))
+        .map((reference) => reference.slice(ORG.length))
+        .filter((name) => Object.hasOwn(entries, name));
+  return [...new Set([...required, ...chosen])];
+}
+
+/** The library's principles a project gets, by name. */
 export function organizationPrinciples(
   config: Pick<FactoryConfig, "extends" | "principles">,
   library: Library,
 ): string[] {
-  const names = Object.keys(library).sort();
-  const required = names.filter((name) => library[name]?.required);
-  const chosen =
-    config.extends === DEFAULTS
-      ? names
-      : config.principles
-          .filter((reference) => reference.startsWith(ORG))
-          .map((reference) => reference.slice(ORG.length))
-          .filter((name) => Object.hasOwn(library, name));
-  return [...new Set([...required, ...chosen])];
+  return fromLibrary(config.extends === DEFAULTS, config.principles, library);
 }
 
 /**
@@ -118,6 +128,11 @@ export function checkOffer(config: FactoryConfig, offer: Offer): string[] {
       attempt("principles", () => repoPath(principle));
     } else if (!offer.principles.includes(principle.slice(ORG.length))) {
       problems.push(`principles: the organization's library has no principle ${principle}`);
+    }
+  }
+  for (const skill of config.skills) {
+    if (!offer.skills.includes(skill.slice(ORG.length))) {
+      problems.push(`skills: the organization's library has no skill ${skill}`);
     }
   }
   const { risk, sandbox } = config;

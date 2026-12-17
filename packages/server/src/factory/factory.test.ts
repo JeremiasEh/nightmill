@@ -420,6 +420,7 @@ describe.skipIf(!databaseUrl)("Factory", () => {
       tracker,
       trackerName: "fake",
       organizationPrinciples: [{ name: "security", text: "Never log secrets." }],
+      organizationSkills: [{ name: "notes", description: "Release notes", text: "Write them." }],
       networks: { registry: ["registry.npmjs.org"] },
       approvers: { "role:architect": ["alice"] },
       image: agent.image,
@@ -909,6 +910,9 @@ principles: ["repo://docs/*.md"]
     expect(t.agent.tasks[0]?.principles).toEqual(["docs/a.md", "docs/b.md"]);
     expect(t.agent.tasks[0]?.organizationPrinciples).toEqual([
       { name: "security", text: "Never log secrets." },
+    ]);
+    expect(t.agent.tasks[0]?.organizationSkills).toEqual([
+      { name: "notes", description: "Release notes", text: "Write them." },
     ]);
     expect(t.runner.specs[0]?.egress).toEqual(["registry.npmjs.org"]);
 

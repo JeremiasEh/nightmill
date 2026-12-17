@@ -274,6 +274,7 @@ export interface BackupsView {
 /** The organization's library. */
 export interface LibraryView {
   principles: { name: string; text: string; required: boolean }[];
+  skills: { name: string; description: string; text: string; required: boolean }[];
   /** Whether it can be changed here; not where nightmill.yaml sets it, or locks the settings. */
   changeable: boolean;
 }

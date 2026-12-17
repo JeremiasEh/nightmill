@@ -2,6 +2,7 @@ import type { FactoryConfig } from "@nightmill/core";
 import type {
   AgentRuntime,
   OrganizationPrinciple,
+  OrganizationSkill,
   RepoRef,
   ScmHost,
   Tracker,
@@ -31,6 +32,8 @@ export interface Project {
   image: string;
   /** The organization's principles its agents follow, besides those in the repository. */
   organizationPrinciples: OrganizationPrinciple[];
+  /** The organization's skills its agents may use. */
+  organizationSkills: OrganizationSkill[];
   /** The agent runtime a stage names. */
   agent(name: string): AgentRuntime;
 }

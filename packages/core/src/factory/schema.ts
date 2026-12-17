@@ -396,6 +396,14 @@ export const FactoryInput = z
       .meta({
         description: "Guidelines given to every agent, e.g. `repo://docs/principles/*.md`.",
       }),
+    skills: z
+      .array(z.string().regex(/^org:\/\/[a-z][a-z0-9]*(-[a-z0-9]+)*$/, "must be `org://<name>`"))
+      .optional()
+      .meta({
+        description:
+          "Skills of the organization's library every agent may use, e.g. `org://release-notes`. " +
+          "Skills in the repository's own `.claude/skills` need no entry.",
+      }),
   })
   .strict()
   .superRefine((config, ctx) => {

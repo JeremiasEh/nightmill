@@ -12,6 +12,7 @@ const offer = {
   agents: ["developer"],
   mcp: ["issues"],
   principles: ["security", "style"],
+  skills: ["release-notes"],
   networks: { npm: ["registry.npmjs.org"], empty: [] },
   approvers: { "role:architect": ["alice"], "role:nobody": [] },
 };
@@ -65,10 +66,12 @@ describe("checkOffer", () => {
 stages:
   implement: { agent: ghost, network: vpn, approvers: [role:cto], mcp: [issues, github] }
 principles: [org://security, org://naming]
+skills: [org://release-notes, org://deploy]
 `),
     ).toEqual([
       "extends: there is only org://defaults, the organization's library",
       "principles: the organization's library has no principle org://naming",
+      "skills: the organization's library has no skill org://deploy",
       "stages.implement.network: unknown network profile `vpn`",
       "stages.implement.approvers: nobody is configured for `role:cto`",
       "stages.implement.agent: no agent `ghost` is configured",
