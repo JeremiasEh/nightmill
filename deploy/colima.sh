@@ -1,7 +1,7 @@
 # Sourced by setup.sh on macOS, where gVisor cannot run: nightmill runs in a
 # small Linux VM instead, the Colima profile `nightmill`, with its own Docker
-# and gVisor. Your home directory is shared with the VM, so the deployment
-# must be in it. NIGHTMILL_VM=colima does the same on Linux, for testing.
+# and gVisor. The VM sees only this directory, the deployment, at the same
+# path. NIGHTMILL_VM=colima does the same on Linux, for testing.
 #
 # Sets: DOCKER_CONTEXT (exported), socket, docker_gid, vm_context.
 
@@ -13,10 +13,6 @@ gvisor_sha512_aarch64=0afc778f8fb97022db7de6f8cabff82c2d9e588b3630126634f2b2e0c3
 
 command -v colima >/dev/null ||
   fail "nightmill runs in a Linux VM here, with Colima: brew install colima docker docker-compose"
-case "$PWD/" in
-  "$HOME"/*) ;;
-  *) fail "the deployment must be inside your home directory, which the VM shares; it is in $PWD" ;;
-esac
 
 vm_config=${COLIMA_HOME:-$HOME/.colima}/$vm_profile/colima.yaml
 if [ ! -e "$vm_config" ]; then
@@ -39,6 +35,9 @@ runtime: docker
 autoActivate: false
 vmType: $vm_type
 mountType: $mount_type
+mounts:
+  - location: "$PWD"
+    writable: true
 kubernetes:
   enabled: false
 docker:
@@ -57,7 +56,7 @@ fi
 # The deployment's files must be there for Docker in the VM.
 if ! colima ssh --profile "$vm_profile" -- test -r "$PWD/compose.yaml" </dev/null; then
   colima ssh --profile "$vm_profile" -- sh -c 'mount | grep -e " / " -e 9p -e virtiofs -e sshfs' </dev/null >&2 || true
-  fail "the VM does not see $PWD; Colima shares your home directory unless its configuration says otherwise"
+  fail "the VM does not see $PWD; it shares the directory named in $vm_config (mounts), then \`colima restart $vm_profile\`"
 fi
 
 # gVisor in the VM, this version, checked. Docker calls it for each run. It is
