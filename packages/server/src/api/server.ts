@@ -44,7 +44,15 @@ import {
 } from "./reads.js";
 import { includesRole, ROLES, type Role } from "./roles.js";
 import { SetupCode, SetupCodeError } from "./setup.js";
-import type { LoginProblem, LoginView, NewPasswordView, SessionView, UserView } from "./types.js";
+import type {
+  BackupsView,
+  BackupView,
+  LoginProblem,
+  LoginView,
+  NewPasswordView,
+  SessionView,
+  UserView,
+} from "./types.js";
 
 declare module "fastify" {
   interface FastifyContextConfig {
@@ -92,6 +100,8 @@ export interface ApiOptions {
   secrets?: { store: SecretStore; isFile: (name: string) => Promise<boolean> } | undefined;
   /** The built web interface; without it there is only the API. */
   pages?: Pages | undefined;
+  /** The backups of the deployment; `undefined` where it makes none. */
+  backups?: (() => Promise<BackupView[] | undefined>) | undefined;
   /** The address people open in their browser. */
   publicUrl: string;
   logger: Logger;
@@ -463,6 +473,15 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       }
     });
   }
+
+  app.get(
+    "/api/v1/setup/backups",
+    { config: { role: "admin" } },
+    async (): Promise<BackupsView> => {
+      const backups = await options.backups?.();
+      return { tracked: backups !== undefined, backups: backups ?? [] };
+    },
+  );
 
   app.get("/api/v1/session", async (request) => session(accountOf(request)));
 

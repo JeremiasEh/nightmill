@@ -249,6 +249,47 @@ describe("login", () => {
     expect(screen.queryByRole("button", { name: "Create GitHub App" })).toBeNull();
   });
 
+  it("shows how the backups go, where nightmill makes them", async () => {
+    answers["GET /settings"] = () => [
+      200,
+      { version: 0, locked: false, sources: {}, settings: {}, stored: {} },
+    ];
+    const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3600_000).toISOString();
+    const backup = (hours: number, kind = "backup", suffix = "") => ({
+      name: `nightmill-${hours}.dump${suffix}`,
+      kind,
+      at: hoursAgo(hours),
+      bytes: 70_000,
+    });
+    const step = async (backups: unknown[] | null) => {
+      let asked = false;
+      answers["GET /setup/backups"] = () => {
+        asked = true;
+        return [200, { tracked: backups !== null, backups: backups ?? [] }];
+      };
+      open("/setup");
+      await screen.findByRole("heading", { name: /Sign-in for your team/ });
+      await waitFor(() => expect(asked).toBe(true));
+      await new Promise((settled) => setTimeout(settled, 50));
+      const heading =
+        backups === null
+          ? screen.queryByRole("heading", { name: /Backups/ })
+          : await screen.findByRole("heading", { name: /Backups/ });
+      const text = heading?.closest("li")?.textContent ?? null;
+      cleanup();
+      return text;
+    };
+
+    expect(await step(null)).toBeNull(); // as on Kubernetes
+    expect(await step([])).toMatch(/^5\. BackupsNo backup yet/);
+    const good = await step([backup(2), backup(26 + 2)]);
+    expect(good).toMatch(/^5\. Backupsdone.*The latest: 2h ago, 68 KB/);
+    expect(await step([backup(27)])).toMatch(/is from 1d ago\. Is the backup service running/);
+    const failed = await step([backup(1, "failed", ".failed"), backup(3)]);
+    expect(failed).toMatch(/did not restore, so it does not count/);
+    expect(failed).not.toMatch(/done/);
+  });
+
   it("adds a project, and links the pull request with factory.yaml", async () => {
     answers["GET /settings"] = () => [
       200,

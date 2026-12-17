@@ -19,6 +19,7 @@ import { Engine } from "./engine/engine.js";
 import { readChanges } from "./factory/changes.js";
 import { startEval } from "./factory/evals.js";
 import { Factory } from "./factory/factory.js";
+import { listBackups } from "./instance/backups.js";
 import { parseInstanceConfig, readConfigFile } from "./instance/config.js";
 import { jsonLogger, openMirror, openPool, openRunLogs, readSecret } from "./instance/instance.js";
 import { ProjectSetup } from "./instance/project-setup.js";
@@ -147,6 +148,7 @@ async function main(): Promise<void> {
         ),
     },
     pages,
+    backups: () => listBackups(config.backupDirectory),
     logger,
   });
   await api.listen({ host: config.http.host, port: config.http.port });

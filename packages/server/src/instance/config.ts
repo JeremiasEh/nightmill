@@ -88,6 +88,8 @@ export const InstanceConfig = z
     gitDirectory: z.string().min(1).default("/var/lib/nightmill/git"),
     /** Run bundles, shared with the runner service. */
     bundleDirectory: z.string().min(1).default("/var/lib/nightmill/bundles"),
+    /** The deployment's backups, read-only; where there is none, nightmill does not make them. */
+    backupDirectory: z.string().min(1).default("/var/lib/nightmill/backups"),
     /** The output of runs. */
     logs: z
       .strictObject({
