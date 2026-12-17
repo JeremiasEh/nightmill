@@ -102,6 +102,9 @@ jobs:
           echo "54ea35f4847815d0a1445dbc2bc3dd6469518a38a9e960449e96b044d248d00d  colima" | sha256sum -c
           sudo install colima /usr/local/bin/colima
           ls -l /dev/kvm
+          # QEMU with io_uring aborts under load on Colima's network on Linux
+          # (lima-vm/lima#5722; fixed in QEMU after 11.1). Macs use vz, not QEMU.
+          sudo sysctl -w kernel.io_uring_disabled=2
       # The VM's disk grows on the runner's, which has little room left.
       - name: Make room
         run: |
