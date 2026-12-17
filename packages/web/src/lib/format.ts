@@ -10,6 +10,18 @@ export const formatCost = (microUsd: number) => {
 export const formatDateTime = (iso: string) => dateTime.format(new Date(iso));
 export const formatTime = (iso: string) => time.format(new Date(iso));
 export const formatCount = (value: number) => count.format(value);
+const size = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
+/** `512 B`, `68 KB`, `1.2 GB`: in powers of 1024, as `du -h` does. */
+export function formatBytes(bytes: number): string {
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  return `${size.format(unit === 0 ? value : value < 10 ? value : Math.round(value))} ${units[unit]}`;
+}
 
 /** Two units at most: `42s`, `7m 5s`, `3h 10m`, `2d 4h`. */
 export function formatDuration(milliseconds: number): string {

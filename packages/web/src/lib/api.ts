@@ -1,4 +1,5 @@
 import type {
+  BackupsView,
   Changes,
   CostView,
   Eval,
@@ -58,6 +59,10 @@ export const setUpFirstAdmin = (input: {
   email: string;
   password: string;
 }) => request<SessionView>("POST", "/setup", { body: input });
+export const backupsQuery = queryOptions({
+  queryKey: ["backups"],
+  queryFn: ({ signal }) => request<BackupsView>("GET", "/setup/backups", { signal }),
+});
 export const usersQuery = queryOptions({
   queryKey: ["users"],
   queryFn: ({ signal }) => request<{ users: UserView[] }>("GET", "/users", { signal }),

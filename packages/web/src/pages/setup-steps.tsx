@@ -1,4 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { Message } from "../components/message.js";
 import { Badge } from "../components/ui/badge.js";
@@ -6,6 +7,7 @@ import { Button } from "../components/ui/button.js";
 import { Card } from "../components/ui/card.js";
 import { Input } from "../components/ui/input.js";
 import { projectsQuery, sessionQuery, settingsQuery, startGitHubApp } from "../lib/api.js";
+import { Backups, useBackups } from "./backups.js";
 import { ModelAccess, useModelAccessDone } from "./model-access.js";
 import { NewProjectForm } from "./new-project.js";
 import { SignInForm } from "./sign-in-setup.js";
@@ -54,6 +56,7 @@ function Steps() {
     ?.github;
   const githubFromFile = settings.data?.sources.scm === "file";
   const modelDone = useModelAccessDone();
+  const backups = useBackups();
   const oidc = (settings.data?.settings.login as { oidc?: Record<string, unknown> } | undefined)
     ?.oidc;
 
@@ -77,7 +80,13 @@ function Steps() {
       )}
       <ol className="max-w-2xl space-y-4">
         <Step number={1} title="Administrator" done>
-          <p>You are the administrator. Add more people on the server with nightmill user add.</p>
+          <p>
+            You are an administrator. Add your team under{" "}
+            <Link to="/people" className="text-primary underline underline-offset-4">
+              People
+            </Link>
+            .
+          </p>
         </Step>
         <Step number={2} title="GitHub" done={github?.appId !== undefined}>
           {github?.appId !== undefined ? (
@@ -107,7 +116,16 @@ function Steps() {
             github?.appId !== undefined && <NewProjectForm />
           )}
         </Step>
-        <Step number={5} title="Sign-in for your team (optional)" done={oidc !== undefined}>
+        {backups && (
+          <Step number={5} title="Backups" done={backups.done}>
+            <Backups {...backups} />
+          </Step>
+        )}
+        <Step
+          number={backups ? 6 : 5}
+          title="Sign-in for your team (optional)"
+          done={oidc !== undefined}
+        >
           {settings.data?.sources.login === "file" ? (
             <p>nightmill.yaml sets the sign-in: change it there.</p>
           ) : (

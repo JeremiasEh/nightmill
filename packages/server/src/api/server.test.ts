@@ -1417,4 +1417,30 @@ describe.skipIf(!databaseUrl)("API", () => {
       expect((await call("GET", "/session")).json().role).toBe("admin");
     });
   });
+
+  describe("backups", () => {
+    it("lists them for administrators, and says where nightmill makes none", async () => {
+      const backup = {
+        name: "nightmill-20260102T030000Z.dump",
+        kind: "backup",
+        at: "2026-01-02T03:00:00.000Z",
+        bytes: 9,
+      } as const;
+      const api = await createApi({ ...options, backups: async () => [backup] });
+      expect((await call("GET", "/setup/backups", {}, api)).json()).toEqual({
+        tracked: true,
+        backups: [backup],
+      });
+      await api.close();
+
+      expect((await call("GET", "/setup/backups")).json()).toEqual({ tracked: false, backups: [] });
+      const secret = await accounts.add("viewer@example.com");
+      await accounts.setRole("viewer@example.com", "viewer");
+      const viewer = (await login("viewer@example.com", secret)).cookie;
+      expect(
+        (await call("GET", "/setup/backups", { headers: { cookie: viewer } })).statusCode,
+      ).toBe(403);
+      await accounts.remove("viewer@example.com");
+    });
+  });
 });

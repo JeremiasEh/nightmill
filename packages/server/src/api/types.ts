@@ -202,6 +202,21 @@ export interface UserView {
 }
 
 /** A password nightmill picked, shown this once. */
+/** A backup in the deployment's `backups/`. */
+export interface BackupView {
+  name: string;
+  /** `failed`: it did not restore, and does not count. */
+  kind: "backup" | "before-restore" | "failed";
+  at: string;
+  bytes: number;
+}
+
+/** The backups that nightmill makes itself; `tracked: false` where it does not, as on Kubernetes. */
+export interface BackupsView {
+  tracked: boolean;
+  backups: BackupView[];
+}
+
 export interface NewPasswordView {
   password: string;
 }

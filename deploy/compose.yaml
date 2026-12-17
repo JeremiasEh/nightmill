@@ -130,6 +130,7 @@ services:
       - git:/var/lib/nightmill/git
       - logs:/var/lib/nightmill/logs
       - bundles:/var/lib/nightmill/bundles
+      - ./backups:/var/lib/nightmill/backups:ro # to show how they went
     networks: [database, server]
     ports: ["127.0.0.1:${NIGHTMILL_PORT:-7080}:8080"] # only from this host; see docs/api.md
     healthcheck:
