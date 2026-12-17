@@ -1637,6 +1637,7 @@ describe.skipIf(!databaseUrl)("API", () => {
       expect((await call("GET", "/library", {}, api)).json()).toEqual({
         principles: [],
         skills: [],
+        mcp: [],
         changeable: true,
       });
       expect(
@@ -1671,9 +1672,23 @@ describe.skipIf(!databaseUrl)("API", () => {
       expect((await call("GET", "/library", {}, api)).json()).toEqual({
         principles: [{ name: "security", text: "x", required: false }],
         skills: [],
+        mcp: [],
         changeable: false,
       });
       expect((await put("style", { text: "x", required: false })).statusCode).toBe(409);
+    });
+
+    it("names the MCP servers every project may use", async () => {
+      await start();
+      const put = (servers: unknown) => call("PUT", "/library/mcp", { body: { servers } }, api);
+      expect((await put(["issues", "docs", "issues"])).statusCode).toBe(200);
+      expect((await call("GET", "/library", {}, api)).json().mcp).toEqual(["docs", "issues"]);
+      expect((await put(["docs", "../x"])).statusCode).toBe(400);
+      expect((await put(["docs", "sentry"])).statusCode).toBe(200);
+      expect((await settingsStore.history()).map((version) => version.comment)).toEqual([
+        "MCP servers for all projects: added sentry; removed issues",
+        "MCP servers for all projects: added docs, issues",
+      ]);
     });
 
     it("keeps skills with what they are for", async () => {

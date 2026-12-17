@@ -247,6 +247,11 @@ export const InstanceConfig = z
          * every project; the others where `factory.yaml` names `org://<name>` in
          * `skills`, or has `extends: org://defaults`.
          */
+        /**
+         * MCP servers every project may name in its `factory.yaml`, besides those
+         * under its own `mcp`. How to reach them is in `egress.json`.
+         */
+        mcp: z.array(Name).default([]),
         skills: z
           .record(
             Name.max(64),

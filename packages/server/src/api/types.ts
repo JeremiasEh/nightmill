@@ -275,6 +275,8 @@ export interface BackupsView {
 export interface LibraryView {
   principles: { name: string; text: string; required: boolean }[];
   skills: { name: string; description: string; text: string; required: boolean }[];
+  /** MCP servers every project may name. */
+  mcp: string[];
   /** Whether it can be changed here; not where nightmill.yaml sets it, or locks the settings. */
   changeable: boolean;
 }

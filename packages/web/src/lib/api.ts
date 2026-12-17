@@ -86,6 +86,8 @@ export const setLibraryEntry = (
   request<{ version: number }>("PUT", `/library/${kind}/${encodeURIComponent(name)}`, {
     body: input,
   });
+export const setLibraryMcp = (servers: string[]) =>
+  request<{ version: number }>("PUT", "/library/mcp", { body: { servers } });
 export const removeLibraryEntry = (kind: LibraryKind, name: string) =>
   request<{ version: number }>("DELETE", `/library/${kind}/${encodeURIComponent(name)}`);
 

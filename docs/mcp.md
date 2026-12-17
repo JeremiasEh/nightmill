@@ -37,6 +37,8 @@ projects:
     mcp: [issues]
 ```
 
+Or let every project use it: add it under **MCP servers** in Admin → Library, or `library: { mcp: [issues] }` in `nightmill.yaml`. A project's own `mcp` and the library's add up.
+
 Restart both with `docker compose restart egress server`. This ends active runs; nightmill tries them again.
 
 **4. Name it where it is needed,** in the project's `factory.yaml`:
