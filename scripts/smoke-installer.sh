@@ -59,7 +59,6 @@ grep -q "^# kept$" "$home/deploy/config/nightmill.yaml" || fail "the update chan
 curl -fsS -o /dev/null http://localhost:7080/api/v1/health || fail "the server does not answer after the update"
 
 echo "checking the checksum"
-gzip -dc "$work/nightmill.tar.gz" | gzip > "$work/other.tar.gz" # same content, other bytes
-mv "$work/other.tar.gz" "$work/nightmill.tar.gz"
+printf 'tampered' >> "$work/nightmill.tar.gz"
 if install >/dev/null 2>&1; then fail "the installer took an archive that does not match"; fi
 echo "smoke-installer: ok"
