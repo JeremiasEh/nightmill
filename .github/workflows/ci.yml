@@ -54,6 +54,33 @@ jobs:
       - name: Start the deployment
         run: scripts/smoke-deployment.sh
 
+  # The images and the sandbox on arm64, as on Apple silicon and arm servers.
+  arm64:
+    runs-on: ubuntu-24.04-arm
+    env:
+      NIGHTMILL_TEST_RUNTIME: runsc
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Install gVisor
+        run: scripts/install-gvisor.sh
+      - name: Build the git helper image
+        run: echo "NIGHTMILL_TEST_HELPER_IMAGE=$(docker build --quiet images/git-helper)" >> "$GITHUB_ENV"
+      - name: Build the image builder
+        run: echo "NIGHTMILL_TEST_BUILDER_IMAGE=$(docker build --quiet images/image-builder)" >> "$GITHUB_ENV"
+      - name: Build the Claude Code agent image
+        run: echo "NIGHTMILL_TEST_AGENT_IMAGE=$(docker build --quiet images/agent-claude-code)" >> "$GITHUB_ENV"
+      - name: Run the sandbox tests
+        run: pnpm exec vitest run --project runner
+      - name: Start the deployment
+        run: scripts/smoke-deployment.sh
+
   kubernetes:
     runs-on: ubuntu-latest
     steps:
