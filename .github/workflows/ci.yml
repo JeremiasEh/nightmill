@@ -118,7 +118,7 @@ jobs:
           NIGHTMILL_VM_DISK_GB: 30
         run: scripts/smoke-deployment.sh
       - name: Run a sandbox with gVisor in the VM
-        run: docker --context colima-nightmill run --rm --runtime runsc nightmill/git-helper:local dmesg | grep -i gvisor
+        run: docker --context colima-nightmill run --rm --runtime runsc --user 0 nightmill/git-helper:local dmesg | grep -i gvisor
       - name: Show what happened
         if: failure()
         run: |
