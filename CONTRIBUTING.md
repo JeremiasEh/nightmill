@@ -99,6 +99,10 @@ Migrations are never edited once merged, and must work with the previous release
 - Add or update tests for behaviour you change.
 - Write commit messages and code comments in English.
 
+## Landing page
+
+`site/index.html` is the landing page, published from `main` with GitHub Pages. It shows only what works today: when a change adds something a newcomer would look for, such as a new install target, update it in the same pull request. It stays one small file that loads nothing from other hosts; `scripts/check-site.sh` checks that.
+
 ## Releases
 
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a minor version may change
