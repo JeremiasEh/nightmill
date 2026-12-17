@@ -54,9 +54,10 @@ if ! colima status --profile "$vm_profile" >/dev/null 2>&1; then
   colima start --profile "$vm_profile" || fail "the VM did not start"
 fi
 
-# gVisor in the VM, this version, checked. Docker calls it for each run.
-colima ssh --profile "$vm_profile" -- sudo sh -s -- "$gvisor_version" \
-  "$gvisor_sha512_x86_64" "$gvisor_sha512_aarch64" <<'SH' || fail "gVisor could not be installed in the VM"
+# gVisor in the VM, this version, checked. Docker calls it for each run. The
+# script goes through the shared home directory, and nothing reads stdin.
+vm_script=$PWD/.install-gvisor.sh
+cat > "$vm_script" <<'SH'
 set -eu
 version=$1 dir=/usr/local/lib/gvisor
 [ "$(cat "$dir/version" 2>/dev/null)" != "$version" ] || exit 0
@@ -65,20 +66,30 @@ case $(uname -m) in
   aarch64 | arm64) arch=aarch64 sum=$3 ;;
   *) echo "gVisor does not run on $(uname -m)" >&2; exit 1 ;;
 esac
-command -v bzip2 >/dev/null || { apt-get update -q >/dev/null && apt-get install -y -q bzip2 >/dev/null; }
+echo "installing gVisor $version in the VM"
+if ! command -v bzip2 >/dev/null; then
+  apt-get update -q >/dev/null </dev/null && DEBIAN_FRONTEND=noninteractive apt-get install -y -q bzip2 >/dev/null </dev/null
+fi
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-echo "installing gVisor $version in the VM"
-curl -fsSL -o "$work/gvisor.tar.bz2" "https://storage.googleapis.com/gvisor/releases/release/$version/$arch/gvisor.tar.bz2"
+curl -fsSL --retry 3 --max-time 600 -o "$work/gvisor.tar.bz2" \
+  "https://storage.googleapis.com/gvisor/releases/release/$version/$arch/gvisor.tar.bz2" </dev/null
 echo "$sum  $work/gvisor.tar.bz2" | sha512sum -c --quiet -
 mkdir "$work/gvisor"
-tar -xjf "$work/gvisor.tar.bz2" -C "$work/gvisor"
+tar -xjf "$work/gvisor.tar.bz2" -C "$work/gvisor" </dev/null
 echo "$version" > "$work/gvisor/version"
 rm -rf "$dir.old"
 if [ -e "$dir" ]; then mv "$dir" "$dir.old"; fi
 mv "$work/gvisor" "$dir"
 rm -rf "$dir.old"
 SH
+chmod 644 "$vm_script" # read by root in the VM, through the shared directory
+colima ssh --profile "$vm_profile" -- sudo sh "$vm_script" "$gvisor_version" \
+  "$gvisor_sha512_x86_64" "$gvisor_sha512_aarch64" </dev/null || {
+  rm -f "$vm_script"
+  fail "gVisor could not be installed in the VM"
+}
+rm -f "$vm_script"
 
 export DOCKER_CONTEXT=$vm_context
 docker info --format '{{range $name, $_ := .Runtimes}}{{println $name}}{{end}}' | grep -x runsc >/dev/null ||
