@@ -11,11 +11,15 @@ import {
   openMirror,
   openPool,
   openRunLogs,
+  parseInstanceConfig,
   priceOf,
-  readInstanceConfig,
+  readConfigFile,
+  SettingsStore,
+  withoutSettings,
 } from "@nightmill/server";
 import type { Pool } from "pg";
 import { runTicketCommand, runUserCommand, USAGE, UsageError } from "./commands.js";
+import { runConfigCommand } from "./config-command.js";
 
 const write = (text: string) => {
   process.stdout.write(text);
@@ -87,9 +91,20 @@ async function main(): Promise<void> {
   const path = process.env.NIGHTMILL_CONFIG;
   if (path === undefined)
     throw new UsageError("set NIGHTMILL_CONFIG to the path of nightmill.yaml");
-  const config = await readInstanceConfig(path);
-  const pool = await openPool(config, logger);
+  const file = await readConfigFile(path);
+  const pool = await openPool(parseInstanceConfig(withoutSettings(file), path), logger);
   try {
+    const store = new SettingsStore({ pool, file, source: path });
+    // Before the settings are loaded: it is the way out if they do not fit the file any more.
+    if (command === "config") {
+      return await runConfigCommand(args.slice(1), {
+        store,
+        file,
+        read: (path) => readFile(path, "utf8"),
+        write,
+      });
+    }
+    const { config } = await store.load();
     if (command === "check") return await check(config, pool);
     if (command === "user") return await runUserCommand(args.slice(1), { pool, write });
     const projects = new ConfiguredProjects({

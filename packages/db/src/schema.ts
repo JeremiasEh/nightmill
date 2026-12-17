@@ -435,3 +435,23 @@ export const artifacts = pgTable(
     ),
   ],
 );
+
+/**
+ * The instance's settings, one row per version; the last one counts. What
+ * `nightmill.yaml` sets wins over them. Rows are never changed, so the table is
+ * also the record of who changed what.
+ */
+export const settingsVersions = pgTable(
+  "settings_versions",
+  {
+    version: integer("version").primaryKey(),
+    /** The settings keys of `nightmill.yaml`, as JSON. */
+    document: jsonb("document").notNull(),
+    /** Who wrote it, if a person in the web interface; otherwise `authorName` says what. */
+    authorId: uuid("author_id").references(() => users.id),
+    authorName: text("author_name").notNull(),
+    comment: text("comment").notNull().default(""),
+    createdAt: createdAt(),
+  },
+  () => [check("settings_versions_version_positive", sql`version > 0`)],
+);

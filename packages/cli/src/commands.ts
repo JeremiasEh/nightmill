@@ -39,6 +39,12 @@ export const USAGE = `usage: nightmill <command>
   user list                 accounts and when they were last seen
   user password <email>     set a new password, and log the account out
   user remove <email>       take away an account's access
+  config show               the settings that count, and where each comes from
+  config export [--all]     the settings stored in nightmill, as YAML; with --all,
+                            those of nightmill.yaml too
+  config apply <file> [--comment <text>]
+                            store settings from a YAML file; the server restarts
+  config history            who changed the settings when
   check                     check every project: access, factory.yaml, tickets
   validate <factory.yaml>   check a local file
   version                   the version of nightmill

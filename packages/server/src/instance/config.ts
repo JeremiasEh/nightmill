@@ -179,6 +179,13 @@ export const InstanceConfig = z
     /** For all projects, setting by setting, as far as their `factory.yaml` says nothing else. */
     risk: RiskInput.optional(),
     projects: z.array(ProjectConfig).default([]),
+    /** The settings that can also be changed in nightmill itself; see `SETTINGS_KEYS`. */
+    settings: z
+      .strictObject({
+        /** Only this file counts: changes in nightmill are refused. For configuration as code. */
+        locked: z.boolean().default(false),
+      })
+      .prefault({}),
   })
   .superRefine((config, context) => {
     const issue = (path: (string | number)[], message: string) =>
@@ -205,12 +212,51 @@ export const InstanceConfig = z
   });
 export type InstanceConfig = z.infer<typeof InstanceConfig>;
 
-/** Reads and checks `nightmill.yaml`. The error lists every problem with its path. */
-export async function readInstanceConfig(path: string): Promise<InstanceConfig> {
-  const result = InstanceConfig.safeParse(parse(await readFile(path, "utf8")) ?? {});
+/**
+ * What can be set in nightmill itself as well as in `nightmill.yaml`. The rest
+ * is needed before the database is reached, or says where the process finds
+ * its files, and is only in the file.
+ */
+export const SETTINGS_KEYS = [
+  "login",
+  "run",
+  "orchestrator",
+  "scm",
+  "agents",
+  "prices",
+  "networks",
+  "approvers",
+  "risk",
+  "projects",
+] as const;
+export type SettingsKey = (typeof SETTINGS_KEYS)[number];
+
+export function isSettingsKey(key: string): key is SettingsKey {
+  return (SETTINGS_KEYS as readonly string[]).includes(key);
+}
+
+export type RawConfig = Record<string, unknown>;
+
+/** `nightmill.yaml` as it is written, before defaults; an empty file is an empty mapping. */
+export async function readConfigFile(path: string): Promise<RawConfig> {
+  const raw: unknown = parse(await readFile(path, "utf8")) ?? {};
+  if (typeof raw !== "object" || Array.isArray(raw)) {
+    throw new Error(`${path} is not valid: it must be a mapping of settings`);
+  }
+  return raw as RawConfig;
+}
+
+/** Checks a configuration; the error lists every problem with its path. */
+export function parseInstanceConfig(raw: RawConfig, source: string): InstanceConfig {
+  const result = InstanceConfig.safeParse(raw);
   if (result.success) return result.data;
   const problems = result.error.issues.map(
     (issue) => `  ${issue.path.join(".")}: ${issue.message}`,
   );
-  throw new Error(`${path} is not valid:\n${problems.join("\n")}`);
+  throw new Error(`${source} is not valid:\n${problems.join("\n")}`);
+}
+
+/** Reads and checks `nightmill.yaml` on its own, without the settings changed in nightmill. */
+export async function readInstanceConfig(path: string): Promise<InstanceConfig> {
+  return parseInstanceConfig(await readConfigFile(path), path);
 }
