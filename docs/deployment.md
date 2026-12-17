@@ -252,4 +252,13 @@ backups:
 
 The key is in the secrets `s3_access_key_id` and `s3_secret_access_key`, as files in `secrets/server/` or stored in nightmill. Give nightmill a key that may only list, write and delete objects in this bucket (`s3:ListBucket`, `s3:PutObject`, `s3:DeleteObject` on AWS). A copy is one upload of at most 5 GB.
 
-The copies hold the database: the secrets in it stay encrypted with the key in `secrets/`, which is not copied, but the tickets and accounts are readable to whoever can read the bucket. Keep the bucket private, and let the storage encrypt it if it can. To restore a copy, download it into `backups/` with any S3 tool, and restore it as above.
+The server encrypts each copy before it leaves, with a key derived from `secrets_key` in `secrets/`, which is not copied: the storage, and whoever reads the bucket, cannot read the database, and a copy that was changed or cut off does not decrypt. Without `secrets_key` the copies are of no use, so keep `secrets/` elsewhere too, apart from the bucket. A copy is named like its backup with `.enc` after it; it is AES-256-GCM in chunks of 64 KiB (the STREAM construction), with a key of its own for each copy, bound to the backup's name.
+
+To restore a copy, download it with any S3 tool, then decrypt it into `backups/` and restore it as above:
+
+```sh
+docker compose exec -T server nightmill backup decrypt nightmill-<time>.dump.enc \
+  < nightmill-<time>.dump.enc > backups/nightmill-<time>.dump
+```
+
+On a new host, set it up first with the old `secrets/`. If decrypting fails, delete what it wrote: only a finished file is the whole backup.

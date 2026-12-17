@@ -49,6 +49,9 @@ export const USAGE = `usage: nightmill <command>
   secret set <name>         set one from standard input, such as github_private_key;
                             a file in the secrets directory wins over it
   secret remove <name>      remove one set in nightmill
+  backup decrypt <name>     decrypt a copy of a backup from standard input to standard
+                            output; <name> is the backup's, such as
+                            nightmill-20261217T030000Z.dump
   check                     check every project: access, factory.yaml, tickets
   validate <factory.yaml>   check a local file
   version                   the version of nightmill
