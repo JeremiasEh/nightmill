@@ -308,7 +308,8 @@ describe.skipIf(!enabled)(
           },
           { bundles: new DirectoryBundleStore(join(root, "bundles")), egress: gateway },
         );
-      });
+        // Starting a container on a busy CI machine can take longer than the default 10 s.
+      }, 60_000);
 
       afterAll(() => {
         execFileSync("docker", ["rm", "--force", proxyName], { stdio: "ignore" });
