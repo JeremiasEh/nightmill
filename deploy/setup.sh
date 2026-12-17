@@ -17,7 +17,7 @@ socket=${NIGHTMILL_DOCKER_SOCKET:-/var/run/docker.sock}
 uid=$(id -u) gid=$(id -g)
 if [ "$uid" = 0 ]; then uid=1000 gid=1000; fi
 
-mkdir -p config secrets/postgres secrets/server secrets/runner secrets/egress
+mkdir -p config secrets/postgres secrets/server secrets/runner secrets/egress backups
 for file in config.example/*; do
   target=config/$(basename "$file")
   [ -e "$target" ] || { cp "$file" "$target"; echo "created deploy/$target"; }
@@ -34,7 +34,7 @@ new_secret secrets/runner/egress_token secrets/egress/egress_token
 # Encrypts the secrets set in nightmill itself. Without it, they cannot be read.
 new_secret secrets/server/secrets_key
 
-if [ "$(id -u)" = 0 ]; then chown -R "$uid:$gid" config secrets; fi
+if [ "$(id -u)" = 0 ]; then chown -R "$uid:$gid" config secrets backups; fi
 
 # A release comes with release.env, which names its published images by digest.
 # In a git checkout there is none, and the images are built from the source.

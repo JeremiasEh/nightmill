@@ -21,7 +21,7 @@ x-service: &service
 
 services:
   postgres:
-    image: postgres:18-alpine@sha256:160c9d77c84f677c94b26bd4756374f9e5a482a2d225b727776e4d8ad864bf58
+    image: &postgres postgres:18-alpine@sha256:160c9d77c84f677c94b26bd4756374f9e5a482a2d225b727776e4d8ad864bf58
     environment:
       POSTGRES_USER: nightmill
       POSTGRES_DB: nightmill
@@ -39,6 +39,26 @@ services:
       retries: 20
 
   # Gives the shared volumes to the user the services run as.
+  # Backs up the database every day, with PostgreSQL's own tools; see backup.sh.
+  backup:
+    <<: *service
+    image: *postgres
+    entrypoint: [/bin/sh, /etc/nightmill/backup.sh]
+    command: [schedule]
+    environment:
+      PGHOST: postgres
+      PGUSER: nightmill
+      PGDATABASE: nightmill
+      NIGHTMILL_BACKUP_AT: ${NIGHTMILL_BACKUP_AT:-03:00}
+      NIGHTMILL_BACKUP_KEEP: ${NIGHTMILL_BACKUP_KEEP:-14}
+    volumes:
+      - ./backup.sh:/etc/nightmill/backup.sh:ro
+      - ./secrets/postgres:/run/secrets:ro
+      - ./backups:/backups
+    networks: [database]
+    depends_on:
+      postgres: { condition: service_healthy }
+
   volumes:
     <<: *service
     user: "0:0"
