@@ -31,6 +31,11 @@ export class EgressAdminClient {
     return AdminHealthSchema.parse(await this.#call("GET", "/health"));
   }
 
+  /** Passes on a credential sealed for the proxy; the runner cannot read it either. */
+  async setCredential(name: string, sealed: unknown): Promise<void> {
+    await this.#call("PUT", `/credentials/${encodeURIComponent(name)}`, { sealed });
+  }
+
   async register(runId: string, registration: RunRegistration): Promise<void> {
     await this.#call("PUT", `/runs/${encodeURIComponent(runId)}`, registration);
   }

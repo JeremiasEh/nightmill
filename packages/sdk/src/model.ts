@@ -43,6 +43,8 @@ export interface ModelProvider {
   readonly provider: string;
   /** Base URL the proxy forwards to. */
   readonly upstream: string;
+  /** The secret it reads, such as `api_key`: what can be entered in nightmill's Setup page. */
+  readonly credentialName?: string;
   /** The current credential; called per request, so it may refresh. */
   credential(): Promise<ModelCredential>;
   /** Headers the proxy sets on a forwarded request. */

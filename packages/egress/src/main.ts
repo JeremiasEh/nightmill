@@ -11,6 +11,8 @@ import {
   PluginRegistry,
   Secret,
 } from "@nightmill/sdk";
+import { newSealingKey, SealingKey } from "@nightmill/sdk/sealed";
+import type { CredentialStatus } from "./admin/protocol.js";
 import { AdminServer } from "./admin/server.js";
 import anthropic from "./anthropic.js";
 import { EgressConfig } from "./config.js";
@@ -18,6 +20,7 @@ import type { McpServer } from "./mcp.js";
 import { readPolicies } from "./policies.js";
 import { EgressProxy } from "./proxy.js";
 import { Registry } from "./registry.js";
+import { SealedCredentials } from "./sealed-credentials.js";
 
 function jsonLogger(): Logger {
   const write =
@@ -31,6 +34,11 @@ function jsonLogger(): Logger {
 }
 
 async function main(): Promise<void> {
+  // For setup.sh: the key that credentials entered in the web interface are sealed for.
+  if (process.argv[2] === "--new-sealing-key") {
+    process.stdout.write((await newSealingKey()).privateKey);
+    return;
+  }
   const logger = jsonLogger();
   const path = process.argv[2] ?? process.env.NIGHTMILL_EGRESS_CONFIG;
   if (path === undefined) {
@@ -38,6 +46,18 @@ async function main(): Promise<void> {
   }
   const config = EgressConfig.parse(JSON.parse(await readFile(path, "utf8")));
   const token = new Secret((await readFile(config.tokenFile, "utf8")).trim());
+
+  const sealingPem = await readFile(config.sealingKeyFile, "utf8").catch(() => undefined);
+  const credentials = new SealedCredentials({
+    files: config.secretsDirectory,
+    directory: config.stateDirectory,
+    key: sealingPem === undefined ? undefined : await SealingKey.fromPem(sealingPem),
+  });
+  if (sealingPem === undefined) {
+    logger.warn("no sealing_key: model credentials can only be files", {
+      file: config.sealingKeyFile,
+    });
+  }
 
   const plugins = new PluginRegistry();
   plugins.register(anthropic);
@@ -48,7 +68,7 @@ async function main(): Promise<void> {
       name,
       await plugin.create(settings, {
         logger,
-        secret: fileSecrets(config.secretsDirectory, name),
+        secret: credentials.secrets(name),
       }),
     );
   }
@@ -88,6 +108,19 @@ async function main(): Promise<void> {
     registry,
     providers: [...providers.keys()],
     mcp: [...mcp.keys()],
+    credentials: {
+      publicKey: credentials.publicKey,
+      status: async () => {
+        const status: Record<string, CredentialStatus> = {};
+        for (const [name, provider] of providers) {
+          if (provider.credentialName === undefined) continue;
+          const full = `${name}_${provider.credentialName}`;
+          status[name] = { name: full, source: await credentials.source(full) };
+        }
+        return status;
+      },
+      set: (name, sealed) => credentials.set(name, sealed),
+    },
     token,
     logger,
   });

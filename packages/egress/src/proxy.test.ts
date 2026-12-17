@@ -513,16 +513,18 @@ describe("anthropic", () => {
     }
   });
 
-  it("fails at start when the secret is missing", async () => {
-    await expect(
-      anthropic.create(
-        { credential: "oauth" },
-        {
-          logger: { debug() {}, info() {}, warn() {}, error() {} },
-          secret: fileSecrets("/nonexistent", "anthropic"),
-        },
-      ),
-    ).rejects.toThrow(/anthropic_oauth_token is not configured/);
+  it("starts without the secret, says so, and names the one it needs", async () => {
+    const warnings: string[] = [];
+    const provider = await anthropic.create(
+      { credential: "oauth" },
+      {
+        logger: { debug() {}, info() {}, warn: (message) => warnings.push(message), error() {} },
+        secret: fileSecrets("/nonexistent", "anthropic"),
+      },
+    );
+    expect(provider.credentialName).toBe("oauth_token");
+    expect(warnings).toEqual([expect.stringMatching(/anthropic_oauth_token is not configured/)]);
+    await expect(provider.credential()).rejects.toThrow(/anthropic_oauth_token/);
   });
 
   it("accepts https upstreams only", () => {

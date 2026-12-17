@@ -53,9 +53,23 @@ export const RunSummarySchema = z.strictObject({
   usage: z.array(ModelUsageSchema),
 });
 
+export const CredentialStatusSchema = z.strictObject({
+  /** The full name, such as `anthropic_api_key`. */
+  name: z.string(),
+  source: z.enum(["file", "sealed", "missing"]),
+});
+export type CredentialStatus = z.infer<typeof CredentialStatusSchema>;
+
+/** `PUT /v1/credentials/<name>`: a credential sealed for this proxy. */
+export const CredentialInputSchema = z.strictObject({ sealed: z.unknown() });
+
 export const AdminHealthSchema = z.strictObject({
   providers: z.array(z.string()),
   mcp: z.array(z.string()),
+  /** What to seal credentials for (`@nightmill/sdk/sealed`); absent without a sealing key. */
+  sealingKey: z.string().optional(),
+  /** By model provider. */
+  credentials: z.record(z.string(), CredentialStatusSchema).optional(),
 });
 export type AdminHealth = z.infer<typeof AdminHealthSchema>;
 

@@ -60,9 +60,25 @@ query string. Credentials never appear in the log.
 | `anthropic` | `api-key`    | `anthropic_api_key`     | `x-api-key`                     |
 | `anthropic` | `oauth`      | `anthropic_oauth_token` | `Authorization: Bearer <token>` |
 
-Secrets are files in `secretsDirectory`. They are read
-again for every request, so a rotated credential takes effect without a
-restart.
+A credential is a file in `secretsDirectory`, or one entered on nightmill's
+Setup page (see below); a file wins. Both are read again for every request,
+so a new credential takes effect without a restart. Without one, the proxy
+still starts, and refuses runs that need the provider.
+
+### Entered in the web interface, sealed for the proxy
+
+The proxy has a key pair of its own: `secrets/egress/sealing_key`, made by
+`setup.sh`, and it tells its public key through the admin API. The Setup page
+encrypts the credential in the browser for that key, with ECDH on P-256,
+HKDF-SHA-256 and AES-256-GCM (`@nightmill/sdk/sealed`); the credential's name
+is part of what is authenticated. The server and the runner only pass the
+sealed blob on. The proxy opens it once to check it, keeps it sealed under
+`stateDirectory`, and opens it again for each request.
+
+So the server, its database, logs and backups never hold the credential.
+What this does not protect against: a server that is already taken over could
+serve a changed Setup page that reads the credential while it is typed. If
+that matters to you, use files.
 
 `oauth` is a token from a Claude subscription, created with
 `claude setup-token`. Whether a subscription may be used for automated runs
@@ -74,11 +90,12 @@ with `allowSubscription: true`.
 The runner registers runs over a unix socket that only it shares with the
 proxy. Every request needs `Authorization: Bearer <token>`.
 
-| Method | Path           | Does                                                                 |
-| ------ | -------------- | -------------------------------------------------------------------- |
-| GET    | `/v1/health`   | Model providers and MCP servers it knows                             |
-| PUT    | `/v1/runs/:id` | Registers a run: address, hosts, models, MCP servers, what it is for |
-| DELETE | `/v1/runs/:id` | Unregisters it and returns its traffic and tokens                    |
+| Method | Path                    | Does                                                                                                                                                |
+| ------ | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GET    | `/v1/health`            | Model providers and MCP servers it knows; the public key to seal for, and where each provider's credential comes from (`file`, `sealed`, `missing`) |
+| PUT    | `/v1/credentials/:name` | Keeps `{ sealed }` as a provider's credential, such as `anthropic_api_key`. 409 if a file of the name exists                                        |
+| PUT    | `/v1/runs/:id`          | Registers a run: address, hosts, models, MCP servers, what it is for                                                                                |
+| DELETE | `/v1/runs/:id`          | Unregisters it and returns its traffic and tokens                                                                                                   |
 
 Registrations are kept in memory. If the proxy restarts, active runs lose their
 way out, which fails closed.
@@ -96,16 +113,18 @@ way out, which fails closed.
 }
 ```
 
-| Setting                | Default                            | Meaning                                                                    |
-| ---------------------- | ---------------------------------- | -------------------------------------------------------------------------- |
-| `port`                 | `3128`                             | Port for runs                                                              |
-| `adminSocket`          | `/run/nightmill-egress/admin.sock` | Admin socket, shared with the runner only                                  |
-| `tokenFile`            | `/run/secrets/egress_token`        | Admin token, shared with the runner                                        |
-| `secretsDirectory`     | `/run/secrets`                     | Model credentials as `<provider>_<name>` files                             |
-| `ports`                | `[443]`                            | Ports runs may open tunnels to                                             |
-| `idleTimeoutSeconds`   | `600`                              | Idle tunnels are closed                                                    |
-| `maxConnectionsPerRun` | `64`                               | Open connections per run                                                   |
-| `allowSubscription`    | `false`                            | Allows `credential: oauth`                                                 |
-| `models`               | `{}`                               | Providers and their settings (`credential`, `upstream`)                    |
-| `mcp`                  | `{}`                               | [MCP servers](mcp.md) by name                                              |
-| `policies`             | `/etc/nightmill/policies.cedar`    | File with [policies](mcp.md#policies). Only the default one may be missing |
+| Setting                | Default                            | Meaning                                                                                |
+| ---------------------- | ---------------------------------- | -------------------------------------------------------------------------------------- |
+| `port`                 | `3128`                             | Port for runs                                                                          |
+| `adminSocket`          | `/run/nightmill-egress/admin.sock` | Admin socket, shared with the runner only                                              |
+| `tokenFile`            | `/run/secrets/egress_token`        | Admin token, shared with the runner                                                    |
+| `secretsDirectory`     | `/run/secrets`                     | Model credentials as `<provider>_<name>` files                                         |
+| `sealingKeyFile`       | `/run/secrets/sealing_key`         | The key credentials from the web interface are sealed for. Without it, only files work |
+| `stateDirectory`       | `/var/lib/nightmill-egress`        | Where sealed credentials are kept                                                      |
+| `ports`                | `[443]`                            | Ports runs may open tunnels to                                                         |
+| `idleTimeoutSeconds`   | `600`                              | Idle tunnels are closed                                                                |
+| `maxConnectionsPerRun` | `64`                               | Open connections per run                                                               |
+| `allowSubscription`    | `false`                            | Allows `credential: oauth`                                                             |
+| `models`               | `{}`                               | Providers and their settings (`credential`, `upstream`)                                |
+| `mcp`                  | `{}`                               | [MCP servers](mcp.md) by name                                                          |
+| `policies`             | `/etc/nightmill/policies.cedar`    | File with [policies](mcp.md#policies). Only the default one may be missing             |
