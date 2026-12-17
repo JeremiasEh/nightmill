@@ -898,7 +898,8 @@ describe("audit log", () => {
   it("keeps the organization's principles in the library", async () => {
     let principles = [{ name: "security", text: "Never log secrets.", required: true }];
     let skills: unknown[] = [];
-    answers["GET /library"] = () => [200, { principles, skills, changeable: true }];
+    let mcp: string[] = [];
+    answers["GET /library"] = () => [200, { principles, skills, mcp, changeable: true }];
     const sent: unknown[] = [];
     answers["PUT /library/principles/style"] = ({ body }) => {
       sent.push(body);
@@ -945,6 +946,18 @@ describe("audit log", () => {
       required: true,
       description: "When release notes are asked for.",
     });
+
+    answers["PUT /library/mcp"] = ({ body }) => {
+      sent.push(body);
+      mcp = (body as { servers: string[] }).servers;
+      return [200, { version: 4 }];
+    };
+    const servers = screen.getByRole("region", { name: "MCP servers" });
+    await user.click(within(servers).getByRole("button", { name: "Change…" }));
+    await user.type(screen.getByLabelText(/Names, as in/), "docs, sentry");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("sentry")).toBeTruthy();
+    expect(sent.at(-1)).toEqual({ servers: ["docs", "sentry"] });
   });
 });
 

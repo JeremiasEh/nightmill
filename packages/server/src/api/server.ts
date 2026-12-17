@@ -151,6 +151,14 @@ const PrincipleInput = z.strictObject({
   text: z.string().trim().min(1).max(100_000),
   required: z.boolean(),
 });
+const LibraryMcp = z.strictObject({
+  servers: z
+    .array(
+      z.string().regex(/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/, "use lowercase letters, digits and dashes"),
+    )
+    .max(100),
+});
+const entriesOf = (stored: unknown) => ({ ...(stored as Record<string, unknown> | undefined) });
 const SkillInput = PrincipleInput.extend({ description: z.string().trim().min(1).max(1024) });
 const CopiesSetup = z.strictObject({
   /** As under `backups.copies.s3` in nightmill.yaml. */
@@ -575,15 +583,19 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
         skills: Object.entries(skills)
           .map(([name, { description, text, required }]) => ({ name, description, text, required }))
           .sort(byName),
+        mcp: current.config.library.mcp,
         changeable: !current.locked && current.sources.library !== "file",
       };
     });
     /** Stores the library with one entry of `kind` changed, as the next version of the settings. */
-    const changeLibrary = async (
+    /** Stores the library with its part `part` changed, as the next version of the settings. */
+    const changeLibrary = async <T>(
       request: FastifyRequest,
-      kind: LibraryKind,
-      /** The entries as they are to be, and what that is for the history. */
-      change: (entries: Record<string, unknown>) => [Record<string, unknown>, string],
+      part: LibraryKind | "mcp",
+      /** The part as stored now, or undefined. */
+      read: (stored: unknown) => T,
+      /** The part as it is to be, and what that is for the history. */
+      change: (stored: T) => [unknown, string],
     ) => {
       const current = await library.load();
       if (current.locked || current.sources.library === "file") {
@@ -592,11 +604,11 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       const latest = await library.latest();
       const document = latest?.document ?? {};
       const stored = (document.library ?? {}) as Record<string, unknown>;
-      const [entries, comment] = change({ ...((stored[kind] ?? {}) as Record<string, unknown>) });
+      const [value, comment] = change(read(stored[part]));
       try {
         const version = await library.write({
           base: latest?.version ?? 0,
-          document: { ...document, library: { ...stored, [kind]: entries } },
+          document: { ...document, library: { ...stored, [part]: value } },
           author: { id: accountOf(request).id, name: accountOf(request).email },
           comment,
         });
@@ -609,14 +621,14 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
     app.put("/api/v1/library/:kind/:name", { config: { role: "admin" } }, async (request) => {
       const { kind, name } = parse(LibraryEntry, request.params);
       const body = parse(kind === "skills" ? SkillInput : PrincipleInput, request.body);
-      return changeLibrary(request, kind, (entries) => [
+      return changeLibrary(request, kind, entriesOf, (entries) => [
         { ...entries, [name]: body },
         `${KIND_NAMES[kind]} ${name} ${Object.hasOwn(entries, name) ? "changed" : "added"}`,
       ]);
     });
     app.delete("/api/v1/library/:kind/:name", { config: { role: "admin" } }, async (request) => {
       const { kind, name } = parse(LibraryEntry, request.params);
-      return changeLibrary(request, kind, (entries) => {
+      return changeLibrary(request, kind, entriesOf, (entries) => {
         if (!Object.hasOwn(entries, name)) {
           throw new ApiError(
             404,
@@ -626,6 +638,24 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
         const { [name]: _, ...rest } = entries;
         return [rest, `${KIND_NAMES[kind]} ${name} removed`];
       });
+    });
+    app.put("/api/v1/library/mcp", { config: { role: "admin" } }, async (request) => {
+      const { servers } = parse(LibraryMcp, request.body);
+      const wanted = [...new Set(servers)].sort();
+      return changeLibrary(
+        request,
+        "mcp",
+        (stored) => (Array.isArray(stored) ? (stored as string[]) : []),
+        (before) => {
+          const added = wanted.filter((name) => !before.includes(name));
+          const removed = before.filter((name) => !wanted.includes(name));
+          const said = [
+            added.length > 0 && `added ${added.join(", ")}`,
+            removed.length > 0 && `removed ${removed.join(", ")}`,
+          ].filter(Boolean);
+          return [wanted, `MCP servers for all projects: ${said.join("; ") || "unchanged"}`];
+        },
+      );
     });
   }
 

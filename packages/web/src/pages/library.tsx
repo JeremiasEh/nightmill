@@ -12,6 +12,7 @@ import {
   removeLibraryEntry,
   sessionQuery,
   setLibraryEntry,
+  setLibraryMcp,
 } from "../lib/api.js";
 
 interface Entry {
@@ -93,6 +94,7 @@ export function LibraryPage() {
         <>
           <Section kind="principles" entries={library.data.principles} changeable={changeable} />
           <Section kind="skills" entries={library.data.skills} changeable={changeable} />
+          <McpSection servers={library.data.mcp} changeable={changeable} />
         </>
       )}
     </>
@@ -142,6 +144,75 @@ function Section({
         <Button className="mt-3" onClick={() => setEditing("new")}>
           Add a {words.one}
         </Button>
+      )}
+    </section>
+  );
+}
+
+/** MCP servers every project may name, besides its own. */
+function McpSection({ servers, changeable }: { servers: string[]; changeable: boolean }) {
+  const client = useQueryClient();
+  const [editing, setEditing] = useState(false);
+  const save = useMutation({
+    mutationFn: setLibraryMcp,
+    onSuccess: async () => {
+      await client.invalidateQueries({ queryKey: ["library"] });
+      setEditing(false);
+    },
+  });
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const text = String(new FormData(event.currentTarget).get("servers") ?? "");
+    save.mutate(text.split(/[\s,]+/).filter((name) => name !== ""));
+  };
+  return (
+    <section className="mb-8" aria-labelledby="mcp-title">
+      <h2 id="mcp-title" className="font-semibold text-lg">
+        MCP servers
+      </h2>
+      <p className="mt-1 mb-3 max-w-2xl text-muted-foreground text-sm">
+        Servers every project may name for its stages, as <code>mcp: [&lt;name&gt;]</code>, besides
+        those its own <code>mcp</code> in <code>nightmill.yaml</code> allows. How to reach them, and
+        which of their tools runs may call, stays in <code>egress.json</code>.
+      </p>
+      {editing ? (
+        <Card className="p-4">
+          <form onSubmit={submit} className="space-y-3">
+            <label htmlFor="mcp-servers" className="block text-sm">
+              Names, as in <code>egress.json</code>, separated by spaces or commas
+            </label>
+            <Input
+              id="mcp-servers"
+              name="servers"
+              defaultValue={servers.join(", ")}
+              pattern="[a-z0-9, -]*"
+            />
+            {save.isError && (
+              <p role="alert" className="text-destructive text-sm">
+                {save.error.message}
+              </p>
+            )}
+            <div className="flex gap-2">
+              <Button type="submit" disabled={save.isPending}>
+                {save.isPending ? "Saving…" : "Save"}
+              </Button>
+              <Button type="button" variant="outline" onClick={() => setEditing(false)}>
+                Cancel
+              </Button>
+            </div>
+          </form>
+        </Card>
+      ) : (
+        <Card className="flex flex-wrap items-center gap-2 p-4 text-sm">
+          {servers.length === 0
+            ? "None: each project may use only those its own entry allows."
+            : servers.map((name) => <Badge key={name}>{name}</Badge>)}
+          {changeable && (
+            <Button className="ml-auto h-8" variant="outline" onClick={() => setEditing(true)}>
+              Change…
+            </Button>
+          )}
+        </Card>
       )}
     </section>
   );

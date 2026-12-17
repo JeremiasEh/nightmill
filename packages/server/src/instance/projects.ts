@@ -248,7 +248,7 @@ export class ConfiguredProjects implements Projects {
       agents: [...agents.keys()],
       networks,
       approvers,
-      mcp: project.mcp,
+      mcp: [...new Set([...project.mcp, ...library.mcp])],
       principles: Object.keys(library.principles),
       skills: Object.keys(library.skills),
     });

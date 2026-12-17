@@ -112,6 +112,11 @@ describe.skipIf(!databaseUrl)("ConfiguredProjects", () => {
       },
       risk: { autoApprove: "medium" },
       projects: [project],
+      library: {
+        mcp: ["docs"],
+        principles: { security: { text: "Never log secrets.", required: true } },
+        skills: { notes: { description: "For release notes.", text: "Group by feature." } },
+      },
     });
     const open = () =>
       new ConfiguredProjects({
@@ -129,7 +134,7 @@ describe.skipIf(!databaseUrl)("ConfiguredProjects", () => {
     expect(errors.pop()).toMatchObject({ reason: "factory.yaml does not exist on main" });
 
     const factory = (agent: string) =>
-      `version: 1\nmodels: { default: anthropic/claude-opus-5-5 }\nstages:\n  implement: { agent: ${agent} }\n`;
+      `version: 1\nmodels: { default: anthropic/claude-opus-5-5 }\nskills: [org://notes]\nstages:\n  implement: { agent: ${agent}, mcp: [docs] }\n`;
     await commit({
       "factory.yaml": factory("developer"),
       ".nightmill/tickets/0001-x.md": "---\ntitle: X\n---\n\nDo X.\n",
@@ -137,6 +142,13 @@ describe.skipIf(!databaseUrl)("ConfiguredProjects", () => {
     const [loaded] = await projects.list();
     expect(errors).toEqual([]);
     expect(loaded?.config.risk?.autoApprove).toBe("medium");
+    // The library: its MCP servers may be named, its principles and skills arrive.
+    expect(loaded?.organizationPrinciples).toEqual([
+      { name: "security", text: "Never log secrets." },
+    ]);
+    expect(loaded?.organizationSkills).toEqual([
+      { name: "notes", description: "For release notes.", text: "Group by feature." },
+    ]);
     expect(await loaded?.tracker.listTickets()).toMatchObject([{ externalId: "0001-x" }]);
 
     await commit({ "factory.yaml": factory("ghost") });
