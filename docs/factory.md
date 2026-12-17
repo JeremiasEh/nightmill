@@ -3,7 +3,7 @@
 The [orchestrator](orchestrator.md) decides what happens to a ticket. The factory (`Factory` in `@nightmill/server`) carries it out, connecting:
 
 - the git copy of each repository ([`@nightmill/git`](scm-github.md#the-git-mirror));
-- the [runner](runner.md);
+- the [runner](runner.md), on Docker or on [Kubernetes](kubernetes-runner.md);
 - the SCM host, such as [GitHub](scm-github.md);
 - the tracker.
 

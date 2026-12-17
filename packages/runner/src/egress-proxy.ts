@@ -44,22 +44,9 @@ export class ProxyEgressGateway implements EgressGateway {
     this.#logger = logger;
   }
 
-  readonly modelAccess: ModelAccess = {
-    status: async () => {
-      const { sealingKey, credentials } = await this.#admin.health();
-      return { ...(sealingKey ? { sealingKey } : {}), credentials: credentials ?? {} };
-    },
-    set: async (name, sealed) => {
-      try {
-        await this.#admin.setCredential(name, sealed);
-      } catch (error) {
-        if (error instanceof EgressAdminError && error.status >= 400 && error.status < 500) {
-          throw new ModelAccessError(error.status, error.reason);
-        }
-        throw error;
-      }
-    },
-  };
+  get modelAccess(): ModelAccess {
+    return adminModelAccess(this.#admin);
+  }
 
   /** The model providers the proxy has credentials for. Fails if it is unreachable. */
   async verify(): Promise<string[]> {
@@ -90,4 +77,24 @@ export class ProxyEgressGateway implements EgressGateway {
   async detach(_runId: string, network: string): Promise<void> {
     await this.#docker.disconnectNetwork(network, this.#container);
   }
+}
+
+/** The proxy's model credentials, through its admin API. */
+export function adminModelAccess(admin: EgressAdminClient): ModelAccess {
+  return {
+    status: async () => {
+      const { sealingKey, credentials } = await admin.health();
+      return { ...(sealingKey ? { sealingKey } : {}), credentials: credentials ?? {} };
+    },
+    set: async (name, sealed) => {
+      try {
+        await admin.setCredential(name, sealed);
+      } catch (error) {
+        if (error instanceof EgressAdminError && error.status >= 400 && error.status < 500) {
+          throw new ModelAccessError(error.status, error.reason);
+        }
+        throw error;
+      }
+    },
+  };
 }

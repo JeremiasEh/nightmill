@@ -1,0 +1,564 @@
+import type { Readable } from "node:stream";
+import { StringDecoder } from "node:string_decoder";
+import { setTimeout as sleep } from "node:timers/promises";
+import {
+  type Isolation,
+  type Logger,
+  type ModelAccess,
+  type ModelUsage,
+  type RunEndReason,
+  type RunHandle,
+  type Runner,
+  type RunnerEvent,
+  RunRejectedError,
+  type RunSpec,
+} from "@nightmill/sdk";
+import type { BundleStore } from "./bundle-store.js";
+import { Channel } from "./channel.js";
+import { homeArchive, runProblems } from "./checks.js";
+import { LABEL_INSTANCE, LABEL_RUN } from "./containers.js";
+import { LineSplitter, type OutputStream } from "./docker/stream.js";
+import { packTar } from "./docker/tar.js";
+import type { ContainerState, KubernetesClient, Pod } from "./kubernetes/client.js";
+import { closedPodEgress, type PodEgress } from "./kubernetes/egress.js";
+import {
+  COLLECT_SCRIPT,
+  POD_PATHS,
+  type PodSettings,
+  podName,
+  READY_FILE,
+  runPod,
+  STOP_SCRIPT,
+} from "./kubernetes/pods.js";
+import { KubernetesRunnerSettings, type KubernetesRunnerSettingsInput } from "./options.js";
+
+export interface KubernetesRunnerDependencies {
+  client: KubernetesClient;
+  bundles: BundleStore;
+  egress?: PodEgress;
+  logger?: Logger;
+  /** How often the pod's state is read. */
+  pollMs?: number;
+}
+
+const silent: Logger = { debug() {}, info() {}, warn() {}, error() {} };
+
+/** Waiting reasons from which a container does not start by itself. */
+const STUCK = new Set([
+  "ErrImagePull",
+  "ImagePullBackOff",
+  "InvalidImageName",
+  "CreateContainerConfigError",
+  "CreateContainerError",
+  "RunContainerError",
+]);
+/** How long the agent may take to end after its processes were killed. */
+const STOP_GRACE_MS = 30_000;
+
+type Stop = "timeout" | "cancelled";
+type End = Extract<RunnerEvent, { type: "end" }>;
+
+class ActiveRun {
+  readonly events = new Channel<RunnerEvent>();
+  readonly cancelled = new AbortController();
+  stop: Stop | undefined;
+}
+
+/** A run that cannot go on, with the reason it ended. */
+class RunEnded extends Error {
+  constructor(readonly end: End) {
+    super(end.message ?? end.reason);
+  }
+}
+
+/**
+ * Runs each run as a pod in its own namespace, with a RuntimeClass such as
+ * gVisor for isolation. See `kubernetes/pods.ts` for the parts of a run.
+ * Builds no images: runs use images from a registry.
+ */
+export class KubernetesRunner implements Runner {
+  readonly isolations: readonly Isolation[];
+  readonly #settings: KubernetesRunnerSettings;
+  readonly #client: KubernetesClient;
+  readonly #bundles: BundleStore;
+  readonly #egress: PodEgress;
+  readonly #logger: Logger;
+  readonly #pollMs: number;
+  readonly #active = new Map<string, ActiveRun>();
+
+  constructor(settings: KubernetesRunnerSettingsInput, dependencies: KubernetesRunnerDependencies) {
+    this.#settings = KubernetesRunnerSettings.parse(settings);
+    this.#client = dependencies.client;
+    this.#bundles = dependencies.bundles;
+    this.#egress = dependencies.egress ?? closedPodEgress;
+    this.#logger = dependencies.logger ?? silent;
+    this.#pollMs = dependencies.pollMs ?? 1000;
+    this.isolations = Object.keys(this.#settings.runtimeClasses) as Isolation[];
+  }
+
+  get modelAccess(): ModelAccess | undefined {
+    return this.#egress.modelAccess;
+  }
+
+  get #namespace(): string {
+    return this.#settings.namespace;
+  }
+
+  /**
+   * Fails if the runner may not manage pods in its namespace, or, unless
+   * turned off, if no network policy there denies all traffic of every pod.
+   */
+  async verify(): Promise<void> {
+    await this.#client.listPods(this.#namespace, `${LABEL_INSTANCE}=${this.#settings.instance}`);
+    if (!this.#settings.requireNetworkPolicy) return;
+    const policies = await this.#client.listNetworkPolicies(this.#namespace);
+    const denies = policies.some((policy) => {
+      const selector = policy.spec?.podSelector ?? {};
+      const all =
+        Object.keys(selector.matchLabels ?? {}).length === 0 &&
+        (selector.matchExpressions ?? []).length === 0;
+      const types = policy.spec?.policyTypes ?? [];
+      return (
+        all &&
+        types.includes("Ingress") &&
+        types.includes("Egress") &&
+        (policy.spec?.ingress ?? []).length === 0 &&
+        (policy.spec?.egress ?? []).length === 0
+      );
+    });
+    if (!denies) {
+      throw new Error(
+        `no network policy in namespace ${this.#namespace} denies all traffic of every pod: ` +
+          "runs could reach the cluster (the Helm chart creates one; the cluster's network plugin must enforce it)",
+      );
+    }
+  }
+
+  /** Problems that keep a spec from running here; empty when it may run. */
+  check(spec: RunSpec): string[] {
+    const problems = runProblems(spec, {
+      allowInsecure: false,
+      isolations: this.isolations,
+      home: this.#settings.home,
+      egress: this.#egress !== closedPodEgress,
+      active: this.#active.has(spec.runId),
+    });
+    if (!/^[^\s@]+@sha256:[0-9a-f]{64}$/.test(spec.image)) {
+      problems.push(
+        "image: in Kubernetes, an image from a registry, pinned by digest (name@sha256:…)",
+      );
+    }
+    return problems;
+  }
+
+  async start(spec: RunSpec): Promise<RunHandle> {
+    const problems = this.check(spec);
+    if (problems.length > 0) throw new RunRejectedError(problems);
+    const run = new ActiveRun();
+    this.#active.set(spec.runId, run);
+    void this.#execute(spec, run).finally(() => this.#active.delete(spec.runId));
+    return {
+      runId: spec.runId,
+      events: () => run.events.read(),
+      cancel: async () => {
+        run.stop ??= "cancelled";
+        run.cancelled.abort(new Error("cancelled"));
+      },
+    };
+  }
+
+  /**
+   * Deletes run pods of this instance that are not active in this process,
+   * such as those of runs interrupted by a restart, and closes their egress.
+   */
+  async removeOrphans(): Promise<number> {
+    let removed = 0;
+    const pods = await this.#client.listPods(
+      this.#namespace,
+      `${LABEL_INSTANCE}=${this.#settings.instance}`,
+    );
+    for (const pod of pods) {
+      const runId = pod.metadata.annotations?.[LABEL_RUN];
+      if (runId !== undefined && this.#active.has(runId)) continue;
+      if (runId !== undefined) {
+        await this.#egress.close(runId).catch((error: unknown) => {
+          this.#logger.warn("cannot close the egress of an old run", {
+            runId,
+            error: String(error),
+          });
+        });
+      }
+      await this.#client.deletePod(this.#namespace, pod.metadata.name);
+      removed++;
+    }
+    return removed;
+  }
+
+  get #podSettings(): PodSettings {
+    const s = this.#settings;
+    return {
+      instance: s.instance,
+      runtimeClass: "",
+      helperImage: s.helperImage,
+      imagePullSecrets: s.imagePullSecrets,
+      nodeSelector: s.nodeSelector,
+      uid: s.uid,
+      gid: s.gid,
+      home: s.home,
+      tmpSizeMb: s.tmpSizeMb,
+      workspaceSizeMb: s.workspaceSizeMb,
+      homeSizeMb: s.homeSizeMb,
+      helperCpus: s.helperCpus,
+      helperMemoryMb: s.helperMemoryMb,
+      startTimeoutSeconds: s.startTimeoutSeconds,
+      helperTimeoutSeconds: s.helperTimeoutSeconds,
+    };
+  }
+
+  async #execute(spec: RunSpec, run: ActiveRun): Promise<void> {
+    const name = podName(this.#settings.instance, spec.runId);
+    const egress = spec.egress.length + spec.models.length + spec.mcp.length > 0;
+    let ended = false;
+    // Output may still come in while a cancelled run's pod goes away.
+    const emit = (stream: OutputStream, line: string) => {
+      if (!ended) run.events.push({ type: "output", stream, line });
+    };
+    let created = false;
+    let end: End;
+    try {
+      const attachment = egress ? await this.#egress.attachment() : { env: {}, hosts: {} };
+      const settings = {
+        ...this.#podSettings,
+        runtimeClass: this.#settings.runtimeClasses[spec.isolation as "gvisor"] as string,
+      };
+      await this.#client.createPod(this.#namespace, runPod(spec, settings, attachment));
+      created = true;
+
+      // 1. prepare: the pod has its address once prepare runs.
+      const started = await this.#until(run, name, "prepare", this.#settings.startTimeoutSeconds, {
+        running: true,
+      });
+      if (egress) {
+        await this.#egress.register(
+          {
+            runId: spec.runId,
+            hosts: spec.egress,
+            models: spec.models,
+            mcp: spec.mcp,
+            about: spec.about,
+          },
+          podAddress(started),
+        );
+      }
+      if (spec.files.length > 0) {
+        const owner = { uid: this.#settings.uid, gid: this.#settings.gid };
+        await this.#untar(run, name, POD_PATHS.home, homeArchive(spec, this.#settings.home, owner));
+      }
+      const input = await this.#bundles.read(spec.workspace.bundle);
+      await this.#untar(
+        run,
+        name,
+        POD_PATHS.transfer,
+        packTar([
+          { name: "input.bundle", content: input, mode: 0o600 },
+          { name: READY_FILE, content: Buffer.alloc(0), mode: 0o600 },
+        ]),
+      );
+      const prepared = await this.#until(
+        run,
+        name,
+        "prepare",
+        this.#settings.helperTimeoutSeconds,
+        {},
+      );
+      await this.#forward(name, "prepare", false, (line) => emit("stderr", `[prepare] ${line}`));
+      if (terminated(prepared, "prepare")?.exitCode !== 0) {
+        throw new RunEnded({
+          type: "end",
+          reason: "error",
+          message: "preparing the workspace failed",
+        });
+      }
+
+      // 2. agent
+      end = await this.#agent(spec, run, name, emit);
+
+      // 3. collect, unless a human cancelled the run
+      if (end.reason !== "cancelled") {
+        const bundle = await this.#collect(spec, run, name, emit);
+        if (bundle !== undefined) end.resultBundle = await this.#bundles.write(spec.runId, bundle);
+        else if (run.stop === "cancelled") end = { type: "end", reason: "cancelled" };
+        else end.message = "collecting the result failed";
+      }
+    } catch (error) {
+      if (error instanceof RunEnded) end = error.end;
+      else if (run.stop === "cancelled") end = { type: "end", reason: "cancelled" };
+      else {
+        this.#logger.error("run failed", { runId: spec.runId, error: String(error) });
+        end = { type: "end", reason: "error", message: describe(error) };
+      }
+    }
+
+    const { problems, usage } = await this.#cleanup(spec.runId, name, egress, created);
+    if (usage.length > 0) end.usage = usage;
+    if (problems.length > 0) {
+      end.message = [end.message, `cleanup failed: ${problems.join("; ")}`]
+        .filter(Boolean)
+        .join("; ");
+    }
+    ended = true;
+    run.events.push(end);
+    run.events.close();
+  }
+
+  /** Runs the agent until it ends, its time limit, or a cancel. */
+  async #agent(
+    spec: RunSpec,
+    run: ActiveRun,
+    name: string,
+    emit: (stream: OutputStream, line: string) => void,
+  ): Promise<End> {
+    await this.#until(run, name, "agent", this.#settings.startTimeoutSeconds, { running: true });
+    // Kubernetes gives stdout and stderr as one stream. Never fails.
+    const output = this.#forward(name, "agent", true, (line) => emit("stdout", line));
+    const timer = setTimeout(() => {
+      run.stop ??= "timeout";
+      void this.#exec(name, ["/bin/sh", "-c", STOP_SCRIPT], {}).catch((error: unknown) => {
+        this.#logger.warn("cannot stop the agent", { runId: spec.runId, error: String(error) });
+      });
+    }, spec.limits.timeoutSeconds * 1000);
+    let pod: Pod;
+    try {
+      pod = await this.#until(run, name, "agent", undefined, {});
+    } catch (error) {
+      if (run.stop === "timeout" && !(error instanceof RunEnded)) {
+        throw new RunEnded({ type: "end", reason: "timeout", message: describe(error) });
+      }
+      throw error;
+    } finally {
+      clearTimeout(timer);
+    }
+    await output;
+    const state = terminated(pod, "agent");
+    const reason: RunEndReason =
+      run.stop ?? (state?.reason === "OOMKilled" ? "out-of-memory" : "exited");
+    // A time limit ends the agent only; the work so far is still collected.
+    if (run.stop === "timeout") run.stop = undefined;
+    return { type: "end", reason, exitCode: state?.exitCode ?? -1 };
+  }
+
+  async #collect(
+    spec: RunSpec,
+    run: ActiveRun,
+    name: string,
+    emit: (stream: OutputStream, line: string) => void,
+  ): Promise<Buffer | undefined> {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    const limit = new AbortController();
+    const errors = new LineEmitter(this.#settings.maxLineLength, (line) =>
+      emit("stderr", `[collect] ${line}`),
+    );
+    try {
+      const { exitCode } = await this.#exec(
+        name,
+        ["/bin/sh", "-c", COLLECT_SCRIPT, "collect", spec.workspace.branch, spec.runId],
+        {
+          onStdout: (chunk) => {
+            size += chunk.length;
+            if (size > this.#settings.maxBundleBytes) {
+              limit.abort(
+                new Error(`the result is larger than ${this.#settings.maxBundleBytes} bytes`),
+              );
+            } else chunks.push(chunk);
+          },
+          onStderr: (chunk) => errors.push(chunk),
+          signal: AbortSignal.any([
+            limit.signal,
+            run.cancelled.signal,
+            AbortSignal.timeout(this.#settings.helperTimeoutSeconds * 1000),
+          ]),
+        },
+      );
+      errors.end();
+      return exitCode === 0 ? Buffer.concat(chunks) : undefined;
+    } catch (error) {
+      errors.end();
+      if (run.stop !== "cancelled") emit("stderr", `[collect] ${describe(error)}`);
+      return undefined;
+    }
+  }
+
+  /** Unpacks an archive in a directory of the prepare container. */
+  async #untar(run: ActiveRun, name: string, directory: string, archive: Buffer): Promise<void> {
+    let errors = "";
+    const command = ["/bin/sh", "-c", 'mkdir -p -m 700 "$1" && exec tar -x -f - -C "$1"'];
+    const { exitCode } = await this.#exec(name, [...command, "untar", directory], {
+      container: "prepare",
+      stdin: archive,
+      onStderr: (chunk) => {
+        errors += chunk.toString("utf8").slice(0, 2000);
+      },
+      signal: AbortSignal.any([
+        run.cancelled.signal,
+        AbortSignal.timeout(this.#settings.helperTimeoutSeconds * 1000),
+      ]),
+    });
+    if (exitCode !== 0) throw new Error(`sending the input failed: ${errors.trim()}`);
+  }
+
+  #exec(
+    name: string,
+    command: string[],
+    io: Parameters<KubernetesClient["exec"]>[4] & { container?: string },
+  ) {
+    const { container = "collect", ...rest } = io;
+    return this.#client.exec(this.#namespace, name, container, command, rest);
+  }
+
+  /** Forwards a container's output, line by line. */
+  async #forward(
+    name: string,
+    container: string,
+    follow: boolean,
+    onLine: (line: string) => void,
+  ): Promise<void> {
+    let body: Readable;
+    try {
+      body = await this.#client.logs(this.#namespace, name, container, { follow });
+    } catch (error) {
+      onLine(`[nightmill] cannot read the output: ${describe(error)}`);
+      return;
+    }
+    const lines = new LineEmitter(this.#settings.maxLineLength, onLine);
+    try {
+      for await (const chunk of body) lines.push(chunk as Buffer);
+    } catch {
+      // The pod was deleted, as on a cancel: what came so far is kept.
+    }
+    lines.end();
+  }
+
+  /**
+   * Reads the pod until a container runs (`running`) or has ended, within a
+   * time limit. Fails if the pod or the container cannot get there.
+   */
+  async #until(
+    run: ActiveRun,
+    name: string,
+    container: "prepare" | "agent",
+    timeoutSeconds: number | undefined,
+    want: { running?: boolean },
+  ): Promise<Pod> {
+    const deadline = timeoutSeconds === undefined ? undefined : Date.now() + timeoutSeconds * 1000;
+    let stopping: number | undefined;
+    for (;;) {
+      if (run.stop === "cancelled") throw new RunEnded({ type: "end", reason: "cancelled" });
+      if (run.stop === "timeout") stopping ??= Date.now();
+      if (stopping !== undefined && Date.now() - stopping > STOP_GRACE_MS) {
+        throw new RunEnded({
+          type: "end",
+          reason: "timeout",
+          message: "the agent did not end after its time limit",
+        });
+      }
+      const pod = await this.#client.getPod(this.#namespace, name);
+      if (pod === undefined || pod.metadata.deletionTimestamp !== undefined) {
+        throw new Error("the run's pod is gone");
+      }
+      const state = stateOf(pod, container);
+      if (state?.terminated !== undefined) return pod;
+      if (want.running && state?.running !== undefined) return pod;
+      const waiting = state?.waiting;
+      if (waiting?.reason !== undefined && STUCK.has(waiting.reason)) {
+        throw new Error(`${container}: ${waiting.reason}: ${waiting.message ?? ""}`.trim());
+      }
+      if (pod.status?.phase === "Failed") {
+        throw new Error(
+          `the run's pod failed: ${pod.status.reason ?? ""} ${pod.status.message ?? ""}`.trim(),
+        );
+      }
+      if (deadline !== undefined && Date.now() > deadline) {
+        const why = waiting?.reason ?? unscheduled(pod) ?? "it did not get there in time";
+        throw new Error(`${container} did not ${want.running ? "start" : "end"}: ${why}`);
+      }
+      await sleep(this.#pollMs, undefined, { signal: run.cancelled.signal }).catch(() => {});
+    }
+  }
+
+  async #cleanup(
+    runId: string,
+    name: string,
+    egress: boolean,
+    created: boolean,
+  ): Promise<{ problems: string[]; usage: ModelUsage[] }> {
+    const problems: string[] = [];
+    let usage: ModelUsage[] = [];
+    // The egress closes first: the pod's address may go to another pod once it is deleted.
+    if (egress) {
+      try {
+        usage = await this.#egress.close(runId);
+      } catch (error) {
+        this.#logger.warn("cleanup failed", { runId, what: "egress", error: String(error) });
+        problems.push(`egress: ${describe(error)}`);
+      }
+    }
+    if (created) {
+      try {
+        await this.#client.deletePod(this.#namespace, name);
+      } catch (error) {
+        this.#logger.warn("cleanup failed", { runId, what: "pod", error: String(error) });
+        problems.push(`pod: ${describe(error)}`);
+      }
+    }
+    return { problems, usage };
+  }
+}
+
+/** Splits output into lines, within a length limit. */
+class LineEmitter {
+  readonly #decoder = new StringDecoder("utf8");
+  readonly #splitter: LineSplitter;
+  readonly #onLine: (line: string) => void;
+
+  constructor(maxLength: number, onLine: (line: string) => void) {
+    this.#splitter = new LineSplitter(maxLength);
+    this.#onLine = onLine;
+  }
+
+  push(chunk: Buffer): void {
+    for (const line of this.#splitter.push(this.#decoder.write(chunk))) this.#onLine(line);
+  }
+
+  end(): void {
+    for (const line of this.#splitter.push(this.#decoder.end())) this.#onLine(line);
+    for (const line of this.#splitter.end()) this.#onLine(line);
+  }
+}
+
+function stateOf(pod: Pod, container: string): ContainerState | undefined {
+  const statuses = [
+    ...(pod.status?.initContainerStatuses ?? []),
+    ...(pod.status?.containerStatuses ?? []),
+  ];
+  return statuses.find((status) => status.name === container)?.state;
+}
+
+function terminated(pod: Pod, container: string) {
+  return stateOf(pod, container)?.terminated;
+}
+
+function unscheduled(pod: Pod): string | undefined {
+  const condition = pod.status?.conditions?.find((c) => c.type === "PodScheduled");
+  return condition?.status === "False" ? (condition.message ?? condition.reason) : undefined;
+}
+
+function podAddress(pod: Pod): string {
+  const address = pod.status?.podIP;
+  if (address === undefined) throw new Error("the run's pod has no address");
+  return address;
+}
+
+function describe(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
