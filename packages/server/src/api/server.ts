@@ -23,6 +23,8 @@ import {
 } from "../factory/evals.js";
 import { resolveApprovers } from "../factory/resolve.js";
 import type { RunLogs } from "../factory/run-logs.js";
+import { SETTINGS_KEYS } from "../instance/config.js";
+import { SettingsError, type SettingsStore } from "../instance/settings.js";
 import { type Account, AccountError, type Accounts, BusyError } from "./accounts.js";
 import { LoginError, type Oidc } from "./oidc.js";
 import { type Pages, servePages } from "./pages.js";
@@ -71,6 +73,8 @@ export interface ApiOptions {
   startEval: (projectId: string, input: EvalInput, userId: string) => Promise<{ eval: string }>;
   /** A ticket's changes for its review. Throws `NoChangesError` if there are none. */
   readChanges: (projectId: string, ticketId: string, since?: string) => Promise<Changes>;
+  /** The settings stored in nightmill; without it, they cannot be read or changed here. */
+  settings?: SettingsStore | undefined;
   /** The built web interface; without it there is only the API. */
   pages?: Pages | undefined;
   /** The address people open in their browser. */
@@ -119,6 +123,12 @@ const TicketQuery = z.strictObject({
 });
 const CostQuery = z.strictObject({ period: z.enum([...BUDGET_PERIODS, "all"]).default("month") });
 const Slug = z.object({ slug: z.string() });
+const SettingsChange = z.strictObject({
+  /** The version the change was made from. */
+  base: z.int().nonnegative(),
+  settings: z.record(z.string(), z.unknown()),
+  comment: z.string().trim().max(500).default(""),
+});
 const EvalBody = z.strictObject({
   stage: z.string().min(1),
   model: z.string().trim().min(1).max(200).optional(),
@@ -437,6 +447,42 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       throw error;
     }
   });
+  const settings = options.settings;
+  if (settings !== undefined) {
+    app.get("/api/v1/settings", { config: { role: "admin" } }, async () => {
+      const { config, version, locked, sources, stored } = await settings.load();
+      const current = Object.fromEntries(SETTINGS_KEYS.map((key) => [key, config[key]]));
+      return { version, locked, sources, settings: current, stored };
+    });
+    app.get("/api/v1/settings/versions", { config: { role: "admin" } }, async () => ({
+      versions: (await settings.history()).map(
+        ({ version, authorName, comment, createdAt, document }) => ({
+          version,
+          author: authorName,
+          comment,
+          createdAt: createdAt.toISOString(),
+          settings: document,
+        }),
+      ),
+    }));
+    app.put("/api/v1/settings", { config: { role: "admin" } }, async (request) => {
+      const change = parse(SettingsChange, request.body);
+      const { id, email } = accountOf(request);
+      try {
+        const version = await settings.write({
+          base: change.base,
+          document: change.settings,
+          author: { id, name: email },
+          comment: change.comment,
+        });
+        return { version };
+      } catch (error) {
+        if (!(error instanceof SettingsError)) throw error;
+        throw new ApiError(error.code === "invalid" ? 400 : 409, error.message);
+      }
+    });
+  }
+
   app.get("/api/v1/tickets", async (request) =>
     readTickets(pool, accountOf(request).orgIds, parse(TicketQuery, request.query)),
   );
