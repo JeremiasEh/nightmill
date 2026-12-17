@@ -18,7 +18,7 @@ export const ADMIN_PREFIX = "/v1";
 const label = z.string().max(300);
 
 export const RunRegistrationSchema = z.strictObject({
-  /** The proxy's address on the run's network. */
+  /** The proxy's address on the run's network; with `identifyBy: source`, the run's own. */
   address: z.string().refine((value) => isIP(value) !== 0, "must be an IP address"),
   hosts: z.array(z.string().refine(isEgressHost, "must be a hostname or `*.` and a hostname")),
   models: z.array(z.string().regex(PROVIDER_NAME)),

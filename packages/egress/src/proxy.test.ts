@@ -418,6 +418,19 @@ describe("AdminServer", () => {
     expect(statSync(socketPath).mode & 0o777).toBe(0o660);
   });
 
+  it("also answers on a TCP port, with the same token", async () => {
+    const server = new AdminServer({ registry, providers: ["anthropic"], token });
+    const port = await server.listenTcp(0, "127.0.0.1");
+    try {
+      const over = new EgressAdminClient({ host: "127.0.0.1", port }, token);
+      expect((await over.health()).providers).toEqual(["anthropic"]);
+      const wrong = new EgressAdminClient({ host: "127.0.0.1", port }, new Secret("w".repeat(40)));
+      await expect(wrong.health()).rejects.toMatchObject({ status: 401 });
+    } finally {
+      await server.close();
+    }
+  });
+
   it("requires the token", async () => {
     const wrong = new EgressAdminClient(socketPath, new Secret("x".repeat(40)));
     await expect(wrong.health()).rejects.toMatchObject({ status: 401 });
@@ -476,6 +489,59 @@ describe("AdminServer", () => {
         about: ABOUT,
       }),
     ).rejects.toMatchObject({ status: 404 });
+  });
+});
+
+describe("EgressProxy identifying runs by their source address", () => {
+  let echo: TcpServer;
+  let echoPort: number;
+  let proxy: EgressProxy;
+  let proxyPort: number;
+  const registry = new Registry();
+
+  beforeEach(async () => {
+    echo = createTcpServer((socket) => socket.pipe(socket));
+    echoPort = await listening(echo);
+    registry.register({
+      runId: "run-k",
+      address: RUN,
+      hosts: ["allowed.test"],
+      models: [],
+      mcp: [],
+      about: ABOUT,
+    });
+    proxy = new EgressProxy({
+      registry,
+      providers: new Map(),
+      identifyBy: "source",
+      ports: [echoPort],
+      lookup: async () => ["127.0.0.1"],
+      addressAllowed: (address) => address === "127.0.0.1",
+    });
+    proxyPort = await proxy.listen(0);
+  });
+
+  afterEach(async () => {
+    registry.unregister("run-k");
+    await proxy.close();
+    await new Promise((resolve) => echo.close(resolve));
+  });
+
+  /** A tunnel to the proxy at 127.0.0.1, sent from `from`. */
+  const from = (source: string) =>
+    new Promise<string>((resolve, reject) => {
+      const socket = connect({ host: "127.0.0.1", port: proxyPort, localAddress: source });
+      socket.on("error", reject);
+      socket.write(`CONNECT allowed.test:${echoPort} HTTP/1.1\r\nHost: allowed.test\r\n\r\n`);
+      socket.once("data", (chunk: Buffer) => {
+        resolve(chunk.toString("utf8").split("\r\n")[0] as string);
+        socket.destroy();
+      });
+    });
+
+  it("lets a connection from the run's address through, and no other", async () => {
+    expect(await from(RUN)).toContain(" 200 ");
+    expect(await from(STRANGER)).toContain(" 403 ");
   });
 });
 

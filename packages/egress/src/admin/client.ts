@@ -21,10 +21,10 @@ export class EgressAdminError extends Error {
   }
 }
 
-/** The runner's side of the admin API. */
+/** The runner's side of the admin API: at a Unix socket, or at a TCP address as in Kubernetes. */
 export class EgressAdminClient {
   constructor(
-    readonly socketPath: string,
+    readonly at: string | { host: string; port: number },
     readonly token: Secret,
   ) {}
 
@@ -58,7 +58,9 @@ export class EgressAdminClient {
     return new Promise((resolve, reject) => {
       const outgoing = request(
         {
-          socketPath: this.socketPath,
+          ...(typeof this.at === "string"
+            ? { socketPath: this.at }
+            : { host: this.at.host, port: this.at.port }),
           path: `${ADMIN_PREFIX}${path}`,
           method,
           headers: {

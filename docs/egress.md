@@ -88,7 +88,8 @@ with `allowSubscription: true`.
 ## Admin API
 
 The runner registers runs over a unix socket that only it shares with the
-proxy. Every request needs `Authorization: Bearer <token>`.
+proxy, or, in Kubernetes, over `adminPort`. Every request needs
+`Authorization: Bearer <token>`.
 
 | Method | Path                    | Does                                                                                                                                                |
 | ------ | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -113,18 +114,20 @@ way out, which fails closed.
 }
 ```
 
-| Setting                | Default                            | Meaning                                                                                |
-| ---------------------- | ---------------------------------- | -------------------------------------------------------------------------------------- |
-| `port`                 | `3128`                             | Port for runs                                                                          |
-| `adminSocket`          | `/run/nightmill-egress/admin.sock` | Admin socket, shared with the runner only                                              |
-| `tokenFile`            | `/run/secrets/egress_token`        | Admin token, shared with the runner                                                    |
-| `secretsDirectory`     | `/run/secrets`                     | Model credentials as `<provider>_<name>` files                                         |
-| `sealingKeyFile`       | `/run/secrets/sealing_key`         | The key credentials from the web interface are sealed for. Without it, only files work |
-| `stateDirectory`       | `/var/lib/nightmill-egress`        | Where sealed credentials are kept                                                      |
-| `ports`                | `[443]`                            | Ports runs may open tunnels to                                                         |
-| `idleTimeoutSeconds`   | `600`                              | Idle tunnels are closed                                                                |
-| `maxConnectionsPerRun` | `64`                               | Open connections per run                                                               |
-| `allowSubscription`    | `false`                            | Allows `credential: oauth`                                                             |
-| `models`               | `{}`                               | Providers and their settings (`credential`, `upstream`)                                |
-| `mcp`                  | `{}`                               | [MCP servers](mcp.md) by name                                                          |
-| `policies`             | `/etc/nightmill/policies.cedar`    | File with [policies](mcp.md#policies). Only the default one may be missing             |
+| Setting                | Default                            | Meaning                                                                                                                                                              |
+| ---------------------- | ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `port`                 | `3128`                             | Port for runs                                                                                                                                                        |
+| `adminSocket`          | `/run/nightmill-egress/admin.sock` | Admin socket, shared with the runner only; `null` for none                                                                                                           |
+| `adminPort`            | none                               | A TCP port for the admin API as well, where the runner is in another pod (Kubernetes). The token still decides; let only the runner reach it                         |
+| `identifyBy`           | `local`                            | How a connection is matched to its run: `local`, the proxy's own address on the run's network (Docker); `source`, the address the connection comes from (Kubernetes) |
+| `tokenFile`            | `/run/secrets/egress_token`        | Admin token, shared with the runner                                                                                                                                  |
+| `secretsDirectory`     | `/run/secrets`                     | Model credentials as `<provider>_<name>` files                                                                                                                       |
+| `sealingKeyFile`       | `/run/secrets/sealing_key`         | The key credentials from the web interface are sealed for. Without it, only files work                                                                               |
+| `stateDirectory`       | `/var/lib/nightmill-egress`        | Where sealed credentials are kept                                                                                                                                    |
+| `ports`                | `[443]`                            | Ports runs may open tunnels to                                                                                                                                       |
+| `idleTimeoutSeconds`   | `600`                              | Idle tunnels are closed                                                                                                                                              |
+| `maxConnectionsPerRun` | `64`                               | Open connections per run                                                                                                                                             |
+| `allowSubscription`    | `false`                            | Allows `credential: oauth`                                                                                                                                           |
+| `models`               | `{}`                               | Providers and their settings (`credential`, `upstream`)                                                                                                              |
+| `mcp`                  | `{}`                               | [MCP servers](mcp.md) by name                                                                                                                                        |
+| `policies`             | `/etc/nightmill/policies.cedar`    | File with [policies](mcp.md#policies). Only the default one may be missing                                                                                           |

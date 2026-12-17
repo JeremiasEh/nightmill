@@ -41,7 +41,7 @@ export class AdminServer {
   readonly #credentials: Credentials | undefined;
   readonly #token: Buffer;
   readonly #logger: Logger;
-  readonly #server: Server;
+  readonly #servers: Server[] = [];
 
   constructor(options: {
     registry: Registry;
@@ -60,9 +60,30 @@ export class AdminServer {
     this.#credentials = options.credentials;
     this.#token = digest(token);
     this.#logger = options.logger ?? silent;
-    this.#server = createServer((request, response) => {
+  }
+
+  #listen(where: { path: string } | { port: number; host: string }): Promise<Server> {
+    const server = createServer((request, response) => {
       void this.#handle(request, response);
     });
+    this.#servers.push(server);
+    return new Promise<Server>((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(where, () => {
+        server.off("error", reject);
+        resolve(server);
+      });
+    });
+  }
+
+  /**
+   * Listens on a TCP port as well, where the runner is in another pod, as in
+   * Kubernetes. The token still decides; a network policy should let only the
+   * runner reach the port.
+   */
+  async listenTcp(port: number, host = "0.0.0.0"): Promise<number> {
+    const address = (await this.#listen({ port, host })).address();
+    return typeof address === "object" && address !== null ? address.port : port;
   }
 
   /** Listens on a unix socket that only the owner and the group can use. */
@@ -74,20 +95,18 @@ export class AdminServer {
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }
-    await new Promise<void>((resolve, reject) => {
-      this.#server.once("error", reject);
-      this.#server.listen(socketPath, () => {
-        this.#server.off("error", reject);
-        resolve();
-      });
-    });
+    await this.#listen({ path: socketPath });
     await chmod(socketPath, 0o660);
   }
 
   async close(): Promise<void> {
-    const closed = new Promise<void>((resolve) => this.#server.close(() => resolve()));
-    this.#server.closeAllConnections();
-    await closed;
+    await Promise.all(
+      this.#servers.map((server) => {
+        const closed = new Promise<void>((resolve) => server.close(() => resolve()));
+        server.closeAllConnections();
+        return closed;
+      }),
+    );
   }
 
   async #handle(request: IncomingMessage, response: ServerResponse): Promise<void> {

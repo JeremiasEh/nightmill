@@ -96,6 +96,7 @@ async function main(): Promise<void> {
   const registry = new Registry();
   const proxy = new EgressProxy({
     registry,
+    identifyBy: config.identifyBy,
     providers,
     mcp,
     policies,
@@ -125,10 +126,16 @@ async function main(): Promise<void> {
     logger,
   });
   await proxy.listen(config.port);
-  await admin.listen(config.adminSocket);
+  if (config.adminSocket === null && config.adminPort === undefined) {
+    throw new Error("the admin API needs `adminSocket` or `adminPort`");
+  }
+  if (config.adminSocket !== null) await admin.listen(config.adminSocket);
+  if (config.adminPort !== undefined) await admin.listenTcp(config.adminPort);
   logger.info("egress proxy listening", {
     port: config.port,
     adminSocket: config.adminSocket,
+    adminPort: config.adminPort,
+    identifyBy: config.identifyBy,
     models: [...providers.keys()],
     mcp: [...mcp.keys()],
     policies: policies.size,
