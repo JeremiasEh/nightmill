@@ -464,7 +464,7 @@ describe("login", () => {
     answers["GET /session"] = () => [200, { ...USER, role: "reviewer" }];
     open("/setup");
     expect(await screen.findByText("Only an administrator can set up nightmill.")).toBeTruthy();
-    expect(screen.queryByRole("link", { name: "Setup" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Admin" })).toBeNull();
   });
 
   it("offers only what a role may do", async () => {
@@ -585,7 +585,9 @@ describe("people", () => {
     };
     open("/");
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("link", { name: "People" }));
+    await user.click(await screen.findByRole("link", { name: "Admin" }));
+    const admin = await screen.findByRole("navigation", { name: "Admin" });
+    await user.click(within(admin).getByRole("link", { name: "People" }));
     await screen.findByText("sso@example.com");
     // Not oneself, and not who the identity provider decides about.
     expect(screen.queryByLabelText("Role of jo@example.com")).toBeNull();
@@ -615,7 +617,7 @@ describe("people", () => {
     answers["GET /session"] = () => [200, { ...USER, role: "reviewer" }];
     open("/people");
     expect(await screen.findByText(/Only an administrator can manage/)).toBeTruthy();
-    expect(screen.queryByRole("link", { name: "People" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Admin" })).toBeNull();
   });
 });
 
@@ -654,7 +656,12 @@ describe("settings", () => {
     };
     open("/");
     const user = userEvent.setup();
+    await user.click(await screen.findByRole("link", { name: "Admin" }));
+    expect(screen.getByRole("link", { name: "Admin" }).className).toContain("font-medium");
     await user.click(await screen.findByRole("link", { name: "Settings" }));
+    expect(screen.getByRole("link", { name: "Settings" }).getAttribute("aria-current")).toBe(
+      "page",
+    );
     expect((await screen.findByText("projects")).closest("tr")?.textContent).toBe(
       "projectsnightmill.yaml",
     );
