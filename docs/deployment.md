@@ -21,7 +21,7 @@ cd nightmill/deploy
 ./setup.sh
 ```
 
-This is the latest [release](https://github.com/JeremiasEh/nightmill/releases), for x86-64. To run the current `main` instead, clone the repository; `setup.sh` then builds everything from the source.
+This is the latest [release](https://github.com/JeremiasEh/nightmill/releases). Its images are for x86-64 and arm64 (0.1.0: x86-64 only). To run the current `main` instead, clone the repository; `setup.sh` then builds everything from the source.
 
 `setup.sh` fetches nightmill's images and builds the agent's image. That one is always built on your host, because it contains Claude Code, which only Anthropic may distribute. Then it creates the internal passwords and tokens, and copies the example configuration. It says what is still missing. Then:
 
