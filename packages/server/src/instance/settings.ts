@@ -191,20 +191,34 @@ export class SettingsStore {
   }
 
   /**
-   * Calls `changed` once a version newer than `version` is stored, checking
-   * every `everyMs`. Returns a function that stops it.
+   * Calls `changed` once a version newer than `version` is stored, or a secret
+   * set in nightmill changes, checking every `everyMs`. Returns a function that
+   * stops it.
    */
-  watch(version: number, changed: (version: number) => void, logger: Logger, everyMs = 5000) {
+  async watch(
+    version: number,
+    changed: (what: { version: number; secrets: boolean }) => void,
+    logger: Logger,
+    everyMs = 5000,
+  ): Promise<() => void> {
+    // Secrets set in nightmill count as well: plugins may have read them already.
+    const read = async () => {
+      const { rows } = await this.#pool.query<{ version: number | null; secrets: string }>(
+        `select (select max(version) from settings_versions) as version,
+           (select count(*) || ' ' || coalesce(max(updated_at)::text, '') from secrets) as secrets`,
+      );
+      return { version: rows[0]?.version ?? 0, secrets: rows[0]?.secrets ?? "" };
+    };
+    const { secrets } = await read();
     let stopped = false;
     const timer = setInterval(() => {
-      this.#pool
-        .query<{ version: number | null }>("select max(version) as version from settings_versions")
-        .then(({ rows }) => {
-          const latest = rows[0]?.version ?? 0;
-          if (!stopped && latest > version) {
+      read()
+        .then((latest) => {
+          const different = latest.secrets !== secrets;
+          if (!stopped && (latest.version > version || different)) {
             stopped = true;
             clearInterval(timer);
-            changed(latest);
+            changed({ version: latest.version, secrets: different });
           }
         })
         .catch((error: Error) => {

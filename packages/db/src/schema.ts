@@ -455,3 +455,24 @@ export const settingsVersions = pgTable(
   },
   () => [check("settings_versions_version_positive", sql`version > 0`)],
 );
+
+/**
+ * Secrets set in nightmill, such as a GitHub App's key, encrypted with a key
+ * that is not in the database (AES-256-GCM, bound to the name). A file of the
+ * same name in the secrets directory wins over them.
+ */
+export const secrets = pgTable(
+  "secrets",
+  {
+    /** As the file would be named: `<plugin>_<name>`. */
+    name: text("name").primaryKey(),
+    /** Base64, like the next. */
+    nonce: text("nonce").notNull(),
+    /** With the authentication tag at its end. */
+    ciphertext: text("ciphertext").notNull(),
+    updatedById: uuid("updated_by_id").references(() => users.id),
+    updatedByName: text("updated_by_name").notNull(),
+    updatedAt: updatedAt(),
+  },
+  () => [check("secrets_name_format", sql`name ~ '^[a-z0-9]+(_[a-z0-9]+)+$'`)],
+);

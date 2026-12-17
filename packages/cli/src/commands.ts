@@ -45,6 +45,10 @@ export const USAGE = `usage: nightmill <command>
   config apply <file> [--comment <text>]
                             store settings from a YAML file; the server restarts
   config history            who changed the settings when
+  secret list               secrets set in nightmill (never their values)
+  secret set <name>         set one from standard input, such as github_private_key;
+                            a file in the secrets directory wins over it
+  secret remove <name>      remove one set in nightmill
   check                     check every project: access, factory.yaml, tickets
   validate <factory.yaml>   check a local file
   version                   the version of nightmill

@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,6 +12,7 @@ import { Engine } from "../engine/engine.js";
 import { NoChangesError } from "../factory/changes.js";
 import { EvalRefusedError } from "../factory/evals.js";
 import { RunLogs } from "../factory/run-logs.js";
+import { SecretStore } from "../instance/secrets.js";
 import { SettingsStore } from "../instance/settings.js";
 import { Accounts } from "./accounts.js";
 import { type ApiOptions, createApi } from "./server.js";
@@ -854,6 +856,103 @@ describe.skipIf(!databaseUrl)("API", () => {
 
     it("is not there without a settings store", async () => {
       expect((await call("GET", "/settings")).statusCode).toBe(404);
+    });
+  });
+
+  describe("secrets", () => {
+    let api: FastifyInstance;
+    let store: SecretStore;
+    const files = new Set(["github_private_key"]);
+
+    beforeAll(async () => {
+      store = new SecretStore({ pool: db.pool, key: randomBytes(32) });
+      api = await createApi({
+        ...options,
+        secrets: { store, isFile: async (name) => files.has(name) },
+      });
+    });
+
+    afterAll(async () => {
+      await api?.close();
+      await db.pool.query("delete from secrets");
+    });
+
+    it("sets and removes secrets, and never shows their values", async () => {
+      const set = await call(
+        "PUT",
+        "/secrets/oidc_client_secret",
+        { body: { value: "very secret" } },
+        api,
+      );
+      expect(set.statusCode).toBe(204);
+      expect((await store.get("oidc_client_secret"))?.reveal()).toBe("very secret");
+      await call("PUT", "/secrets/github_private_key", { body: { value: "key" } }, api);
+
+      const listed = await call("GET", "/secrets", {}, api);
+      expect(listed.body).not.toContain("very secret");
+      expect(listed.json()).toEqual({
+        available: true,
+        secrets: [
+          {
+            name: "github_private_key",
+            updatedAt: expect.any(String),
+            updatedBy: "Jo@example.com",
+            file: true,
+          },
+          {
+            name: "oidc_client_secret",
+            updatedAt: expect.any(String),
+            updatedBy: "Jo@example.com",
+            file: false,
+          },
+        ],
+      });
+      expect((await call("DELETE", "/secrets/oidc_client_secret", {}, api)).statusCode).toBe(204);
+      expect((await call("DELETE", "/secrets/oidc_client_secret", {}, api)).statusCode).toBe(404);
+    });
+
+    it("refuses bad names and empty values, and is only for admins", async () => {
+      const put = (name: string, value: string, headers?: Record<string, string>) =>
+        call("PUT", `/secrets/${name}`, { body: { value }, ...(headers ? { headers } : {}) }, api);
+      expect((await put("secrets_key", "x")).statusCode).toBe(400);
+      expect((await put("nounderscore", "x")).statusCode).toBe(400);
+      expect((await put("github_private_key", "")).statusCode).toBe(400);
+      expect((await put("github_private_key", "  ")).statusCode).toBe(400);
+
+      const as = await login(
+        "secrets@example.com",
+        await accounts.add("secrets@example.com", "S", "reviewer"),
+      );
+      const headers = { cookie: as.cookie };
+      expect((await call("GET", "/secrets", { headers }, api)).statusCode).toBe(403);
+      expect((await put("github_private_key", "x", headers)).statusCode).toBe(403);
+      expect(
+        (await call("DELETE", "/secrets/github_private_key", { headers }, api)).statusCode,
+      ).toBe(403);
+      await accounts.remove("secrets@example.com");
+    });
+
+    it("says when secrets cannot be stored", async () => {
+      const keyless = await createApi({
+        ...options,
+        secrets: {
+          store: new SecretStore({ pool: db.pool, key: undefined }),
+          isFile: async () => false,
+        },
+      });
+      try {
+        expect((await call("GET", "/secrets", {}, keyless)).json().available).toBe(false);
+        const refused = await call(
+          "PUT",
+          "/secrets/github_private_key",
+          { body: { value: "x" } },
+          keyless,
+        );
+        expect(refused.statusCode).toBe(409);
+        expect(refused.json().error).toMatch(/setup\.sh/);
+      } finally {
+        await keyless.close();
+      }
     });
   });
 });
