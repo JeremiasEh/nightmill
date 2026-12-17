@@ -1,6 +1,6 @@
 # Deployment
 
-nightmill runs on one Linux host with Docker Compose, or on a cluster with the [Helm chart](kubernetes.md).
+nightmill runs on one Linux host with Docker Compose, on a [Mac](macos.md) in a small Linux VM, or on a cluster with the [Helm chart](kubernetes.md).
 
 | Service    | Does                                           | Holds                 | Cannot reach              |
 | ---------- | ---------------------------------------------- | --------------------- | ------------------------- |

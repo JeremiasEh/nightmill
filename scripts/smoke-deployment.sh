@@ -16,6 +16,8 @@ cleanup() {
 trap cleanup EXIT
 
 ./setup.sh
+# In a VM (as on macOS), compose talks to the VM's Docker.
+if [ "${NIGHTMILL_VM:-}" = colima ]; then export DOCKER_CONTEXT=colima-${NIGHTMILL_VM_PROFILE:-nightmill}; fi
 (umask 077
  openssl genrsa 2048 > secrets/server/github_private_key 2>/dev/null
  printf 'not-a-real-key' > secrets/egress/anthropic_api_key)

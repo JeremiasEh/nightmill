@@ -54,6 +54,33 @@ jobs:
       - name: Start the deployment
         run: scripts/smoke-deployment.sh
 
+  # The way nightmill runs on macOS: in a Colima VM with its own Docker and
+  # gVisor. macOS runners cannot start VMs, so this runs the same VM on Linux.
+  vm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Colima
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q qemu-system-x86 qemu-utils
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          cd "$RUNNER_TEMP"
+          curl -fsSLO https://github.com/lima-vm/lima/releases/download/v2.3.1/lima-2.3.1-Linux-x86_64.tar.gz
+          echo "7689effbf7725295236084c620d8f6c53e3a5a8d262f14c92fd2e19459e51f13  lima-2.3.1-Linux-x86_64.tar.gz" | sha256sum -c
+          sudo tar -xzf lima-2.3.1-Linux-x86_64.tar.gz -C /usr/local
+          curl -fsSLo colima https://github.com/abiosoft/colima/releases/download/v0.10.3/colima-Linux-x86_64
+          echo "54ea35f4847815d0a1445dbc2bc3dd6469518a38a9e960449e96b044d248d00d  colima" | sha256sum -c
+          sudo install colima /usr/local/bin/colima
+      - name: Start nightmill in the VM
+        env:
+          NIGHTMILL_VM: colima
+          NIGHTMILL_VM_CPUS: 3
+        run: scripts/smoke-deployment.sh
+      - name: Run a sandbox with gVisor in the VM
+        run: docker --context colima-nightmill run --rm --runtime runsc nightmill/git-helper:local dmesg | grep -i gvisor
+
   kubernetes:
     runs-on: ubuntu-latest
     steps:
