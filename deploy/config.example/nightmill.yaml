@@ -1,9 +1,11 @@
 # One nightmill instance. Everything is explained in docs/deployment.md.
 
-# The GitHub App. Its private key goes into secrets/server/github_private_key.
-scm:
-  github:
-    appId: "123456"
+# The GitHub App. Simplest: create it on the Setup page of the web interface,
+# which stores it in nightmill. For one made by hand, set it here instead and
+# put its private key into secrets/server/github_private_key.
+# scm:
+#   github:
+#     appId: "123456"
 
 # The agents a factory.yaml can name.
 agents:

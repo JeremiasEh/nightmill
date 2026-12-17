@@ -93,8 +93,10 @@ runtime=$(sed -n 's/.*"gvisor": *"\([^"]*\)".*/\1/p' config/runner.json)
 if [ -n "$runtime" ] && ! docker info --format '{{range $name, $_ := .Runtimes}}{{println $name}}{{end}}' | grep -x "$runtime" >/dev/null; then # not -q: it stops reading, which fails the pipe
   echo "MISSING: Docker does not know the gVisor runtime \`$runtime\`; see docs/runner.md"
 fi
-[ -s secrets/server/github_private_key ] ||
-  echo "MISSING: deploy/secrets/server/github_private_key, the GitHub App's private key"
+# Set by hand: the GitHub App named in nightmill.yaml needs its key.
+if grep -q '^scm:' config/nightmill.yaml && [ ! -s secrets/server/github_private_key ]; then
+  echo "MISSING: deploy/secrets/server/github_private_key, the private key of the GitHub App in config/nightmill.yaml"
+fi
 if [ ! -s secrets/egress/anthropic_api_key ] && [ ! -s secrets/egress/anthropic_oauth_token ]; then
   echo "MISSING: the Anthropic API key: enter it on the Setup page, or put it into deploy/secrets/egress/anthropic_api_key (or anthropic_oauth_token)"
 fi
