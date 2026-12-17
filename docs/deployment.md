@@ -13,13 +13,13 @@ Only `server` publishes a port, for the [web interface](web.md) and its [API](ap
 
 ## Installing it
 
-On Linux with Docker:
+On Linux with Docker, or on a Mac with [Homebrew](https://brew.sh):
 
 ```sh
 curl -fsSL https://github.com/JeremiasEh/nightmill/releases/latest/download/install.sh | sh
 ```
 
-The installer checks Docker, the Compose plugin and gVisor (it offers to install gVisor from its signed repository on Debian and Ubuntu), downloads the release, checks it against the checksum in the installer, and runs the steps below in `~/nightmill` (`NIGHTMILL_HOME` changes that). It starts nightmill and prints a link that works once and sets it up in the browser. To update, run it again: the configuration and the secrets stay. The installer is short; read it first if you like, it is in [`deploy/install.sh`](../deploy/install.sh). Release 0.1.0 has none yet.
+The installer checks Docker, the Compose plugin and gVisor (it offers to install gVisor from its signed repository on Debian and Ubuntu; on a Mac, Colima with Homebrew, see [macOS](macos.md)), downloads the release, checks it against the checksum in the installer, and runs the steps below in `~/nightmill` (`NIGHTMILL_HOME` changes that). It starts nightmill and prints a link that works once and sets it up in the browser. To update, run it again: the configuration and the secrets stay. The installer is short; read it first if you like, it is in [`deploy/install.sh`](../deploy/install.sh). Release 0.1.0 has none yet.
 
 ## Setting it up by hand
 

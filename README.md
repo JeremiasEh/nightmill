@@ -10,13 +10,14 @@ and, eventually, to production. Humans step in exactly where you decide: per pro
 
 ## Try it
 
-On Linux with Docker:
+On Linux with Docker, or on a Mac with [Homebrew](https://brew.sh):
 
 ```sh
 curl -fsSL https://github.com/JeremiasEh/nightmill/releases/latest/download/install.sh | sh
 ```
 
-It checks Docker and the sandbox ([gVisor](docs/runner.md#installing-gvisor)), installs nightmill in
+It checks Docker and the sandbox ([gVisor](docs/runner.md#installing-gvisor); on a Mac, a small
+[Linux VM](docs/macos.md)), installs nightmill in
 `~/nightmill`, starts it and prints a link. That link sets it up in your browser: the first
 administrator, the GitHub App and the model key. Run it again to update. Release 0.1.0 has no
 installer yet; [Deployment](docs/deployment.md) has the same steps by hand.
