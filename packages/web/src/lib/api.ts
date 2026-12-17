@@ -4,15 +4,18 @@ import type {
   Eval,
   GitHubAppForm,
   LoginView,
+  NewPasswordView,
   ProjectView,
   Quality,
   RepositoryChoiceView,
+  Role,
   RunLogView,
   SessionView,
   SettingsView,
   TaskView,
   TicketDetailView,
   TicketView,
+  UserView,
 } from "@nightmill/server/api";
 import { queryOptions } from "@tanstack/react-query";
 
@@ -55,6 +58,18 @@ export const setUpFirstAdmin = (input: {
   email: string;
   password: string;
 }) => request<SessionView>("POST", "/setup", { body: input });
+export const usersQuery = queryOptions({
+  queryKey: ["users"],
+  queryFn: ({ signal }) => request<{ users: UserView[] }>("GET", "/users", { signal }),
+});
+const userPath = (email: string) => `/users/${encodeURIComponent(email)}`;
+export const addUser = (input: { email: string; name?: string; role: Role }) =>
+  request<NewPasswordView>("POST", "/users", { body: input });
+export const setUserRole = (email: string, role: Role) =>
+  request<void>("PUT", `${userPath(email)}/role`, { body: { role } });
+export const resetUserPassword = (email: string) =>
+  request<NewPasswordView>("POST", `${userPath(email)}/password`);
+export const removeUser = (email: string) => request<void>("DELETE", userPath(email));
 export const changePassword = (current: string, password: string) =>
   request<void>("POST", "/password", { body: { current, password } });
 export const getRunLog = (runId: string, after: number, signal: AbortSignal) =>

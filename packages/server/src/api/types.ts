@@ -190,3 +190,18 @@ export interface RepositoryChoiceView {
   private: boolean;
   project: string | null;
 }
+
+/** `GET /users`: who may use the web interface. */
+export interface UserView {
+  email: string;
+  name: string;
+  role: Role | null;
+  /** `password`: made here; `provider`: logs in through OpenID Connect, which decides the role. */
+  login: "password" | "provider";
+  lastSeenAt: string | null;
+}
+
+/** A password nightmill picked, shown this once. */
+export interface NewPasswordView {
+  password: string;
+}
