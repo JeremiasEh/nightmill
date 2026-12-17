@@ -103,6 +103,8 @@ images, installs the chart and starts a run through it, as CI does.
 - A run's output arrives as one stream; there is no per-run process limit
   (set the kubelet's `podPidsLimit` on the nodes for runs). See the
   [runner](kubernetes-runner.md#differences-from-docker).
+- There is no `backup` service: back up the database with its own tools, or
+  your provider's.
 
 ## Keeping it
 

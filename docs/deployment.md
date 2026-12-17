@@ -220,5 +220,15 @@ prices: # US dollars per million tokens
 - **Updating:** unpack the new release over the old one, in the directory that contains `nightmill/`; in a checkout, `git pull`. Then, in `deploy/`, `./setup.sh && docker compose up -d`. `config/` and `secrets/` stay as they are. The database is migrated at start. Then `docker image prune -f` and `docker builder prune -f` free what the old version and the build leave behind, several GB each time. Both affect all of the host's Docker, not only nightmill.
 - **Where a release comes from:** `gh attestation verify nightmill.tar.gz --repo JeremiasEh/nightmill` proves that the archive was built by this repository's release workflow. It names the images by digest, so they cannot be exchanged later.
 - **Disk space:** keep 10 GB free on Docker's disk. The database is there too, and stops when it is full.
-- **Backup:** the `postgres` and `logs` volumes, `config/` and `secrets/`. The git copies are fetched again when missing.
 - **One instance:** a second `server` on the same database refuses to start.
+
+## Backups
+
+The `backup` service backs up the database every day at 03:00 UTC into `backups/`, and keeps the latest 14. It checks each backup by restoring it into a scratch database; one that does not restore is kept as `.failed`, and the log says so (`docker compose logs backup`). `NIGHTMILL_BACKUP_AT` and `NIGHTMILL_BACKUP_KEEP` in `.env` change the time and the number.
+
+- **Now:** `docker compose run --rm backup now`.
+- **Restore:** `docker compose stop server backup`, then `docker compose run --rm backup restore nightmill-<time>.dump`, then `docker compose start server backup`. The database is backed up first, as `backups/before-restore-<time>.dump`, and replaced only if the backup restores in full. A backup of an older version is migrated when the server starts.
+- **Elsewhere:** copy `backups/` to another disk or host regularly, together with `config/` and `secrets/`. The database alone is not enough: `secrets/` holds the keys of what it keeps encrypted, and the passwords of the services. Keep these copies as safe as the secrets themselves.
+- **Not in the backup:** the model credential set in the web interface, which only the egress proxy holds (the `egress-state` volume): after a move to another host, set it again under Setup. The run logs (the `logs` volume; copy it if you need them), and the git copies, which are fetched again.
+
+On Kubernetes, the database is yours: see [Keeping it](kubernetes.md#keeping-it).

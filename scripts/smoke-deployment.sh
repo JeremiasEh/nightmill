@@ -4,14 +4,14 @@
 # Takes the directory of the deployment; default: the one of this checkout.
 set -euo pipefail
 cd "${1:-$(dirname "$0")/../deploy}"
-for existing in .env config secrets; do
+for existing in .env config secrets backups; do
   [ ! -e "$existing" ] || { echo "deploy/$existing exists; not touching it" >&2; exit 1; }
 done
 cookies=$(mktemp)
 cleanup() {
   rm -f "$cookies"
   docker compose down --volumes >/dev/null 2>&1 || true
-  rm -rf config secrets .env
+  rm -rf config secrets backups .env
 }
 trap cleanup EXIT
 
@@ -36,6 +36,16 @@ for _ in $(seq 60); do
     [ -n "$script" ] # the web interface is in the image
     curl -fsS -o /dev/null "http://localhost:7080$script"
     docker compose up -d --wait --wait-timeout 90 server # healthy
+
+    # A backup, checked, and restored: the account is back.
+    docker compose run --rm backup now
+    backup=$(cd backups && ls -1 nightmill-*.dump | tail -n 1)
+    docker compose exec -T server nightmill user remove smoke@example.com
+    docker compose stop server backup
+    docker compose run --rm backup restore "$backup"
+    docker compose start server backup
+    docker compose up -d --wait --wait-timeout 90 server
+    docker compose exec -T server nightmill user list | grep -q smoke@example.com
     echo "the deployment works"
     exit 0
   fi
