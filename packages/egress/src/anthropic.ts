@@ -19,10 +19,12 @@ export const ANTHROPIC_UPSTREAM = "https://api.anthropic.com";
 export function anthropicProvider(options: {
   credential: () => Promise<ModelCredential>;
   upstream?: string;
+  credentialName?: string;
 }): ModelProvider {
   return {
     provider: "anthropic",
     upstream: options.upstream ?? ANTHROPIC_UPSTREAM,
+    ...(options.credentialName ? { credentialName: options.credentialName } : {}),
     credential: options.credential,
     authHeaders(credential) {
       return credential.type === "api-key"
@@ -51,14 +53,20 @@ export default definePlugin({
     sdkVersion: SDK_VERSION,
     description: "Anthropic's API, with an API key or a subscription token",
   },
-  async create(settings, { secret }): Promise<ModelProvider> {
+  async create(settings, { secret, logger }): Promise<ModelProvider> {
     const { credential, upstream } = AnthropicSettings.parse(settings);
+    const credentialName = credential === "api-key" ? "api_key" : "oauth_token";
     // Read per request, so a rotated secret takes effect without a restart.
     const read = async (): Promise<ModelCredential> =>
       credential === "api-key"
         ? { type: "api-key", key: await secret("api_key") }
         : { type: "oauth", accessToken: await secret("oauth_token") };
-    await read();
-    return anthropicProvider({ credential: read, ...(upstream ? { upstream } : {}) });
+    // Without one, the proxy still starts: it can be entered on the Setup page.
+    await read().catch((error: Error) => logger.warn(error.message));
+    return anthropicProvider({
+      credential: read,
+      credentialName,
+      ...(upstream ? { upstream } : {}),
+    });
   },
 });

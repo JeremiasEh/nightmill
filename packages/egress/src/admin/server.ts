@@ -3,7 +3,21 @@ import { chmod, lstat, unlink } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { Logger, Secret } from "@nightmill/sdk";
 import { RegistrationError, type Registry } from "../registry.js";
-import { ADMIN_PREFIX, type AdminHealth, RunRegistrationSchema } from "./protocol.js";
+import {
+  ADMIN_PREFIX,
+  type AdminHealth,
+  CredentialInputSchema,
+  type CredentialStatus,
+  RunRegistrationSchema,
+} from "./protocol.js";
+
+/** The model credentials, as `SealedCredentials` keeps them. */
+export interface Credentials {
+  readonly publicKey: string | undefined;
+  /** By model provider. */
+  status(): Promise<Record<string, CredentialStatus>>;
+  set(name: string, sealed: unknown): Promise<void>;
+}
 
 const RUN_ID = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
 const MAX_BODY = 64 * 1024;
@@ -24,6 +38,7 @@ export class AdminServer {
   readonly #registry: Registry;
   readonly #providers: readonly string[];
   readonly #mcp: readonly string[];
+  readonly #credentials: Credentials | undefined;
   readonly #token: Buffer;
   readonly #logger: Logger;
   readonly #server: Server;
@@ -33,6 +48,7 @@ export class AdminServer {
     providers: readonly string[];
     /** Names of the MCP servers. */
     mcp?: readonly string[];
+    credentials?: Credentials;
     token: Secret;
     logger?: Logger;
   }) {
@@ -41,6 +57,7 @@ export class AdminServer {
     this.#registry = options.registry;
     this.#providers = options.providers;
     this.#mcp = options.mcp ?? [];
+    this.#credentials = options.credentials;
     this.#token = digest(token);
     this.#logger = options.logger ?? silent;
     this.#server = createServer((request, response) => {
@@ -98,8 +115,39 @@ export class AdminServer {
     const method = request.method ?? "GET";
     if (path === `${ADMIN_PREFIX}/health`) {
       if (method !== "GET") throw new HttpError(405, "use GET");
-      const health: AdminHealth = { providers: [...this.#providers], mcp: [...this.#mcp] };
+      const credentials = this.#credentials;
+      const health: AdminHealth = {
+        providers: [...this.#providers],
+        mcp: [...this.#mcp],
+        ...(credentials?.publicKey ? { sealingKey: credentials.publicKey } : {}),
+        ...(credentials ? { credentials: await credentials.status() } : {}),
+      };
       return send(response, 200, health);
+    }
+    const credential = new RegExp(`^${ADMIN_PREFIX}/credentials/([a-z0-9_]+)$`).exec(path);
+    if (credential) {
+      if (method !== "PUT") throw new HttpError(405, "use PUT");
+      const name = credential[1] as string;
+      const known = Object.values((await this.#credentials?.status()) ?? {}).map(
+        (each) => each.name,
+      );
+      if (this.#credentials === undefined || !known.includes(name)) {
+        throw new HttpError(404, `no model provider reads the credential ${name}`);
+      }
+      const parsed = CredentialInputSchema.safeParse(await readJson(request));
+      if (!parsed.success) throw new HttpError(400, "send { sealed }");
+      try {
+        await this.#credentials.set(name, parsed.data.sealed);
+      } catch (error) {
+        const code = (error as { code?: unknown }).code;
+        if (code === "invalid") throw new HttpError(400, (error as Error).message);
+        if (code === "conflict") throw new HttpError(409, (error as Error).message);
+        throw error;
+      }
+      // The name only: never the value, sealed or not.
+      this.#logger.info("credential set", { name });
+      response.writeHead(204).end();
+      return;
     }
     const match = new RegExp(`^${ADMIN_PREFIX}/runs/([^/]+)$`).exec(path);
     const runId = match ? decodeURIComponent(match[1] as string) : undefined;
@@ -114,6 +162,14 @@ export class AdminServer {
       const unknown = parsed.data.models.filter((name) => !this.#providers.includes(name));
       if (unknown.length > 0) {
         throw new HttpError(400, `no credentials for the model provider(s) ${unknown.join(", ")}`);
+      }
+      const status = (await this.#credentials?.status()) ?? {};
+      const missing = parsed.data.models.filter((name) => status[name]?.source === "missing");
+      if (missing.length > 0) {
+        throw new HttpError(
+          400,
+          `no credentials for the model provider(s) ${missing.join(", ")}: enter them on nightmill's Setup page`,
+        );
       }
       const unknownServers = parsed.data.mcp.filter((name) => !this.#mcp.includes(name));
       if (unknownServers.length > 0) {

@@ -33,6 +33,13 @@ export const EgressConfig = z
     tokenFile: z.string().min(1).default("/run/secrets/egress_token"),
     /** Directory with the model credentials, as `<provider>_<name>` files. */
     secretsDirectory: z.string().min(1).default("/run/secrets"),
+    /**
+     * The private key that credentials entered in the web interface are sealed
+     * for (P-256, PKCS#8 PEM). Without the file, they can only be files.
+     */
+    sealingKeyFile: z.string().min(1).default("/run/secrets/sealing_key"),
+    /** Where the proxy keeps what it must not lose, such as sealed credentials. */
+    stateDirectory: z.string().min(1).default("/var/lib/nightmill-egress"),
     /** Ports runs may open tunnels to. */
     ports: z.array(z.number().int().min(1).max(65535)).min(1).default([443]),
     idleTimeoutSeconds: z.number().int().positive().default(600),

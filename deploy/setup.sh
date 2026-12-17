@@ -62,6 +62,16 @@ docker tag "$helper" nightmill/git-helper:local
 docker tag "$builder" nightmill/image-builder:local
 docker tag "$agent" nightmill/agent-claude-code:local
 
+# Model credentials entered in the web interface are sealed for this key, which
+# only the egress proxy has: the server passes them on but cannot read them.
+if [ ! -s secrets/egress/sealing_key ]; then
+  docker run --rm --network none --read-only --cap-drop ALL "$image" \
+    nightmill-egress --new-sealing-key > secrets/egress/sealing_key.new
+  mv secrets/egress/sealing_key.new secrets/egress/sealing_key
+  if [ "$(id -u)" = 0 ]; then chown "$uid:$gid" secrets/egress/sealing_key; fi
+  echo "created deploy/secrets/egress/sealing_key"
+fi
+
 # Kept from the last time, unless it is set anew.
 port=${NIGHTMILL_PORT:-$(sed -n 's/^NIGHTMILL_PORT=//p' .env 2>/dev/null || true)}
 
@@ -86,6 +96,6 @@ fi
 [ -s secrets/server/github_private_key ] ||
   echo "MISSING: deploy/secrets/server/github_private_key, the GitHub App's private key"
 if [ ! -s secrets/egress/anthropic_api_key ] && [ ! -s secrets/egress/anthropic_oauth_token ]; then
-  echo "MISSING: deploy/secrets/egress/anthropic_api_key (or anthropic_oauth_token)"
+  echo "MISSING: the Anthropic API key: enter it on the Setup page, or put it into deploy/secrets/egress/anthropic_api_key (or anthropic_oauth_token)"
 fi
 echo "Next: edit deploy/config/nightmill.yaml, then run \`docker compose up -d\` in deploy/."

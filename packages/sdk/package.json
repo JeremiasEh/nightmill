@@ -10,6 +10,11 @@
       "source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./sealed": {
+      "source": "./src/sealed.ts",
+      "types": "./dist/sealed.d.ts",
+      "default": "./dist/sealed.js"
     }
   },
   "files": [

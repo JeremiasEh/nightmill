@@ -54,6 +54,7 @@ services:
         /volumes/logs,
         /volumes/runner,
         /volumes/egress,
+        /volumes/egress-state,
       ]
     volumes:
       - git:/volumes/git
@@ -61,6 +62,7 @@ services:
       - logs:/volumes/logs
       - runner-socket:/volumes/runner
       - egress-socket:/volumes/egress
+      - egress-state:/volumes/egress-state
 
   egress:
     <<: *service
@@ -71,6 +73,7 @@ services:
       - ./config/policies.cedar:/etc/nightmill/policies.cedar:ro
       - ./secrets/egress:/run/secrets:ro
       - egress-socket:/run/nightmill-egress
+      - egress-state:/var/lib/nightmill-egress # credentials sealed for it
     networks: [egress]
     depends_on:
       volumes: { condition: service_completed_successfully }
@@ -137,3 +140,4 @@ volumes:
   logs:
   runner-socket:
   egress-socket:
+  egress-state:
