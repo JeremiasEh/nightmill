@@ -161,6 +161,49 @@ describe("login", () => {
     window.history.replaceState(null, "", "/");
   });
 
+  it("sets up the first administrator with the code from the link in the log", async () => {
+    answers["GET /session"] = () => [401, { error: "log in first" }];
+    answers["GET /login"] = () => [200, { oidc: null, setup: true }];
+    const sent: unknown[] = [];
+    answers["POST /setup"] = ({ body }) => {
+      sent.push(body);
+      return sent.length === 1 ? [400, { error: "use at least 15 characters" }] : [200, USER];
+    };
+    window.history.replaceState(null, "", "/#setup=ABCD-EFGH");
+    open("/");
+    const user = userEvent.setup();
+    await user.type(await screen.findByLabelText("Your name"), "Jo");
+    expect(screen.queryByLabelText("Setup code")).toBeNull();
+    await user.type(screen.getByLabelText("E-mail address"), "jo@example.com");
+    await user.type(screen.getByLabelText("Password"), "a long password here");
+    await user.type(screen.getByLabelText("Password again"), "another one");
+    await user.click(screen.getByRole("button", { name: "Create administrator" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("The passwords are not the same.");
+    expect(sent).toEqual([]);
+
+    await user.clear(screen.getByLabelText("Password again"));
+    await user.type(screen.getByLabelText("Password again"), "a long password here");
+    await user.click(screen.getByRole("button", { name: "Create administrator" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("use at least 15 characters");
+    await user.click(screen.getByRole("button", { name: "Create administrator" }));
+    await screen.findByRole("link", { name: "Board" });
+    expect(sent[1]).toEqual({
+      code: "ABCD-EFGH",
+      name: "Jo",
+      email: "jo@example.com",
+      password: "a long password here",
+    });
+    expect(window.location.hash).toBe("");
+  });
+
+  it("asks for the setup code if the address does not have it", async () => {
+    answers["GET /session"] = () => [401, { error: "log in first" }];
+    answers["GET /login"] = () => [200, { oidc: null, setup: true }];
+    open("/");
+    expect(await screen.findByLabelText("Setup code")).toBeTruthy();
+    expect(screen.getByText(/docker compose logs server/)).toBeTruthy();
+  });
+
   it("offers only what a role may do", async () => {
     const waiting = ticket({ status: "waiting", phase: "gate" });
     answers["GET /tickets/t1"] = () => [200, detail(waiting)];

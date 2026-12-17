@@ -206,7 +206,10 @@ describe.skipIf(!databaseUrl)("login at a provider", () => {
   });
 
   it("creates an account with the role of the provider's groups, looked up on every login", async () => {
-    expect((await get("/api/v1/login")).json()).toEqual({ oidc: { name: "Keycloak" } });
+    expect((await get("/api/v1/login")).json()).toEqual({
+      oidc: { name: "Keycloak" },
+      setup: true,
+    });
     const first = await login(jo);
     expect(first.location).toBe("/");
     expect(first.view).toMatchObject({
@@ -345,7 +348,7 @@ describe.skipIf(!databaseUrl)("login at a provider", () => {
       publicUrl: `http://${HOST}`,
       logger: { debug() {}, info() {}, warn() {}, error() {} },
     } as unknown as ApiOptions);
-    expect((await get("/api/v1/login", "", plain)).json()).toEqual({ oidc: null });
+    expect((await get("/api/v1/login", "", plain)).json()).toMatchObject({ oidc: null });
     expect((await get("/api/v1/login/oidc", "", plain)).statusCode).toBe(401);
     await plain.close();
   });

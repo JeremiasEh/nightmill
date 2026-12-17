@@ -5,6 +5,7 @@ import { Button, buttonClass } from "../components/ui/button.js";
 import { Card } from "../components/ui/card.js";
 import { Input } from "../components/ui/input.js";
 import { login, loginQuery, OIDC_LOGIN, sessionQuery } from "../lib/api.js";
+import { SetupPage } from "./setup.js";
 
 const PROBLEMS: Record<LoginProblem, string> = {
   failed: "That login did not work. Try again.",
@@ -21,7 +22,12 @@ function loginProblem(): string | undefined {
 }
 
 export function LoginPage() {
-  const provider = useQuery(loginQuery).data?.oidc;
+  const options = useQuery(loginQuery).data;
+  if (options?.setup) return <SetupPage />;
+  return <PasswordLogin provider={options?.oidc ?? null} />;
+}
+
+function PasswordLogin({ provider }: { provider: { name: string } | null }) {
   const problem = loginProblem();
   const client = useQueryClient();
   const attempt = useMutation({

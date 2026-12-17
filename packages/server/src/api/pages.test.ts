@@ -20,6 +20,7 @@ describe("web interface", () => {
     await writeFile(join(dist, "index.html"), "<!doctype html>the app");
     await writeFile(join(dist, "assets", "index-abc.js"), "run()");
     app = await createApi({
+      accounts: { needsAdmin: async () => false },
       pages: await readPages(dist),
       publicUrl: "http://localhost:7080",
       logger: { debug() {}, info() {}, warn() {}, error() {} },

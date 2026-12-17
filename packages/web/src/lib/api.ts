@@ -46,6 +46,12 @@ interface RequestOptions {
 export const login = (email: string, password: string) =>
   request<SessionView>("POST", "/session", { body: { email, password } });
 export const logout = () => request<void>("DELETE", "/session");
+export const setUpFirstAdmin = (input: {
+  code: string;
+  name: string;
+  email: string;
+  password: string;
+}) => request<SessionView>("POST", "/setup", { body: input });
 export const changePassword = (current: string, password: string) =>
   request<void>("POST", "/password", { body: { current, password } });
 export const getRunLog = (runId: string, after: number, signal: AbortSignal) =>

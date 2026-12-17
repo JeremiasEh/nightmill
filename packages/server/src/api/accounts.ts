@@ -100,6 +100,73 @@ export class Accounts {
     return password;
   }
 
+  /** Whether nobody may change everything yet: then the first administrator is set up. */
+  async needsAdmin(): Promise<boolean> {
+    const { rows } = await this.#pool.query<{ needed: boolean }>(
+      "select not exists (select from memberships where role = 'admin') as needed",
+    );
+    return rows[0]?.needed ?? true;
+  }
+
+  /**
+   * Creates the first administrator, with the password they chose, and returns
+   * the token of their session. Refused once there is an administrator.
+   */
+  async addFirstAdmin({
+    email,
+    name,
+    password,
+  }: {
+    email: string;
+    name: string;
+    password: string;
+  }): Promise<string> {
+    if (!/^[^\s@]+@[^\s@]+$/.test(email)) throw new AccountError(`not an e-mail address: ${email}`);
+    if (password.length < MIN_PASSWORD_LENGTH) {
+      throw new AccountError(`use at least ${MIN_PASSWORD_LENGTH} characters`);
+    }
+    const hash = await hashPassword(password);
+    return this.#transaction(async (client) => {
+      // Two at once must not both become the first.
+      await client.query("select pg_advisory_xact_lock(hashtext('nightmill:first-admin'))");
+      const admins = await client.query("select from memberships where role = 'admin'");
+      if ((admins.rowCount ?? 0) > 0) {
+        throw new AccountError("nightmill has an administrator already; log in");
+      }
+      const orgId = await this.#organization(client);
+      const user = await client.query<{ id: string }>(
+        `insert into users (email, display_name) values ($1, $2)
+         on conflict (lower(email)) do update set display_name = $2, updated_at = now()
+         returning id`,
+        [email, name],
+      );
+      const userId = user.rows[0]?.id as string;
+      // The user may be left from an account that was removed; an account is not taken over.
+      const taken = await client.query(
+        `select from user_passwords where user_id = $1
+         union all select from user_identities where user_id = $1`,
+        [userId],
+      );
+      if ((taken.rowCount ?? 0) > 0) {
+        throw new AccountError(
+          `${email} has an account already: make it an administrator with \`nightmill user role\``,
+        );
+      }
+      await client.query("insert into user_passwords (user_id, hash) values ($1, $2)", [
+        userId,
+        hash,
+      ]);
+      await this.#setRole(client, orgId, userId, "admin");
+      const token = randomBytes(32).toString("base64url");
+      await client.query(
+        `insert into sessions (token_sha256, user_id, expires_at)
+         values ($1, $2, now() + make_interval(days => $3))`,
+        [sha256(token), userId, SESSION_DAYS],
+      );
+      return token;
+    });
+  }
+
   async #organization(client: PoolClient): Promise<string> {
     const { rows } = await client.query("select id from organizations where slug = 'default'");
     if (rows.length === 0) throw new AccountError("start the nightmill server once first");
