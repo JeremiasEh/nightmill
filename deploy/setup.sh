@@ -81,7 +81,12 @@ if [ ! -s secrets/egress/sealing_key ]; then
 fi
 
 # Kept from the last time, unless it is set anew.
-port=${NIGHTMILL_PORT:-$(sed -n 's/^NIGHTMILL_PORT=//p' .env 2>/dev/null || true)}
+kept() { sed -n "s/^$1=//p" .env 2>/dev/null || true; }
+port=${NIGHTMILL_PORT:-$(kept NIGHTMILL_PORT)}
+backup_at=${NIGHTMILL_BACKUP_AT:-$(kept NIGHTMILL_BACKUP_AT)}
+backup_keep=${NIGHTMILL_BACKUP_KEEP:-$(kept NIGHTMILL_BACKUP_KEEP)}
+# A new backup script restarts the backup service: its container would go on with the old one.
+backup_script=$(cksum < helm/nightmill/files/backup.sh | cut -d' ' -f1)
 
 cat > .env <<ENV
 # Written by setup.sh; run it again instead of editing this file.
@@ -94,7 +99,10 @@ NIGHTMILL_HELPER_IMAGE=$helper
 NIGHTMILL_BUILDER_IMAGE=$builder
 NIGHTMILL_CLAUDE_CODE_IMAGE=$agent
 NIGHTMILL_PORT=${port:-7080}
+NIGHTMILL_BACKUP_SCRIPT=$backup_script
 ENV
+if [ -n "$backup_at" ]; then echo "NIGHTMILL_BACKUP_AT=$backup_at" >> .env; fi
+if [ -n "$backup_keep" ]; then echo "NIGHTMILL_BACKUP_KEEP=$backup_keep" >> .env; fi
 
 echo
 runtime=$(sed -n 's/.*"gvisor": *"\([^"]*\)".*/\1/p' config/runner.json)
