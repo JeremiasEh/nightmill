@@ -3,16 +3,19 @@ import { join } from "node:path";
 import type { BackupView } from "../api/types.js";
 
 /** As deploy/backup.sh names them: `nightmill-<UTC time>.dump`, and so on. */
-const NAME =
+export const NAME =
   /^(nightmill|before-restore)-(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z\.dump(\.failed)?$/;
 /** Enough to see how they went; the directory has them all. */
 const SHOWN = 30;
 
 /**
- * The backups that the deployment's `backup` service made, newest first; none
- * if this installation has no such directory, as on Kubernetes.
+ * The backups that the deployment made, newest first; none if this
+ * installation has no such directory, where backups are turned off.
  */
-export async function listBackups(directory: string): Promise<BackupView[] | undefined> {
+export async function listBackups(
+  directory: string,
+  limit = SHOWN,
+): Promise<BackupView[] | undefined> {
   let names: string[];
   try {
     names = await readdir(directory);
@@ -36,5 +39,5 @@ export async function listBackups(directory: string): Promise<BackupView[] | und
       bytes: info.size,
     });
   }
-  return backups.sort((a, b) => b.at.localeCompare(a.at)).slice(0, SHOWN);
+  return backups.sort((a, b) => b.at.localeCompare(a.at)).slice(0, limit);
 }
