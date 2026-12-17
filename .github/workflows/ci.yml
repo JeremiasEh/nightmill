@@ -108,6 +108,11 @@ jobs:
         run: scripts/smoke-deployment.sh
       - name: Run a sandbox with gVisor in the VM
         run: docker --context colima-nightmill run --rm --runtime runsc nightmill/git-helper:local dmesg | grep -i gvisor
+      - name: Show the VM's mounts
+        if: failure()
+        run: |
+          cat ~/.colima/nightmill/colima.yaml
+          colima ssh --profile nightmill -- sh -c 'mount | grep -v -e cgroup -e proc -e sys; ls -la "$HOME"'
 
   kubernetes:
     runs-on: ubuntu-latest

@@ -55,9 +55,9 @@ if ! colima status --profile "$vm_profile" >/dev/null 2>&1; then
 fi
 
 # gVisor in the VM, this version, checked. Docker calls it for each run. The
-# script goes through the shared home directory, and nothing reads stdin.
-vm_script=$PWD/.install-gvisor.sh
-cat > "$vm_script" <<'SH'
+# script goes in as one argument, encoded; nothing reads stdin.
+gvisor_script() {
+  cat <<'SH'
 set -eu
 version=$1 dir=/usr/local/lib/gvisor
 [ "$(cat "$dir/version" 2>/dev/null)" != "$version" ] || exit 0
@@ -83,13 +83,14 @@ if [ -e "$dir" ]; then mv "$dir" "$dir.old"; fi
 mv "$work/gvisor" "$dir"
 rm -rf "$dir.old"
 SH
-chmod 644 "$vm_script" # read by root in the VM, through the shared directory
-colima ssh --profile "$vm_profile" -- sudo sh "$vm_script" "$gvisor_version" \
-  "$gvisor_sha512_x86_64" "$gvisor_sha512_aarch64" </dev/null || {
-  rm -f "$vm_script"
-  fail "gVisor could not be installed in the VM"
 }
-rm -f "$vm_script"
+vm_script=$(gvisor_script | base64 | tr -d '\n')
+colima ssh --profile "$vm_profile" -- sh -c "echo $vm_script | base64 -d > /tmp/install-gvisor.sh && \
+  sudo sh /tmp/install-gvisor.sh $gvisor_version $gvisor_sha512_x86_64 $gvisor_sha512_aarch64" </dev/null ||
+  fail "gVisor could not be installed in the VM"
+# The deployment's files must be there for Docker in the VM.
+colima ssh --profile "$vm_profile" -- test -r "$PWD/compose.yaml" </dev/null ||
+  fail "the VM does not see $PWD; Colima shares your home directory unless its configuration says otherwise"
 
 export DOCKER_CONTEXT=$vm_context
 docker info --format '{{range $name, $_ := .Runtimes}}{{println $name}}{{end}}' | grep -x runsc >/dev/null ||
