@@ -14,7 +14,7 @@ import { EvalRefusedError } from "../factory/evals.js";
 import { RunLogs } from "../factory/run-logs.js";
 import { ProjectSetupError } from "../instance/project-setup.js";
 import { SecretStore } from "../instance/secrets.js";
-import { SettingsStore } from "../instance/settings.js";
+import { SettingsError, SettingsStore } from "../instance/settings.js";
 import { Accounts } from "./accounts.js";
 import { type ApiOptions, createApi } from "./server.js";
 import type { RunLogView, TicketDetailView, TicketView } from "./types.js";
@@ -1077,6 +1077,8 @@ describe.skipIf(!databaseUrl)("API", () => {
             if (input.slug === "taken")
               throw new ProjectSetupError("there is a project taken already", "invalid");
             if (input.slug === "down") throw new Error("GitHub is down");
+            if (input.slug === "late")
+              throw new SettingsError("someone changed the settings meanwhile", "conflict");
             return { slug: input.slug, pullRequest: "https://github.com/acme/shop/pull/1" };
           },
         },
@@ -1122,6 +1124,8 @@ describe.skipIf(!databaseUrl)("API", () => {
       const down = await call("POST", "/projects", { body: { ...project, slug: "down" } }, api);
       expect(down.statusCode).toBe(502);
       expect(down.json().error).toBe("the code host: GitHub is down");
+      const late = await call("POST", "/projects", { body: { ...project, slug: "late" } }, api);
+      expect(late.statusCode).toBe(409);
     });
 
     it("is only for admins", async () => {

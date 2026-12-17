@@ -693,6 +693,9 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
         throw new ApiError(error.code === "invalid" ? 400 : 409, error.message);
       }
       if (error instanceof ApiError) throw error;
+      if (error instanceof SettingsError) {
+        throw new ApiError(error.code === "invalid" ? 400 : 409, error.message);
+      }
       logger.warn("project setup failed", { reason: (error as Error).message });
       throw new ApiError(502, `the code host: ${(error as Error).message}`);
     };
