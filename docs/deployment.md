@@ -11,7 +11,17 @@ nightmill runs on one Linux host with Docker Compose, or on a cluster with the [
 
 Only `server` publishes a port, for the [web interface](web.md) and its [API](api.md), and only to the host itself (`127.0.0.1:7080`). The nightmill services run as your user, without capabilities and with a read-only file system. Access to the Docker socket amounts to root on the host, which is why only `runner` has it, behind a [narrow API](runner.md#runner-service).
 
-## Setting it up
+## Installing it
+
+On Linux with Docker:
+
+```sh
+curl -fsSL https://github.com/JeremiasEh/nightmill/releases/latest/download/install.sh | sh
+```
+
+The installer checks Docker, the Compose plugin and gVisor (it offers to install gVisor from its signed repository on Debian and Ubuntu), downloads the release, checks it against the checksum in the installer, and runs the steps below in `~/nightmill` (`NIGHTMILL_HOME` changes that). It starts nightmill and prints a link that works once and sets it up in the browser. To update, run it again: the configuration and the secrets stay. The installer is short; read it first if you like, it is in [`deploy/install.sh`](../deploy/install.sh). Release 0.1.0 has none yet.
+
+## Setting it up by hand
 
 You need Docker with the Compose plugin, [gVisor](runner.md#installing-gvisor), and a [GitHub App](scm-github.md#the-github-app) installed on your repositories.
 
