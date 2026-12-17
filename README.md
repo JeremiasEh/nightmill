@@ -10,13 +10,14 @@ and, eventually, to production. Humans step in exactly where you decide: per pro
 
 ## Try it
 
-On Linux with Docker:
+On Linux with Docker, or on a Mac with [Homebrew](https://brew.sh):
 
 ```sh
 curl -fsSL https://github.com/JeremiasEh/nightmill/releases/latest/download/install.sh | sh
 ```
 
-It checks Docker and the sandbox ([gVisor](docs/runner.md#installing-gvisor)), installs nightmill in
+It checks Docker and the sandbox ([gVisor](docs/runner.md#installing-gvisor); on a Mac, a small
+[Linux VM](docs/macos.md)), installs nightmill in
 `~/nightmill`, starts it and prints a link. That link sets it up in your browser: the first
 administrator, the GitHub App and the model key. Run it again to update. Release 0.1.0 has no
 installer yet; [Deployment](docs/deployment.md) has the same steps by hand.
@@ -68,6 +69,7 @@ pnpm lint && pnpm typecheck && pnpm build && pnpm test
 - [Orchestrator](docs/orchestrator.md) — how a ticket moves through its stages
 - [Deployment](docs/deployment.md) — running nightmill with Docker Compose, and the command line
 - [Kubernetes](docs/kubernetes.md) — running nightmill on a cluster with the Helm chart
+- [macOS](docs/macos.md) — running nightmill on a Mac, in a small Linux VM
 - [Web interface](docs/web.md) — the board, inbox, review, tasks, quality, costs and ticket pages, and how to open them
 - [Quality](docs/quality.md) — compare models and prompts by repeating earlier runs
 - [Accounts and login](docs/login.md) — roles, passwords, and login through your own provider

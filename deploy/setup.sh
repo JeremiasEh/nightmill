@@ -10,8 +10,16 @@ fail() { echo "setup: $*" >&2; exit 1; }
 
 command -v docker >/dev/null || fail "Docker is required"
 docker compose version >/dev/null 2>&1 || fail "the Docker Compose plugin is required"
-socket=${NIGHTMILL_DOCKER_SOCKET:-/var/run/docker.sock}
-[ -S "$socket" ] || fail "no Docker socket at $socket"
+# On macOS, in a Linux VM with its own Docker and gVisor (see colima.sh).
+vm=${NIGHTMILL_VM:-}
+if [ "$(uname)" = Darwin ]; then vm=colima; fi
+if [ "$vm" = colima ]; then
+  . ./colima.sh
+else
+  socket=${NIGHTMILL_DOCKER_SOCKET:-/var/run/docker.sock}
+  [ -S "$socket" ] || fail "no Docker socket at $socket"
+  docker_gid=$(stat -c %g "$socket")
+fi
 
 # The services run as the user who owns the configuration, but never as root.
 uid=$(id -u) gid=$(id -g)
@@ -79,7 +87,7 @@ cat > .env <<ENV
 # Written by setup.sh; run it again instead of editing this file.
 NIGHTMILL_UID=$uid
 NIGHTMILL_GID=$gid
-NIGHTMILL_DOCKER_GID=$(stat -c %g "$socket")
+NIGHTMILL_DOCKER_GID=$docker_gid
 NIGHTMILL_DOCKER_SOCKET=$socket
 NIGHTMILL_IMAGE=$image
 NIGHTMILL_HELPER_IMAGE=$helper
@@ -100,4 +108,10 @@ fi
 if [ ! -s secrets/egress/anthropic_api_key ] && [ ! -s secrets/egress/anthropic_oauth_token ]; then
   echo "MISSING: the Anthropic API key: enter it on the Setup page, or put it into deploy/secrets/egress/anthropic_api_key (or anthropic_oauth_token)"
 fi
-echo "Next: edit deploy/config/nightmill.yaml, then run \`docker compose up -d\` in deploy/."
+compose="docker compose"
+if [ "$vm" = colima ]; then
+  compose="docker --context $vm_context compose"
+  echo "nightmill runs in the VM \`$vm_profile\`; for its Docker, use \`docker --context $vm_context\`."
+  echo "After a restart of this computer: \`colima start --profile $vm_profile\`."
+fi
+echo "Next: edit deploy/config/nightmill.yaml, then run \`$compose up -d\` in deploy/."
