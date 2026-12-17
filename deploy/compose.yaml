@@ -39,7 +39,7 @@ services:
       retries: 20
 
   # Gives the shared volumes to the user the services run as.
-  # Backs up the database every day, with PostgreSQL's own tools; see backup.sh.
+  # Backs up the database every day, with PostgreSQL's own tools; see helm/nightmill/files/backup.sh.
   backup:
     <<: *service
     image: *postgres
@@ -52,7 +52,7 @@ services:
       NIGHTMILL_BACKUP_AT: ${NIGHTMILL_BACKUP_AT:-03:00}
       NIGHTMILL_BACKUP_KEEP: ${NIGHTMILL_BACKUP_KEEP:-14}
     volumes:
-      - ./backup.sh:/etc/nightmill/backup.sh:ro
+      - ./helm/nightmill/files/backup.sh:/etc/nightmill/backup.sh:ro # also the chart's
       - ./secrets/postgres:/run/secrets:ro
       - ./backups:/backups
     networks: [database]

@@ -149,6 +149,7 @@ async function main(): Promise<void> {
     },
     pages,
     backups: () => listBackups(config.backupDirectory),
+    kubernetes: kubernetesOf(process.env),
     logger,
   });
   await api.listen({ host: config.http.host, port: config.http.port });
@@ -203,3 +204,11 @@ main().catch((error: unknown) => {
   process.stderr.write(`nightmill-server: ${error instanceof Error ? error.message : error}\n`);
   process.exit(1);
 });
+
+/** Where nightmill runs, if the Helm chart says so. */
+function kubernetesOf(env: NodeJS.ProcessEnv) {
+  const namespace = env.NIGHTMILL_KUBERNETES_NAMESPACE;
+  const release = env.NIGHTMILL_HELM_RELEASE;
+  const deployment = env.NIGHTMILL_SERVER_DEPLOYMENT;
+  return namespace && release && deployment ? { namespace, release, deployment } : undefined;
+}

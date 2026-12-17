@@ -53,6 +53,16 @@ spec:
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets: {{- toYaml . | nindent 8 }}
       {{- end }}
+      {{- if and .Values.backup.enabled .Values.backup.restore }}
+      initContainers:
+        - name: restore
+          image: {{ .Values.database.image }}
+          command: [/bin/sh, /etc/nightmill/backup.sh, restore-once, {{ .Values.backup.restore | quote }}]
+          env: {{- include "nightmill.backupEnv" . | nindent 12 }}
+          securityContext: {{- include "nightmill.containerSecurity" . | nindent 12 }}
+          resources: {{- toYaml .Values.backup.resources | nindent 12 }}
+          volumeMounts: {{- include "nightmill.backupMounts" . | nindent 12 }}
+      {{- end }}
       containers:
         - name: server
           image: {{ include "nightmill.image" (dict "root" . "name" "nightmill") }}
@@ -60,6 +70,10 @@ spec:
           env:
             - { name: NIGHTMILL_CONFIG, value: /etc/nightmill/nightmill.yaml }
             - { name: NIGHTMILL_CLAUDE_CODE_IMAGE, value: {{ .Values.images.agentClaudeCode | quote }} }
+            # So that the web interface can name the commands for this installation.
+            - { name: NIGHTMILL_KUBERNETES_NAMESPACE, value: {{ .Release.Namespace | quote }} }
+            - { name: NIGHTMILL_HELM_RELEASE, value: {{ .Release.Name | quote }} }
+            - { name: NIGHTMILL_SERVER_DEPLOYMENT, value: {{ printf "%s-server" $fullname | quote }} }
           ports:
             - { name: http, containerPort: 8080 }
           # nightmill answers only to its own names (DNS rebinding).
@@ -79,6 +93,9 @@ spec:
             - { name: data, mountPath: /var/lib/nightmill/git, subPath: git }
             - { name: data, mountPath: /var/lib/nightmill/logs, subPath: logs }
             - { name: data, mountPath: /var/lib/nightmill/bundles, subPath: bundles }
+            {{- if .Values.backup.enabled }}
+            - { name: data, mountPath: /var/lib/nightmill/backups, subPath: backups, readOnly: true }
+            {{- end }}
             - { name: tmp, mountPath: /tmp }
         - name: runner
           image: {{ include "nightmill.image" (dict "root" . "name" "nightmill") }}
@@ -92,6 +109,15 @@ spec:
             - { name: data, mountPath: /var/lib/nightmill/bundles, subPath: bundles }
             - { name: kubernetes, mountPath: /run/kubernetes, readOnly: true }
             - { name: tmp, mountPath: /tmp }
+        {{- if .Values.backup.enabled }}
+        - name: backup
+          image: {{ .Values.database.image }}
+          command: [/bin/sh, /etc/nightmill/backup.sh, schedule]
+          env: {{- include "nightmill.backupEnv" . | nindent 12 }}
+          securityContext: {{- include "nightmill.containerSecurity" . | nindent 12 }}
+          resources: {{- toYaml .Values.backup.resources | nindent 12 }}
+          volumeMounts: {{- include "nightmill.backupMounts" . | nindent 12 }}
+        {{- end }}
       # It cancels active runs and deletes their pods.
       terminationGracePeriodSeconds: 60
       volumes:
@@ -117,6 +143,21 @@ spec:
               {{- with .Values.serverSecret }}
               - secret: { name: {{ . }} }
               {{- end }}
+        {{- if .Values.backup.enabled }}
+        - name: backup-secrets
+          projected:
+            defaultMode: 0440
+            sources:
+              {{- if .Values.database.builtin }}
+              - secret:
+                  name: {{ $fullname }}-internal
+                  items: [{ key: postgres_password, path: postgres_password }]
+              {{- else }}
+              - secret:
+                  name: {{ .Values.database.existingSecret }}
+                  items: [{ key: postgres_password, path: postgres_password }]
+              {{- end }}
+        {{- end }}
         - name: runner-secrets
           projected:
             defaultMode: 0440

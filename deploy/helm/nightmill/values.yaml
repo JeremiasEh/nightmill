@@ -111,6 +111,21 @@ database:
     requests: { cpu: 100m, memory: 256Mi }
     limits: { cpu: "1", memory: 1Gi }
 
+# Backs up the database every day next to the server, with PostgreSQL's own
+# tools (database.image), into the server's volume; each backup is checked by
+# restoring it into a scratch database. See docs/kubernetes.md.
+backup:
+  enabled: true
+  # UTC.
+  at: "03:00"
+  keep: 7
+  # To restore one: its file name, such as nightmill-20261217T030000Z.dump.
+  # It is restored once, before the server starts; set it back to "" after.
+  restore: ""
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { cpu: "1", memory: 512Mi }
+
 ingress:
   enabled: false
   className: ""

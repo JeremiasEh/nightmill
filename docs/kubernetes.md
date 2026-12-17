@@ -86,6 +86,7 @@ The rest of `values.yaml` explains itself; the most important:
 | `runs.quota`               | 16 pods, 32 CPUs   | Limits of all runs together                                                            |
 | `runner.maxConcurrentRuns` | `4`                | Runs at the same time                                                                  |
 | `database.builtin`         | `true`             | A PostgreSQL in the cluster; for production, your own (`host`, `existingSecret`)       |
+| `backup.at`, `backup.keep` | `03:00`, `7`       | When the database is backed up, and how many backups are kept; see [Backups](#backups) |
 | `networkPolicies`          | `true`             | Turn off only if you enforce the same otherwise                                        |
 | `checkNetworkPolicies`     | `true`             | Turn off only to try nightmill where policies are ignored: runs then reach the cluster |
 
@@ -103,15 +104,35 @@ images, installs the chart and starts a run through it, as CI does.
 - A run's output arrives as one stream; there is no per-run process limit
   (set the kubelet's `podPidsLimit` on the nodes for runs). See the
   [runner](kubernetes-runner.md#differences-from-docker).
-- There is no `backup` service: back up the database with its own tools, or
-  your provider's.
+- Backups run in a container next to the server, not as a service of their own,
+  and are kept on the server's volume.
+
+## Backups
+
+A `backup` container in the server's pod backs up the database every day at
+03:00 UTC, with the tools of `database.image`, and keeps the latest 7 on the
+server's volume `<release>-data`. It checks each backup by restoring it into a
+scratch database; with your own database, the user needs `CREATEDB` for that,
+and without it only the archive is checked. Setup in the web interface shows
+how the latest went, with the commands for this installation. `backup.at` and
+`backup.keep` change the time and the number; `backup.enabled: false` turns
+them off, for instance where your provider backs up the database.
+
+- **Now:** `kubectl -n <namespace> exec deploy/<release>-server -c backup -- sh /etc/nightmill/backup.sh now`.
+- **Restore:** `helm upgrade <release> <chart> --reuse-values --set backup.restore=nightmill-<time>.dump`.
+  The server restarts, and before it starts the backup is restored, once: the
+  database is backed up first, as `before-restore-<time>.dump`, and replaced
+  only if the backup restores in full. Then set `backup.restore` back to `""`.
+- **Elsewhere:** the backups share a volume with the server, so copy them
+  off the cluster, see below.
 
 ## Keeping it
 
-Back up the database, the volume `<release>-data` (git mirrors, logs) and
+Copy elsewhere the volume `<release>-data` (the backups, git mirrors, logs) and
 `<release>-egress` (the proxy's sealing key and the credentials sealed for
 it), and the Secret `<release>-internal`: its `secrets_key` encrypts the
-secrets stored in nightmill. `helm uninstall` keeps the volumes and that
-Secret; delete them yourself when you mean to.
+secrets stored in nightmill, and a backup is of no use without it.
+`helm uninstall` keeps the volumes and that Secret; delete them yourself when
+you mean to.
 
 To update, set the new images and run `helm upgrade` with the same values.

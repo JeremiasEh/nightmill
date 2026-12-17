@@ -1,7 +1,7 @@
 #!/bin/sh
-# Backups of nightmill's database, run by the `backup` service of compose.yaml
-# with the tools of the PostgreSQL it backs up. Each backup is checked by
-# restoring it into a scratch database. The files are in backups/.
+# Backups of nightmill's database, run by the `backup` service of compose.yaml,
+# or next to the server on Kubernetes, with the tools of the PostgreSQL it backs
+# up. Each backup is checked by restoring it into a scratch database.
 #
 #   schedule         every day at NIGHTMILL_BACKUP_AT (UTC, default 03:00);
 #                    keeps the latest NIGHTMILL_BACKUP_KEEP (default 14)
@@ -9,6 +9,8 @@
 #   check <file>     restores a backup into a scratch database, and drops it
 #   restore <file>   replaces the database with a backup, after a backup of
 #                    the database as it is; stop the server and backup first
+#   restore-once <file>  the same, unless this file was restored before: for
+#                    Kubernetes, where it runs before the server starts
 set -eu
 dir=/backups
 db=${PGDATABASE:-nightmill}
@@ -41,6 +43,12 @@ restore_into() {
 }
 
 check() {
+  # A database of one's own, as on some hosted PostgreSQL, allows no scratch database.
+  if [ "$(psql -d "$db" -tAc "select rolcreatedb or rolsuper from pg_roles where rolname = current_user")" != t ]; then
+    pg_restore --list "$1" >/dev/null || return 1
+    log "checked $(basename "$1"): the archive is whole; to restore it into a scratch database, the role $PGUSER needs CREATEDB"
+    return 0
+  fi
   restore_into "$1" "${db}_check" || return 1
   scratch "drop database \"${db}_check\""
   log "checked $(basename "$1"): it restores, with $tables tables"
@@ -113,7 +121,7 @@ restore() {
   scratch "alter database \"$db\" rename to \"${db}_replaced\""
   scratch "alter database \"${db}_restoring\" rename to \"$db\""
   scratch "drop database \"${db}_replaced\""
-  log "restored $(basename "$file"); start them again: docker compose start server backup"
+  log "restored $(basename "$file")"
 }
 
 case ${1:-} in
@@ -128,6 +136,18 @@ case ${1:-} in
     [ $# = 2 ] || fail "which backup? restore <file>"
     backup_file "$2"
     restore
+    log "start them again: docker compose start server backup"
     ;;
-  *) sed -n '6,11s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
+  restore-once)
+    [ $# = 2 ] || fail "which backup? restore-once <file>"
+    marker=$dir/.restored-$(basename "$2")
+    if [ -e "$marker" ]; then
+      log "$(basename "$2") was restored before ($(cat "$marker")); remove backup.restore from the values"
+      exit 0
+    fi
+    backup_file "$2"
+    restore
+    date -u +%Y-%m-%dT%H:%M:%SZ > "$marker"
+    ;;
+  *) sed -n '6,13s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
 esac

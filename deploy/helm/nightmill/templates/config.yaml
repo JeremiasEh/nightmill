@@ -54,3 +54,5 @@ data:
     {{- $egress | toPrettyJson | nindent 4 }}
   policies.cedar: |
     {{- .Values.egress.policies | nindent 4 }}
+  backup.sh: |
+    {{- .Files.Get "files/backup.sh" | nindent 4 }}
