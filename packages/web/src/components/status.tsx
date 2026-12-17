@@ -7,6 +7,7 @@ const PHASES: Record<NonNullable<TicketView["phase"]>, [Tone, string]> = {
   reviewing: ["info", "Agent review"],
   assessing: ["info", "Rating the risk"],
   merging: ["info", "Merging"],
+  question: ["warning", "Has questions"],
   gate: ["warning", "Needs review"],
   manual: ["warning", "Needs you"],
   blocked: ["destructive", "Blocked"],

@@ -579,6 +579,34 @@ describe.skipIf(!databaseUrl)("API", () => {
       });
     });
 
+    it("answers what the agent asks, in the order it asked", async () => {
+      const id = await ticket();
+      const answer = (body: object) => call("POST", `/tickets/${id}/answers`, { body });
+      const body = { stage: "implement", attempt: 1, answers: ["404", ""] };
+      expect((await answer(body)).statusCode).toBe(409); // it asks nothing
+      const questions = [
+        { question: "405 or 404?", options: ["405", "404"] },
+        { question: "Allow header?", options: [] },
+      ];
+      const event = { type: "run.asked", stage: "implement", attempt: 1, questions } as const;
+      await engine.store.submit(id, event, { type: "agent" });
+      const shown = (await call("GET", `/tickets/${id}`)).json() as TicketDetailView;
+      expect(shown).toMatchObject({ phase: "question", questions });
+      expect((await answer({ ...body, answers: ["404"] })).statusCode).toBe(409);
+      expect((await answer({ ...body, attempt: 0 })).statusCode).toBe(409);
+      const answered = (await answer(body)).json() as TicketDetailView;
+      expect(answered).toMatchObject({ phase: "running", attempt: 2, questions: null });
+      expect(answered.history.at(-1)?.event).toMatchObject({
+        answers: [
+          { author: "Jo", body: "You asked: 405 or 404?\n\nAnswer: 404" },
+          {
+            author: "Jo",
+            body: "You asked: Allow header?\n\nAnswer: (no answer: decide yourself)",
+          },
+        ],
+      });
+    });
+
     it("leaves a gate with approvers to them, per environment too", async () => {
       const id = await ticket();
       await toGate(id);

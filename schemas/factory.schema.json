@@ -299,6 +299,11 @@
               }
             ]
           },
+          "questions": {
+            "description": "`true`: if the ticket leaves a decision open, the agent may ask before it works, with the answers it suggests. A human answers, and the stage runs again.",
+            "type": "boolean",
+            "const": true
+          },
           "approvers": {
             "minItems": 1,
             "type": "array",

@@ -14,6 +14,7 @@
  *   `auto` or the risk is low enough, as the project's `risk` settings say.
  * - `merging`: all gates passed without a human, and nightmill merges the change once
  *   its checks have passed.
+ * - `question`: the agent asked before it did the work; waiting for answers.
  * - `manual`: a human does the stage.
  * - `blocked`: something failed and a human has to look (retry or cancel).
  *
@@ -45,6 +46,7 @@ export const STAGE_PHASES = [
   "assessing",
   "gate",
   "merging",
+  "question",
   "manual",
   "blocked",
 ] as const;
@@ -70,6 +72,10 @@ export interface TicketState {
   conflicts?: number;
   /** In a round that resolves merge conflicts: the branch its runs merge. */
   target?: string;
+  /** In `question`: what the agent asks. */
+  questions?: Question[];
+  /** Times the agent of the stage asked since it was entered. */
+  asked?: number;
   /** What the gate or the agent review asked to change in this round; every run of the round gets it. */
   feedback?: Feedback[];
   /** How risky the published work is. */
@@ -94,6 +100,27 @@ export interface Criterion {
   evidence: string;
   path?: string;
   line?: number;
+}
+
+/** What an agent asks before it does the work, with the answers it suggests. */
+export interface Question {
+  question: string;
+  /** Suggested answers; a human may also give another. */
+  options: string[];
+  /** What the agent would do without an answer. */
+  assumption?: string;
+}
+
+/** The answer to each question, in their order, as the agent gets it. */
+export function answersFeedback(
+  questions: readonly Question[],
+  answers: readonly string[],
+  author: string,
+): Feedback[] {
+  return questions.map((question, index) => ({
+    author,
+    body: `You asked: ${question.question}\n\nAnswer: ${answers[index]?.trim() || "(no answer: decide yourself)"}`,
+  }));
 }
 
 /** Where a stage's work was published: the change request and the commit pushed. */
@@ -133,6 +160,10 @@ export type TicketEvent =
   | ({ type: "run.failed"; reason: string } & RunRef)
   /** The run may not start for now, such as when the project's budget is used up. */
   | ({ type: "run.held"; reason: string } & RunRef)
+  /** The agent asked instead of doing the work; the run left nothing else. */
+  | ({ type: "run.asked"; questions: Question[] } & RunRef)
+  /** A human answered what the agent asked. */
+  | { type: "questions.answered"; stage: string; attempt: number; answers: Feedback[] }
   | ({
       type: "change.published";
       change?: PublishedChange;
@@ -159,7 +190,8 @@ export type TicketEvent =
 
 export type Command =
   /** `target`: the branch the run gets to merge, as the feedback asks. */
-  | ({ type: "start-run"; feedback: Feedback[]; target?: string } & RunRef)
+  /** `ask`: the agent may ask before it works, if the ticket leaves something open. */
+  | ({ type: "start-run"; feedback: Feedback[]; target?: string; ask?: true } & RunRef)
   | ({ type: "cancel-run" } & RunRef)
   /** Push the run's branch and open or update the change request. */
   | ({ type: "publish" } & RunRef)
@@ -173,12 +205,15 @@ export interface OrchestratorOptions {
   maxReworkRounds: number;
   /** Times the stage may run again to resolve merge conflicts before a human has to; 0 never. */
   maxConflictRounds?: number;
+  /** Times the agent of a stage may ask before it has to decide alone. */
+  maxQuestionRounds?: number;
 }
 
 export const DEFAULT_OPTIONS: OrchestratorOptions = {
   maxAttempts: 2,
   maxReworkRounds: 3,
   maxConflictRounds: 2,
+  maxQuestionRounds: 3,
 };
 
 /** The tag under which a run that resolves conflicts finds `target`. */
@@ -199,15 +234,32 @@ export function conflictFeedback(target: string): Feedback {
   };
 }
 
-/** The start of a run, with the branch it merges if its round resolves conflicts. */
+/** Whether the agent of a run may still ask before it works. */
+function mayAsk(stage: Stage | undefined, state: TicketState, options: OrchestratorOptions) {
+  const max = options.maxQuestionRounds ?? DEFAULT_OPTIONS.maxQuestionRounds ?? 0;
+  return stage?.kind === "agent" && stage.questions === true && (state.asked ?? 0) < max;
+}
+
+/**
+ * The start of a run, with the branch it merges if its round resolves
+ * conflicts, and whether it may ask.
+ */
 function startRun(
   state: TicketState,
   stage: string,
   attempt: number,
   feedback: Feedback[],
+  ask: boolean,
 ): Command {
   const { target } = state;
-  return { type: "start-run", stage, attempt, feedback, ...(target !== undefined && { target }) };
+  return {
+    type: "start-run",
+    stage,
+    attempt,
+    feedback,
+    ...(target !== undefined && { target }),
+    ...(ask && { ask: true as const }),
+  };
 }
 
 export interface Transition {
@@ -223,6 +275,7 @@ const PHASE_STATUS: Record<StagePhase, TicketStatus> = {
   reviewing: "running",
   assessing: "running",
   merging: "running",
+  question: "waiting",
   gate: "waiting",
   manual: "waiting",
   blocked: "waiting",
@@ -281,12 +334,14 @@ function round({
   reviews,
   conflicts,
   target,
+  asked,
   feedback,
 }: TicketState): Partial<TicketState> {
   return {
     attempt,
     tries,
     rework,
+    ...(asked === undefined ? {} : { asked }),
     ...(reviews === undefined ? {} : { reviews }),
     ...(conflicts === undefined ? {} : { conflicts }),
     ...(target === undefined ? {} : { target }),
@@ -321,7 +376,9 @@ function enter(
         rework,
         ...(feedback.length === 0 ? {} : { feedback }),
       });
-      return to(before, after, [{ type: "start-run", stage: stage.name, attempt, feedback }]);
+      // Entered anew, or sent back by a human: the agent may ask again.
+      const ask = stage.kind === "agent" && stage.questions === true;
+      return to(before, after, [startRun(after, stage.name, attempt, feedback, ask)]);
     }
     case "manual":
       return to(before, inPhase(stage.name, "manual", { rework }), []);
@@ -373,7 +430,7 @@ function reviewed(
     reviews: reviews + 1,
     feedback,
   });
-  return to(state, after, [startRun(after, stage.name, attempt, feedback)]);
+  return to(state, after, [startRun(after, stage.name, attempt, feedback, false)]);
 }
 
 /** After the work of a stage is done (and published): the gate, once the risk is rated. */
@@ -469,7 +526,13 @@ export function decide(
       if (state.tries < options.maxAttempts && stage?.kind !== "command") {
         const attempt = state.attempt + 1;
         return to(state, { ...state, attempt, tries: state.tries + 1 }, [
-          startRun(state, event.stage, attempt, state.feedback ?? []),
+          startRun(
+            state,
+            event.stage,
+            attempt,
+            state.feedback ?? [],
+            mayAsk(stage, state, options),
+          ),
         ]);
       }
       return to(
@@ -493,6 +556,48 @@ export function decide(
       const before = { ...state, tries: Math.max(0, state.tries - 1) };
       return to(state, { ...blocked(before, "running", event.reason), held: true }, []);
     }
+    case "run.asked": {
+      if (state.phase !== "running" || !isCurrent(state, event) || stage?.kind !== "agent") {
+        return ignore(state, "not the current run");
+      }
+      const listed = event.questions.map(({ question }) => question).join(" ");
+      if (config.unattended) {
+        const reason = `the agent asked, and nobody answers here: ${listed}`;
+        return to(state, { ...state, status: "cancelled", reason }, []);
+      }
+      const asked = (state.asked ?? 0) + 1;
+      const max = options.maxQuestionRounds ?? DEFAULT_OPTIONS.maxQuestionRounds ?? 0;
+      if (asked > max) {
+        const reason = `the agent asked again after ${max} rounds of questions: ${listed}`;
+        return to(state, { ...blocked(state, "running", reason), asked }, []);
+      }
+      const after: TicketState = {
+        ...inPhase(stage.name, "question", { ...round(state), asked }),
+        questions: event.questions,
+        reason: "the agent has questions",
+      };
+      return to(state, after, []);
+    }
+
+    case "questions.answered": {
+      if (state.phase !== "question" || event.stage !== state.stage || stage === undefined) {
+        return ignore(state, "the stage has no questions to answer");
+      }
+      if (event.attempt !== state.attempt) return ignore(state, "these are older questions");
+      const attempt = state.attempt + 1;
+      // What the round was started with still holds; the answers come on top.
+      const feedback = [...(state.feedback ?? []), ...event.answers];
+      const after = inPhase(stage.name, "running", {
+        ...round(state),
+        attempt,
+        tries: 1,
+        feedback,
+      });
+      return to(state, after, [
+        startRun(after, stage.name, attempt, feedback, mayAsk(stage, after, options)),
+      ]);
+    }
+
     case "change.published": {
       if (state.phase !== "publishing" || !isCurrent(state, event) || stage === undefined) {
         return ignore(state, "not the current publication");
@@ -562,7 +667,7 @@ export function decide(
         target,
         feedback,
       });
-      return to(state, after, [startRun(after, stage.name, attempt, feedback)]);
+      return to(state, after, [startRun(after, stage.name, attempt, feedback, false)]);
     }
 
     case "change.closed":
@@ -586,7 +691,7 @@ export function decide(
       const attempt = state.attempt + 1;
       const again = { ...round(state), attempt, tries: state.tries + 1 };
       return to(state, inPhase(stage.name, "running", again), [
-        startRun(state, stage.name, attempt, state.feedback ?? []),
+        startRun(state, stage.name, attempt, state.feedback ?? [], mayAsk(stage, state, options)),
       ]);
     }
 

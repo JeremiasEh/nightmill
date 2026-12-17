@@ -44,6 +44,8 @@ export interface AgentStage extends StageBase {
    * `<ticket>` stands for the ticket. It may change only these files.
    */
   delivers?: string[];
+  /** The agent may ask before it works, if the ticket leaves something open. */
+  questions?: true;
 }
 
 /** The files a stage delivers for a ticket; `ticket` is the ticket's part of the branch name. */
@@ -195,6 +197,7 @@ function normalizeStage(input: ValidInput, name: string, stage: ValidStage): Sta
       mcp: stage.mcp ?? [],
       ...optional("autoApprove", stage.autoApprove),
       ...optional("delivers", stage.delivers === undefined ? undefined : list(stage.delivers)),
+      ...optional("questions", stage.questions),
       ...optional(
         "agentReview",
         review && {

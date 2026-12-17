@@ -1,5 +1,11 @@
 import { parseArgs } from "node:util";
-import { describeTrigger, type FactoryConfig, nextTime, type TicketEvent } from "@nightmill/core";
+import {
+  describeTrigger,
+  type FactoryConfig,
+  nextTime,
+  type TicketEvent,
+  type TicketState,
+} from "@nightmill/core";
 import type { AgentEvent, AgentRuntime } from "@nightmill/sdk";
 import {
   AccountError,
@@ -23,6 +29,7 @@ export const USAGE = `usage: nightmill <command>
   start <project>/<task>    start a task now
   approve <ticket>          approve the stage the ticket waits at
   reject <ticket> <reason>  send the stage back with a comment
+  answer <ticket> <answers> answer what the agent asks, in one text
   retry <ticket>            run a blocked stage again
   cancel <ticket>           stop working on a ticket
   user add <email> [--name <name>] [--role viewer|reviewer|admin]
@@ -146,6 +153,13 @@ async function show({ pool, write }: CommandEnvironment, reference: string): Pro
   write(`${ticket.project}/${plain(ticket.externalId)}: ${plain(ticket.title)}\n`);
   write(`status: ${ticket.status}${state?.phase ? `, ${state.stage} (${state.phase})` : ""}\n`);
   if (state?.reason) write(`reason: ${plain(state.reason)}\n`);
+  if (state?.phase === "question") {
+    for (const [index, { question, options, assumption }] of (state.questions ?? []).entries()) {
+      write(`question ${index + 1}: ${plain(question)}\n`);
+      for (const option of options) write(`  - ${plain(option)}\n`);
+      if (assumption !== undefined) write(`  without an answer: ${plain(assumption)}\n`);
+    }
+  }
   const change = history.flatMap(({ event }) =>
     event.type === "change.published" && event.change ? [event.change.url] : [],
   );
@@ -263,12 +277,12 @@ async function logs(
 async function act(
   { pool, configFor, write }: CommandEnvironment,
   reference: string,
-  event: (stage: string) => TicketEvent,
+  event: (stage: string, before: TicketState) => TicketEvent,
 ): Promise<void> {
   const ticket = await findTicket(pool, reference);
   const store = new TicketStore({ pool, configFor });
   const before = await store.state(ticket.id);
-  const { state, ignored } = await store.submit(ticket.id, event(before.stage ?? ""), {
+  const { state, ignored } = await store.submit(ticket.id, event(before.stage ?? "", before), {
     type: "user",
     id: "cli",
   });
@@ -425,6 +439,16 @@ export async function runTicketCommand(args: string[], env: CommandEnvironment):
         stage,
         decision: "rejected",
         feedback: [{ author: "operator", body }],
+      }));
+    }
+    case "answer": {
+      const body = reason.join(" ").trim();
+      if (body === "") throw new UsageError("say what: nightmill answer <ticket> <answers>");
+      return act(env, ticket, (stage, before) => ({
+        type: "questions.answered",
+        stage,
+        attempt: before.attempt,
+        answers: [{ author: "operator", body: `Answers to your questions: ${body}` }],
       }));
     }
     case "retry":

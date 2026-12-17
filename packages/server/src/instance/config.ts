@@ -140,6 +140,10 @@ export const InstanceConfig = z
           .int()
           .nonnegative()
           .default(DEFAULT_OPTIONS.maxConflictRounds ?? 0),
+        maxQuestionRounds: z
+          .int()
+          .nonnegative()
+          .default(DEFAULT_OPTIONS.maxQuestionRounds ?? 0),
       })
       .prefault({}),
     /** SCM hosts: plugin name and its settings. */
