@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
+import { type Actor, audit, COMMAND_LINE, IDENTITY_PROVIDER } from "./audit.js";
 import { generatePassword, hashPassword, verifyPassword } from "./passwords.js";
 import { ROLES, type Role, strongest } from "./roles.js";
 
@@ -76,7 +77,12 @@ export class Accounts {
   }
 
   /** Creates an account in the instance's organization; returns the password, which is not kept. */
-  async add(email: string, name?: string, role: Role = "admin"): Promise<string> {
+  async add(
+    email: string,
+    name?: string,
+    role: Role = "admin",
+    { by = COMMAND_LINE }: { by?: Actor } = {},
+  ): Promise<string> {
     if (!/^[^\s@]+@[^\s@]+$/.test(email)) throw new AccountError(`not an e-mail address: ${email}`);
     const password = generatePassword();
     const hash = await hashPassword(password);
@@ -96,6 +102,7 @@ export class Accounts {
       );
       if (added.rowCount === 0) throw new AccountError(`${email} has an account already`);
       await this.#setRole(client, orgId, user.rows[0].id, role);
+      await audit(client, by, { action: "user.added", subject: email, details: { role } });
     });
     return password;
   }
@@ -157,6 +164,11 @@ export class Accounts {
         hash,
       ]);
       await this.#setRole(client, orgId, userId, "admin");
+      await audit(
+        client,
+        { name: "the setup code" },
+        { action: "user.added", subject: email, details: { role: "admin" } },
+      );
       const token = randomBytes(32).toString("base64url");
       await client.query(
         `insert into sessions (token_sha256, user_id, expires_at)
@@ -173,18 +185,28 @@ export class Accounts {
     return rows[0].id;
   }
 
-  /** In place of the roles the user had; undefined takes them all away. */
-  async #setRole(client: PoolClient, orgId: string, userId: string, role: Role | undefined) {
-    await client.query("delete from memberships where org_id = $1 and user_id = $2", [
-      orgId,
-      userId,
-    ]);
-    if (role === undefined) return;
-    await client.query("insert into memberships (org_id, user_id, role) values ($1, $2, $3)", [
-      orgId,
-      userId,
-      role,
-    ]);
+  /**
+   * In place of the roles the user had; undefined takes them all away.
+   * Returns the role they had.
+   */
+  async #setRole(
+    client: PoolClient,
+    orgId: string,
+    userId: string,
+    role: Role | undefined,
+  ): Promise<Role | undefined> {
+    const { rows } = await client.query<{ role: Role }>(
+      "delete from memberships where org_id = $1 and user_id = $2 returning role",
+      [orgId, userId],
+    );
+    if (role !== undefined) {
+      await client.query("insert into memberships (org_id, user_id, role) values ($1, $2, $3)", [
+        orgId,
+        userId,
+        role,
+      ]);
+    }
+    return rows.length === 0 ? undefined : strongest(rows.map((row) => row.role));
   }
 
   async list(): Promise<
@@ -227,12 +249,23 @@ export class Accounts {
   }
 
   /** Counts at once, also for sessions that exist. */
-  async setRole(email: string, role: Role, { keepAnAdmin = false } = {}): Promise<void> {
+  async setRole(
+    email: string,
+    role: Role,
+    { keepAnAdmin = false, by = COMMAND_LINE }: { keepAnAdmin?: boolean; by?: Actor } = {},
+  ): Promise<void> {
     await this.#transaction(async (client) => {
       const id = await this.#find(client, email);
       const orgId = await this.#organization(client);
-      await this.#setRole(client, orgId, id, role);
+      const before = await this.#setRole(client, orgId, id, role);
       if (keepAnAdmin) await this.#keepAnAdmin(client, orgId);
+      if (before !== role) {
+        await audit(client, by, {
+          action: "user.role_changed",
+          subject: email,
+          details: { role, before: before ?? null },
+        });
+      }
     });
   }
 
@@ -251,7 +284,7 @@ export class Accounts {
   }
 
   /** Sets a new password and logs the account out everywhere. */
-  async resetPassword(email: string): Promise<string> {
+  async resetPassword(email: string, { by = COMMAND_LINE }: { by?: Actor } = {}): Promise<string> {
     const password = generatePassword();
     const hash = await hashPassword(password);
     await this.#transaction(async (client) => {
@@ -261,12 +294,16 @@ export class Accounts {
         [id, hash],
       );
       await client.query("delete from sessions where user_id = $1", [id]);
+      await audit(client, by, { action: "user.password_reset", subject: email });
     });
     return password;
   }
 
   /** Takes away all access. The user stays, because the history of tickets names it. */
-  async remove(email: string, { keepAnAdmin = false } = {}): Promise<void> {
+  async remove(
+    email: string,
+    { keepAnAdmin = false, by = COMMAND_LINE }: { keepAnAdmin?: boolean; by?: Actor } = {},
+  ): Promise<void> {
     await this.#transaction(async (client) => {
       const id = await this.#find(client, email, { local: false });
       await client.query("delete from sessions where user_id = $1", [id]);
@@ -274,6 +311,7 @@ export class Accounts {
       await client.query("delete from user_passwords where user_id = $1", [id]);
       await client.query("delete from memberships where user_id = $1", [id]);
       if (keepAnAdmin) await this.#keepAnAdmin(client, await this.#organization(client));
+      await audit(client, by, { action: "user.removed", subject: email });
     });
   }
 
@@ -374,7 +412,14 @@ export class Accounts {
         userId,
       ]);
       if (local.rowCount === 0) {
-        await this.#setRole(client, orgId, userId, role);
+        const before = await this.#setRole(client, orgId, userId, role);
+        if (before !== role) {
+          await audit(client, IDENTITY_PROVIDER, {
+            action: before === undefined ? "user.added" : "user.role_changed",
+            subject: email,
+            details: { role: role ?? null, ...(before === undefined ? {} : { before }) },
+          });
+        }
         if (role === undefined) {
           await client.query("delete from sessions where user_id = $1", [userId]);
           return { problem: "role" };
@@ -421,6 +466,11 @@ export class Accounts {
         user.id,
         sha256(token),
       ]);
+      await audit(
+        client,
+        { id: user.id, name: email },
+        { action: "user.password_changed", subject: email },
+      );
       return true;
     });
   }

@@ -45,6 +45,9 @@ organizations ─┬─ memberships ── users ─┬─ user_passwords
   `input` is what the agent was told, so that the run can be repeated.
 - **`ticket_events`** — the append-only history of a ticket. Audit, crash recovery and reporting
   read from here. Event types are dotted names such as `ticket.imported` or `gate.decided`.
+- **`audit_events`** — the append-only audit log of the instance: who added, changed or removed
+  an account, stored settings, set or removed a secret or the model credential. Never a value of
+  a secret or a password. In the same transaction, or the same statement, as the change.
 - **`gate_decisions`** — `approved` or `rejected`, with an optional comment. `auto` gates are
   decided by nightmill (no user); `review` and `manual` gates always name the deciding user.
 
@@ -53,7 +56,8 @@ organizations ─┬─ memberships ── users ─┬─ user_passwords
 - **Tenant isolation.** Every tenant-owned row carries `org_id`, and child rows reference their
   parent through a foreign key that includes `org_id`. A row can never point into another
   organization, and an event, gate decision or artifact can only reference a run of its own ticket.
-- **Append-only history.** A trigger rejects `UPDATE`, `DELETE` and `TRUNCATE` on `ticket_events`.
+- **Append-only history.** Triggers reject `UPDATE`, `DELETE` and `TRUNCATE` on `ticket_events`
+  and `audit_events`.
 - **Nothing cascades.** Tickets are closed, not deleted.
 - **Consistency checks** on slugs, event type format, non-negative usage, run timestamps and
   content hashes.

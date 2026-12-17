@@ -740,6 +740,61 @@ describe("settings", () => {
   });
 });
 
+describe("audit log", () => {
+  it("says who changed what, and pages back", async () => {
+    const event = (id: number, action: string, subject: string | null, details = {}) => ({
+      id,
+      actor: id === 1 ? "the command line" : "jo@example.com",
+      action,
+      subject,
+      details,
+      at: AT,
+    });
+    const asked: string[] = [];
+    answers["GET /audit"] = ({ url }) => {
+      asked.push(url.search);
+      return url.searchParams.get("before") === null
+        ? [
+            200,
+            {
+              events: [
+                event(5, "settings.stored", "version 3", { comment: "more room" }),
+                event(4, "user.role_changed", "sam@example.com", {
+                  role: "admin",
+                  before: "viewer",
+                }),
+                event(3, "secret.set", "oidc_client_secret"),
+              ],
+              more: true,
+            },
+          ]
+        : [
+            200,
+            { events: [event(1, "user.added", "jo@example.com", { role: "admin" })], more: false },
+          ];
+    };
+    open("/");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("link", { name: "Admin" }));
+    const admin = await screen.findByRole("navigation", { name: "Admin" });
+    await user.click(within(admin).getByRole("link", { name: "Audit log" }));
+    const rows = async () =>
+      (await screen.findAllByRole("row")).map(
+        (row) => (row as HTMLTableRowElement).cells[1]?.textContent,
+      );
+    expect(await rows()).toEqual([
+      "jo@example.com stored the settings as version 3: more room",
+      "jo@example.com made sam@example.com an administrator, before a viewer",
+      "jo@example.com set the secret oidc_client_secret",
+    ]);
+    await user.click(screen.getByRole("button", { name: "Show older" }));
+    await waitFor(async () => expect(await rows()).toHaveLength(4));
+    expect((await rows()).at(-1)).toBe("the command line added jo@example.com as an administrator");
+    expect(asked).toEqual(["", "?before=3"]);
+    expect(screen.queryByRole("button", { name: "Show older" })).toBeNull();
+  });
+});
+
 describe("board", () => {
   it("sorts tickets into columns by what they wait for", async () => {
     const tickets = [

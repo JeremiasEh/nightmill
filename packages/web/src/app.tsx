@@ -30,6 +30,7 @@ import {
 } from "./lib/api.js";
 import { cn } from "./lib/utils.js";
 import { AccountPage } from "./pages/account.js";
+import { AuditPage } from "./pages/audit.js";
 import { BoardPage } from "./pages/board.js";
 import { CostsPage } from "./pages/costs.js";
 import { InboxPage } from "./pages/inbox.js";
@@ -110,6 +111,7 @@ const account = createRoute({
 });
 
 const people = createRoute({ getParentRoute: () => root, path: "/people", component: PeoplePage });
+const audit = createRoute({ getParentRoute: () => root, path: "/audit", component: AuditPage });
 const settings = createRoute({
   getParentRoute: () => root,
   path: "/settings",
@@ -131,6 +133,7 @@ const routeTree = root.addChildren([
   account,
   people,
   settings,
+  audit,
   setup,
   ticket,
   review,
@@ -240,6 +243,7 @@ const ADMIN_PAGES = [
   { to: "/setup", label: "Setup" },
   { to: "/people", label: "People" },
   { to: "/settings", label: "Settings" },
+  { to: "/audit", label: "Audit log" },
 ] as const;
 
 function useAdminPage() {

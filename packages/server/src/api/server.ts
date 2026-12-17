@@ -30,6 +30,7 @@ import { NewProject, type ProjectSetup, ProjectSetupError } from "../instance/pr
 import { type SecretStore, SecretStoreError } from "../instance/secrets.js";
 import { SettingsError, type SettingsStore } from "../instance/settings.js";
 import { type Account, AccountError, type Accounts, BusyError } from "./accounts.js";
+import { type Actor, audit, readAudit } from "./audit.js";
 import { LoginError, Oidc, type OidcSettings } from "./oidc.js";
 import { type Pages, servePages } from "./pages.js";
 import {
@@ -202,6 +203,10 @@ const SecretValue = z.strictObject({
     .min(1)
     .max(32 * 1024),
 });
+const AuditQuery = z.strictObject({
+  before: z.coerce.number().int().positive().optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+});
 const SettingsChange = z.strictObject({
   /** The version the change was made from. */
   base: z.int().nonnegative(),
@@ -359,6 +364,11 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
     if (request.account === null) throw new ApiError(401, "log in first");
     return request.account;
   };
+  /** For the audit log. */
+  const actorOf = (request: FastifyRequest): Actor => {
+    const { id, email } = accountOf(request);
+    return { id, name: email };
+  };
   const session = ({ id, email, name, role, hasPassword }: Account): SessionView => ({
     user: { id, email, name },
     role,
@@ -475,6 +485,10 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
     });
   }
 
+  app.get("/api/v1/audit", { config: { role: "admin" } }, async (request) => {
+    return readAudit(pool, parse(AuditQuery, request.query));
+  });
+
   app.get(
     "/api/v1/setup/backups",
     { config: { role: "admin" } },
@@ -515,7 +529,8 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
   }));
   app.post("/api/v1/users", { config: { role: "admin" } }, async (request, reply) => {
     const { email, name, role } = parse(NewUser, request.body);
-    const password = await accountAction(() => accounts.add(email, name, role));
+    const by = actorOf(request);
+    const password = await accountAction(() => accounts.add(email, name, role, { by }));
     logger.info("account added", { email, role, by: accountOf(request).id });
     return reply.code(201).send({ password } satisfies NewPasswordView);
   });
@@ -523,21 +538,25 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
     const { email } = parse(EmailParam, request.params);
     const { role } = parse(RoleChange, request.body);
     otherThanYou(request, email);
-    await accountAction(() => accounts.setRole(email, role, { keepAnAdmin: true }));
+    await accountAction(() =>
+      accounts.setRole(email, role, { keepAnAdmin: true, by: actorOf(request) }),
+    );
     logger.info("role changed", { email, role, by: accountOf(request).id });
     return reply.code(204).send();
   });
   app.post("/api/v1/users/:email/password", { config: { role: "admin" } }, async (request) => {
     const { email } = parse(EmailParam, request.params);
     otherThanYou(request, email);
-    const password = await accountAction(() => accounts.resetPassword(email));
+    const password = await accountAction(() =>
+      accounts.resetPassword(email, { by: actorOf(request) }),
+    );
     logger.info("password reset", { email, by: accountOf(request).id });
     return { password } satisfies NewPasswordView;
   });
   app.delete("/api/v1/users/:email", { config: { role: "admin" } }, async (request, reply) => {
     const { email } = parse(EmailParam, request.params);
     otherThanYou(request, email);
-    await accountAction(() => accounts.remove(email, { keepAnAdmin: true }));
+    await accountAction(() => accounts.remove(email, { keepAnAdmin: true, by: actorOf(request) }));
     logger.info("account removed", { email, by: accountOf(request).id });
     return reply.code(204).send();
   });
@@ -706,7 +725,9 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
     });
     app.delete("/api/v1/secrets/:name", { config: { role: "admin" } }, async (request, reply) => {
       const { name } = parse(SecretName, request.params);
-      if (!(await secrets.store.remove(name))) throw new ApiError(404, "no such secret");
+      if (!(await secrets.store.remove(name, actorOf(request)))) {
+        throw new ApiError(404, "no such secret");
+      }
       logger.info("secret removed", { name, userId: accountOf(request).id });
       return reply.code(204).send();
     });
@@ -904,6 +925,8 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       } catch (error) {
         return unreachable(error);
       }
+      // Only that it was set: what it is, only the egress proxy can read.
+      await audit(pool, actorOf(request), { action: "model_credential.set", subject: name });
       logger.info("model credential set", { name, userId: accountOf(request).id });
       return reply.code(204).send();
     });
