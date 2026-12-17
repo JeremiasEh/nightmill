@@ -204,6 +204,53 @@ describe("login", () => {
     expect(screen.getByText(/docker compose logs server/)).toBeTruthy();
   });
 
+  it("lets an administrator create the GitHub App, and shows what is done", async () => {
+    answers["GET /session"] = () => [200, { ...USER, role: "admin" }];
+    const settings = {
+      version: 0,
+      locked: false,
+      sources: { scm: "default" },
+      settings: { scm: {} },
+      stored: {},
+    };
+    answers["GET /settings"] = () => [200, settings];
+    const sent: unknown[] = [];
+    answers["POST /setup/github"] = ({ body }) => {
+      sent.push(body);
+      return [200, { action: "https://github.com/settings/apps/new?state=s", manifest: "{}" }];
+    };
+    const submitted: string[] = [];
+    vi.spyOn(HTMLFormElement.prototype, "submit").mockImplementation(function (
+      this: HTMLFormElement,
+    ) {
+      submitted.push(`${this.method} ${this.action} ${new FormData(this).get("manifest")}`);
+    });
+    open("/setup");
+    const user = userEvent.setup();
+    await user.type(await screen.findByLabelText(/Organization/), "acme");
+    await user.click(screen.getByRole("button", { name: "Create GitHub App" }));
+    await vi.waitFor(() =>
+      expect(submitted).toEqual(["post https://github.com/settings/apps/new?state=s {}"]),
+    );
+    expect(sent).toEqual([{ organization: "acme", host: "github.com" }]);
+    cleanup();
+
+    answers["GET /settings"] = () => [
+      200,
+      { ...settings, sources: { scm: "store" }, settings: { scm: { github: { appId: "42" } } } },
+    ];
+    open("/setup");
+    expect((await screen.findByText(/Connected through GitHub App 42/)).textContent).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Create GitHub App" })).toBeNull();
+  });
+
+  it("shows the setup only to administrators", async () => {
+    answers["GET /session"] = () => [200, { ...USER, role: "reviewer" }];
+    open("/setup");
+    expect(await screen.findByText("Only an administrator can set up nightmill.")).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Setup" })).toBeNull();
+  });
+
   it("offers only what a role may do", async () => {
     const waiting = ticket({ status: "waiting", phase: "gate" });
     answers["GET /tickets/t1"] = () => [200, detail(waiting)];

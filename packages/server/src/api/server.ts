@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import cookie from "@fastify/cookie";
 import {
   answersFeedback,
@@ -7,6 +8,7 @@ import {
   type TicketEvent,
   type TicketState,
 } from "@nightmill/core";
+import { appManifest, convertManifest, newAppUrl } from "@nightmill/scm-github";
 import type { Logger } from "@nightmill/sdk";
 import fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
 import type { Pool } from "pg";
@@ -77,6 +79,8 @@ export interface ApiOptions {
   readChanges: (projectId: string, ticketId: string, since?: string) => Promise<Changes>;
   /** The settings stored in nightmill; without it, they cannot be read or changed here. */
   settings?: SettingsStore | undefined;
+  /** For tests: how the code from GitHub becomes an app. */
+  convertManifest?: typeof convertManifest;
   /** Secrets set in nightmill, and whether a file of a name wins over them. */
   secrets?: { store: SecretStore; isFile: (name: string) => Promise<boolean> } | undefined;
   /** The built web interface; without it there is only the API. */
@@ -134,6 +138,23 @@ const TicketQuery = z.strictObject({
 const CostQuery = z.strictObject({ period: z.enum([...BUDGET_PERIODS, "all"]).default("month") });
 const Slug = z.object({ slug: z.string() });
 const SecretName = z.object({ name: z.string().max(100) });
+const GitHubAppStart = z.strictObject({
+  /** Empty: the app belongs to the account of who creates it. */
+  organization: z
+    .string()
+    .trim()
+    .regex(/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/, "not a GitHub organization name")
+    .optional()
+    .or(z.literal("").transform(() => undefined)),
+  /** For GitHub Enterprise Server, its host. */
+  host: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(/^[a-z0-9.-]+\.[a-z]{2,}$/, "not a host name")
+    .default("github.com"),
+});
+const GitHubAppReturn = z.object({ code: z.string().max(100), state: z.string().max(100) });
 /** A private key is a few kilobytes. */
 const SecretValue = z.strictObject({
   value: z
@@ -576,6 +597,85 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       logger.info("secret removed", { name, userId: accountOf(request).id });
       return reply.code(204).send();
     });
+  }
+
+  if (settings !== undefined && secrets !== undefined) {
+    // Creating the GitHub App with one click. The browser comes back from GitHub,
+    // where the strict session cookie is not sent: the `state` says who started it.
+    const started = new Map<
+      string,
+      { userId: string; email: string; host: string; apiUrl: string; until: number }
+    >();
+    app.post("/api/v1/setup/github", { config: { role: "admin" } }, async (request) => {
+      const { organization, host } = parse(GitHubAppStart, request.body);
+      const current = await settings.load();
+      if (current.locked || current.sources.scm === "file") {
+        throw new ApiError(
+          409,
+          "nightmill.yaml sets `scm`: create the app by hand and add it there",
+        );
+      }
+      if (!secrets.store.available) {
+        throw new ApiError(409, "secrets cannot be stored without secrets_key: run ./setup.sh");
+      }
+      if (await secrets.isFile("github_private_key")) {
+        throw new ApiError(
+          409,
+          "the file github_private_key exists and would win over the new key",
+        );
+      }
+      const now = Date.now();
+      for (const [key, entry] of started) if (entry.until < now) started.delete(key);
+      const state = randomBytes(24).toString("base64url");
+      const { id, email } = accountOf(request);
+      const apiUrl = host === "github.com" ? "https://api.github.com" : `https://${host}/api/v3`;
+      // GitHub takes the code back after an hour.
+      started.set(state, { userId: id, email, host, apiUrl, until: now + 3600 * 1000 });
+      const name = `nightmill-${randomBytes(3).toString("hex")}`;
+      return {
+        action: newAppUrl({ host, ...(organization ? { organization } : {}), state }),
+        manifest: JSON.stringify(appManifest({ publicUrl: options.publicUrl, name })),
+      };
+    });
+    app.get(
+      "/api/v1/setup/github/callback",
+      { config: { public: true } },
+      async (request, reply) => {
+        const query = parse(GitHubAppReturn, request.query);
+        const flow = started.get(query.state);
+        started.delete(query.state);
+        if (flow === undefined || flow.until < Date.now()) {
+          logger.warn("GitHub App: unknown or old state");
+          return reply.redirect("/setup?github=expired", 303);
+        }
+        try {
+          const created = await (options.convertManifest ?? convertManifest)({
+            apiUrl: flow.apiUrl,
+            code: query.code,
+          });
+          const author = { id: flow.userId, name: flow.email };
+          await secrets.store.set("github_private_key", created.pem, author);
+          const latest = await settings.latest();
+          const stored = { ...(latest?.document ?? {}) };
+          const scm = { ...((stored.scm as Record<string, unknown> | undefined) ?? {}) };
+          scm.github = {
+            appId: String(created.id),
+            ...(flow.host === "github.com" ? {} : { host: flow.host, apiUrl: flow.apiUrl }),
+          };
+          await settings.write({
+            base: latest?.version ?? 0,
+            document: { ...stored, scm },
+            author,
+            comment: `GitHub App ${created.slug} created`,
+          });
+          logger.info("GitHub App created", { app: created.slug, userId: flow.userId });
+          return reply.redirect(`${created.htmlUrl}/installations/new`, 303);
+        } catch (error) {
+          logger.warn("GitHub App not set up", { reason: (error as Error).message });
+          return reply.redirect("/setup?github=failed", 303);
+        }
+      },
+    );
   }
 
   app.get("/api/v1/tickets", async (request) =>

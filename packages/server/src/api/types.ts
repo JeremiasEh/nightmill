@@ -167,3 +167,18 @@ export interface RunLogView {
 export interface ErrorView {
   error: string;
 }
+
+/** `GET /settings`: the settings that count, and where each comes from. */
+export interface SettingsView {
+  version: number;
+  locked: boolean;
+  sources: Record<string, "file" | "store" | "default">;
+  settings: Record<string, unknown>;
+  stored: Record<string, unknown>;
+}
+
+/** `POST /setup/github`: what the browser posts to GitHub. */
+export interface GitHubAppForm {
+  action: string;
+  manifest: string;
+}

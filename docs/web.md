@@ -12,6 +12,10 @@ Shows what nightmill is working on and what waits for you. `server` serves it at
 
 2. Later, open `http://localhost:7080` on the host. From another computer, use an SSH tunnel (`ssh -L 7080:localhost:7080 <host>`) or a reverse proxy; see [Reaching it](api.md#reaching-it).
 
+## Setup
+
+For administrators: what nightmill still needs, step by step, and what is done. **Create GitHub App** connects GitHub with one click; see [GitHub](scm-github.md#with-one-click).
+
 ## Board
 
 All tickets, or those of one project, in four columns:

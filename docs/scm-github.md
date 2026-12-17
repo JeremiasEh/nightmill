@@ -9,6 +9,14 @@ Both run in the control plane only. No run sandbox ever sees a GitHub credential
 
 ## The GitHub App
 
+### With one click
+
+In the web interface, an administrator opens **Setup** and clicks **Create GitHub App** (for an organization, enter its name; GitHub Enterprise Server works too). GitHub shows the app with the permissions below and lets you change its name; after you confirm, nightmill stores the app's id in its [settings](deployment.md#settings-stored-in-nightmill) and its private key, encrypted, as a [secret](deployment.md#secrets-stored-in-nightmill). Then GitHub asks which repositories to install it on, and nightmill restarts to use it.
+
+The app gets every permission below that a feature of nightmill may need, including Issues and Commit statuses; the tokens still ask only for what each request needs. It receives no webhooks. This needs `secrets/server/secrets_key` (made by `setup.sh`), and neither `scm` in `nightmill.yaml` nor the file `github_private_key`: those would win.
+
+### By hand
+
 Create a GitHub App (on your account or organization) with these **repository permissions**, and nothing else:
 
 | Permission    | Access       | What for                       |
