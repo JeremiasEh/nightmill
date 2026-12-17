@@ -177,6 +177,16 @@ export interface SettingsView {
   stored: Record<string, unknown>;
 }
 
+/** A stored version of the settings, newest first. */
+export interface SettingsVersionView {
+  version: number;
+  author: string;
+  comment: string;
+  createdAt: string;
+  /** The stored settings as a whole, as `nightmill config export` writes them. */
+  settings: Record<string, unknown>;
+}
+
 /** `POST /setup/github`: what the browser posts to GitHub. */
 export interface GitHubAppForm {
   action: string;

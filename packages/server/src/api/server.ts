@@ -51,6 +51,7 @@ import type {
   LoginView,
   NewPasswordView,
   SessionView,
+  SettingsVersionView,
   UserView,
 } from "./types.js";
 
@@ -640,17 +641,21 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       const current = Object.fromEntries(SETTINGS_KEYS.map((key) => [key, config[key]]));
       return { version, locked, sources, settings: current, stored };
     });
-    app.get("/api/v1/settings/versions", { config: { role: "admin" } }, async () => ({
-      versions: (await settings.history()).map(
-        ({ version, authorName, comment, createdAt, document }) => ({
-          version,
-          author: authorName,
-          comment,
-          createdAt: createdAt.toISOString(),
-          settings: document,
-        }),
-      ),
-    }));
+    app.get(
+      "/api/v1/settings/versions",
+      { config: { role: "admin" } },
+      async (): Promise<{ versions: SettingsVersionView[] }> => ({
+        versions: (await settings.history()).map(
+          ({ version, authorName, comment, createdAt, document }) => ({
+            version,
+            author: authorName,
+            comment,
+            createdAt: createdAt.toISOString(),
+            settings: document,
+          }),
+        ),
+      }),
+    );
     app.put("/api/v1/settings", { config: { role: "admin" } }, async (request) => {
       const change = parse(SettingsChange, request.body);
       const { id, email } = accountOf(request);

@@ -619,6 +619,120 @@ describe("people", () => {
   });
 });
 
+describe("settings", () => {
+  const view = {
+    version: 2,
+    locked: false,
+    sources: { login: "store", projects: "file", run: "default" },
+    settings: {},
+    stored: { login: { sessionHours: 8 } },
+  };
+  const versions = [
+    {
+      version: 2,
+      author: "jo@example.com",
+      comment: "shorter sessions",
+      createdAt: AT,
+      settings: { login: { sessionHours: 8 }, run: { timeoutMinutes: 5 } },
+    },
+    {
+      version: 1,
+      author: "jo@example.com",
+      comment: "",
+      createdAt: AT,
+      settings: { login: { sessionHours: 12 }, run: { timeoutMinutes: 5 } },
+    },
+  ];
+
+  it("shows where they come from and their history, and goes back to a version", async () => {
+    answers["GET /settings"] = () => [200, view];
+    answers["GET /settings/versions"] = () => [200, { versions }];
+    const sent: unknown[] = [];
+    answers["PUT /settings"] = ({ body }) => {
+      sent.push(body);
+      return [200, { version: 3 }];
+    };
+    open("/");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("link", { name: "Settings" }));
+    expect((await screen.findByText("projects")).closest("tr")?.textContent).toBe(
+      "projectsnightmill.yaml",
+    );
+    expect(await screen.findByText("Changed: login")).toBeTruthy();
+    expect(screen.getByText("Changed: login, run")).toBeTruthy();
+
+    await user.click(screen.getByRole("button", { name: "Go back to this version…" }));
+    await user.click(screen.getByRole("button", { name: "Go back" }));
+    await screen.findByText(/Stored as version 3/);
+    expect(sent).toEqual([
+      { base: 2, settings: versions[1]?.settings, comment: "Back to version 1" },
+    ]);
+  });
+
+  it("downloads them as YAML, and stores an uploaded file as a new version", async () => {
+    answers["GET /settings"] = () => [200, view];
+    answers["GET /settings/versions"] = () => [200, { versions }];
+    const sent: unknown[] = [];
+    answers["PUT /settings"] = ({ body }) => {
+      sent.push(body);
+      return (body as { settings: { run?: unknown } }).settings.run === "nonsense"
+        ? [400, { error: "run: expected an object" }]
+        : [200, { version: 3 }];
+    };
+    const downloads: string[] = [];
+    vi.stubGlobal(
+      "URL",
+      Object.assign(URL, {
+        createObjectURL: (blob: Blob) => {
+          void blob.text().then((text) => downloads.push(text));
+          return "blob:settings";
+        },
+        revokeObjectURL: () => {},
+      }),
+    );
+    const names: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      names.push(this.download);
+    });
+    open("/settings");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Download" }));
+    await waitFor(() => expect(downloads).toEqual(["login:\n  sessionHours: 8\n"]));
+    expect(names).toEqual(["nightmill-settings-2.yaml"]);
+
+    const upload = (text: string) =>
+      user.upload(
+        screen.getByLabelText("Upload…"),
+        new File([text], "s.yaml", { type: "application/yaml" }),
+      );
+    await upload("- a list");
+    expect((await screen.findByRole("alert")).textContent).toContain("must be a mapping");
+    await upload("run: nonsense");
+    await user.click(await screen.findByRole("button", { name: "Store" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("run: expected an object");
+    await upload("run:\n  timeoutMinutes: 9\n");
+    await user.type(await screen.findByLabelText("Why (optional)"), "longer runs");
+    await user.click(screen.getByRole("button", { name: "Store" }));
+    await screen.findByText(/Stored as version 3/);
+    expect(sent.at(-1)).toEqual({
+      base: 2,
+      settings: { run: { timeoutMinutes: 9 } },
+      comment: "longer runs",
+    });
+  });
+
+  it("changes nothing that nightmill.yaml locks", async () => {
+    answers["GET /settings"] = () => [200, { ...view, locked: true }];
+    answers["GET /settings/versions"] = () => [200, { versions }];
+    open("/settings");
+    await screen.findByText(/locks the settings/);
+    expect(screen.queryByLabelText("Upload…")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Go back to this version…" })).toBeNull();
+  });
+});
+
 describe("board", () => {
   it("sorts tickets into columns by what they wait for", async () => {
     const tickets = [

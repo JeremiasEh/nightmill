@@ -12,6 +12,7 @@ import type {
   Role,
   RunLogView,
   SessionView,
+  SettingsVersionView,
   SettingsView,
   TaskView,
   TicketDetailView,
@@ -108,6 +109,17 @@ export type TicketAction =
 export const actOn = (id: string, { type, ...body }: TicketAction) =>
   request<TicketDetailView>("POST", `/tickets/${encodeURIComponent(id)}/${type}`, { body });
 
+export const settingsVersionsQuery = queryOptions({
+  queryKey: ["settings", "versions"],
+  queryFn: ({ signal }) =>
+    request<{ versions: SettingsVersionView[] }>("GET", "/settings/versions", { signal }),
+});
+/** A new version of the stored settings, made from version `base`. */
+export const storeSettings = (change: {
+  base: number;
+  settings: Record<string, unknown>;
+  comment: string;
+}) => request<{ version: number }>("PUT", "/settings", { body: change });
 export const settingsQuery = queryOptions({
   queryKey: ["settings"],
   queryFn: ({ signal }) => request<SettingsView>("GET", "/settings", { signal }),
