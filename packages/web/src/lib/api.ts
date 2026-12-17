@@ -6,6 +6,7 @@ import type {
   LoginView,
   ProjectView,
   Quality,
+  RepositoryChoiceView,
   RunLogView,
   SessionView,
   SettingsView,
@@ -91,6 +92,22 @@ export const settingsQuery = queryOptions({
   queryKey: ["settings"],
   queryFn: ({ signal }) => request<SettingsView>("GET", "/settings", { signal }),
 });
+export const repositoriesQuery = queryOptions({
+  queryKey: ["setup", "repositories"],
+  queryFn: ({ signal }) =>
+    request<{ repositories: RepositoryChoiceView[] }>("GET", "/setup/repositories", { signal }),
+});
+export interface NewProjectInput {
+  repository: string;
+  scm: string;
+  slug: string;
+  tracker: "github" | "git";
+  preset: "direct" | "story";
+  autonomy: "none" | "low" | "medium";
+  monthUsd?: number;
+}
+export const addProject = (input: NewProjectInput) =>
+  request<{ slug: string; pullRequest: string | null }>("POST", "/projects", { body: input });
 export const startGitHubApp = (input: { organization: string; host: string }) =>
   request<GitHubAppForm>("POST", "/setup/github", { body: input });
 
