@@ -36,6 +36,7 @@ import { LoginPage } from "./pages/login.js";
 import { PeoplePage } from "./pages/people.js";
 import { QualityPage } from "./pages/quality.js";
 import { ReviewPage } from "./pages/review.js";
+import { SettingsPage } from "./pages/settings.js";
 import { SetupStepsPage } from "./pages/setup-steps.js";
 import { TasksPage } from "./pages/tasks.js";
 import { TicketPage } from "./pages/ticket.js";
@@ -108,6 +109,11 @@ const account = createRoute({
 });
 
 const people = createRoute({ getParentRoute: () => root, path: "/people", component: PeoplePage });
+const settings = createRoute({
+  getParentRoute: () => root,
+  path: "/settings",
+  component: SettingsPage,
+});
 
 const setup = createRoute({
   getParentRoute: () => root,
@@ -123,6 +129,7 @@ const routeTree = root.addChildren([
   costs,
   account,
   people,
+  settings,
   setup,
   ticket,
   review,
@@ -208,6 +215,7 @@ function Layout() {
             <NavLink to="/costs">Costs</NavLink>
             {session.data.role === "admin" && <NavLink to="/people">People</NavLink>}
             {session.data.role === "admin" && <NavLink to="/setup">Setup</NavLink>}
+            {session.data.role === "admin" && <NavLink to="/settings">Settings</NavLink>}
           </nav>
           <div className="flex min-w-0 items-center gap-3 text-sm">
             <NavLink to="/account" className="truncate" title="Your account">
@@ -233,7 +241,16 @@ function NavLink({
   className,
   children,
 }: {
-  to: "/" | "/inbox" | "/tasks" | "/quality" | "/costs" | "/account" | "/people" | "/setup";
+  to:
+    | "/"
+    | "/inbox"
+    | "/tasks"
+    | "/quality"
+    | "/costs"
+    | "/account"
+    | "/people"
+    | "/setup"
+    | "/settings";
   title?: string;
   className?: string;
   children: ReactNode;

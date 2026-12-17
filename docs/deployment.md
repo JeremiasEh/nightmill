@@ -130,7 +130,7 @@ Not supported yet, and refused rather than ignored: `extends` and `org://` princ
 Most settings can also be stored in nightmill's database instead of `nightmill.yaml`: `login`, `run`, `orchestrator`, `scm`, `agents`, `prices`, `networks`, `approvers`, `risk` and `projects`. This is how nightmill's own setup will change them. The rest (`database`, the directories, `http`, `logs`, `runner`) is only in the file, because the server needs it before it reaches the database. So is `run.isolation`: how runs are isolated is part of the host's security.
 
 - **The file wins**, key by key: what `nightmill.yaml` sets, such as `projects`, cannot be stored; the stored one counts only for keys the file leaves out.
-- **Every change is a new version**, with who made it, when and why: `nightmill config history`. Nothing is overwritten.
+- **Every change is a new version**, with who made it, when and why: `nightmill config history`, or Settings in the web interface, which also goes back to an earlier version. Nothing is overwritten.
 - **Checked as a whole:** a change is stored only if it is valid together with the file. A change made from an old version is refused, so two people cannot overwrite each other.
 - **Applied by a restart:** the server checks for a new version every few seconds and restarts to apply it. Compose starts it again; runs go on and are followed again.
 - **Configuration as code:** `settings: { locked: true }` in `nightmill.yaml` refuses every change, so only the file counts.

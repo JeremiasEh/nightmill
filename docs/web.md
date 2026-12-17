@@ -20,6 +20,10 @@ For administrators: what nightmill still needs, step by step, and what is done. 
 
 For administrators: who may use nightmill, as viewer, reviewer or administrator, and when they were last seen. **Add** makes an account with a password that nightmill picks and shows once, to hand over safely; the person can change it under their name. Each account can get another role, a new password (which logs it out everywhere) or lose all access. Nobody changes their own account here, and the last administrator stays. People who sign in through your [identity provider](login.md#login-through-openid-connect) get their role from it. The same works on the command line, with `nightmill user`.
 
+## Settings
+
+For administrators: where each setting comes from (`nightmill.yaml`, stored in nightmill, or the default), and every stored version with who made it, when, why and which settings it changed. **Go back to this version** stores an old version again, as a new one. **Download** gives the stored settings as YAML, to keep in Git or to move; **Upload** stores such a file as the next version, replacing the stored settings as a whole. When `nightmill.yaml` locks the settings, nothing can be stored. The same works on the command line: `nightmill config`, see [Settings stored in nightmill](deployment.md#settings-stored-in-nightmill).
+
 ## Board
 
 All tickets, or those of one project, in four columns:
