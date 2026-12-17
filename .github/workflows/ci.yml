@@ -114,6 +114,16 @@ jobs:
           cat ~/.colima/nightmill/colima.yaml
           colima ssh --profile nightmill -- sh -c 'mount | grep -v -e cgroup -e proc -e sys; ls -la "$HOME"'
 
+  # A release of this commit, installed and updated with its installer.
+  installer:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install gVisor
+        run: scripts/install-gvisor.sh
+      - name: Install and update a release
+        run: scripts/smoke-installer.sh
+
   kubernetes:
     runs-on: ubuntu-latest
     steps:

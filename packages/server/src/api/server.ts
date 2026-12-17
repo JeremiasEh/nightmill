@@ -42,9 +42,9 @@ import {
   readTicket,
   readTickets,
 } from "./reads.js";
-import { includesRole, type Role } from "./roles.js";
+import { includesRole, ROLES, type Role } from "./roles.js";
 import { SetupCode, SetupCodeError } from "./setup.js";
-import type { LoginProblem, LoginView, SessionView } from "./types.js";
+import type { LoginProblem, LoginView, NewPasswordView, SessionView, UserView } from "./types.js";
 
 declare module "fastify" {
   interface FastifyContextConfig {
@@ -141,6 +141,13 @@ const Id = z.object({ id: z.uuid() });
 const Password = z.string().trim().min(1).max(200);
 const Login = z.strictObject({ email: z.string().trim().min(1).max(320), password: Password });
 const PasswordChange = z.strictObject({ current: Password, password: Password });
+const EmailParam = z.object({ email: z.string().trim().min(1).max(320) });
+const NewUser = z.strictObject({
+  email: z.string().trim().min(1).max(320),
+  name: z.string().trim().min(1).max(100).optional(),
+  role: z.enum(ROLES),
+});
+const RoleChange = z.strictObject({ role: z.enum(ROLES) });
 const FirstAdmin = z.strictObject({
   code: z.string().max(100),
   name: z.string().trim().min(1).max(100),
@@ -458,6 +465,62 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
   }
 
   app.get("/api/v1/session", async (request) => session(accountOf(request)));
+
+  // People: what `nightmill user` does on the command line, for administrators.
+  // Nobody changes their own role or removes themselves here, and the last
+  // administrator stays; the command line can still do both.
+  const otherThanYou = (request: FastifyRequest, email: string) => {
+    if (email.toLowerCase() === accountOf(request).email.toLowerCase()) {
+      throw new ApiError(400, "ask another administrator to change your own account");
+    }
+  };
+  const accountAction = async <T>(work: () => Promise<T>): Promise<T> => {
+    try {
+      return await work();
+    } catch (error) {
+      if (error instanceof AccountError) throw new ApiError(400, error.message);
+      throw error;
+    }
+  };
+  app.get("/api/v1/users", { config: { role: "admin" } }, async () => ({
+    users: (await accounts.list()).map(
+      ({ email, name, role, local, lastSeenAt }): UserView => ({
+        email,
+        name,
+        role: role ?? null,
+        login: local ? "password" : "provider",
+        lastSeenAt: lastSeenAt?.toISOString() ?? null,
+      }),
+    ),
+  }));
+  app.post("/api/v1/users", { config: { role: "admin" } }, async (request, reply) => {
+    const { email, name, role } = parse(NewUser, request.body);
+    const password = await accountAction(() => accounts.add(email, name, role));
+    logger.info("account added", { email, role, by: accountOf(request).id });
+    return reply.code(201).send({ password } satisfies NewPasswordView);
+  });
+  app.put("/api/v1/users/:email/role", { config: { role: "admin" } }, async (request, reply) => {
+    const { email } = parse(EmailParam, request.params);
+    const { role } = parse(RoleChange, request.body);
+    otherThanYou(request, email);
+    await accountAction(() => accounts.setRole(email, role, { keepAnAdmin: true }));
+    logger.info("role changed", { email, role, by: accountOf(request).id });
+    return reply.code(204).send();
+  });
+  app.post("/api/v1/users/:email/password", { config: { role: "admin" } }, async (request) => {
+    const { email } = parse(EmailParam, request.params);
+    otherThanYou(request, email);
+    const password = await accountAction(() => accounts.resetPassword(email));
+    logger.info("password reset", { email, by: accountOf(request).id });
+    return { password } satisfies NewPasswordView;
+  });
+  app.delete("/api/v1/users/:email", { config: { role: "admin" } }, async (request, reply) => {
+    const { email } = parse(EmailParam, request.params);
+    otherThanYou(request, email);
+    await accountAction(() => accounts.remove(email, { keepAnAdmin: true }));
+    logger.info("account removed", { email, by: accountOf(request).id });
+    return reply.code(204).send();
+  });
   app.delete("/api/v1/session", { config: { role: "viewer" } }, async (request, reply) => {
     await accounts.logout(request.cookies[cookieName] as string);
     reply.clearCookie(cookieName, cookieOptions);

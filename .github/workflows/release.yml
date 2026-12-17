@@ -82,6 +82,8 @@ jobs:
             "$IMAGES/nightmill@${{ steps.nightmill.outputs.digest }}" \
             "$IMAGES/nightmill-git-helper@${{ steps.helper.outputs.digest }}" \
             "$IMAGES/nightmill-image-builder@${{ steps.builder.outputs.digest }}"
+      - name: Write the installer
+        run: scripts/package-installer.sh "$VERSION" nightmill.tar.gz install.sh
       - name: Install gVisor
         run: scripts/install-gvisor.sh
       - name: Start the release
@@ -89,9 +91,15 @@ jobs:
           mkdir "$RUNNER_TEMP/release"
           tar -xzf nightmill.tar.gz -C "$RUNNER_TEMP/release"
           scripts/smoke-deployment.sh "$RUNNER_TEMP/release/nightmill/deploy"
+      - name: Install the release with its installer
+        run: |
+          NIGHTMILL_HOME="$RUNNER_TEMP/installed" NIGHTMILL_RELEASE_URL="file://$PWD/nightmill.tar.gz" sh install.sh </dev/null
+          (cd "$RUNNER_TEMP/installed/deploy" && docker compose down --volumes)
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: nightmill.tar.gz
+          subject-path: |
+            nightmill.tar.gz
+            install.sh
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-name: ${{ env.IMAGES }}/nightmill
@@ -103,4 +111,4 @@ jobs:
         run: |
           options=(--verify-tag --title "nightmill $VERSION" --generate-notes)
           if [[ $VERSION == *-* ]]; then options+=(--prerelease); fi
-          gh release create "$GITHUB_REF_NAME" nightmill.tar.gz "${options[@]}"
+          gh release create "$GITHUB_REF_NAME" nightmill.tar.gz install.sh "${options[@]}"

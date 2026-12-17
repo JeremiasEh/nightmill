@@ -10,15 +10,16 @@ and, eventually, to production. Humans step in exactly where you decide: per pro
 
 ## Try it
 
-You need a Linux host with Docker, [gVisor](docs/runner.md#installing-gvisor), a GitHub App and an
-Anthropic API key.
+On Linux with Docker:
 
 ```sh
-curl -fsSL https://github.com/JeremiasEh/nightmill/releases/latest/download/nightmill.tar.gz | tar -xz
-cd nightmill/deploy && ./setup.sh
+curl -fsSL https://github.com/JeremiasEh/nightmill/releases/latest/download/install.sh | sh
 ```
 
-[Deployment](docs/deployment.md) explains the rest, step by step.
+It checks Docker and the sandbox ([gVisor](docs/runner.md#installing-gvisor)), installs nightmill in
+`~/nightmill`, starts it and prints a link. That link sets it up in your browser: the first
+administrator, the GitHub App and the model key. Run it again to update. Release 0.1.0 has no
+installer yet; [Deployment](docs/deployment.md) has the same steps by hand.
 
 ## Ideas
 

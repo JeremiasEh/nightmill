@@ -11,7 +11,17 @@ nightmill runs on one Linux host with Docker Compose, on a [Mac](macos.md) in a 
 
 Only `server` publishes a port, for the [web interface](web.md) and its [API](api.md), and only to the host itself (`127.0.0.1:7080`). The nightmill services run as your user, without capabilities and with a read-only file system. Access to the Docker socket amounts to root on the host, which is why only `runner` has it, behind a [narrow API](runner.md#runner-service).
 
-## Setting it up
+## Installing it
+
+On Linux with Docker:
+
+```sh
+curl -fsSL https://github.com/JeremiasEh/nightmill/releases/latest/download/install.sh | sh
+```
+
+The installer checks Docker, the Compose plugin and gVisor (it offers to install gVisor from its signed repository on Debian and Ubuntu), downloads the release, checks it against the checksum in the installer, and runs the steps below in `~/nightmill` (`NIGHTMILL_HOME` changes that). It starts nightmill and prints a link that works once and sets it up in the browser. To update, run it again: the configuration and the secrets stay. The installer is short; read it first if you like, it is in [`deploy/install.sh`](../deploy/install.sh). Release 0.1.0 has none yet.
+
+## Setting it up by hand
 
 You need Docker with the Compose plugin, [gVisor](runner.md#installing-gvisor), and a [GitHub App](scm-github.md#the-github-app) installed on your repositories.
 
@@ -25,9 +35,9 @@ This is the latest [release](https://github.com/JeremiasEh/nightmill/releases). 
 
 `setup.sh` fetches nightmill's images and builds the agent's image. That one is always built on your host, because it contains Claude Code, which only Anthropic may distribute. Then it creates the internal passwords and tokens, and copies the example configuration. It says what is still missing. Then:
 
-1. Store the GitHub App's private key as `secrets/server/github_private_key`.
+1. Create the GitHub App on the Setup page later ([how](scm-github.md#the-github-app)), or, for one made by hand, store its private key as `secrets/server/github_private_key`.
 2. Store the model credential as `secrets/egress/anthropic_api_key`, or enter it later on the Setup page, where only the egress proxy can read it ([how](egress.md#entered-in-the-web-interface-sealed-for-the-proxy)). For a Claude subscription, see [below](#using-a-claude-subscription).
-3. Edit `config/nightmill.yaml`: the app's id and your projects.
+3. Edit `config/nightmill.yaml`: your projects, and for an app made by hand its id under `scm`. An app created on the Setup page needs neither.
 4. Add a [`factory.yaml`](factory-yaml.md) to the default branch of each project's repository:
 
    ```yaml

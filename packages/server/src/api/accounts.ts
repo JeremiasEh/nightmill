@@ -227,11 +227,27 @@ export class Accounts {
   }
 
   /** Counts at once, also for sessions that exist. */
-  async setRole(email: string, role: Role): Promise<void> {
+  async setRole(email: string, role: Role, { keepAnAdmin = false } = {}): Promise<void> {
     await this.#transaction(async (client) => {
       const id = await this.#find(client, email);
-      await this.#setRole(client, await this.#organization(client), id, role);
+      const orgId = await this.#organization(client);
+      await this.#setRole(client, orgId, id, role);
+      if (keepAnAdmin) await this.#keepAnAdmin(client, orgId);
     });
+  }
+
+  /**
+   * Refuses a change that leaves nobody who may change everything. The
+   * command line allows it: then the setup code makes a new administrator.
+   */
+  async #keepAnAdmin(client: PoolClient, orgId: string): Promise<void> {
+    const { rows } = await client.query(
+      "select count(*)::int as admins from memberships where org_id = $1 and role = 'admin'",
+      [orgId],
+    );
+    if (rows[0].admins === 0) {
+      throw new AccountError("nightmill needs at least one administrator");
+    }
   }
 
   /** Sets a new password and logs the account out everywhere. */
@@ -250,13 +266,14 @@ export class Accounts {
   }
 
   /** Takes away all access. The user stays, because the history of tickets names it. */
-  async remove(email: string): Promise<void> {
+  async remove(email: string, { keepAnAdmin = false } = {}): Promise<void> {
     await this.#transaction(async (client) => {
       const id = await this.#find(client, email, { local: false });
       await client.query("delete from sessions where user_id = $1", [id]);
       await client.query("delete from user_identities where user_id = $1", [id]);
       await client.query("delete from user_passwords where user_id = $1", [id]);
       await client.query("delete from memberships where user_id = $1", [id]);
+      if (keepAnAdmin) await this.#keepAnAdmin(client, await this.#organization(client));
     });
   }
 

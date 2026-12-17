@@ -16,6 +16,10 @@ Shows what nightmill is working on and what waits for you. `server` serves it at
 
 For administrators: what nightmill still needs, step by step, and what is done. **Create GitHub App** connects GitHub with one click; see [GitHub](scm-github.md#with-one-click). **Add a project** picks a repository the app is installed on, where tickets come from, how nightmill works and how much goes in without a human; nightmill proposes its `factory.yaml` as a pull request. See [Adding projects](deployment.md#adding-projects-in-the-web-interface). **Model access** takes the Anthropic API key (or subscription token): the browser encrypts it for the egress proxy, so nightmill's server never sees it; see [Egress](egress.md#entered-in-the-web-interface-sealed-for-the-proxy). **Sign-in** lets the team log in through the company's identity provider; see [Login](login.md#login-through-openid-connect).
 
+## People
+
+For administrators: who may use nightmill, as viewer, reviewer or administrator, and when they were last seen. **Add** makes an account with a password that nightmill picks and shows once, to hand over safely; the person can change it under their name. Each account can get another role, a new password (which logs it out everywhere) or lose all access. Nobody changes their own account here, and the last administrator stays. People who sign in through your [identity provider](login.md#login-through-openid-connect) get their role from it. The same works on the command line, with `nightmill user`.
+
 ## Board
 
 All tickets, or those of one project, in four columns:
