@@ -103,6 +103,11 @@ export class Oidc {
     return configuration;
   }
 
+  /** Whether the provider answers at `issuer`; throws a `LoginError` if not. */
+  async check(): Promise<void> {
+    await this.#provider();
+  }
+
   /** Where to send the browser. */
   async begin(): Promise<{ url: URL; transaction: Transaction }> {
     const provider = await this.#provider();

@@ -38,6 +38,8 @@ nightmill picks the password and shows it once. Without `--role`, the account is
 
 nightmill works with providers that speak OpenID Connect, such as Keycloak, Entra ID, Okta or Google.
 
+**In the web interface:** under Setup → Sign-in, an administrator enters the provider, the client and the groups. nightmill checks that the provider answers, keeps the client secret encrypted in its [secret store](deployment.md#secrets-stored-in-nightmill), stores the rest in its [settings](deployment.md#settings-stored-in-nightmill) and restarts. This works while `nightmill.yaml` does not set `login`. **By hand:**
+
 1. At the provider, create a client (also called application) for the authorization code flow. Its redirect address is your [`http.publicUrl`](api.md#reaching-it) followed by `/api/v1/login/oidc/callback`, such as `https://nightmill.example.com/api/v1/login/oidc/callback`. Let the provider put the person's groups into the ID token or the userinfo answer.
 2. Store the client's secret as `secrets/server/oidc_client_secret`.
 3. Add to `config/nightmill.yaml`:

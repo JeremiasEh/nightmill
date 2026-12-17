@@ -111,6 +111,10 @@ export const addProject = (input: NewProjectInput) =>
 export const startGitHubApp = (input: { organization: string; host: string }) =>
   request<GitHubAppForm>("POST", "/setup/github", { body: input });
 
+/** Sign-in through OpenID Connect: `oidc` as under `login.oidc` in nightmill.yaml. */
+export const setUpLogin = (input: { oidc: Record<string, unknown>; clientSecret?: string }) =>
+  request<{ version: number }>("PUT", "/setup/login", { body: input });
+
 /** `null` without a login. */
 export const sessionQuery = queryOptions({
   queryKey: ["session"],

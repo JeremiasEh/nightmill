@@ -25,12 +25,12 @@ import {
 } from "../factory/evals.js";
 import { resolveApprovers } from "../factory/resolve.js";
 import type { RunLogs } from "../factory/run-logs.js";
-import { SETTINGS_KEYS } from "../instance/config.js";
+import { OidcConfig, SETTINGS_KEYS } from "../instance/config.js";
 import { NewProject, type ProjectSetup, ProjectSetupError } from "../instance/project-setup.js";
 import { type SecretStore, SecretStoreError } from "../instance/secrets.js";
 import { SettingsError, type SettingsStore } from "../instance/settings.js";
 import { type Account, AccountError, type Accounts, BusyError } from "./accounts.js";
-import { LoginError, type Oidc } from "./oidc.js";
+import { LoginError, Oidc, type OidcSettings } from "./oidc.js";
 import { type Pages, servePages } from "./pages.js";
 import {
   type AgentOf,
@@ -84,6 +84,8 @@ export interface ApiOptions {
   projectSetup?: Pick<ProjectSetup, "repositories" | "create"> | undefined;
   /** For tests: how the code from GitHub becomes an app. */
   convertManifest?: typeof convertManifest;
+  /** For tests: whether an OpenID Connect provider answers. */
+  checkOidc?: (settings: OidcSettings) => Promise<void>;
   /** Secrets set in nightmill, and whether a file of a name wins over them. */
   secrets?: { store: SecretStore; isFile: (name: string) => Promise<boolean> } | undefined;
   /** The built web interface; without it there is only the API. */
@@ -95,6 +97,11 @@ export interface ApiOptions {
 
 /** Where the provider sends the browser back to. */
 export const OIDC_CALLBACK = "/api/v1/login/oidc/callback";
+const LoginSetup = z.strictObject({
+  /** As under `login.oidc` in nightmill.yaml. */
+  oidc: z.record(z.string(), z.unknown()),
+  clientSecret: z.string().trim().min(1).max(4096).optional(),
+});
 const OidcTransaction = z
   .string()
   .max(1000)
@@ -644,6 +651,62 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
         manifest: JSON.stringify(appManifest({ publicUrl: options.publicUrl, name })),
       };
     });
+    // Sign-in through OpenID Connect. Password login stays, for the day the provider is down.
+    const checkOidc =
+      options.checkOidc ??
+      ((oidcSettings: OidcSettings) =>
+        new Oidc({
+          settings: oidcSettings,
+          secret: undefined,
+          redirectUri: new URL(OIDC_CALLBACK, options.publicUrl).href,
+          logger,
+        }).check());
+    app.put("/api/v1/setup/login", { config: { role: "admin" } }, async (request) => {
+      const body = parse(LoginSetup, request.body);
+      const current = await settings.load();
+      if (current.locked || current.sources.login === "file") {
+        throw new ApiError(409, "nightmill.yaml sets `login`: change it there");
+      }
+      const oidcSettings = parse(OidcConfig, body.oidc);
+      const secretName = "oidc_client_secret";
+      if (!oidcSettings.publicClient) {
+        if (body.clientSecret !== undefined) {
+          if (!secrets.store.available) {
+            throw new ApiError(409, "secrets cannot be stored without secrets_key: run ./setup.sh");
+          }
+          if (await secrets.isFile(secretName)) {
+            throw new ApiError(409, `the file ${secretName} exists and would win over this secret`);
+          }
+        } else if (!(await secrets.isFile(secretName)) && !(await secrets.store.get(secretName))) {
+          throw new ApiError(400, "enter the client secret");
+        }
+      }
+      try {
+        await checkOidc(oidcSettings);
+      } catch (error) {
+        if (!(error instanceof LoginError)) throw error;
+        throw new ApiError(400, error.message);
+      }
+      const author = { id: accountOf(request).id, name: accountOf(request).email };
+      if (!oidcSettings.publicClient && body.clientSecret !== undefined) {
+        await secrets.store.set(secretName, body.clientSecret, author);
+      }
+      const latest = await settings.latest();
+      try {
+        const version = await settings.write({
+          base: latest?.version ?? 0,
+          document: { ...(latest?.document ?? {}), login: { oidc: body.oidc } },
+          author,
+          comment: `sign-in through ${oidcSettings.name}`,
+        });
+        logger.info("sign-in set up", { issuer: oidcSettings.issuer, userId: author.id });
+        return { version };
+      } catch (error) {
+        if (!(error instanceof SettingsError)) throw error;
+        throw new ApiError(error.code === "invalid" ? 400 : 409, error.message);
+      }
+    });
+
     app.get(
       "/api/v1/setup/github/callback",
       { config: { public: true } },
