@@ -8,6 +8,7 @@ import { GitMirror } from "@nightmill/git";
 import { definePlugin, type ScmHost, SDK_VERSION } from "@nightmill/sdk";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { InstanceConfig, readInstanceConfig } from "./config.js";
+import { openPool } from "./instance.js";
 import { builtinPlugins, ConfiguredProjects } from "./projects.js";
 
 const project = { slug: "shop", repository: "example.com/acme/shop" };
@@ -149,5 +150,31 @@ describe.skipIf(!databaseUrl)("ConfiguredProjects", () => {
     const again = open();
     await again.prepare();
     expect(again.slugs()).toEqual(projects.slugs());
+  });
+});
+
+describe("openPool", () => {
+  it("waits for a database that is still starting, then gives up", async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), "nightmill-pool-"));
+    await writeFile(path.join(directory, "password"), "secret");
+    const logged: string[] = [];
+    const logger = {
+      debug() {},
+      info: (message: string) => logged.push(message),
+      warn() {},
+      error() {},
+    };
+    // Nothing listens on port 1.
+    const config = InstanceConfig.parse({
+      database: { host: "127.0.0.1", port: 1, passwordFile: path.join(directory, "password") },
+    });
+    const started = Date.now();
+    await expect(openPool(config, logger, 3)).rejects.toMatchObject({ code: "ECONNREFUSED" });
+    expect(Date.now() - started).toBeGreaterThanOrEqual(2000);
+    expect(logged).toEqual(["waiting for the database"]);
+    // Without waiting, as for the command line, the pool comes back at once.
+    const pool = await openPool(config, logger);
+    await pool.end();
+    await rm(directory, { recursive: true });
   });
 });

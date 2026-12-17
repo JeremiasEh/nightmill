@@ -29,6 +29,13 @@ import type { RegisteredRun, Registry } from "./registry.js";
 
 export interface EgressProxyOptions {
   registry: Registry;
+  /**
+   * How a connection is matched to its run: by the proxy's own address on the
+   * run's network (`local`, with Docker: a network for each run), or by the
+   * address the connection comes from (`source`, with Kubernetes: one network,
+   * an address for each run's pod).
+   */
+  identifyBy?: "local" | "source";
   /** Model providers by name, such as `anthropic`. */
   providers: ReadonlyMap<string, ModelProvider>;
   /** MCP servers by name. */
@@ -102,6 +109,7 @@ export class EgressProxy {
   readonly #maxConnections: number;
   readonly #lookup: (host: string) => Promise<string[]>;
   readonly #addressAllowed: (address: string) => boolean;
+  readonly #identifyBy: "local" | "source";
   readonly #server: Server;
   /** Own agents: a proxy configured in the environment must never apply here. */
   readonly #agents = {
@@ -122,6 +130,7 @@ export class EgressProxy {
       options.lookup ??
       (async (host) => (await dnsLookup(host, { all: true })).map((entry) => entry.address));
     this.#addressAllowed = options.addressAllowed ?? isPublicAddress;
+    this.#identifyBy = options.identifyBy ?? "local";
     this.#server = createServer({ headersTimeout: 30_000, requestTimeout: 0 });
     this.#server.on("connect", (request: IncomingMessage, socket: Duplex, head: Buffer) => {
       void this.#tunnel(request, socket as Socket, head).catch((error: unknown) => {
@@ -157,7 +166,9 @@ export class EgressProxy {
   }
 
   #runOf(socket: Socket): RegisteredRun | undefined {
-    return this.#registry.byAddress(plainAddress(socket.localAddress));
+    return this.#registry.byAddress(
+      plainAddress(this.#identifyBy === "source" ? socket.remoteAddress : socket.localAddress),
+    );
   }
 
   #log(entry: Entry, fields: Record<string, unknown>): void {

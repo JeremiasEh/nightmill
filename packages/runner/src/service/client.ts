@@ -82,10 +82,28 @@ export class RemoteRunner implements Runner, ImageBuilder {
   };
 
   /** Connects and asks the service which isolations it offers. */
-  static async connect(options: RemoteRunnerOptions): Promise<RemoteRunner> {
-    const probe = new RemoteRunner(options, []);
-    const health = HealthSchema.parse(await probe.#call("GET", "/health"));
-    return new RemoteRunner(options, health.isolations);
+  /**
+   * Connects to the runner service. Waits up to `waitSeconds` while its socket
+   * is not there yet, as when both start together.
+   */
+  static async connect(
+    options: RemoteRunnerOptions & { waitSeconds?: number; onWait?: () => void },
+  ): Promise<RemoteRunner> {
+    const { waitSeconds = 0, onWait, ...rest } = options;
+    const probe = new RemoteRunner(rest, []);
+    const deadline = Date.now() + waitSeconds * 1000;
+    for (let waited = false; ; waited = true) {
+      try {
+        const health = HealthSchema.parse(await probe.#call("GET", "/health"));
+        return new RemoteRunner(rest, health.isolations);
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        const absent = code === "ENOENT" || code === "ECONNREFUSED";
+        if (!absent || Date.now() >= deadline) throw error;
+        if (!waited) onWait?.();
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+      }
+    }
   }
 
   async start(spec: RunSpec): Promise<RunHandle> {

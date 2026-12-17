@@ -7,7 +7,13 @@
   },
   "files": {
     "ignoreUnknown": true,
-    "includes": ["**", "!packages/db/migrations", "!schemas", "!.nightmill/tickets"]
+    "includes": [
+      "**",
+      "!packages/db/migrations",
+      "!schemas",
+      "!.nightmill/tickets",
+      "!deploy/helm/*/templates"
+    ]
   },
   "formatter": {
     "enabled": true,

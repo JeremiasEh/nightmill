@@ -27,6 +27,7 @@
     "@nightmill/core": "workspace:*",
     "@nightmill/egress": "workspace:*",
     "@nightmill/sdk": "workspace:*",
+    "undici": "^8.14.1",
     "zod": "^4.6.7"
   },
   "scripts": {

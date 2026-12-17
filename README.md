@@ -66,6 +66,7 @@ pnpm lint && pnpm typecheck && pnpm build && pnpm test
 - [Data model](docs/data-model.md) — how run state is stored in Postgres
 - [Orchestrator](docs/orchestrator.md) — how a ticket moves through its stages
 - [Deployment](docs/deployment.md) — running nightmill with Docker Compose, and the command line
+- [Kubernetes](docs/kubernetes.md) — running nightmill on a cluster with the Helm chart
 - [Web interface](docs/web.md) — the board, inbox, review, tasks, quality, costs and ticket pages, and how to open them
 - [Quality](docs/quality.md) — compare models and prompts by repeating earlier runs
 - [Accounts and login](docs/login.md) — roles, passwords, and login through your own provider
@@ -73,6 +74,7 @@ pnpm lint && pnpm typecheck && pnpm build && pnpm test
 - [Factory](docs/factory.md) — from ticket to pull request: runs, publishing and reviews
 - [Plugins](docs/plugins.md) — the plugin contracts and the security rules every run must meet
 - [Docker runner](docs/runner.md) — how runs are isolated with gVisor
+- [Kubernetes runner](docs/kubernetes-runner.md) — runs as pods, isolated with a RuntimeClass
 - [Egress proxy](docs/egress.md) — the only way out of a run, and where model credentials live
 - [MCP servers and policies](docs/mcp.md) — tools outside the sandbox, and what no run may do
 - [Claude Code](docs/agent-claude-code.md) — how nightmill runs Claude Code in a sandbox

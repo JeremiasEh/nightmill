@@ -27,8 +27,12 @@ export const EgressConfig = z
   .strictObject({
     /** Port for runs. They reach it as `nightmill-egress:3128`, so change it only with care. */
     port: z.number().int().min(1).max(65535).default(EGRESS_PORT),
-    /** Unix socket of the admin API, in a volume shared with the runner only. */
-    adminSocket: z.string().min(1).default("/run/nightmill-egress/admin.sock"),
+    /** Unix socket of the admin API, in a volume shared with the runner only; `null` for none. */
+    adminSocket: z.string().min(1).nullable().default("/run/nightmill-egress/admin.sock"),
+    /** A TCP port for the admin API too, where the runner is elsewhere, as in Kubernetes. */
+    adminPort: z.number().int().min(1).max(65535).optional(),
+    /** How a connection is matched to its run: `local` (Docker) or `source` (Kubernetes). */
+    identifyBy: z.enum(["local", "source"]).default("local"),
     /** File with the admin token, shared with the runner. */
     tokenFile: z.string().min(1).default("/run/secrets/egress_token"),
     /** Directory with the model credentials, as `<provider>_<name>` files. */

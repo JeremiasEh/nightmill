@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
  * The runner service: `nightmill-runner [config.json]`, or the config file in
- * NIGHTMILL_RUNNER_CONFIG. The only nightmill process with the Docker socket.
+ * NIGHTMILL_RUNNER_CONFIG. The only nightmill process with the Docker socket, or,
+ * in Kubernetes, with rights on the run pods.
  */
 import { readFile } from "node:fs/promises";
 import { type Logger, Secret } from "@nightmill/sdk";
@@ -9,6 +10,10 @@ import { DirectoryBundleStore } from "../bundle-store.js";
 import { DockerClient } from "../docker/client.js";
 import { DockerRunner } from "../docker-runner.js";
 import { ProxyEgressGateway } from "../egress-proxy.js";
+import { KubernetesClient } from "../kubernetes/client.js";
+import { ProxyPodEgress } from "../kubernetes/egress.js";
+import { KubernetesRunner } from "../kubernetes-runner.js";
+import type { DockerRunnerSettings } from "../options.js";
 import { RunnerServiceConfig } from "./config.js";
 import { RunnerService } from "./server.js";
 
@@ -30,37 +35,57 @@ async function main(): Promise<void> {
     throw new Error("usage: nightmill-runner <config.json> (or set NIGHTMILL_RUNNER_CONFIG)");
   }
   const raw = JSON.parse(await readFile(path, "utf8"));
-  // The deployment builds the images and passes their ids.
-  const helperImage = process.env.NIGHTMILL_HELPER_IMAGE;
-  if (helperImage) raw.docker = { helperImage, ...raw.docker };
-  const builderImage = process.env.NIGHTMILL_BUILDER_IMAGE;
-  if (builderImage) raw.docker = { builderImage, ...raw.docker };
+  if (raw.kubernetes === undefined) {
+    // The Docker deployment builds the images and passes their ids.
+    const helperImage = process.env.NIGHTMILL_HELPER_IMAGE;
+    if (helperImage) raw.docker = { helperImage, ...raw.docker };
+    const builderImage = process.env.NIGHTMILL_BUILDER_IMAGE;
+    if (builderImage) raw.docker = { builderImage, ...raw.docker };
+  }
   const config = RunnerServiceConfig.parse(raw);
   const token = new Secret((await readFile(config.tokenFile, "utf8")).trim());
-
-  let egress: ProxyEgressGateway | undefined;
-  if (config.egress !== undefined) {
-    const egressToken = new Secret((await readFile(config.egress.tokenFile, "utf8")).trim());
-    egress = new ProxyEgressGateway(
-      { ...config.egress, token: egressToken },
-      new DockerClient(config.docker.socketPath),
-      logger,
-    );
-    const models = await egress.verify();
-    logger.info("egress proxy reachable", { container: config.egress.container, models });
-  } else {
+  const bundles = new DirectoryBundleStore(config.bundleDirectory);
+  const egressToken =
+    config.egress === undefined
+      ? undefined
+      : new Secret((await readFile(config.egress.tokenFile, "utf8")).trim());
+  if (config.egress === undefined) {
     logger.warn("no egress proxy configured: runs that ask for egress or models are refused");
   }
 
-  const runner = new DockerRunner(config.docker, {
-    bundles: new DirectoryBundleStore(config.bundleDirectory),
-    logger,
-    ...(egress ? { egress } : {}),
-  });
-  await runner.verify();
-  if (config.docker.allowInsecure) {
-    logger.warn("insecure isolation is allowed: runs may share the host kernel");
+  let runner: DockerRunner | KubernetesRunner;
+  if (config.kubernetes !== undefined) {
+    let egress: ProxyPodEgress | undefined;
+    if (config.egress !== undefined && "admin" in config.egress && egressToken) {
+      egress = new ProxyPodEgress({ ...config.egress, token: egressToken }, logger);
+      const models = await egress.verify();
+      logger.info("egress proxy reachable", { admin: config.egress.admin, models });
+    }
+    const client = await KubernetesClient.fromFiles(config.kubernetes);
+    runner = new KubernetesRunner(config.kubernetes, {
+      client,
+      bundles,
+      logger,
+      ...(egress ? { egress } : {}),
+    });
+  } else {
+    const docker = config.docker as DockerRunnerSettings;
+    let egress: ProxyEgressGateway | undefined;
+    if (config.egress !== undefined && "container" in config.egress && egressToken) {
+      egress = new ProxyEgressGateway(
+        { ...config.egress, token: egressToken },
+        new DockerClient(docker.socketPath),
+        logger,
+      );
+      const models = await egress.verify();
+      logger.info("egress proxy reachable", { container: config.egress.container, models });
+    }
+    runner = new DockerRunner(docker, { bundles, logger, ...(egress ? { egress } : {}) });
+    if (docker.allowInsecure) {
+      logger.warn("insecure isolation is allowed: runs may share the host kernel");
+    }
   }
+  await runner.verify();
   const orphans = await runner.removeOrphans();
   if (orphans > 0) logger.info("removed resources of earlier runs", { count: orphans });
 

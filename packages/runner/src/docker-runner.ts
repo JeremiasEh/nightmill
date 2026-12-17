@@ -1,9 +1,7 @@
-import { posix } from "node:path";
 import type { Readable } from "node:stream";
 import { StringDecoder } from "node:string_decoder";
 import {
   checkImageBuildSpec,
-  checkRunSpec,
   type ImageBuilder,
   type ImageBuildSpec,
   type Isolation,
@@ -19,6 +17,7 @@ import {
 } from "@nightmill/sdk";
 import type { BundleStore } from "./bundle-store.js";
 import { Channel } from "./channel.js";
+import { homeArchive, runProblems } from "./checks.js";
 import {
   agentContainer,
   type BuildStep,
@@ -30,7 +29,6 @@ import {
   LABEL_RUN,
   names,
   networkBody,
-  overlaps,
   prepareContainer,
   type Step,
   volumeBody,
@@ -38,7 +36,7 @@ import {
 import { DockerClient } from "./docker/client.js";
 import { Demuxer, LineSplitter, type OutputStream } from "./docker/stream.js";
 import { packTar, type TarEntry, unpackTar } from "./docker/tar.js";
-import { closedEgress, type EgressGateway, isReservedEnv } from "./egress.js";
+import { closedEgress, type EgressGateway } from "./egress.js";
 import {
   BUILD_PATHS,
   buildContainer,
@@ -113,40 +111,13 @@ export class DockerRunner implements Runner, ImageBuilder {
 
   /** Problems that keep a spec from running here; empty when it may run. */
   check(spec: RunSpec): string[] {
-    const problems = checkRunSpec(spec, { allowInsecure: this.#settings.allowInsecure }).map(
-      (problem) => `${problem.field}: ${problem.message}`,
-    );
-    if (this.#settings.runtimes[spec.isolation] === undefined) {
-      problems.push(`isolation: \`${spec.isolation}\` is not offered by this runner`);
-    }
-    for (const name of Object.keys(spec.env)) {
-      if (isReservedEnv(name)) problems.push(`env.${name}: set by the runner`);
-    }
-    if (this.#egress === closedEgress && spec.egress.length > 0) {
-      problems.push("egress: this runner has no egress proxy configured");
-    }
-    if (this.#egress === closedEgress && spec.models.length > 0) {
-      problems.push("models: this runner has no egress proxy configured");
-    }
-    if (this.#egress === closedEgress && spec.mcp.length > 0) {
-      problems.push("mcp: this runner has no egress proxy configured");
-    }
-    if (posix.normalize(spec.workspace.path) === "/") {
-      problems.push("workspace.path: must not be `/`");
-    }
-    if (overlaps(spec.workspace.path, this.#settings.home)) {
-      problems.push(`workspace.path: must not overlap the home directory ${this.#settings.home}`);
-    }
-    spec.files.forEach((file, index) => {
-      const path = posix.normalize(file.path);
-      if (!path.startsWith(`${this.#settings.home}/`)) {
-        problems.push(`files[${index}].path: must be inside ${this.#settings.home}`);
-      }
+    return runProblems(spec, {
+      allowInsecure: this.#settings.allowInsecure,
+      isolations: this.isolations,
+      home: this.#settings.home,
+      egress: this.#egress !== closedEgress,
+      active: this.#active.has(spec.runId),
     });
-    if (this.#active.has(spec.runId)) {
-      problems.push(`runId: run ${spec.runId} is already running`);
-    }
-    return problems;
   }
 
   async start(spec: RunSpec): Promise<RunHandle> {
@@ -452,7 +423,11 @@ export class DockerRunner implements Runner, ImageBuilder {
         packTar([{ name: "input.bundle", content: input, mode: 0o600, ...this.#owner }]),
       );
       if (spec.files.length > 0) {
-        await this.#docker.putArchive(prepare, HELPER_PATHS.home, this.#homeArchive(spec));
+        await this.#docker.putArchive(
+          prepare,
+          HELPER_PATHS.home,
+          homeArchive(spec, this.#settings.home, this.#owner),
+        );
       }
       const prepared = await this.#runStep(
         run,
@@ -513,29 +488,6 @@ export class DockerRunner implements Runner, ImageBuilder {
 
   get #owner(): Pick<TarEntry, "uid" | "gid"> {
     return { uid: this.#settings.uid, gid: this.#settings.gid };
-  }
-
-  /** The run's files, as an archive relative to the home directory, with the parent directories. */
-  #homeArchive(spec: RunSpec): Buffer {
-    const directories = new Set<string>();
-    const files: TarEntry[] = [];
-    for (const file of spec.files) {
-      const relative = posix.relative(this.#settings.home, posix.normalize(file.path));
-      const parts = relative.split("/");
-      for (let depth = 1; depth < parts.length; depth++) {
-        directories.add(`${parts.slice(0, depth).join("/")}/`);
-      }
-      files.push({
-        name: relative,
-        content: Buffer.from(file.content),
-        mode: 0o600,
-        ...this.#owner,
-      });
-    }
-    const directoryEntries = [...directories]
-      .sort()
-      .map((name): TarEntry => ({ name, mode: 0o700, ...this.#owner }));
-    return packTar([...directoryEntries, ...files]);
   }
 
   async #readResult(collect: string): Promise<Buffer | undefined> {

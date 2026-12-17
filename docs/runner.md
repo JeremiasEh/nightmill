@@ -97,19 +97,19 @@ Config file (in the [deployment](deployment.md), `docker.helperImage` and
 }
 ```
 
-| Setting                     | Default                            | Meaning                                             |
-| --------------------------- | ---------------------------------- | --------------------------------------------------- |
-| `socket`                    | `/run/nightmill/runner.sock`       | Socket, in a volume shared with the control plane   |
-| `tokenFile`                 | `/run/secrets/runner_token`        | File with the shared token                          |
-| `bundleDirectory`           | required                           | Bundles, shared with the control plane              |
-| `docker`                    | required                           | The [settings](#settings) above                     |
-| `egress.container`          | none                               | The egress proxy's container; without it, no egress |
-| `egress.adminSocket`        | `/run/nightmill-egress/admin.sock` | The proxy's admin socket                            |
-| `egress.tokenFile`          | `/run/secrets/egress_token`        | The proxy's admin token                             |
-| `service.maxConcurrentRuns` | `4`                                | Further starts are refused with 503                 |
-| `service.maxRequestBytes`   | 8 MiB                              | Largest run spec                                    |
-| `service.maxLogBytes`       | 64 MiB                             | Output kept per run; more is dropped with a notice  |
-| `service.retentionSeconds`  | `3600`                             | How long ended runs stay readable                   |
+| Setting                     | Default                            | Meaning                                                                                             |
+| --------------------------- | ---------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `socket`                    | `/run/nightmill/runner.sock`       | Socket, in a volume shared with the control plane                                                   |
+| `tokenFile`                 | `/run/secrets/runner_token`        | File with the shared token                                                                          |
+| `bundleDirectory`           | required                           | Bundles, shared with the control plane                                                              |
+| `docker`                    | required                           | The [settings](#settings) above; or `kubernetes`, see the [Kubernetes runner](kubernetes-runner.md) |
+| `egress.container`          | none                               | The egress proxy's container; without it, no egress                                                 |
+| `egress.adminSocket`        | `/run/nightmill-egress/admin.sock` | The proxy's admin socket                                                                            |
+| `egress.tokenFile`          | `/run/secrets/egress_token`        | The proxy's admin token                                                                             |
+| `service.maxConcurrentRuns` | `4`                                | Further starts are refused with 503                                                                 |
+| `service.maxRequestBytes`   | 8 MiB                              | Largest run spec                                                                                    |
+| `service.maxLogBytes`       | 64 MiB                             | Output kept per run; more is dropped with a notice                                                  |
+| `service.retentionSeconds`  | `3600`                             | How long ended runs stay readable                                                                   |
 
 Runners on other hosts, over TCP with mutual TLS, can follow later.
 

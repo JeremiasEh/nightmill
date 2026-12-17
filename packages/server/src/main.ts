@@ -47,7 +47,8 @@ async function main(): Promise<void> {
     throw new Error("usage: nightmill-server <nightmill.yaml> (or set NIGHTMILL_CONFIG)");
   }
   const file = await readConfigFile(path);
-  const pool = await openPool(parseInstanceConfig(withoutSettings(file), path), logger);
+  // The database may still be starting, as beside nightmill in a cluster.
+  const pool = await openPool(parseInstanceConfig(withoutSettings(file), path), logger, 120);
   await claimInstance(pool);
   await runMigrations(pool);
   const store = new SettingsStore({ pool, file, source: path });
@@ -58,6 +59,9 @@ async function main(): Promise<void> {
   const runner = await RemoteRunner.connect({
     socketPath: config.runner.socket,
     token: await readSecret(config.runner.tokenFile),
+    // The runner may still be starting, as in the same pod.
+    waitSeconds: 120,
+    onWait: () => logger.info("waiting for the runner service", { socket: config.runner.socket }),
   });
   const { isolation, ...limits } = config.run;
   if (!runner.isolations.includes(isolation)) {

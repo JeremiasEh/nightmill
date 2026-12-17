@@ -200,6 +200,25 @@ describe("RunnerService with RemoteRunner", () => {
     expect(client.isolations).toEqual(["gvisor"]);
   });
 
+  it("waits for a runner service that is still starting", async () => {
+    await service.close();
+    const later = join(directory, "later.sock");
+    let waited = 0;
+    const connecting = RemoteRunner.connect({
+      socketPath: later,
+      token: new Secret(TOKEN),
+      waitSeconds: 10,
+      onWait: () => waited++,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    await service.listen(later);
+    expect((await connecting).isolations).toEqual(["gvisor"]);
+    expect(waited).toBe(1);
+    await expect(
+      RemoteRunner.connect({ socketPath: join(directory, "none.sock"), token: new Secret(TOKEN) }),
+    ).rejects.toThrow(/ENOENT/);
+  });
+
   it("makes the socket usable by owner and group only", () => {
     expect(statSync(socketPath).mode & 0o777).toBe(0o660);
   });
@@ -395,9 +414,36 @@ describe("RunnerService settings", () => {
     expect(config.socket).toBe("/run/nightmill/runner.sock");
     expect(config.tokenFile).toBe("/run/secrets/runner_token");
     expect(config.service.maxConcurrentRuns).toBe(4);
-    expect(config.docker.runtimes).toEqual({ gvisor: "runsc" });
+    expect(config.docker?.runtimes).toEqual({ gvisor: "runsc" });
     expect(() =>
       RunnerServiceConfig.parse({ bundleDirectory: "/b", docker: {}, typo: 1 }),
     ).toThrow();
+  });
+
+  it("takes Kubernetes instead of Docker, with the proxy's address", () => {
+    const kubernetes = { helperImage: `registry.example/helper@${digest}` };
+    const config = RunnerServiceConfig.parse({
+      bundleDirectory: "/b",
+      kubernetes,
+      egress: { admin: { host: "nightmill-egress", port: 3129 }, proxyHost: "nightmill-egress" },
+    });
+    expect(config.kubernetes?.namespace).toBe("nightmill-runs");
+    expect(config.kubernetes?.runtimeClasses).toEqual({ gvisor: "gvisor" });
+    expect(config.kubernetes?.requireNetworkPolicy).toBe(true);
+    // A cluster pulls images: an image id alone is not enough.
+    expect(() =>
+      RunnerServiceConfig.parse({ bundleDirectory: "/b", kubernetes: { helperImage: digest } }),
+    ).toThrow(/registry/);
+    expect(() => RunnerServiceConfig.parse({ bundleDirectory: "/b" })).toThrow(/either/);
+    expect(() =>
+      RunnerServiceConfig.parse({
+        bundleDirectory: "/b",
+        kubernetes,
+        docker: { helperImage: `helper@${digest}` },
+      }),
+    ).toThrow(/either/);
+    expect(() =>
+      RunnerServiceConfig.parse({ bundleDirectory: "/b", kubernetes, egress: { container: "e" } }),
+    ).toThrow(/proxyHost/);
   });
 });

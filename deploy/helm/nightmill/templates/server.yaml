@@ -1,0 +1,151 @@
+{{- $fullname := include "nightmill.fullname" . -}}
+{{- $component := dict "root" . "component" "server" -}}
+# The server and, in the same pod, the runner: they share the runner's socket
+# and the bundles. Only the runner gets a token for the Kubernetes API, and
+# its rights are on run pods only.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $fullname }}-runner
+  labels: {{- include "nightmill.labels" . | nindent 4 }}
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $fullname }}-data
+  labels: {{- include "nightmill.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- with .Values.server.storage.storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.server.storage.size }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullname }}-server
+  labels:
+    {{- include "nightmill.labels" . | nindent 4 }}
+    app.kubernetes.io/component: server
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: {{- include "nightmill.selector" $component | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "nightmill.labels" . | nindent 8 }}
+        app.kubernetes.io/component: server
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/config.yaml") . | sha256sum }}
+    spec:
+      serviceAccountName: {{ $fullname }}-runner
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext: {{- include "nightmill.podSecurity" . | nindent 8 }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: server
+          image: {{ include "nightmill.image" (dict "root" . "name" "nightmill") }}
+          command: [nightmill-server]
+          env:
+            - { name: NIGHTMILL_CONFIG, value: /etc/nightmill/nightmill.yaml }
+            - { name: NIGHTMILL_CLAUDE_CODE_IMAGE, value: {{ .Values.images.agentClaudeCode | quote }} }
+          ports:
+            - { name: http, containerPort: 8080 }
+          # nightmill answers only to its own names (DNS rebinding).
+          readinessProbe:
+            httpGet: { path: /api/v1/health, port: http, httpHeaders: [{ name: Host, value: localhost }] }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /api/v1/health, port: http, httpHeaders: [{ name: Host, value: localhost }] }
+            initialDelaySeconds: 30
+            periodSeconds: 30
+          securityContext: {{- include "nightmill.containerSecurity" . | nindent 12 }}
+          resources: {{- toYaml .Values.server.resources | nindent 12 }}
+          volumeMounts:
+            - { name: config, mountPath: /etc/nightmill/nightmill.yaml, subPath: nightmill.yaml, readOnly: true }
+            - { name: server-secrets, mountPath: /run/secrets, readOnly: true }
+            - { name: runner-socket, mountPath: /run/nightmill }
+            - { name: data, mountPath: /var/lib/nightmill/git, subPath: git }
+            - { name: data, mountPath: /var/lib/nightmill/logs, subPath: logs }
+            - { name: data, mountPath: /var/lib/nightmill/bundles, subPath: bundles }
+            - { name: tmp, mountPath: /tmp }
+        - name: runner
+          image: {{ include "nightmill.image" (dict "root" . "name" "nightmill") }}
+          command: [nightmill-runner, /etc/nightmill/runner.json]
+          securityContext: {{- include "nightmill.containerSecurity" . | nindent 12 }}
+          resources: {{- toYaml .Values.runner.resources | nindent 12 }}
+          volumeMounts:
+            - { name: config, mountPath: /etc/nightmill/runner.json, subPath: runner.json, readOnly: true }
+            - { name: runner-secrets, mountPath: /run/secrets, readOnly: true }
+            - { name: runner-socket, mountPath: /run/nightmill }
+            - { name: data, mountPath: /var/lib/nightmill/bundles, subPath: bundles }
+            - { name: kubernetes, mountPath: /run/kubernetes, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+      # It cancels active runs and deletes their pods.
+      terminationGracePeriodSeconds: 60
+      volumes:
+        - name: config
+          configMap: { name: {{ $fullname }}-config }
+        - name: server-secrets
+          projected:
+            defaultMode: 0440
+            sources:
+              - secret:
+                  name: {{ $fullname }}-internal
+                  items:
+                    - { key: runner_token, path: runner_token }
+                    - { key: secrets_key, path: secrets_key }
+                    {{- if .Values.database.builtin }}
+                    - { key: postgres_password, path: postgres_password }
+                    {{- end }}
+              {{- if not .Values.database.builtin }}
+              - secret:
+                  name: {{ required "database.existingSecret: the Secret with `postgres_password`" .Values.database.existingSecret }}
+                  items: [{ key: postgres_password, path: postgres_password }]
+              {{- end }}
+              {{- with .Values.serverSecret }}
+              - secret: { name: {{ . }} }
+              {{- end }}
+        - name: runner-secrets
+          projected:
+            defaultMode: 0440
+            sources:
+              - secret:
+                  name: {{ $fullname }}-internal
+                  items:
+                    - { key: runner_token, path: runner_token }
+                    - { key: egress_token, path: egress_token }
+        - name: kubernetes
+          projected:
+            defaultMode: 0440
+            sources:
+              - serviceAccountToken: { path: token, expirationSeconds: 3600 }
+              - configMap: { name: kube-root-ca.crt, items: [{ key: ca.crt, path: ca.crt }] }
+        - name: runner-socket
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
+        - name: data
+          persistentVolumeClaim: { claimName: {{ $fullname }}-data }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fullname }}
+  labels: {{- include "nightmill.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.server.service.type }}
+  selector: {{- include "nightmill.selector" $component | nindent 4 }}
+  ports:
+    - { name: http, port: {{ .Values.server.service.port }}, targetPort: http }
