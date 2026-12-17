@@ -244,6 +244,60 @@ describe("login", () => {
     expect(screen.queryByRole("button", { name: "Create GitHub App" })).toBeNull();
   });
 
+  it("adds a project, and links the pull request with factory.yaml", async () => {
+    answers["GET /settings"] = () => [
+      200,
+      {
+        version: 1,
+        locked: false,
+        sources: { scm: "store", projects: "default" },
+        settings: { scm: { github: { appId: "42" } }, projects: [] },
+        stored: {},
+      },
+    ];
+    answers["GET /setup/repositories"] = () => [
+      200,
+      {
+        repositories: [
+          { scm: "github", repository: "github.com/acme/My_Shop", private: true, project: null },
+          { scm: "github", repository: "github.com/acme/blog", private: false, project: "blog" },
+        ],
+      },
+    ];
+    const sent: unknown[] = [];
+    answers["POST /projects"] = ({ body }) => {
+      sent.push(body);
+      return [200, { slug: "my-shop", pullRequest: "https://github.com/acme/My_Shop/pull/3" }];
+    };
+    open("/setup");
+    const user = userEvent.setup();
+    const select = await screen.findByLabelText("Repository");
+    await vi.waitFor(() =>
+      expect(screen.getByRole("option", { name: "acme/My_Shop (private)" })).toBeTruthy(),
+    );
+    // The one with a project already is not offered.
+    expect(screen.queryByRole("option", { name: /blog/ })).toBeNull();
+    await user.selectOptions(select, "github.com/acme/My_Shop");
+    expect((screen.getByLabelText("Short name") as HTMLInputElement).value).toBe("my-shop");
+    await user.click(screen.getByLabelText(/Story first/));
+    await user.click(screen.getByLabelText(/Small changes merge by themselves/));
+    await user.type(screen.getByLabelText(/Budget per month/), "50");
+    await user.click(screen.getByRole("button", { name: "Add project" }));
+    const link = await screen.findByRole("link", { name: "pull request with factory.yaml" });
+    expect(link.getAttribute("href")).toBe("https://github.com/acme/My_Shop/pull/3");
+    expect(sent).toEqual([
+      {
+        repository: "github.com/acme/My_Shop",
+        scm: "github",
+        slug: "my-shop",
+        tracker: "github",
+        preset: "story",
+        autonomy: "low",
+        monthUsd: 50,
+      },
+    ]);
+  });
+
   it("shows the setup only to administrators", async () => {
     answers["GET /session"] = () => [200, { ...USER, role: "reviewer" }];
     open("/setup");

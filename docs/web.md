@@ -14,7 +14,7 @@ Shows what nightmill is working on and what waits for you. `server` serves it at
 
 ## Setup
 
-For administrators: what nightmill still needs, step by step, and what is done. **Create GitHub App** connects GitHub with one click; see [GitHub](scm-github.md#with-one-click).
+For administrators: what nightmill still needs, step by step, and what is done. **Create GitHub App** connects GitHub with one click; see [GitHub](scm-github.md#with-one-click). **Add a project** picks a repository the app is installed on, where tickets come from, how nightmill works and how much goes in without a human; nightmill proposes its `factory.yaml` as a pull request. See [Adding projects](deployment.md#adding-projects-in-the-web-interface).
 
 ## Board
 

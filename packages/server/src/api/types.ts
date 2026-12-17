@@ -182,3 +182,11 @@ export interface GitHubAppForm {
   action: string;
   manifest: string;
 }
+
+/** `GET /setup/repositories`: what a new project can work on. */
+export interface RepositoryChoiceView {
+  scm: string;
+  repository: string;
+  private: boolean;
+  project: string | null;
+}

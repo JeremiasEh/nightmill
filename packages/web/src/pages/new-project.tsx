@@ -1,0 +1,265 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type FormEvent, type ReactNode, useState } from "react";
+import { ExternalLink } from "../components/external-link.js";
+import { Button } from "../components/ui/button.js";
+import { Input } from "../components/ui/input.js";
+import { addProject, type NewProjectInput, repositoriesQuery } from "../lib/api.js";
+import { cn } from "../lib/utils.js";
+
+const PRESETS: { value: NewProjectInput["preset"]; title: string; text: string }[] = [
+  {
+    value: "direct",
+    title: "Straight to code",
+    text: "An agent implements the ticket; you review the pull request.",
+  },
+  {
+    value: "story",
+    title: "Story first",
+    text: "An agent writes a user story and may ask questions; you approve it, then the code follows.",
+  },
+];
+
+const AUTONOMY: { value: NewProjectInput["autonomy"]; title: string; text: string }[] = [
+  { value: "none", title: "Every change waits for me", text: "Nothing is merged without a human." },
+  {
+    value: "low",
+    title: "Small changes merge by themselves",
+    text: "A model rates each change; low risk is merged once the checks pass.",
+  },
+  {
+    value: "medium",
+    title: "Low and medium risk merge by themselves",
+    text: "Only high risk, such as changes to logins or secrets, waits for a human.",
+  },
+];
+
+/** A slug from the repository's name: `github.com/acme/My_Shop` → `my-shop`. */
+function slugOf(repository: string): string {
+  const name = repository.split("/").at(-1) ?? "";
+  const slug = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^[^a-z]+|-+$/g, "");
+  return slug.slice(0, 40) || "project";
+}
+
+/** Adds a project: what it works on, how, and how much without a human. */
+export function NewProjectForm() {
+  const client = useQueryClient();
+  const repositories = useQuery(repositoriesQuery);
+  const [repository, setRepository] = useState("");
+  const [slug, setSlug] = useState("");
+  const [tracker, setTracker] = useState<NewProjectInput["tracker"]>("github");
+  const [preset, setPreset] = useState<NewProjectInput["preset"]>("direct");
+  const [autonomy, setAutonomy] = useState<NewProjectInput["autonomy"]>("none");
+  const add = useMutation({
+    mutationFn: addProject,
+    onSuccess: () => client.invalidateQueries({ queryKey: ["setup"] }),
+  });
+
+  const free = repositories.data?.repositories.filter(({ project }) => project === null) ?? [];
+  const chosen = free.find((each) => each.repository === repository);
+
+  if (add.isSuccess) {
+    const { slug: added, pullRequest } = add.data;
+    return (
+      <div role="status" className="space-y-2">
+        <p>
+          <strong>{added}</strong> is added. nightmill restarts to take it on.
+        </p>
+        {pullRequest ? (
+          <p>
+            Review and merge the{" "}
+            <ExternalLink href={pullRequest}>pull request with factory.yaml</ExternalLink>:
+            nightmill starts working once it is merged.
+          </p>
+        ) : (
+          <p>The repository has a factory.yaml already: nightmill works with it.</p>
+        )}
+        <Button variant="outline" onClick={() => add.reset()}>
+          Add another project
+        </Button>
+      </div>
+    );
+  }
+
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (chosen === undefined) return;
+    const budget = Number(new FormData(event.currentTarget).get("budget"));
+    add.mutate({
+      repository: chosen.repository,
+      scm: chosen.scm,
+      slug,
+      tracker,
+      preset,
+      autonomy,
+      ...(budget > 0 ? { monthUsd: budget } : {}),
+    });
+  };
+
+  return (
+    <form onSubmit={submit} className="space-y-5">
+      <h3 className="font-medium">Add a project</h3>
+      <div className="space-y-2">
+        <label htmlFor="repository" className="block">
+          Repository
+        </label>
+        {repositories.isError ? (
+          <p role="alert" className="text-destructive">
+            Cannot list the repositories: {repositories.error.message}
+          </p>
+        ) : (
+          <select
+            id="repository"
+            required
+            value={repository}
+            onChange={(event) => {
+              setRepository(event.target.value);
+              setSlug(slugOf(event.target.value));
+            }}
+            className="h-9 w-full rounded-md border bg-background px-2"
+          >
+            <option value="">
+              {repositories.isPending
+                ? "Loading…"
+                : free.length === 0
+                  ? "None: install the GitHub App on a repository"
+                  : "Choose a repository"}
+            </option>
+            {free.map((each) => (
+              <option key={each.repository} value={each.repository}>
+                {each.repository.split("/").slice(1).join("/")}
+                {each.private ? " (private)" : ""}
+              </option>
+            ))}
+          </select>
+        )}
+      </div>
+
+      {chosen && (
+        <>
+          <div className="space-y-2">
+            <label htmlFor="slug" className="block">
+              Short name
+            </label>
+            <Input
+              id="slug"
+              value={slug}
+              onChange={(event) => setSlug(event.target.value)}
+              pattern="[a-z][a-z0-9]*(-[a-z0-9]+)*"
+              maxLength={40}
+              aria-describedby="slug-hint"
+              required
+            />
+            <p id="slug-hint" className="text-muted-foreground text-xs">
+              Lowercase letters, digits and dashes. Tickets are named after it.
+            </p>
+          </div>
+
+          <Choices legend="Tickets">
+            <Choice
+              name="tracker"
+              checked={tracker === "github"}
+              onChange={() => setTracker("github")}
+              title="GitHub issues"
+              text="Issues of this repository with the label nightmill, set by someone with write access."
+            />
+            <Choice
+              name="tracker"
+              checked={tracker === "git"}
+              onChange={() => setTracker("git")}
+              title="Files in the repository"
+              text="Markdown files under .nightmill/tickets/ on the default branch."
+            />
+          </Choices>
+
+          <Choices legend="How nightmill works">
+            {PRESETS.map((each) => (
+              <Choice
+                key={each.value}
+                name="preset"
+                checked={preset === each.value}
+                onChange={() => setPreset(each.value)}
+                title={each.title}
+                text={each.text}
+              />
+            ))}
+          </Choices>
+
+          <Choices legend="Without a human">
+            {AUTONOMY.map((each) => (
+              <Choice
+                key={each.value}
+                name="autonomy"
+                checked={autonomy === each.value}
+                onChange={() => setAutonomy(each.value)}
+                title={each.title}
+                text={each.text}
+              />
+            ))}
+          </Choices>
+
+          <div className="space-y-2">
+            <label htmlFor="budget" className="block">
+              Budget per month in US dollars{" "}
+              <span className="text-muted-foreground">(empty: no limit)</span>
+            </label>
+            <Input id="budget" name="budget" type="number" min={1} step={1} className="w-32" />
+          </div>
+
+          <p className="text-muted-foreground">
+            nightmill proposes its factory.yaml as a pull request in the repository. You can change
+            it there before you merge it.
+          </p>
+          {add.isError && (
+            <p role="alert" className="text-destructive">
+              {add.error.message}
+            </p>
+          )}
+          <Button type="submit" disabled={add.isPending}>
+            Add project
+          </Button>
+        </>
+      )}
+    </form>
+  );
+}
+
+function Choices({ legend, children }: { legend: string; children: ReactNode }) {
+  return (
+    <fieldset className="space-y-2">
+      <legend className="mb-2">{legend}</legend>
+      {children}
+    </fieldset>
+  );
+}
+
+function Choice({
+  name,
+  checked,
+  onChange,
+  title,
+  text,
+}: {
+  name: string;
+  checked: boolean;
+  onChange: () => void;
+  title: string;
+  text: string;
+}) {
+  return (
+    <label
+      className={cn(
+        "flex cursor-pointer gap-3 rounded-md border p-3",
+        checked && "border-foreground/40 bg-muted/50",
+      )}
+    >
+      <input type="radio" name={name} checked={checked} onChange={onChange} className="mt-1" />
+      <span>
+        <span className="block font-medium">{title}</span>
+        <span className="block text-muted-foreground text-xs">{text}</span>
+      </span>
+    </label>
+  );
+}

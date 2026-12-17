@@ -6,6 +6,7 @@ import { Button } from "../components/ui/button.js";
 import { Card } from "../components/ui/card.js";
 import { Input } from "../components/ui/input.js";
 import { projectsQuery, sessionQuery, settingsQuery, startGitHubApp } from "../lib/api.js";
+import { NewProjectForm } from "./new-project.js";
 
 /** Why GitHub sent the browser back here, as `?github=`. */
 const GITHUB_RETURNS: Record<string, { text: string; error?: boolean }> = {
@@ -98,8 +99,13 @@ function Steps() {
           <p>
             {projects?.length
               ? `nightmill works on ${projects.length} project${projects.length === 1 ? "" : "s"}.`
-              : "No project yet. Add one under `projects` in nightmill.yaml."}
+              : "No project yet."}
           </p>
+          {settings.data?.sources.projects === "file" ? (
+            <p>nightmill.yaml sets the projects: add more there.</p>
+          ) : (
+            github?.appId !== undefined && <NewProjectForm />
+          )}
         </Step>
       </ol>
     </>
