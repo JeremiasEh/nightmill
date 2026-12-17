@@ -19,6 +19,12 @@ node_image=kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e
 registry_image=registry:2@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
 calico_version=v3.33.1
 calico_sha256=3368e62807b949438842e31f46c9b6df741731b4c755d0a622dd062b2cb20495
+# Its images, which the manifest names by tag only.
+calico_images=(
+  calico@sha256:fc7c26a079896ada2bea3b0bd7732430e0b095a9af726ed2150fe0894d748d4b
+  node@sha256:1820b229f4aa6192bd2fc73930fcebd724387e6b8ff944c45061e81529bbd337
+  third-party-cni-plugins@sha256:3e1f07559df83c36cc3ff6db7d288e8893893ea9517434d5d9cf1e326737b6f3
+)
 network_plugin=${NETWORK_PLUGIN:-calico}
 
 # This version of kind, checked, unless KIND names one.
@@ -92,6 +98,13 @@ if [ "$network_plugin" = calico ]; then
   manifest=$(mktemp)
   curl -fsSL -o "$manifest" "https://raw.githubusercontent.com/projectcalico/calico/$calico_version/manifests/calico.yaml"
   echo "$calico_sha256  $manifest" | sha256sum -c --quiet -
+  for image in "${calico_images[@]}"; do
+    sed -i "s#image: quay.io/calico/${image%@*}:$calico_version\$#image: quay.io/calico/${image%@*}:$calico_version@${image#*@}#" "$manifest"
+  done
+  if grep -E 'image: quay.io/calico/' "$manifest" | grep -qv '@sha256:'; then
+    echo "an image of Calico $calico_version is not pinned" >&2
+    exit 1
+  fi
   kubectl apply -f - < "$manifest" >/dev/null
   rm "$manifest"
 fi
