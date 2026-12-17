@@ -7,6 +7,7 @@ import { Card } from "../components/ui/card.js";
 import { Input } from "../components/ui/input.js";
 import { projectsQuery, sessionQuery, settingsQuery, startGitHubApp } from "../lib/api.js";
 import { NewProjectForm } from "./new-project.js";
+import { SignInForm } from "./sign-in-setup.js";
 
 /** Why GitHub sent the browser back here, as `?github=`. */
 const GITHUB_RETURNS: Record<string, { text: string; error?: boolean }> = {
@@ -51,6 +52,8 @@ function Steps() {
   const github = (settings.data?.settings.scm as { github?: { appId?: string } } | undefined)
     ?.github;
   const githubFromFile = settings.data?.sources.scm === "file";
+  const oidc = (settings.data?.settings.login as { oidc?: Record<string, unknown> } | undefined)
+    ?.oidc;
 
   return (
     <>
@@ -105,6 +108,13 @@ function Steps() {
             <p>nightmill.yaml sets the projects: add more there.</p>
           ) : (
             github?.appId !== undefined && <NewProjectForm />
+          )}
+        </Step>
+        <Step number={5} title="Sign-in for your team (optional)" done={oidc !== undefined}>
+          {settings.data?.sources.login === "file" ? (
+            <p>nightmill.yaml sets the sign-in: change it there.</p>
+          ) : (
+            settings.data && <SignInForm current={oidc} />
           )}
         </Step>
       </ol>

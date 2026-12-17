@@ -7,7 +7,7 @@ import { parseFactoryYaml, type TicketEvent } from "@nightmill/core";
 import { runMigrations } from "@nightmill/db";
 import { createTestDatabase, databaseUrl, type TestDatabase } from "@nightmill/db/testing";
 import type { FastifyInstance, InjectOptions } from "fastify";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { Engine } from "../engine/engine.js";
 import { NoChangesError } from "../factory/changes.js";
 import { EvalRefusedError } from "../factory/evals.js";
@@ -16,6 +16,7 @@ import { ProjectSetupError } from "../instance/project-setup.js";
 import { SecretStore } from "../instance/secrets.js";
 import { SettingsError, SettingsStore } from "../instance/settings.js";
 import { Accounts } from "./accounts.js";
+import { LoginError } from "./oidc.js";
 import { type ApiOptions, createApi } from "./server.js";
 import type { RunLogView, TicketDetailView, TicketView } from "./types.js";
 
@@ -954,6 +955,115 @@ describe.skipIf(!databaseUrl)("API", () => {
       } finally {
         await keyless.close();
       }
+    });
+  });
+
+  describe("setting up sign-in", () => {
+    let api: FastifyInstance;
+    let secretStore: SecretStore;
+    let settingsStore: SettingsStore;
+    const checked: string[] = [];
+    let files = new Set<string>();
+
+    const start = async (file: Record<string, unknown> = {}) => {
+      await api?.close();
+      await db.pool.query("delete from settings_versions");
+      await db.pool.query("delete from secrets");
+      secretStore = new SecretStore({ pool: db.pool, key: randomBytes(32) });
+      settingsStore = new SettingsStore({ pool: db.pool, file, source: "nightmill.yaml" });
+      api = await createApi({
+        ...options,
+        settings: settingsStore,
+        secrets: { store: secretStore, isFile: async (name) => files.has(name) },
+        checkOidc: async ({ issuer }) => {
+          checked.push(issuer);
+          if (issuer.includes("down")) {
+            throw new LoginError("unavailable", "cannot reach the provider: fetch failed");
+          }
+        },
+      });
+    };
+
+    afterEach(() => {
+      files = new Set();
+      checked.length = 0;
+    });
+
+    afterAll(async () => {
+      await api?.close();
+      await db.pool.query("delete from secrets");
+      await db.pool.query("delete from settings_versions");
+    });
+
+    const oidc = {
+      name: "Keycloak",
+      issuer: "https://login.example.com/realms/acme",
+      clientId: "nightmill",
+      roles: { admin: ["group:nightmill-admins"], viewer: ["everyone"] },
+    };
+    const put = (body: object) => call("PUT", "/setup/login", { body }, api);
+
+    it("checks the provider, keeps the secret encrypted and stores the settings", async () => {
+      await start();
+      const answer = await put({ oidc, clientSecret: " s3cret " });
+      expect(answer.statusCode).toBe(200);
+      expect(checked).toEqual([oidc.issuer]);
+      expect((await secretStore.get("oidc_client_secret"))?.reveal()).toBe("s3cret");
+      expect(await settingsStore.latest()).toMatchObject({
+        document: { login: { oidc } },
+        comment: "sign-in through Keycloak",
+      });
+      // Changed again: the stored secret stays.
+      expect((await put({ oidc: { ...oidc, name: "Login" } })).statusCode).toBe(200);
+      const settingsView = (await call("GET", "/settings", {}, api)).json();
+      expect(settingsView.settings.login.oidc.name).toBe("Login");
+      expect(JSON.stringify(settingsView)).not.toContain("s3cret");
+    });
+
+    it("says what is wrong before it stores anything", async () => {
+      await start();
+      const missing = await put({ oidc });
+      expect(missing.statusCode).toBe(400);
+      expect(missing.json().error).toBe("enter the client secret");
+      const down = await put({
+        oidc: { ...oidc, issuer: "https://down.example.com" },
+        clientSecret: "x",
+      });
+      expect(down.statusCode).toBe(400);
+      expect(down.json().error).toBe("cannot reach the provider: fetch failed");
+      const invalid = await put({
+        oidc: { ...oidc, issuer: "http://login.example.com" },
+        clientSecret: "x",
+      });
+      expect(invalid.statusCode).toBe(400);
+      expect((await put({ oidc: { ...oidc, roles: {} }, clientSecret: "x" })).statusCode).toBe(400);
+      expect(await secretStore.list()).toEqual([]);
+      expect(await settingsStore.latest()).toBeUndefined();
+      // A public client has no secret.
+      expect((await put({ oidc: { ...oidc, publicClient: true } })).statusCode).toBe(200);
+    });
+
+    it("leaves sign-in that nightmill.yaml sets, and a secret file, alone", async () => {
+      await start({ login: { oidc } });
+      expect((await put({ oidc, clientSecret: "x" })).statusCode).toBe(409);
+      await start();
+      files = new Set(["oidc_client_secret"]);
+      expect((await put({ oidc, clientSecret: "x" })).statusCode).toBe(409);
+      // The file is the secret.
+      expect((await put({ oidc })).statusCode).toBe(200);
+    });
+
+    it("is only for admins", async () => {
+      await start();
+      const as = await login("q@example.com", await accounts.add("q@example.com", "Q", "reviewer"));
+      const answer = await call(
+        "PUT",
+        "/setup/login",
+        { body: { oidc }, headers: { cookie: as.cookie } },
+        api,
+      );
+      expect(answer.statusCode).toBe(403);
+      await accounts.remove("q@example.com");
     });
   });
 

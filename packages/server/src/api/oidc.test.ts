@@ -324,6 +324,26 @@ describe.skipIf(!databaseUrl)("login at a provider", () => {
     await lost.close();
   });
 
+  it("checks whether a provider answers, for the setup", async () => {
+    const check = (issuer: string) =>
+      new Oidc({
+        settings: {
+          name: "x",
+          issuer,
+          clientId: CLIENT.id,
+          scopes: [],
+          groupsClaim: "groups",
+          trustEmail: false,
+          roles: {},
+        },
+        secret: undefined,
+        redirectUri: "http://localhost:7080/api/v1/login/oidc/callback",
+        logger: { debug() {}, info() {}, warn() {}, error() {} },
+      }).check();
+    await expect(check(provider.issuer)).resolves.toBeUndefined();
+    await expect(check("http://127.0.0.1:1")).rejects.toMatchObject({ problem: "unavailable" });
+  });
+
   it("starts at nightmill's own address", async () => {
     const secure = await api({}, "https://nightmill.example.com");
     const local = await get("/api/v1/login/oidc", "", secure);

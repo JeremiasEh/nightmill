@@ -15,7 +15,7 @@ const RoleRule = z
 
 const LOCAL = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
-const OidcConfig = z.strictObject({
+export const OidcConfig = z.strictObject({
   /** What the button on the login page says. */
   name: z.string().min(1).max(50).default("single sign-on"),
   issuer: z.url({ protocol: /^https?$/ }).refine((text) => {

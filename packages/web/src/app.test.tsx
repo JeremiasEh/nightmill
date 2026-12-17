@@ -324,9 +324,10 @@ describe("login", () => {
     open("/setup");
     const user = userEvent.setup();
     const search = await screen.findByLabelText("Search the repositories");
-    await vi.waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(13));
+    const options = () => within(screen.getByLabelText("Repository")).getAllByRole("option");
+    await vi.waitFor(() => expect(options()).toHaveLength(13));
     await user.type(search, "SHOP web");
-    expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual([
+    expect(options().map((option) => option.textContent)).toEqual([
       "Choose a repository",
       "acme/shop-web",
     ]);
@@ -334,7 +335,51 @@ describe("login", () => {
     await user.clear(search);
     await user.type(search, "nothing");
     // The chosen one stays.
-    expect(screen.getAllByRole("option")).toHaveLength(2);
+    expect(options()).toHaveLength(2);
+  });
+
+  it("sets up sign-in through the company's provider", async () => {
+    answers["GET /settings"] = () => [
+      200,
+      { version: 0, locked: false, sources: {}, settings: { scm: {}, projects: [] }, stored: {} },
+    ];
+    const sent: unknown[] = [];
+    answers["PUT /setup/login"] = ({ body }) => {
+      sent.push(body);
+      return (body as { oidc: { issuer: string } }).oidc.issuer.includes("down")
+        ? [400, { error: "cannot reach the provider: fetch failed" }]
+        : [200, { version: 1 }];
+    };
+    open("/setup");
+    const user = userEvent.setup();
+    expect(await screen.findByText(/\/api\/v1\/login\/oidc\/callback$/)).toBeTruthy();
+    await user.type(screen.getByLabelText("Name on the login button"), "Keycloak");
+    await user.type(screen.getByLabelText("Issuer address"), "https://down.example.com");
+    await user.type(screen.getByLabelText("Client ID"), "nightmill");
+    await user.type(screen.getByLabelText("Client secret"), "s3cret");
+    await user.type(screen.getByLabelText("Group of the administrators"), "nightmill-admins");
+    await user.selectOptions(screen.getByLabelText("Everyone else the provider lets in"), "viewer");
+    await user.click(screen.getByRole("button", { name: "Save sign-in" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "cannot reach the provider: fetch failed",
+    );
+
+    const issuer = screen.getByLabelText("Issuer address");
+    await user.clear(issuer);
+    await user.type(issuer, "https://login.example.com/realms/acme");
+    await user.click(screen.getByRole("button", { name: "Save sign-in" }));
+    expect((await screen.findByRole("status")).textContent).toMatch(/Sign-in is set up/);
+    expect(sent.at(-1)).toEqual({
+      oidc: {
+        name: "Keycloak",
+        issuer: "https://login.example.com/realms/acme",
+        clientId: "nightmill",
+        publicClient: false,
+        trustEmail: false,
+        roles: { admin: ["group:nightmill-admins"], viewer: ["everyone"] },
+      },
+      clientSecret: "s3cret",
+    });
   });
 
   it("shows the setup only to administrators", async () => {
