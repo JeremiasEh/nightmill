@@ -57,6 +57,7 @@ Further fields:
 | `autoApprove` | agent          | `false`: a human approves, however low the [risk](#risk).                   |
 | `agentReview` | agent          | A second agent reviews the work first; see [below](#agent-review).          |
 | `delivers`    | agent          | Documents the stage writes instead of code; see [below](#documents).        |
+| `questions`   | agent          | `true`: the agent may ask before it works; see [below](#questions).         |
 | `mcp`         | agent          | [MCP servers](mcp.md) the agent may use, of those the project is given.     |
 | `network`     | all            | Network profiles the stage may use. Without it, the sandbox has no network. |
 | `description` | all            | Free text.                                                                  |
@@ -80,6 +81,22 @@ stages:
 - **Only those files.** nightmill tells the agent where to write, and does not take a run that changes any other file.
 - **Handed over.** The agents of later stages are told which documents the earlier stages delivered, and to read them first. So are their [agent reviews](#agent-review).
 - **Approved by a human.** By the [rules](#rated-by-rules), documents under `docs/` are of low risk. If a human should always read them, give the stage `autoApprove: false`.
+
+## Questions
+
+With `questions: true`, the agent of a stage may ask before it works, if the ticket leaves a decision open that the code does not answer either:
+
+```yaml
+stages:
+  story: { agent: analyst, delivers: docs/stories/<ticket>.md, questions: true }
+```
+
+- **It asks with suggestions:** up to three questions, each with the answers it would suggest and the one it would take without an answer. What it changed before it asked is left out.
+- **You answer** in the [inbox](web.md#inbox), with `nightmill answer`, or by leaving a question empty to let it decide. Its tracker gets a comment with the questions. Who may approve the stage's gate may answer.
+- **The stage runs again** with the answers, as part of its assignment. Like any run, it costs money.
+- **Up to three rounds** per stage (`orchestrator.maxQuestionRounds` in [`nightmill.yaml`](deployment.md#nightmillyaml)); then the agent is no longer told that it may ask. Tasks and [replays](quality.md) never ask.
+
+Questions fit stages that decide what to build, such as a story. A stage that only carries out an approved plan rarely needs them.
 
 ## Agent review
 

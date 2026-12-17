@@ -4,6 +4,7 @@ import { type FormEvent, useId, useState } from "react";
 import { type LineComment, sessionQuery, type TicketAction } from "../lib/api.js";
 import { useTicketAction } from "../lib/use-ticket-action.js";
 import { Button } from "./ui/button.js";
+import { Input } from "./ui/input.js";
 import { Textarea } from "./ui/textarea.js";
 
 type Kind = "approve" | "reject" | "cancel";
@@ -82,10 +83,15 @@ export function TicketActions({
   }
   // The server checks this again.
   const admin = role === "admin";
-  const decides = (admin || role === "reviewer") && (phase === "gate" || phase === "manual");
-  if (status === "done" || status === "cancelled" || (!admin && !decides)) return null;
+  const reviews = admin || role === "reviewer";
+  const decides = reviews && (phase === "gate" || phase === "manual");
+  const answers = reviews && phase === "question" && (ticket.questions?.length ?? 0) > 0;
+  if (status === "done" || status === "cancelled" || (!admin && !decides && !answers)) return null;
   return (
     <div className="space-y-2">
+      {answers && (
+        <Answers ticket={ticket} pending={action.isPending} onSubmit={(body) => submit(body)} />
+      )}
       <div className="flex flex-wrap gap-2">
         {decides && phase === "gate" && (
           <>
@@ -111,6 +117,72 @@ export function TicketActions({
       </div>
       {error}
     </div>
+  );
+}
+
+/** What the agent asks, with its suggestions; whatever is left empty, it decides. */
+function Answers({
+  ticket,
+  pending,
+  onSubmit,
+}: {
+  ticket: TicketView;
+  pending: boolean;
+  onSubmit: (action: TicketAction) => void;
+}) {
+  const questions = ticket.questions ?? [];
+  const [answers, setAnswers] = useState<string[]>(() => questions.map(() => ""));
+  const id = useId();
+  const set = (index: number, value: string) =>
+    setAnswers((all) => all.map((old, at) => (at === index ? value : old)));
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    onSubmit({
+      type: "answers",
+      stage: ticket.stage ?? "",
+      attempt: ticket.attempt,
+      answers: answers.map((answer) => answer.trim()),
+    });
+  };
+  return (
+    <form onSubmit={submit} className="space-y-4 rounded-md border p-3 text-sm">
+      <p className="font-medium">The agent asks before it starts:</p>
+      {questions.map(({ question, options, assumption }, index) => (
+        <fieldset key={question} className="space-y-2">
+          <legend className="font-medium">
+            <label htmlFor={`${id}-${index}`}>{question}</label>
+          </legend>
+          {options.length > 0 && (
+            <div className="flex flex-wrap gap-2">
+              {options.map((option) => (
+                <Button
+                  key={option}
+                  type="button"
+                  variant={answers[index] === option ? "default" : "outline"}
+                  aria-pressed={answers[index] === option}
+                  onClick={() => set(index, option)}
+                >
+                  {option}
+                </Button>
+              ))}
+            </div>
+          )}
+          <Input
+            id={`${id}-${index}`}
+            value={answers[index] ?? ""}
+            onChange={({ target }) => set(index, target.value)}
+            maxLength={4000}
+            placeholder="Or your own answer"
+          />
+          {assumption !== undefined && (
+            <p className="text-muted-foreground">Left empty, it will take: {assumption}</p>
+          )}
+        </fieldset>
+      ))}
+      <Button type="submit" disabled={pending}>
+        Send answers
+      </Button>
+    </form>
   );
 }
 

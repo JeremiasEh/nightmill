@@ -68,6 +68,7 @@ Whether a subscription may be used for automated runs depends on the provider's 
 | `tasks`, `start <project>/<task>`                                                       | Lists [tasks](tasks.md) and when they are due; starts one now                                                                   |
 | `approve <ticket>`                                                                      | Approves the stage the ticket waits at                                                                                          |
 | `reject <ticket> <reason>`                                                              | Sends the stage back with a comment                                                                                             |
+| `answer <ticket> <answers>`                                                             | Answers what the agent [asks](factory-yaml.md#questions), all in one text                                                       |
 | `retry <ticket>`                                                                        | Runs a blocked stage again                                                                                                      |
 | `cancel <ticket>`                                                                       | Stops working on a ticket                                                                                                       |
 | `user add <email> [--name <name>] [--role <role>]`                                      | Creates an [account](login.md) for the web interface and prints its password                                                    |
@@ -97,6 +98,7 @@ Whoever may use Docker on the host may use all of them.
 | `orchestrator.maxAttempts`                  | `2`                     | Runs per round before a ticket is blocked                                                                                     |
 | `orchestrator.maxReworkRounds`              | `3`                     | Times a review may send a stage back                                                                                          |
 | `orchestrator.maxConflictRounds`            | `2`                     | Times a stage may run again to resolve merge conflicts before a human decides; `0` never                                      |
+| `orchestrator.maxQuestionRounds`            | `3`                     | Times the agent of a stage may [ask](factory-yaml.md#questions) before it has to decide alone                                 |
 | `run.cpus`, `run.memoryMb`, `run.pids`      | `2`, `4096`, `512`      | Limits of a run                                                                                                               |
 | `run.timeoutSeconds`                        | `3600`                  | Time limit of a run, at most three hours                                                                                      |
 | `login.oidc`                                | none                    | Login through your own provider; see [Accounts and login](login.md#login-through-openid-connect)                              |

@@ -3,6 +3,7 @@ import type { FactoryConfig } from "../factory/config.js";
 import { parseFactoryYaml } from "../factory/parse.js";
 import { replayPipeline } from "../factory/replay.js";
 import {
+  answersFeedback,
   type Command,
   conflictFeedback,
   DEFAULT_OPTIONS,
@@ -489,6 +490,108 @@ stages:
     expect(failed.state).toMatchObject({ status: "cancelled", reason: "broken" });
     const unjudged = replayPipeline(config, { ...replay, judge: false });
     expect(run(unjudged, start).state.status).toBe("done");
+  });
+});
+
+describe("questions", () => {
+  const asking = factory(
+    "stages:\n  story: { agent: analyst, questions: true }\n  build: { agent: developer }\n",
+  );
+  const questions = [
+    { question: "405 or 404?", options: ["405", "404"], assumption: "405" },
+    { question: "Allow header?", options: ["yes", "no"] },
+  ];
+  const asked = (config = asking) =>
+    run(config, [
+      { type: "ticket.imported" },
+      { type: "run.asked", ...ref(1, "story"), questions },
+    ]);
+
+  it("lets the agent ask, if the stage allows it, and runs it again with the answers", () => {
+    const first = run(asking, [{ type: "ticket.imported" }]);
+    expect(first.commands[0]).toEqual({
+      type: "start-run",
+      stage: "story",
+      attempt: 1,
+      feedback: [],
+      ask: true,
+    });
+    const { state } = asked();
+    expect(state).toMatchObject({
+      status: "waiting",
+      phase: "question",
+      asked: 1,
+      questions,
+      reason: "the agent has questions",
+    });
+    const answers = answersFeedback(questions, ["405", ""], "alice");
+    expect(answers[1]?.body).toBe(
+      "You asked: Allow header?\n\nAnswer: (no answer: decide yourself)",
+    );
+    expect(
+      decide(asking, state, { type: "questions.answered", stage: "story", attempt: 0, answers })
+        .ignored,
+    ).toBe("these are older questions");
+    const answered = decide(asking, state, {
+      type: "questions.answered",
+      stage: "story",
+      attempt: 1,
+      answers,
+    });
+    expect(answered.state).toMatchObject({ phase: "running", attempt: 2, asked: 1 });
+    expect(answered.state.questions).toBeUndefined();
+    expect(answered.commands[0]).toEqual({
+      type: "start-run",
+      stage: "story",
+      attempt: 2,
+      feedback: answers,
+      ask: true,
+    });
+    // The next stage starts without the answers, and may not ask.
+    const next = run(
+      asking,
+      [
+        { type: "run.succeeded", ...ref(2, "story") },
+        { type: "change.published", ...ref(2, "story") },
+        { type: "gate.decided", stage: "story", decision: "approved", feedback: [] },
+      ],
+      answered.state,
+    );
+    expect(next.commands.at(-2)).toEqual({
+      type: "start-run",
+      stage: "build",
+      attempt: 1,
+      feedback: [],
+    });
+  });
+
+  it("stops offering questions after a few rounds", () => {
+    let { state } = asked();
+    for (const attempt of [2, 3]) {
+      state = run(
+        asking,
+        [
+          { type: "questions.answered", stage: "story", attempt: attempt - 1, answers: [] },
+          { type: "run.asked", ...ref(attempt, "story"), questions },
+        ],
+        state,
+      ).state;
+    }
+    expect(state).toMatchObject({ phase: "question", asked: 3 });
+    const last = decide(asking, state, {
+      type: "questions.answered",
+      stage: "story",
+      attempt: 3,
+      answers: [],
+    });
+    expect(last.commands[0]).not.toHaveProperty("ask");
+    const blocked = decide(asking, last.state, {
+      type: "run.asked",
+      ...ref(4, "story"),
+      questions,
+    }).state;
+    expect(blocked).toMatchObject({ phase: "blocked", asked: 4 });
+    expect(blocked.reason).toContain("asked again after 3 rounds of questions: 405 or 404?");
   });
 });
 

@@ -15,6 +15,7 @@ import {
   isReviewName,
   type PublishedChange,
   pipelineOf,
+  type Question,
   type Replay,
   type Risk,
   type RunRef,
@@ -62,6 +63,7 @@ import { LEARN_PROMPT, learningNotes } from "./learning.js";
 import { type MergeResult, mergeApproved } from "./merging.js";
 import { costOf, type Prices } from "./prices.js";
 import type { Project, Projects } from "./projects.js";
+import { parseQuestions, QUESTIONS_NOTE, questionsMarkdown } from "./questions.js";
 import { repoPath, resolveApprovers, resolveHosts, resolvePrinciples } from "./resolve.js";
 import { decideFromReviews } from "./reviews.js";
 import { riskNote } from "./risk.js";
@@ -391,6 +393,40 @@ export class Factory {
     ].join("\n\n");
   }
 
+  /** Whether a run was told that it may ask. */
+  async #mayAsk(runId: string): Promise<boolean> {
+    const { rows } = await this.#options.pool.query<{ ask: boolean | null }>(
+      "select (input->>'ask')::boolean as ask from runs where id = $1",
+      [runId],
+    );
+    return rows[0]?.ask === true;
+  }
+
+  /** Tells the ticket's tracker what the agent asks, so that people see it there too. */
+  async #askAround(
+    context: CommandContext,
+    project: Project,
+    ticket: TicketRow,
+    ref: RunRef,
+    questions: Question[],
+  ): Promise<void> {
+    const { publicUrl } = this.#options;
+    const where = publicUrl
+      ? `[in nightmill](${new URL(`/tickets/${context.ticketId}`, publicUrl).href})`
+      : "in nightmill";
+    const body = [
+      `Before the stage \`${ref.stage}\` starts its work, its agent asks:`,
+      questionsMarkdown(questions),
+      `Answer ${where}; then the stage runs again with the answers.`,
+    ].join("\n\n");
+    await project.tracker.comment(ticket.externalId, body).catch((error: unknown) =>
+      context.logger.warn("cannot tell the tracker the agent's questions", {
+        ticketId: context.ticketId,
+        reason: errorMessage(error),
+      }),
+    );
+  }
+
   /** The branch a run got to merge, if it resolves conflicts. */
   async #target(runId: string): Promise<RunInput["target"]> {
     const { rows } = await this.#options.pool.query<{ target: RunInput["target"] | null }>(
@@ -427,7 +463,7 @@ export class Factory {
   }
 
   async #startRun(
-    command: { stage: string; attempt: number; feedback: Feedback[]; target?: string },
+    command: { stage: string; attempt: number; feedback: Feedback[]; target?: string; ask?: true },
     context: CommandContext,
   ): Promise<void> {
     const ref: RunRef = { stage: command.stage, attempt: command.attempt };
@@ -534,13 +570,21 @@ export class Factory {
     let invocation: AgentInvocation;
     if (stage.kind === "agent") {
       const told = await this.#prompt(project, ticket, context.ticketId, about ?? stage, main);
-      let prompt = told && composePrompt(told);
+      // Only a ticket's own run may ask: nobody answers a task or a replay.
+      const ask = command.ask && about === undefined && replay === null && ticket.task === null;
+      let prompt =
+        told &&
+        composePrompt(
+          ask
+            ? { ...told, notes: [told.notes, QUESTIONS_NOTE].filter(Boolean).join("\n\n") }
+            : told,
+        );
       let { feedback } = command;
       if (told !== undefined && about === undefined) {
         if (replay !== null) feedback = (await this.#runInput(replay.run)).feedback;
         // Postgres takes no NUL in JSON.
         const input = JSON.stringify(
-          { ...told, feedback, ...(target && { target }) },
+          { ...told, feedback, ...(target && { target }), ...(ask && { ask: true }) },
           (_, value) => (typeof value === "string" ? value.replaceAll("\0", "") : value),
         );
         await pool.query("update runs set input = $2 where id = $1", [run.id, input]);
@@ -843,6 +887,13 @@ export class Factory {
       await this.#finishAssessment(context, project, ticket, runId, ref, base, result.summary);
       return;
     }
+    const questions = (await this.#mayAsk(runId)) ? parseQuestions(result.summary) : undefined;
+    if (questions !== undefined) {
+      // What it may have changed is left out: it asked before it knew.
+      await this.#askAround(context, project, ticket, ref, questions);
+      await this.#finish(context, runId, ref, { ok: true, questions, summary: result.summary });
+      return;
+    }
     if (end.resultBundle === undefined) {
       await this.#finish(context, runId, ref, { ok: false, reason: "the run left no result" });
       return;
@@ -988,6 +1039,8 @@ export class Factory {
     ref: RunRef,
     outcome: /** Without a commit there was nothing to do. */
       | { ok: true; sha?: string; summary: string; review?: AgentVerdict; risk?: Risk }
+      /** The agent asked instead. */
+      | { ok: true; questions: Question[]; summary: string }
       | { ok: false; reason: string; cancelled?: boolean },
   ): Promise<void> {
     const status = outcome.ok ? "succeeded" : outcome.cancelled ? "cancelled" : "failed";
@@ -999,7 +1052,7 @@ export class Factory {
         runId,
         status,
         outcome.ok ? null : outcome.reason,
-        outcome.ok ? (outcome.sha ?? null) : null,
+        outcome.ok && "sha" in outcome ? (outcome.sha ?? null) : null,
       ],
     );
     await this.#options.bundles.remove?.(runId).catch(() => {});
@@ -1008,7 +1061,9 @@ export class Factory {
       // Only the first line: the rest may be output, and everyone can read this.
       description: outcome.ok ? "Passed" : (outcome.reason.split("\n")[0] ?? ""),
     });
-    if (outcome.ok) {
+    if (outcome.ok && "questions" in outcome) {
+      await context.submit({ type: "run.asked", ...ref, questions: outcome.questions }, AGENT);
+    } else if (outcome.ok) {
       await context.submit(
         {
           type: "run.succeeded",

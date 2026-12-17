@@ -47,6 +47,7 @@ const ticket = (fields: Partial<TicketView> = {}): TicketView => ({
   reason: null,
   change: null,
   summary: null,
+  questions: null,
   risk: null,
   replay: null,
   since: AT,
@@ -449,7 +450,7 @@ describe("deciding", () => {
       const status = url.searchParams.get("status")?.split(",") ?? [];
       return [200, { tickets: tickets.filter((t) => status.includes(t.status)), more: false }];
     };
-    for (const action of ["decision", "retry", "cancel"]) {
+    for (const action of ["decision", "answers", "retry", "cancel"]) {
       answers[`POST /tickets/t1/${action}`] = ({ body }) => {
         posted.push({ action, body });
         tickets[0] = { ...(tickets[0] as TicketView), ...after };
@@ -506,6 +507,35 @@ describe("deciding", () => {
     const body = { stage: "implementation", attempt: 2, decision: "approved", comment: "" };
     expect(posted).toEqual([{ action: "decision", body }]);
     expect(screen.getByRole("link", { name: "Inbox" })).toBeTruthy();
+  });
+
+  it("answers what the agent asks, with a suggestion, its own words or nothing", async () => {
+    const questions = [
+      { question: "405 or 404?", options: ["405", "404"], assumption: "405" },
+      { question: "Allow header?", options: ["yes", "no"] },
+      { question: "Also HEAD?", options: [] },
+    ];
+    const asking = gate({
+      phase: "question",
+      summary: null,
+      questions,
+      reason: "the agent has questions",
+    });
+    const { posted } = serve([asking], { status: "running", phase: "running", attempt: 3 });
+    open("/inbox");
+    expect(await screen.findByText("Has questions")).toBeTruthy();
+    expect(screen.getByText("Left empty, it will take: 405")).toBeTruthy();
+    await userEvent.click(button("no"));
+    expect(button("no").getAttribute("aria-pressed")).toBe("true");
+    await userEvent.type(screen.getByLabelText("Also HEAD?"), "Like GET.");
+    await userEvent.click(button("Send answers"));
+    await screen.findByText("Nothing waits for you.");
+    expect(posted).toEqual([
+      {
+        action: "answers",
+        body: { stage: "implementation", attempt: 2, answers: ["", "no", "Like GET."] },
+      },
+    ]);
   });
 
   it("asks for changes only with a comment", async () => {

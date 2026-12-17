@@ -152,6 +152,14 @@ export const StageInput = z
           "Documents the stage writes instead of code, as files in the repository, such as " +
           "`docs/stories/<ticket>.md`. It may change only these; later stages are told to read them.",
       }),
+    questions: z
+      .literal(true)
+      .optional()
+      .meta({
+        description:
+          "`true`: if the ticket leaves a decision open, the agent may ask before it works, " +
+          "with the answers it suggests. A human answers, and the stage runs again.",
+      }),
     approvers: Approvers.optional(),
     mcp: z
       .array(Name)
@@ -514,6 +522,7 @@ function checkStage(
       "agentReview",
       "autoApprove",
       "delivers",
+      "questions",
       "mcp",
     ] as const) {
       if (stage[field] !== undefined) issue(field, `\`${field}\` needs an \`agent\``);

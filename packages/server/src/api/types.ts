@@ -1,6 +1,7 @@
 /** What the API answers. Times are ISO 8601, costs millionths of a US dollar. */
 import type {
   PublishedChange,
+  Question,
   Risk,
   RunStatus,
   StagePhase,
@@ -95,6 +96,8 @@ export interface TicketView {
   risk: Risk | null;
   /** Set if it repeats a run of another ticket, to compare them. */
   replay: { run: string; ticket: string; promptRef: string | null } | null;
+  /** In `question`: what the agent asks before it works. */
+  questions: Question[] | null;
   /** At a gate: what the agent says about the work to decide on. */
   summary: string | null;
   /** When the ticket got into its current state. */

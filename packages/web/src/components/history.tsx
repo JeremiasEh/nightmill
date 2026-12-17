@@ -61,6 +61,13 @@ function describe(event: TicketEventView["event"]): [title: string, detail?: str
       return [`${event.stage}: run ${event.attempt} failed`, event.reason];
     case "run.held":
       return [`${event.stage}: run ${event.attempt} has to wait`, event.reason];
+    case "run.asked":
+      return [
+        `${event.stage}: the agent asks`,
+        event.questions.map(({ question }) => `- ${question}`).join("\n"),
+      ];
+    case "questions.answered":
+      return [`${event.stage}: answered`, comments(event.answers)];
     case "change.published":
       return [`${event.stage}: published`, event.risk && `Risk: ${event.risk.level}`];
     case "change.publish_failed":

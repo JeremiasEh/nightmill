@@ -21,6 +21,7 @@ events (`replay`) after a crash.
 | `assessing`  | `running`     | An agent rates the risk, if the project has `risk.assess`                      |
 | `gate`       | `waiting`     | Waiting for the gate; `auto` gates pass at once                                |
 | `merging`    | `running`     | All gates passed without a human; nightmill merges once the checks have passed |
+| `question`   | `waiting`     | The agent asked before it worked; waiting for answers                          |
 | `manual`     | `waiting`     | A human does the stage, then approves it                                       |
 | `blocked`    | `waiting`     | Something failed; a human retries or cancels                                   |
 
@@ -42,6 +43,7 @@ events (`replay`) after a crash.
 - **An [agent review](factory-yaml.md#agent-review)** runs after each publication, as a run of `<stage>.review` with
   the number of the run it looks at. It may send the stage back `rounds` times; a human's request for changes
   starts the count again. If it still asks for changes then, or fails, a human decides, also at an `auto` gate.
+- **[Questions](factory-yaml.md#questions):** in a stage with `questions: true`, the agent may end a run with questions instead of work (`run.asked`). The ticket waits in `question`; the answers (`questions.answered`) start the stage again, with them as feedback. Runs tell the agent that it may ask only until it has asked `maxQuestionRounds` times (default 3) in the stage; after that, questions in its answer are not read, and the run counts like any other. A rework sent by a human starts the count again. Replays and unattended pipelines never wait for answers.
 - **A failed run** is tried again up to `maxAttempts` (default 2) per round,
   then the ticket is blocked. A retry by a human runs the stage again; if publishing
   failed, it only publishes again.
@@ -71,6 +73,8 @@ events (`replay`) after a crash.
 | `ticket.imported`                           | The tracker                                             |
 | `run.succeeded`, `run.failed`               | The runner                                              |
 | `run.held`                                  | The factory, when the budget is used up                 |
+| `run.asked`                                 | The factory, when the agent asked instead of working    |
+| `questions.answered`                        | A human in nightmill                                    |
 | `change.published`, `change.publish_failed` | Pushing and the change request                          |
 | `gate.decided`                              | A review in the change request, or a human in nightmill |
 | `change.merge_failed`                       | The factory, when it may not merge by itself            |

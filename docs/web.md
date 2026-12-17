@@ -31,6 +31,7 @@ Everything that waits for a human, longest first, with the pull request, why it 
 | --------------- | -------------------------------------------------------------------------------------------------------------- |
 | Approve         | The ticket goes on to the next stage, or is done after the last one. Does not merge the pull request           |
 | Request changes | Needs a comment, here or [on the changes](#review). The agent gets it and works on the same pull request again |
+| Send answers    | Answers what the agent [asks](factory-yaml.md#questions): a suggestion, your own words, or nothing             |
 | Try again       | Repeats what failed, for a ticket that is blocked                                                              |
 | Cancel ticket   | Stops the ticket for good, also a run that is going on. A pull request stays open                              |
 

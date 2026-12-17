@@ -64,9 +64,18 @@ export interface DecisionInput {
   comment: string;
   comments?: LineComment[];
 }
+export interface AnswersInput {
+  stage: string;
+  attempt: number;
+  /** One per question, in their order; empty leaves it to the agent. */
+  answers: string[];
+}
 /** What a human can do to a ticket. Answers with the ticket as it is afterwards. */
 export type TicketAction =
-  ({ type: "decision" } & DecisionInput) | { type: "retry" } | { type: "cancel" };
+  | ({ type: "decision" } & DecisionInput)
+  | ({ type: "answers" } & AnswersInput)
+  | { type: "retry" }
+  | { type: "cancel" };
 export const actOn = (id: string, { type, ...body }: TicketAction) =>
   request<TicketDetailView>("POST", `/tickets/${encodeURIComponent(id)}/${type}`, { body });
 

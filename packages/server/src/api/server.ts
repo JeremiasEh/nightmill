@@ -1,5 +1,6 @@
 import cookie from "@fastify/cookie";
 import {
+  answersFeedback,
   type FactoryConfig,
   gatePrincipals,
   TICKET_STATUSES,
@@ -137,6 +138,13 @@ const ChangesQuery = z.strictObject({
 });
 const LogQuery = z.strictObject({ after: z.coerce.number().int().min(0).default(0) });
 /** Names the run it is about: what is decided must be what the human has seen. */
+const Answers = z.strictObject({
+  stage: z.string().min(1),
+  attempt: z.int().min(0),
+  /** One per question, in their order; empty leaves it to the agent. */
+  answers: z.array(z.string().trim().max(4000)).min(1).max(3),
+});
+
 const Decision = z
   .strictObject({
     stage: z.string().min(1),
@@ -482,6 +490,34 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
     return ticketOf(request);
   };
 
+  /** Only the approvers of a stage's gate decide about it, and answer its agent. */
+  const mayDecide = (
+    config: FactoryConfig,
+    state: TicketState,
+    stage: string,
+    email: string,
+  ): void => {
+    const definition = config.stages.find((candidate) => candidate.name === stage);
+    // A task may have been changed from an agent to a command, which has no gate.
+    if (definition === undefined || definition.kind === "command") {
+      throw new ApiError(409, `there is no stage \`${stage}\` to decide now`);
+    }
+    // A deploy stage has approvers per environment, but is decided as a whole.
+    const gates =
+      "gate" in definition
+        ? [definition.gate]
+        : definition.environments.map((environment) => environment.gate);
+    for (const gate of gates) {
+      const approvers = resolveApprovers(
+        gatePrincipals(config, gate, state.risk),
+        options.approvers,
+      );
+      if (approvers && !approvers.some((login) => login.toLowerCase() === email.toLowerCase())) {
+        throw new ApiError(403, `only the approvers of \`${stage}\` may decide this`);
+      }
+    }
+  };
+
   const decisionRoute = { config: { role: "reviewer" }, bodyLimit: 512 * 1024 } as const;
   app.post("/api/v1/tickets/:id/decision", decisionRoute, async (request) => {
     const { stage, attempt, decision, comment, comments } = parse(Decision, request.body);
@@ -505,25 +541,25 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       if (state.stage !== stage || state.attempt !== attempt) {
         throw new ApiError(409, "the ticket has moved on; look at its current state first");
       }
-      const definition = config.stages.find((candidate) => candidate.name === stage);
-      // A task may have been changed from an agent to a command, which has no gate.
-      if (definition === undefined || definition.kind === "command") {
-        throw new ApiError(409, `there is no stage \`${stage}\` to decide now`);
+      mayDecide(config, state, stage, email);
+    });
+  });
+  app.post("/api/v1/tickets/:id/answers", decisionRoute, async (request) => {
+    const { stage, attempt, answers } = parse(Answers, request.body);
+    const { email, name } = accountOf(request);
+    const ticket = await ticketOf(request);
+    const questions = (await store.state(ticket.id)).questions ?? [];
+    const feedback = answersFeedback(questions, answers, name);
+    const event = { type: "questions.answered", stage, attempt, answers: feedback } as const;
+    return act(request, event, (state, config) => {
+      if (state.phase !== "question") throw new ApiError(409, "the agent asks nothing now");
+      if (state.stage !== stage || state.attempt !== attempt) {
+        throw new ApiError(409, "the ticket has moved on; look at its current state first");
       }
-      // A deploy stage has approvers per environment, but is decided as a whole.
-      const gates =
-        "gate" in definition
-          ? [definition.gate]
-          : definition.environments.map((environment) => environment.gate);
-      for (const gate of gates) {
-        const approvers = resolveApprovers(
-          gatePrincipals(config, gate, state.risk),
-          options.approvers,
-        );
-        if (approvers && !approvers.some((login) => login.toLowerCase() === email.toLowerCase())) {
-          throw new ApiError(403, `only the approvers of \`${stage}\` may decide this`);
-        }
+      if (answers.length !== (state.questions ?? []).length) {
+        throw new ApiError(409, "the questions have changed; look at them again");
       }
+      mayDecide(config, state, stage, email);
     });
   });
   app.post("/api/v1/tickets/:id/retry", { config: { role: "admin" } }, async (request) =>

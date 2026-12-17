@@ -236,6 +236,26 @@ time  nightmill: the run ended: exit code 1
     expect((await engine.store.state(rejected)).status).toBe("cancelled");
   });
 
+  it("shows what the agent asks, and answers it", async () => {
+    const asking = await ticket("q-1");
+    const questions = [{ question: "405 or 404?", options: ["405", "404"], assumption: "405" }];
+    await engine.store.submit(asking, { type: "run.asked", ...run, questions }, { type: "agent" });
+    output = "";
+    await nightmill("show", "q-1");
+    expect(output).toContain(
+      "reason: the agent has questions\nquestion 1: 405 or 404?\n  - 405\n  - 404\n  without an answer: 405\n",
+    );
+    await expect(nightmill("answer", "q-1")).rejects.toThrow(/say what/);
+    await nightmill("answer", "q-1", "405,", "with", "Allow.");
+    expect((await engine.store.history(asking)).at(-1)).toMatchObject({
+      event: {
+        type: "questions.answered",
+        answers: [{ author: "operator", body: "Answers to your questions: 405, with Allow." }],
+      },
+      state: { phase: "running", attempt: 2 },
+    });
+  });
+
   it("lists tasks and starts them", async () => {
     await nightmill("start", "shop/update");
     expect(output).toBe("started shop/update-1\n");

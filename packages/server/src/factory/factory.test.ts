@@ -186,7 +186,10 @@ class FakeTracker implements Tracker {
   async reportProgress(externalId: string, progress: { status: string }) {
     this.progress.push({ externalId, status: progress.status });
   }
-  async comment() {}
+  comments: { externalId: string; body: string }[] = [];
+  async comment(externalId: string, body: string) {
+    this.comments.push({ externalId, body });
+  }
   closes(externalId: string) {
     return `Closes ${externalId}`;
   }
@@ -201,6 +204,8 @@ class FakeAgent implements AgentRuntime {
   tasks: AgentTask[] = [];
   /** What agents that only look answer, one after the other. */
   answers: string[] = [];
+  /** What working agents answer, one after the other, instead of a summary. */
+  says: string[] = [];
   /** Set: the run ends like this instead, without a word from the agent. */
   ends: (RunnerEvent & { type: "end" }) | undefined;
   invocation(task: AgentTask) {
@@ -285,7 +290,7 @@ class FakeRunner implements Runner, ImageBuilder {
           yield agent.ends;
           return;
         }
-        const answer = task.readOnly ? agent.answers.shift() : undefined;
+        const answer = task.readOnly ? agent.answers.shift() : agent.says.shift();
         const outcome = task.readOnly ? "succeeded" : await behaviour(work, task);
         yield {
           type: "output",
@@ -711,6 +716,47 @@ stages:
     await t.poll();
     expect(t.scm.merges).toEqual([{ id: "1", sha: head, method: "squash" }]);
     expect((await t.state("AM-9")).status).toBe("done");
+  });
+
+  it("lets the agent ask, tells the tracker, and runs again with the answers", async () => {
+    const t = await setUp(
+      commitFile("feature.txt", "v1\n"),
+      factoryConfig("stages:\n  implement: { agent: developer, questions: true }\n"),
+    );
+    const block = JSON.stringify({
+      questions: [{ question: "405 or 404?", options: ["405", "404"], assumption: "405" }],
+    });
+    t.agent.says = [`The ticket leaves this open.\n\n\`\`\`json\n${block}\n\`\`\``];
+    t.tracker.tickets.push({ externalId: "Q-1", title: "Methods", body: "405.", labels: [] });
+    await t.poll();
+    const asking = await until(
+      () => t.state("Q-1"),
+      (s) => s.phase === "question",
+    );
+    expect(asking.questions).toEqual([
+      { question: "405 or 404?", options: ["405", "404"], assumption: "405" },
+    ]);
+    expect(t.agent.tasks[0]?.prompt).toContain("## If something is open");
+    // What it changed before it asked is not published.
+    expect(t.scm.changes).toEqual([]);
+    expect(t.tracker.comments.at(-1)?.body).toContain(
+      "1. **405 or 404?**\n   - 405\n   - 404\n   Without an answer: 405",
+    );
+
+    const answers = [{ author: "alice", body: "You asked: 405 or 404?\n\nAnswer: 404" }];
+    await t.submit(await t.ticketId("Q-1"), {
+      type: "questions.answered",
+      stage: "implement",
+      attempt: 1,
+      answers,
+    });
+    await until(
+      () => t.state("Q-1"),
+      (s) => s.phase === "gate",
+    );
+    expect(t.agent.tasks[1]?.feedback).toEqual(answers);
+    expect(t.agent.tasks[1]?.prompt).toContain("## If something is open");
+    expect(t.scm.changes).toHaveLength(1);
   });
 
   it("hands the documents of a stage over to the next", async () => {
