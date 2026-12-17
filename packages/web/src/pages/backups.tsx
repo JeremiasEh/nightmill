@@ -38,6 +38,44 @@ const KINDS: Record<BackupView["kind"], string> = {
   failed: "did not restore",
 };
 
+/** The commands for this installation: Compose, or the Helm chart. */
+function commandsOf({ kubernetes }: BackupsView) {
+  if (kubernetes === undefined) {
+    return {
+      logs: "docker compose logs backup",
+      now: "docker compose run --rm backup now",
+      restore: (file: string) =>
+        `docker compose stop server backup\ndocker compose run --rm backup restore ${file}\ndocker compose start server backup`,
+      restoreNote:
+        "The database as it is now is backed up first, and replaced only if the backup restores in full.",
+      where: (
+        <>
+          They are in <code>backups/</code>, on the same disk as nightmill. Copy them elsewhere
+          regularly, together with <code>config/</code> and <code>secrets/</code>, which hold the
+          keys.
+        </>
+      ),
+    };
+  }
+  const { namespace, release, deployment } = kubernetes;
+  const exec = `kubectl -n ${namespace}`;
+  const fullname = deployment.replace(/-server$/, "");
+  return {
+    logs: `${exec} logs deploy/${deployment} -c backup`,
+    now: `${exec} exec deploy/${deployment} -c backup -- sh /etc/nightmill/backup.sh now`,
+    restore: (file: string) =>
+      `helm upgrade ${release} <chart> -n ${namespace} --reuse-values --set backup.restore=${file}`,
+    restoreNote:
+      'The server restarts and restores it once before it starts, after a backup of the database as it is. Then set backup.restore back to "".',
+    where: (
+      <>
+        They are on the server's volume, <code>{fullname}-data</code>. Copy them elsewhere
+        regularly, together with the Secret <code>{fullname}-internal</code>, which holds the keys.
+      </>
+    ),
+  };
+}
+
 export function Backups({
   view,
   now,
@@ -45,18 +83,19 @@ export function Backups({
   failed,
   fresh,
 }: NonNullable<ReturnType<typeof useBackups>>) {
+  const commands = commandsOf(view);
   return (
     <>
       {failed && (
         <p role="alert" className="text-destructive">
           The latest backup, {formatAge(failed.at, now)}, did not restore, so it does not count. The
-          backup service's log says why: <code>docker compose logs backup</code>
+          backups' log says why: <code>{commands.logs}</code>
         </p>
       )}
       {latest === undefined ? (
         <p>
-          No backup yet. nightmill backs up its database every day at 03:00 UTC; to make one now:{" "}
-          <code>docker compose run --rm backup now</code>
+          No backup yet. nightmill backs up its database once a day; to make one now:{" "}
+          <code>{commands.now}</code>
         </p>
       ) : fresh ? (
         <p>
@@ -65,15 +104,11 @@ export function Backups({
         </p>
       ) : (
         <p role="alert" className="text-destructive">
-          The latest backup is from {formatAge(latest.at, now)}. Is the backup service running?{" "}
-          <code>docker compose ps backup</code>
+          The latest backup is from {formatAge(latest.at, now)}. Do backups still run? Their log:{" "}
+          <code>{commands.logs}</code>
         </p>
       )}
-      <p className="text-muted-foreground">
-        They are in <code>backups/</code>, on the same disk as nightmill. Copy them elsewhere
-        regularly, together with <code>config/</code> and <code>secrets/</code>, which hold the
-        keys.
-      </p>
+      <p className="text-muted-foreground">{commands.where}</p>
       {view.backups.length > 0 && (
         <table className="w-full max-w-md">
           <tbody>
@@ -94,14 +129,9 @@ export function Backups({
       <details>
         <summary className="cursor-pointer">Restoring a backup</summary>
         <pre className="mt-2 overflow-x-auto rounded bg-muted p-2 text-xs">
-          {`docker compose stop server backup
-docker compose run --rm backup restore ${latest?.name ?? "nightmill-<time>.dump"}
-docker compose start server backup`}
+          {commands.restore(latest?.name ?? "nightmill-<time>.dump")}
         </pre>
-        <p className="mt-2 text-muted-foreground">
-          The database as it is now is backed up first, and replaced only if the backup restores in
-          full.
-        </p>
+        <p className="mt-2 text-muted-foreground">{commands.restoreNote}</p>
       </details>
     </>
   );

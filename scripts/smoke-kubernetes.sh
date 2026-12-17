@@ -152,4 +152,18 @@ cat > "$work/cluster.json" <<EOF
   "requireNetworkPolicy": $([ -n "$no_policies" ] && echo false || echo true) }
 EOF
 NIGHTMILL_TEST_KUBERNETES=$work/cluster.json pnpm exec vitest run --project runner src/kubernetes-runner.integration.test.ts
+
+echo "backing up, and restoring through the chart"
+cli() { kubectl -n "$namespace" exec -i "deploy/nightmill-server" -c server -- nightmill "$@" </dev/null; }
+cli user add smoke@example.com >/dev/null
+kubectl -n "$namespace" exec deploy/nightmill-server -c backup -- sh /etc/nightmill/backup.sh now ||
+  fail "the backup failed"
+backup=$(kubectl -n "$namespace" exec deploy/nightmill-server -c server -- ls /var/lib/nightmill/backups |
+  grep '^nightmill-.*\.dump$' | tail -1)
+[ -n "$backup" ] || fail "the server does not see the backup"
+cli user remove smoke@example.com >/dev/null
+helm upgrade nightmill nightmill --namespace "$namespace" --reuse-values \
+  --set "backup.restore=$backup" --wait --timeout 5m >/dev/null || fail "the restore did not come up"
+kubectl -n "$namespace" logs deploy/nightmill-server -c restore | tail -3
+cli user list | grep -q smoke@example.com || fail "the restore did not bring the account back"
 echo "smoke-kubernetes: ok"

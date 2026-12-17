@@ -261,11 +261,11 @@ describe("login", () => {
       at: hoursAgo(hours),
       bytes: 70_000,
     });
-    const step = async (backups: unknown[] | null) => {
+    const step = async (backups: unknown[] | null, kubernetes?: unknown) => {
       let asked = false;
       answers["GET /setup/backups"] = () => {
         asked = true;
-        return [200, { tracked: backups !== null, backups: backups ?? [] }];
+        return [200, { tracked: backups !== null, backups: backups ?? [], kubernetes }];
       };
       open("/setup");
       await screen.findByRole("heading", { name: /Sign-in for your team/ });
@@ -284,10 +284,23 @@ describe("login", () => {
     expect(await step([])).toMatch(/^5\. BackupsNo backup yet/);
     const good = await step([backup(2), backup(26 + 2)]);
     expect(good).toMatch(/^5\. Backupsdone.*The latest: 2h ago, 68 KB/);
-    expect(await step([backup(27)])).toMatch(/is from 1d ago\. Is the backup service running/);
+    expect(await step([backup(27)])).toMatch(
+      /is from 1d ago\. Do backups still run\? Their log: docker compose logs backup/,
+    );
     const failed = await step([backup(1, "failed", ".failed"), backup(3)]);
     expect(failed).toMatch(/did not restore, so it does not count/);
     expect(failed).not.toMatch(/done/);
+
+    const cluster = { namespace: "mill", release: "nm", deployment: "nm-nightmill-server" };
+    const onKubernetes = await step([], cluster);
+    expect(onKubernetes).toContain(
+      "kubectl -n mill exec deploy/nm-nightmill-server -c backup -- sh /etc/nightmill/backup.sh now",
+    );
+    expect(onKubernetes).toContain("the Secret nm-nightmill-internal");
+    expect(onKubernetes).toContain(
+      "helm upgrade nm <chart> -n mill --reuse-values --set backup.restore=",
+    );
+    expect(onKubernetes).not.toContain("docker compose");
   });
 
   it("adds a project, and links the pull request with factory.yaml", async () => {

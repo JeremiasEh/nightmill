@@ -237,6 +237,8 @@ export interface BackupView {
 export interface BackupsView {
   tracked: boolean;
   backups: BackupView[];
+  /** Where it runs, if on Kubernetes: the commands differ from Compose. */
+  kubernetes?: { namespace: string; release: string; deployment: string } | undefined;
 }
 
 export interface NewPasswordView {

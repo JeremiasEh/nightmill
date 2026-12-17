@@ -104,6 +104,8 @@ export interface ApiOptions {
   pages?: Pages | undefined;
   /** The backups of the deployment; `undefined` where it makes none. */
   backups?: (() => Promise<BackupView[] | undefined>) | undefined;
+  /** Where nightmill runs, if on Kubernetes. */
+  kubernetes?: BackupsView["kubernetes"];
   /** The address people open in their browser. */
   publicUrl: string;
   logger: Logger;
@@ -494,7 +496,11 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
     { config: { role: "admin" } },
     async (): Promise<BackupsView> => {
       const backups = await options.backups?.();
-      return { tracked: backups !== undefined, backups: backups ?? [] };
+      return {
+        tracked: backups !== undefined,
+        backups: backups ?? [],
+        ...(options.kubernetes ? { kubernetes: options.kubernetes } : {}),
+      };
     },
   );
 

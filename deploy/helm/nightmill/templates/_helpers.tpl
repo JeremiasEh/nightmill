@@ -61,3 +61,20 @@ allowPrivilegeEscalation: false
 readOnlyRootFilesystem: true
 capabilities: { drop: [ALL] }
 {{- end -}}
+
+{{/* The database, for the backups next to the server. */}}
+{{- define "nightmill.backupEnv" -}}
+- { name: PGHOST, value: {{ ternary (printf "%s-postgres" (include "nightmill.fullname" .)) .Values.database.host .Values.database.builtin | quote }} }
+- { name: PGPORT, value: {{ .Values.database.port | quote }} }
+- { name: PGUSER, value: {{ .Values.database.user | quote }} }
+- { name: PGDATABASE, value: {{ .Values.database.name | quote }} }
+- { name: NIGHTMILL_BACKUP_AT, value: {{ .Values.backup.at | quote }} }
+- { name: NIGHTMILL_BACKUP_KEEP, value: {{ .Values.backup.keep | quote }} }
+{{- end -}}
+
+{{- define "nightmill.backupMounts" -}}
+- { name: config, mountPath: /etc/nightmill/backup.sh, subPath: backup.sh, readOnly: true }
+- { name: backup-secrets, mountPath: /run/secrets, readOnly: true }
+- { name: data, mountPath: /backups, subPath: backups }
+- { name: tmp, mountPath: /tmp }
+{{- end -}}
