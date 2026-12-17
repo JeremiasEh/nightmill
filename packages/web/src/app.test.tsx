@@ -298,6 +298,45 @@ describe("login", () => {
     ]);
   });
 
+  it("narrows a long list of repositories by search", async () => {
+    answers["GET /settings"] = () => [
+      200,
+      {
+        version: 1,
+        locked: false,
+        sources: { scm: "store" },
+        settings: { scm: { github: { appId: "42" } }, projects: [] },
+        stored: {},
+      },
+    ];
+    const names = ["shop-api", "shop-web", ...Array.from({ length: 10 }, (_, i) => `tool-${i}`)];
+    answers["GET /setup/repositories"] = () => [
+      200,
+      {
+        repositories: names.map((name) => ({
+          scm: "github",
+          repository: `github.com/acme/${name}`,
+          private: false,
+          project: null,
+        })),
+      },
+    ];
+    open("/setup");
+    const user = userEvent.setup();
+    const search = await screen.findByLabelText("Search the repositories");
+    await vi.waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(13));
+    await user.type(search, "SHOP web");
+    expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual([
+      "Choose a repository",
+      "acme/shop-web",
+    ]);
+    await user.selectOptions(screen.getByLabelText("Repository"), "github.com/acme/shop-web");
+    await user.clear(search);
+    await user.type(search, "nothing");
+    // The chosen one stays.
+    expect(screen.getAllByRole("option")).toHaveLength(2);
+  });
+
   it("shows the setup only to administrators", async () => {
     answers["GET /session"] = () => [200, { ...USER, role: "reviewer" }];
     open("/setup");

@@ -33,6 +33,9 @@ const AUTONOMY: { value: NewProjectInput["autonomy"]; title: string; text: strin
   },
 ];
 
+/** From this many repositories on, a search field narrows the list. */
+const SEARCH_FROM = 10;
+
 /** A slug from the repository's name: `github.com/acme/My_Shop` → `my-shop`. */
 function slugOf(repository: string): string {
   const name = repository.split("/").at(-1) ?? "";
@@ -49,6 +52,7 @@ export function NewProjectForm() {
   const repositories = useQuery(repositoriesQuery);
   const [repository, setRepository] = useState("");
   const [slug, setSlug] = useState("");
+  const [search, setSearch] = useState("");
   const [tracker, setTracker] = useState<NewProjectInput["tracker"]>("github");
   const [preset, setPreset] = useState<NewProjectInput["preset"]>("direct");
   const [autonomy, setAutonomy] = useState<NewProjectInput["autonomy"]>("none");
@@ -58,6 +62,13 @@ export function NewProjectForm() {
   });
 
   const free = repositories.data?.repositories.filter(({ project }) => project === null) ?? [];
+  const words = search.toLowerCase().split(/\s+/).filter(Boolean);
+  // The chosen one stays in the list, so that the list still shows it.
+  const shown = free.filter(
+    (each) =>
+      each.repository === repository ||
+      words.every((word) => each.repository.toLowerCase().includes(word)),
+  );
   const chosen = free.find((each) => each.repository === repository);
 
   if (add.isSuccess) {
@@ -110,30 +121,44 @@ export function NewProjectForm() {
             Cannot list the repositories: {repositories.error.message}
           </p>
         ) : (
-          <select
-            id="repository"
-            required
-            value={repository}
-            onChange={(event) => {
-              setRepository(event.target.value);
-              setSlug(slugOf(event.target.value));
-            }}
-            className="h-9 w-full rounded-md border bg-background px-2"
-          >
-            <option value="">
-              {repositories.isPending
-                ? "Loading…"
-                : free.length === 0
-                  ? "None: install the GitHub App on a repository"
-                  : "Choose a repository"}
-            </option>
-            {free.map((each) => (
-              <option key={each.repository} value={each.repository}>
-                {each.repository.split("/").slice(1).join("/")}
-                {each.private ? " (private)" : ""}
+          <>
+            {free.length > SEARCH_FROM && (
+              <Input
+                type="search"
+                aria-label="Search the repositories"
+                placeholder={`Search ${free.length} repositories`}
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+              />
+            )}
+            <select
+              id="repository"
+              required
+              value={repository}
+              onChange={(event) => {
+                setRepository(event.target.value);
+                setSlug(slugOf(event.target.value));
+              }}
+              className="h-9 w-full rounded-md border bg-background px-2"
+            >
+              <option value="">
+                {repositories.isPending
+                  ? "Loading…"
+                  : free.length === 0
+                    ? "None: install the GitHub App on a repository"
+                    : "Choose a repository"}
               </option>
-            ))}
-          </select>
+              {shown.map((each) => (
+                <option key={each.repository} value={each.repository}>
+                  {each.repository.split("/").slice(1).join("/")}
+                  {each.private ? " (private)" : ""}
+                </option>
+              ))}
+            </select>
+            {words.length > 0 && shown.length === 0 && (
+              <p className="text-muted-foreground text-xs">No repository matches.</p>
+            )}
+          </>
         )}
       </div>
 
