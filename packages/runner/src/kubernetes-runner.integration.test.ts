@@ -178,17 +178,14 @@ describe.skipIf(cluster === undefined)(
     });
 
     it("registers the pod's own address for egress, and closes it at the end", async () => {
-      const run = spec(
-        "ip -4 -o addr show eth0; grep nightmill-egress /etc/hosts; echo $HTTPS_PROXY",
-        {
-          egress: ["example.com"],
-        },
-      );
+      const run = spec("hostname -i; grep nightmill-egress /etc/hosts; echo $HTTPS_PROXY", {
+        egress: ["example.com"],
+      });
       const { end, stdout } = await finish((await runner.start(run)).events());
       expect(end.reason).toBe("exited");
       const registered = egress.registered.find((entry) => entry.runId === run.runId);
       expect(registered?.hosts).toEqual(["example.com"]);
-      expect(stdout[0]).toContain(` ${registered?.address}/`);
+      expect(stdout[0]?.trim().split(/\s+/)).toContain(registered?.address);
       expect(stdout[1]).toMatch(/^10\.96\.0\.123\s+nightmill-egress/);
       expect(stdout[2]).toBe("http://nightmill-egress:3128");
       expect(egress.closed).toContain(run.runId);
