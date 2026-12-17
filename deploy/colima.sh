@@ -54,43 +54,40 @@ if ! colima status --profile "$vm_profile" >/dev/null 2>&1; then
   colima start --profile "$vm_profile" || fail "the VM did not start"
 fi
 
-# gVisor in the VM, this version, checked. Docker calls it for each run. The
-# script goes in as one argument, encoded; nothing reads stdin.
-gvisor_script() {
-  cat <<'SH'
-set -eu
-version=$1 dir=/usr/local/lib/gvisor
-[ "$(cat "$dir/version" 2>/dev/null)" != "$version" ] || exit 0
-case $(uname -m) in
-  x86_64) arch=x86_64 sum=$2 ;;
-  aarch64 | arm64) arch=aarch64 sum=$3 ;;
-  *) echo "gVisor does not run on $(uname -m)" >&2; exit 1 ;;
-esac
-echo "installing gVisor $version in the VM"
-if ! command -v bzip2 >/dev/null; then
-  apt-get update -q >/dev/null </dev/null && DEBIAN_FRONTEND=noninteractive apt-get install -y -q bzip2 >/dev/null </dev/null
-fi
-work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
-curl -fsSL --retry 3 --max-time 600 -o "$work/gvisor.tar.bz2" \
-  "https://storage.googleapis.com/gvisor/releases/release/$version/$arch/gvisor.tar.bz2" </dev/null
-echo "$sum  $work/gvisor.tar.bz2" | sha512sum -c --quiet -
-mkdir "$work/gvisor"
-tar -xjf "$work/gvisor.tar.bz2" -C "$work/gvisor" </dev/null
-echo "$version" > "$work/gvisor/version"
-rm -rf "$dir.old"
-if [ -e "$dir" ]; then mv "$dir" "$dir.old"; fi
-mv "$work/gvisor" "$dir"
-rm -rf "$dir.old"
-SH
-}
-vm_script=$(gvisor_script | base64 | tr -d '\n')
-colima ssh --profile "$vm_profile" -- sh -c "echo $vm_script | base64 -d > /tmp/install-gvisor.sh && \
-  sudo sh /tmp/install-gvisor.sh $gvisor_version $gvisor_sha512_x86_64 $gvisor_sha512_aarch64" </dev/null ||
-  fail "gVisor could not be installed in the VM"
 # The deployment's files must be there for Docker in the VM.
-colima ssh --profile "$vm_profile" -- test -r "$PWD/compose.yaml" </dev/null ||
+if ! colima ssh --profile "$vm_profile" -- test -r "$PWD/compose.yaml" </dev/null; then
+  colima ssh --profile "$vm_profile" -- sh -c 'mount | grep -e " / " -e 9p -e virtiofs -e sshfs' </dev/null >&2 || true
   fail "the VM does not see $PWD; Colima shares your home directory unless its configuration says otherwise"
+fi
+
+# gVisor in the VM, this version, checked. Docker calls it for each run. It is
+# fetched and checked here, and goes into the VM unpacked, through ssh.
+installed=$(colima ssh --profile "$vm_profile" -- cat /usr/local/lib/gvisor/version </dev/null 2>/dev/null || true)
+if [ "$installed" != "$gvisor_version" ]; then
+  echo "installing gVisor $gvisor_version in the VM"
+  case $(colima ssh --profile "$vm_profile" -- uname -m </dev/null) in
+    x86_64) gvisor_arch=x86_64 gvisor_sha512=$gvisor_sha512_x86_64 ;;
+    aarch64 | arm64) gvisor_arch=aarch64 gvisor_sha512=$gvisor_sha512_aarch64 ;;
+    *) fail "gVisor does not run on this VM's processor" ;;
+  esac
+  gvisor_work=$(mktemp -d)
+  curl -fsSL --retry 3 -o "$gvisor_work/gvisor.tar.bz2" \
+    "https://storage.googleapis.com/gvisor/releases/release/$gvisor_version/$gvisor_arch/gvisor.tar.bz2" ||
+    fail "cannot download gVisor"
+  if command -v sha512sum >/dev/null; then
+    gvisor_sum=$(sha512sum "$gvisor_work/gvisor.tar.bz2" | cut -d' ' -f1)
+  else
+    gvisor_sum=$(shasum -a 512 "$gvisor_work/gvisor.tar.bz2" | cut -d' ' -f1)
+  fi
+  [ "$gvisor_sum" = "$gvisor_sha512" ] || fail "the download of gVisor does not match its checksum"
+  mkdir "$gvisor_work/gvisor"
+  tar -xjf "$gvisor_work/gvisor.tar.bz2" -C "$gvisor_work/gvisor"
+  echo "$gvisor_version" > "$gvisor_work/gvisor/version"
+  COPYFILE_DISABLE=1 tar -cf - -C "$gvisor_work/gvisor" . |
+    colima ssh --profile "$vm_profile" -- sudo sh -c 'set -e; cd /usr/local/lib; rm -rf gvisor.new; mkdir gvisor.new; tar -xf - -C gvisor.new --no-same-owner; chown -R root:root gvisor.new; rm -rf gvisor; mv gvisor.new gvisor' ||
+    { rm -rf "$gvisor_work"; fail "gVisor could not be installed in the VM"; }
+  rm -rf "$gvisor_work"
+fi
 
 export DOCKER_CONTEXT=$vm_context
 docker info --format '{{range $name, $_ := .Runtimes}}{{println $name}}{{end}}' | grep -x runsc >/dev/null ||
