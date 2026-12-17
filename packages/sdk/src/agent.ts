@@ -15,6 +15,12 @@ export interface SandboxFile {
   content: string;
 }
 
+/** A principle of the organization's library. */
+export interface OrganizationPrinciple {
+  name: string;
+  text: string;
+}
+
 /** An MCP server, always reached through the factory's MCP proxy. */
 export interface McpServerRef {
   name: string;
@@ -35,6 +41,12 @@ export interface AgentTask {
   readOnly?: true;
   /** Principles as paths inside the workspace. */
   principles: string[];
+  /**
+   * The organization's principles, by name, which are not in the repository:
+   * the plugin puts them in the sandbox, as files in the home directory, and
+   * tells the agent to follow them like the others.
+   */
+  organizationPrinciples: OrganizationPrinciple[];
   /** Review comments to address, when the stage runs again after "changes requested". */
   feedback: ReviewComment[];
   mcpServers: McpServerRef[];

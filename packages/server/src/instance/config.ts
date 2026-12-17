@@ -225,6 +225,25 @@ export const InstanceConfig = z
       .default({}),
     /** For all projects, setting by setting, as far as their `factory.yaml` says nothing else. */
     risk: RiskInput.optional(),
+    /** What the organization gives its projects. */
+    library: z
+      .strictObject({
+        /**
+         * Guidelines for the agents. A required one goes to every project; the
+         * others to those whose `factory.yaml` names `org://<name>` in `principles`,
+         * or has `extends: org://defaults`.
+         */
+        principles: z
+          .record(
+            Name,
+            z.strictObject({
+              text: z.string().trim().min(1).max(100_000),
+              required: z.boolean().default(false),
+            }),
+          )
+          .default({}),
+      })
+      .prefault({}),
     projects: z.array(ProjectConfig).default([]),
     /** The settings that can also be changed in nightmill itself; see `SETTINGS_KEYS`. */
     settings: z
@@ -276,6 +295,7 @@ export const SETTINGS_KEYS = [
   "risk",
   "projects",
   "backups",
+  "library",
 ] as const;
 export type SettingsKey = (typeof SETTINGS_KEYS)[number];
 

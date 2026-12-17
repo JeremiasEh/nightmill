@@ -87,8 +87,20 @@ export class ClaudeCodeRuntime implements AgentRuntime {
     ];
     if (maxBudgetUsd !== undefined) args.push("--max-budget-usd", String(maxBudgetUsd));
 
+    // Outside the workspace: they are not the repository's, and are not committed.
+    const principles = task.organizationPrinciples.map(({ name, text }) => ({
+      path: posix.join(dir, "principles", `${name}.md`),
+      content: `${text.trim()}\n`,
+    }));
     const files = [
-      { path: promptFile, content: buildPrompt(task) },
+      ...principles,
+      {
+        path: promptFile,
+        content: buildPrompt(
+          task,
+          principles.map(({ path }) => path),
+        ),
+      },
       { path: posix.join(home, ".gitconfig"), content: gitConfig(gitAuthor) },
     ];
     if (task.mcpServers.length > 0) {

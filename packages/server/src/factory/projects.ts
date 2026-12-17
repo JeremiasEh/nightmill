@@ -1,5 +1,11 @@
 import type { FactoryConfig } from "@nightmill/core";
-import type { AgentRuntime, RepoRef, ScmHost, Tracker } from "@nightmill/sdk";
+import type {
+  AgentRuntime,
+  OrganizationPrinciple,
+  RepoRef,
+  ScmHost,
+  Tracker,
+} from "@nightmill/sdk";
 import type { Budget } from "./budget.js";
 import type { Offer } from "./resolve.js";
 
@@ -23,6 +29,8 @@ export interface Project {
   budget?: Budget;
   /** The image commands run in, or the one the project's sandbox builds on. */
   image: string;
+  /** The organization's principles its agents follow, besides those in the repository. */
+  organizationPrinciples: OrganizationPrinciple[];
   /** The agent runtime a stage names. */
   agent(name: string): AgentRuntime;
 }

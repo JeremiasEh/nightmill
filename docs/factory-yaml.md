@@ -29,8 +29,8 @@ are only checked by nightmill itself.
 | `sandbox`    | no       | Tools for the agents' sandbox: `dockerfile` and the `network` its build may use. See [project images](project-images.md). |
 | `risk`       | no       | Who rates changes, and which ones need no human; see [Risk](#risk).                                                       |
 | `tasks`      | no       | Work nightmill starts by itself, such as updating dependencies. See [tasks](tasks.md).                                    |
-| `extends`    | no       | Organization defaults to inherit, e.g. `org://defaults`.                                                                  |
-| `principles` | no       | Guidelines for every agent: `repo://<path or glob>` or `org://<name>`.                                                    |
+| `extends`    | no       | `org://defaults`: all principles of the organization's [library](#principles).                                            |
+| `principles` | no       | Guidelines for every agent: `repo://<path or glob>`, or `org://<name>` from the [library](#principles).                   |
 
 Names of stages, environments, agents, model aliases, MCP servers and network profiles use lower
 case letters, digits and single dashes, e.g. `code-review`.
@@ -208,6 +208,22 @@ With `autoMerge`, nightmill merges its own pull request once the last gate let i
 - **The repository's own rules apply.** If they ask for an approving review, GitHub refuses, and the ticket waits for a human with GitHub's reason. nightmill cannot approve its own pull requests there.
 - **Pull requests of others**, which a [task](tasks.md#pull-requests) works on, are never merged.
 - The GitHub App needs [two more permissions](scm-github.md) to read checks.
+
+## Principles
+
+Principles are guidelines every agent of the project reads before it works: how you write code, what is never allowed. They come from two places:
+
+- **The repository:** `repo://docs/principles/*.md`, reviewed and changed like code. A [`learn` task](tasks.md) improves these from review feedback.
+- **The organization's library:** principles an administrator keeps under Admin → Library, the same for all projects. A **required** one goes to every project, whatever its `factory.yaml` says. The others a project takes by name, `org://security`, or all at once with `extends: org://defaults`.
+
+```yaml
+extends: org://defaults # all of the library
+principles:
+  - repo://docs/principles/*.md
+  - org://api-style # one of the library, without extends
+```
+
+A principle that does not exist, in the repository or in the library, stops the project with a message, rather than being skipped. The library's principles are given to the agent as files outside the repository, so they are never committed. See [the library](deployment.md#the-library).
 
 ## Validation
 

@@ -631,8 +631,11 @@ export class Factory {
         ...(about && { readOnly: true as const }),
         principles: resolvePrinciples(
           project.config.principles,
-          project.config.principles.length === 0 ? [] : await mirror.files(project.repo, base),
+          project.config.principles.some((reference) => reference.startsWith("repo://"))
+            ? await mirror.files(project.repo, base)
+            : [],
         ),
+        organizationPrinciples: project.organizationPrinciples,
         feedback,
         mcpServers: stage.mcp.map((server) => ({ name: server, url: mcpEndpoint(server) })),
         workspace: WORKSPACE,

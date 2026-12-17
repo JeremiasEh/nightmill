@@ -271,6 +271,13 @@ export interface BackupsView {
     | undefined;
 }
 
+/** The organization's library. */
+export interface LibraryView {
+  principles: { name: string; text: string; required: boolean }[];
+  /** Whether it can be changed here; not where nightmill.yaml sets it, or locks the settings. */
+  changeable: boolean;
+}
+
 export interface NewPasswordView {
   password: string;
 }

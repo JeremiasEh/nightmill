@@ -113,6 +113,7 @@ Whoever may use Docker on the host may use all of them.
 | `orchestrator.maxQuestionRounds`            | `3`                     | Times the agent of a stage may [ask](factory-yaml.md#questions) before it has to decide alone                                 |
 | `run.cpus`, `run.memoryMb`, `run.pids`      | `2`, `4096`, `512`      | Limits of a run                                                                                                               |
 | `run.timeoutSeconds`                        | `3600`                  | Time limit of a run, at most three hours                                                                                      |
+| `library.principles.<name>`                 | none                    | A principle of the organization, `text` and `required`; see [The library](#the-library)                                       |
 | `backups.copies`                            | none                    | Copies of the backups in S3-compatible storage; see [Copies elsewhere](#copies-elsewhere)                                     |
 | `login.oidc`                                | none                    | Login through your own provider; see [Accounts and login](login.md#login-through-openid-connect)                              |
 | `http.publicUrl`                            | `http://localhost:7080` | The address people open in their browser; see [API](api.md#reaching-it)                                                       |
@@ -124,11 +125,11 @@ Whoever may use Docker on the host may use all of them.
 
 After a change, run `docker compose restart server`. A change to a `factory.yaml` needs no restart: it is read from the default branch every minute. If it is broken, or asks for something this instance does not offer, nightmill logs why and goes on with the last good version it has read.
 
-Not supported yet, and refused rather than ignored: `extends` and `org://` principles. Test and deploy stages wait for a human.
+Not supported yet, and refused rather than ignored: libraries other than `org://defaults`. Test and deploy stages wait for a human.
 
 ## Settings stored in nightmill
 
-Most settings can also be stored in nightmill's database instead of `nightmill.yaml`: `login`, `run`, `orchestrator`, `scm`, `agents`, `prices`, `networks`, `approvers`, `risk`, `projects` and `backups`. This is how nightmill's own setup will change them. The rest (`database`, the directories, `http`, `logs`, `runner`) is only in the file, because the server needs it before it reaches the database. So is `run.isolation`: how runs are isolated is part of the host's security.
+Most settings can also be stored in nightmill's database instead of `nightmill.yaml`: `login`, `run`, `orchestrator`, `scm`, `agents`, `prices`, `networks`, `approvers`, `risk`, `projects`, `backups` and `library`. This is how nightmill's own setup will change them. The rest (`database`, the directories, `http`, `logs`, `runner`) is only in the file, because the server needs it before it reaches the database. So is `run.isolation`: how runs are isolated is part of the host's security.
 
 - **The file wins**, key by key: what `nightmill.yaml` sets, such as `projects`, cannot be stored; the stored one counts only for keys the file leaves out.
 - **Every change is a new version**, with who made it, when and why: `nightmill config history`, or Settings in the web interface, which also goes back to an earlier version. Nothing is overwritten.
@@ -143,6 +144,24 @@ docker compose exec -T server nightmill config apply /dev/stdin --comment "more 
 ```
 
 `config apply` replaces the stored settings as a whole. To move settings from the file into nightmill, export them with `--all`, remove them from `nightmill.yaml`, and apply the export. If the stored settings and the file no longer fit together, the server does not start and says why; the `config` commands still work, to repair them.
+
+## The library
+
+What the organization gives all of its projects, kept under Admin → Library or in `nightmill.yaml`. For now: principles for the agents, besides those in each repository.
+
+```yaml
+library:
+  principles:
+    security:
+      required: true # every project, whatever its factory.yaml says
+      text: |
+        Never log or commit secrets. Read them from files under /run/secrets.
+    api-style: # projects that name org://api-style, or extend org://defaults
+      text: |
+        Errors are RFC 9457 problem details.
+```
+
+A change is a new version of the settings, with who made it, and nightmill restarts to apply it. How projects take them: [Principles](factory-yaml.md#principles).
 
 ## Adding projects in the web interface
 

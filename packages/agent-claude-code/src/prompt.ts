@@ -16,18 +16,23 @@ function quote(text: string): string {
     .join("\n");
 }
 
-/** What the agent reads: the stage's instructions and how to work in nightmill. */
-export function buildPrompt(task: AgentTask): string {
+/**
+ * What the agent reads: the stage's instructions and how to work in nightmill.
+ * `organizationPrinciples` are where the organization's principles are, outside
+ * the repository.
+ */
+export function buildPrompt(task: AgentTask, organizationPrinciples: string[] = []): string {
   const parts = [task.prompt.trim()];
 
-  if (task.principles.length > 0) {
+  if (task.principles.length > 0 || organizationPrinciples.length > 0) {
     parts.push(
       [
         "## Principles",
         "",
-        "Read these documents in the repository first and follow them:",
+        "Read these documents first and follow them:",
         "",
-        ...task.principles.map((path) => `- \`${path}\``),
+        ...organizationPrinciples.map((path) => `- \`${path}\` (your organization's)`),
+        ...task.principles.map((path) => `- \`${path}\` (in the repository)`),
       ].join("\n"),
     );
   }

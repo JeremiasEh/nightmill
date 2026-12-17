@@ -419,6 +419,7 @@ describe.skipIf(!databaseUrl)("Factory", () => {
       scm,
       tracker,
       trackerName: "fake",
+      organizationPrinciples: [{ name: "security", text: "Never log secrets." }],
       networks: { registry: ["registry.npmjs.org"] },
       approvers: { "role:architect": ["alice"] },
       image: agent.image,
@@ -906,6 +907,9 @@ principles: ["repo://docs/*.md"]
     );
     expect(t.agent.tasks[0]?.prompt).toContain("Follow the house style.");
     expect(t.agent.tasks[0]?.principles).toEqual(["docs/a.md", "docs/b.md"]);
+    expect(t.agent.tasks[0]?.organizationPrinciples).toEqual([
+      { name: "security", text: "Never log secrets." },
+    ]);
     expect(t.runner.specs[0]?.egress).toEqual(["registry.npmjs.org"]);
 
     const commitSha = git(t.origin, "rev-parse", "refs/heads/nightmill/r-1");

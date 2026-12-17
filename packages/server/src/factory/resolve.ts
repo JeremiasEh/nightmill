@@ -11,7 +11,16 @@ export interface Offer {
   approvers: Readonly<Record<string, readonly string[]>>;
   /** MCP servers this project may use. */
   mcp: readonly string[];
+  /** The principles of the organization's library, by name. */
+  principles: readonly string[];
 }
+
+/** The library's principles, as `library.principles` in nightmill.yaml. */
+export type Library = Readonly<Record<string, { text: string; required: boolean }>>;
+
+const ORG = "org://";
+/** All of the library; organizations and teams with libraries of their own come later. */
+export const DEFAULTS = "org://defaults";
 
 const REPO = "repo://";
 
@@ -57,6 +66,7 @@ export function resolvePrinciples(
   files: readonly string[],
 ): string[] {
   const found = references.flatMap((reference) => {
+    if (reference.startsWith(ORG)) return [];
     const pattern = repoPath(reference);
     const matches = files.includes(pattern)
       ? [pattern]
@@ -65,6 +75,26 @@ export function resolvePrinciples(
     return matches;
   });
   return [...new Set(found)];
+}
+
+/**
+ * The library's principles a project gets, by name: the required ones, then
+ * all if it extends `org://defaults`, or else those it names.
+ */
+export function organizationPrinciples(
+  config: Pick<FactoryConfig, "extends" | "principles">,
+  library: Library,
+): string[] {
+  const names = Object.keys(library).sort();
+  const required = names.filter((name) => library[name]?.required);
+  const chosen =
+    config.extends === DEFAULTS
+      ? names
+      : config.principles
+          .filter((reference) => reference.startsWith(ORG))
+          .map((reference) => reference.slice(ORG.length))
+          .filter((name) => Object.hasOwn(library, name));
+  return [...new Set([...required, ...chosen])];
 }
 
 /**
@@ -80,9 +110,16 @@ export function checkOffer(config: FactoryConfig, offer: Offer): string[] {
       problems.push(`${where}: ${(error as Error).message}`);
     }
   };
-  if (config.extends !== undefined)
-    problems.push("extends: organization defaults are not supported yet");
-  for (const principle of config.principles) attempt("principles", () => repoPath(principle));
+  if (config.extends !== undefined && config.extends !== DEFAULTS) {
+    problems.push(`extends: there is only ${DEFAULTS}, the organization's library`);
+  }
+  for (const principle of config.principles) {
+    if (!principle.startsWith(ORG)) {
+      attempt("principles", () => repoPath(principle));
+    } else if (!offer.principles.includes(principle.slice(ORG.length))) {
+      problems.push(`principles: the organization's library has no principle ${principle}`);
+    }
+  }
   const { risk, sandbox } = config;
   if (risk !== undefined) {
     attempt("risk.approvers", () => resolveApprovers(risk.approvers, offer.approvers));

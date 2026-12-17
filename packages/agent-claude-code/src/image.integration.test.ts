@@ -61,6 +61,7 @@ describe.skipIf(!enabled)("agent image", () => {
       modelEndpoint: "http://nightmill-egress:3128/model/anthropic",
       prompt: "x",
       principles: [],
+      organizationPrinciples: [],
       feedback: [],
       mcpServers: [],
       workspace: "/tmp",

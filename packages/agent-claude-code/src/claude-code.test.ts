@@ -21,6 +21,7 @@ const task: AgentTask = {
   modelEndpoint: "http://nightmill-egress:3128/model/anthropic",
   prompt: "Implement ticket T-1: add a health endpoint.",
   principles: ["docs/principles/testing.md"],
+  organizationPrinciples: [],
   feedback: [],
   mcpServers: [],
   workspace: "/work",
@@ -124,6 +125,22 @@ describe("ClaudeCodeRuntime.invocation", () => {
     });
   });
 
+  it("puts the organization's principles in the home directory, and names them first", () => {
+    const { files } = runtime.invocation({
+      ...task,
+      organizationPrinciples: [{ name: "security", text: "Never log secrets.\n\n" }],
+    });
+    expect(files[0]).toEqual({
+      path: "/home/nightmill/.nightmill/principles/security.md",
+      content: "Never log secrets.\n",
+    });
+    const prompt = files.find((file) => file.path.endsWith("prompt.md"))?.content ?? "";
+    expect(prompt).toContain(
+      "- `/home/nightmill/.nightmill/principles/security.md` (your organization's)\n" +
+        "- `docs/principles/testing.md` (in the repository)",
+    );
+  });
+
   it("refuses models of other providers", () => {
     expect(() => runtime.invocation({ ...task, model: "openai/gpt-x" })).toThrow(/anthropic/);
     expect(() => runtime.invocation({ ...task, model: "claude-opus-5-5" })).toThrow(/anthropic/);
@@ -140,7 +157,7 @@ describe("buildPrompt", () => {
     expect(prompt.startsWith("Implement ticket T-1: add a health endpoint.\n\n## Principles")).toBe(
       true,
     );
-    expect(prompt).toContain("- `docs/principles/testing.md`");
+    expect(prompt).toContain("- `docs/principles/testing.md` (in the repository)");
     expect(prompt).toContain("checked out at `/work`");
     expect(prompt).toContain("Do not create or switch branches");
     expect(prompt).not.toContain("## Review feedback");

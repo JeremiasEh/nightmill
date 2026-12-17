@@ -1613,6 +1613,80 @@ describe.skipIf(!databaseUrl)("API", () => {
     });
   });
 
+  describe("library", () => {
+    let api: FastifyInstance;
+    let settingsStore: SettingsStore;
+
+    const start = async (file: Record<string, unknown> = {}) => {
+      await api?.close();
+      await db.pool.query("delete from settings_versions");
+      settingsStore = new SettingsStore({ pool: db.pool, file, source: "nightmill.yaml" });
+      api = await createApi({ ...options, settings: settingsStore });
+    };
+
+    afterAll(async () => {
+      await api?.close();
+      await db.pool.query("delete from settings_versions");
+    });
+
+    const put = (name: string, body: object) =>
+      call("PUT", `/library/principles/${name}`, { body }, api);
+
+    it("keeps principles as settings, with their history", async () => {
+      await start();
+      expect((await call("GET", "/library", {}, api)).json()).toEqual({
+        principles: [],
+        changeable: true,
+      });
+      expect(
+        (await put("security", { text: " Never log secrets. ", required: true })).statusCode,
+      ).toBe(200);
+      expect((await put("style", { text: "Short functions.", required: false })).statusCode).toBe(
+        200,
+      );
+      expect(
+        (await put("style", { text: "Short, named functions.", required: false })).statusCode,
+      ).toBe(200);
+      expect((await call("GET", "/library", {}, api)).json().principles).toEqual([
+        { name: "security", text: "Never log secrets.", required: true },
+        { name: "style", text: "Short, named functions.", required: false },
+      ]);
+      expect((await call("DELETE", "/library/principles/style", {}, api)).statusCode).toBe(200);
+      expect((await call("DELETE", "/library/principles/style", {}, api)).statusCode).toBe(404);
+      const history = (await settingsStore.history()).map((version) => version.comment);
+      expect(history).toEqual([
+        "principle style removed",
+        "principle style changed",
+        "principle style added",
+        "principle security added",
+      ]);
+    });
+
+    it("refuses what is not a principle, and a library that nightmill.yaml sets", async () => {
+      await start();
+      expect((await put("Security", { text: "x", required: false })).statusCode).toBe(400);
+      expect((await put("security", { text: "  ", required: false })).statusCode).toBe(400);
+      await start({ library: { principles: { security: { text: "x" } } } });
+      expect((await call("GET", "/library", {}, api)).json()).toEqual({
+        principles: [{ name: "security", text: "x", required: false }],
+        changeable: false,
+      });
+      expect((await put("style", { text: "x", required: false })).statusCode).toBe(409);
+    });
+
+    it("may be read by everyone, changed by admins", async () => {
+      await start();
+      const as = await login("r@example.com", await accounts.add("r@example.com", "R", "viewer"));
+      const headers = { cookie: as.cookie };
+      expect((await call("GET", "/library", { headers }, api)).statusCode).toBe(200);
+      const body = { text: "x", required: false };
+      expect((await call("PUT", "/library/principles/x", { body, headers }, api)).statusCode).toBe(
+        403,
+      );
+      await accounts.remove("r@example.com");
+    });
+  });
+
   describe("audit log", () => {
     const latest = async (count: number, api = app) =>
       (
