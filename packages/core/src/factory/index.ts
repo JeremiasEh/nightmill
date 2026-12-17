@@ -5,6 +5,7 @@ export {
   type CommandStage,
   DEFAULT_GATE,
   type DeployStage,
+  deliveredPaths,
   type FactoryConfig,
   type FactoryDefaults,
   type Gate,

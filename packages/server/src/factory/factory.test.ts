@@ -713,6 +713,60 @@ stages:
     expect((await t.state("AM-9")).status).toBe("done");
   });
 
+  it("hands the documents of a stage over to the next", async () => {
+    const behaviour: Behaviour = async (work, task) => {
+      if (task.stage === "build") return commitFile("feature.txt", "built\n")(work, task);
+      await mkdir(path.join(work, "docs/stories"), { recursive: true });
+      const ticket = task.prompt.includes("ST-2") ? "st-2" : "st-1";
+      if (ticket === "st-2") await writeFile(path.join(work, "other.txt"), "x\n");
+      return commitFile(`docs/stories/${ticket}.md`, "As a shopper I want ...\n")(work, task);
+    };
+    const t = await setUp(
+      behaviour,
+      factoryConfig(`stages:
+  story: { agent: developer, delivers: docs/stories/<ticket>.md }
+  build: { agent: developer }
+`),
+    );
+    const story = "docs/stories/st-1.md";
+    t.tracker.tickets.push({ externalId: "ST-1", title: "Story", body: "Shop.", labels: [] });
+    await t.poll();
+    await until(
+      () => t.state("ST-1"),
+      (s) => s.stage === "story" && s.phase === "gate",
+    );
+    const [writer] = t.agent.tasks;
+    expect(writer?.prompt).toContain("## What you deliver");
+    expect(writer?.prompt).toContain(`- \`${story}\``);
+    expect(writer?.prompt).not.toContain("## From earlier stages");
+    expect(t.scm.bodies.get("1")).toContain(`**Stage \`story\` delivers \`${story}\`.**`);
+
+    // Approved, it goes to the next stage, which is told to read it.
+    const head = git(t.origin, "rev-parse", "refs/heads/nightmill/st-1");
+    t.scm.review("1", { author: "alice", verdict: "approved", body: "", commitSha: head });
+    await t.poll();
+    await until(
+      () => t.state("ST-1"),
+      (s) => s.stage === "build" && s.phase === "gate",
+    );
+    const builder = t.agent.tasks.at(-1);
+    expect(builder?.stage).toBe("build");
+    expect(builder?.prompt).toContain(`## From earlier stages`);
+    expect(builder?.prompt).toContain(`From stage \`story\`:\n- \`${story}\``);
+    expect(builder?.prompt).not.toContain("## What you deliver");
+
+    // A run that changes more than the document is not taken.
+    t.tracker.tickets.push({ externalId: "ST-2", title: "Story", body: "More.", labels: [] });
+    await t.poll();
+    const blocked = await until(
+      () => t.state("ST-2"),
+      (s) => s.phase === "blocked",
+    );
+    expect(blocked.reason).toContain(
+      "the stage delivers only `docs/stories/st-2.md`, but the run also changed `other.txt`",
+    );
+  });
+
   it("does not take work that was to resolve conflicts but did not merge", async () => {
     const t = await setUp(
       async (work, task) =>

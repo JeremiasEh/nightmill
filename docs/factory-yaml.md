@@ -56,10 +56,30 @@ Further fields:
 | `prompt`      | agent          | Prompt file in the repository, `repo://<path>`.                             |
 | `autoApprove` | agent          | `false`: a human approves, however low the [risk](#risk).                   |
 | `agentReview` | agent          | A second agent reviews the work first; see [below](#agent-review).          |
+| `delivers`    | agent          | Documents the stage writes instead of code; see [below](#documents).        |
 | `mcp`         | agent          | [MCP servers](mcp.md) the agent may use, of those the project is given.     |
 | `network`     | all            | Network profiles the stage may use. Without it, the sandbox has no network. |
 | `description` | all            | Free text.                                                                  |
 | `with`        | all            | Settings for the plugin that runs the stage, passed through unchanged.      |
+
+## Documents
+
+A stage can write a document instead of code, such as a story, a plan or an architecture decision. Later stages build on it:
+
+```yaml
+stages:
+  story:
+    agent: analyst
+    prompt: repo://.nightmill/story.md
+    delivers: docs/stories/<ticket>.md
+  plan: { agent: architect, delivers: [docs/plans/<ticket>.md, docs/adr/<ticket>.md] }
+  implementation: { agent: developer }
+```
+
+- **Files in the repository.** The document is committed to the ticket's branch like any other work. It is reviewed in the same pull request, at the stage's gate, and merged with the code. `<ticket>` is the ticket's part of the branch name, such as `shop-42`.
+- **Only those files.** nightmill tells the agent where to write, and does not take a run that changes any other file.
+- **Handed over.** The agents of later stages are told which documents the earlier stages delivered, and to read them first. So are their [agent reviews](#agent-review).
+- **Approved by a human.** By the [rules](#rated-by-rules), documents under `docs/` are of low risk. If a human should always read them, give the stage `autoApprove: false`.
 
 ## Agent review
 
