@@ -4,13 +4,13 @@ Shows what nightmill is working on and what waits for you. `server` serves it at
 
 ## Opening it
 
-1. Create an account; nightmill shows its password once. For several people, see [Accounts and login](login.md):
+1. Open the link with the setup code from the server's log, and create the first administrator; see [Accounts and login](login.md#the-first-administrator):
 
    ```sh
-   docker compose exec server nightmill user add you@example.com --name "Your Name"
+   docker compose logs server | grep setup
    ```
 
-2. Open `http://localhost:7080` on the host. From another computer, use an SSH tunnel (`ssh -L 7080:localhost:7080 <host>`) or a reverse proxy; see [Reaching it](api.md#reaching-it).
+2. Later, open `http://localhost:7080` on the host. From another computer, use an SSH tunnel (`ssh -L 7080:localhost:7080 <host>`) or a reverse proxy; see [Reaching it](api.md#reaching-it).
 
 ## Board
 

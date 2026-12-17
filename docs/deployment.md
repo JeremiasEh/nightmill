@@ -45,7 +45,7 @@ This is the latest [release](https://github.com/JeremiasEh/nightmill/releases), 
    docker compose exec server nightmill check
    ```
 
-Now commit a [ticket](tracker-git.md) to the default branch, or use [GitHub Issues](tracker-github.md). Within a minute nightmill picks it up. To watch it, create an account and open the [web interface](web.md).
+Now commit a [ticket](tracker-git.md) to the default branch, or use [GitHub Issues](tracker-github.md). Within a minute nightmill picks it up. To watch it, open the [web interface](web.md) with the setup link from `docker compose logs server | grep setup`, and create the first administrator.
 
 `config/` and `secrets/` are ignored by git. Keep the secrets readable for your user only.
 

@@ -14,6 +14,16 @@ If a gate in `factory.yaml` names `approvers`, only they may decide it, and only
 
 Roles are about the web interface and its [API](api.md). Who may review on GitHub is decided there, and whoever may use Docker on the host may use the whole command line.
 
+## The first administrator
+
+As long as nobody is `admin`, the web interface asks for the first one instead of a login. Only who has the **setup code** can create it: the server makes a new one at each start and writes a link with it to its log.
+
+```sh
+docker compose logs server | grep setup
+```
+
+Open the link; the code is in its `#` part, which the browser sends to no server. Choose name, e-mail address and a password of at least 15 characters. After that, the code is used up and the page is gone. The code cannot be guessed, so wrong ones are only answered and logged; the right one always works. On the command line, `nightmill user add` works as well, and ends the setup too.
+
 ## Accounts with a password
 
 There is no sign-up and no default password. Create accounts on the command line:

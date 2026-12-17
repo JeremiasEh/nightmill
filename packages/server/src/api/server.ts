@@ -39,6 +39,7 @@ import {
   readTickets,
 } from "./reads.js";
 import { includesRole, type Role } from "./roles.js";
+import { SetupCode, SetupCodeError } from "./setup.js";
 import type { LoginProblem, LoginView, SessionView } from "./types.js";
 
 declare module "fastify" {
@@ -111,6 +112,12 @@ const Id = z.object({ id: z.uuid() });
 const Password = z.string().trim().min(1).max(200);
 const Login = z.strictObject({ email: z.string().trim().min(1).max(320), password: Password });
 const PasswordChange = z.strictObject({ current: Password, password: Password });
+const FirstAdmin = z.strictObject({
+  code: z.string().max(100),
+  name: z.string().trim().min(1).max(100),
+  email: z.string().trim().min(1).max(320),
+  password: Password,
+});
 const TicketQuery = z.strictObject({
   project: z.string().optional(),
   /** Comma-separated, or `all`. */
@@ -304,11 +311,50 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
     return session(account);
   });
 
+  // Until there is an administrator, whoever has the code from the log can become the first.
+  const setup = new SetupCode();
+  if (await accounts.needsAdmin()) setup.start(options.publicUrl, logger);
+  const needsSetup = async () => {
+    if (!setup.active) return false;
+    // One may have been made on the command line meanwhile.
+    if (await accounts.needsAdmin()) return true;
+    setup.end();
+    return false;
+  };
+  app.post("/api/v1/setup", { config: { public: true } }, async (request, reply) => {
+    const body = parse(FirstAdmin, request.body);
+    if (!(await needsSetup())) {
+      throw new ApiError(409, "nightmill has an administrator already; log in");
+    }
+    let token: string;
+    try {
+      setup.check(body.code);
+      token = await accounts.addFirstAdmin(body);
+    } catch (error) {
+      if (error instanceof SetupCodeError) {
+        if (error.code === "busy") throw new ApiError(429, error.message);
+        logger.warn("wrong setup code");
+        throw new ApiError(403, error.message);
+      }
+      if (error instanceof AccountError) throw new ApiError(400, error.message);
+      throw error;
+    }
+    setup.end();
+    const account = await accounts.authenticate(token);
+    if (account === undefined) throw new Error("the first administrator has no session");
+    logger.info("first administrator set up", { userId: account.id });
+    reply.setCookie(cookieName, token, { ...cookieOptions, maxAge: 30 * 24 * 3600 });
+    return session(account);
+  });
+
   const { oidc } = options;
   app.get(
     "/api/v1/login",
     { config: { public: true } },
-    async (): Promise<LoginView> => ({ oidc: oidc ? { name: oidc.name } : null }),
+    async (): Promise<LoginView> => ({
+      oidc: oidc ? { name: oidc.name } : null,
+      setup: await needsSetup(),
+    }),
   );
   if (oidc !== undefined) {
     // The browser comes back from another website, so this one cannot be `strict`.

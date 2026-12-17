@@ -25,6 +25,8 @@ export interface SessionView {
 /** How one can log in, besides e-mail address and password. */
 export interface LoginView {
   oidc: { name: string } | null;
+  /** Nobody is administrator yet: the first one is set up with the code from the server's log. */
+  setup: boolean;
 }
 
 /**
