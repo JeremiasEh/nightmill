@@ -1,0 +1,115 @@
+{{- $fullname := include "nightmill.fullname" . -}}
+{{- $component := dict "root" . "component" "egress" -}}
+# The egress proxy: the only way out of runs, and the only part with model
+# credentials. One replica: it keeps the registered runs in memory.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $fullname }}-egress
+  labels: {{- include "nightmill.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- with .Values.egress.storage.storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.egress.storage.size }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullname }}-egress
+  labels:
+    {{- include "nightmill.labels" . | nindent 4 }}
+    app.kubernetes.io/component: egress
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: {{- include "nightmill.selector" $component | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "nightmill.labels" . | nindent 8 }}
+        app.kubernetes.io/component: egress
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/config.yaml") . | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext: {{- include "nightmill.podSecurity" . | nindent 8 }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      initContainers:
+        # The key that credentials entered on the Setup page are sealed for:
+        # made once, kept beside them.
+        - name: sealing-key
+          image: {{ include "nightmill.image" (dict "root" . "name" "nightmill") }}
+          command:
+            - /bin/sh
+            - -c
+            - |
+              set -eu
+              umask 077
+              key=/var/lib/nightmill-egress/sealing_key
+              [ -s "$key" ] && exit 0
+              nightmill-egress --new-sealing-key > "$key.new"
+              mv "$key.new" "$key"
+          securityContext: {{- include "nightmill.containerSecurity" . | nindent 12 }}
+          volumeMounts:
+            - { name: state, mountPath: /var/lib/nightmill-egress }
+      containers:
+        - name: egress
+          image: {{ include "nightmill.image" (dict "root" . "name" "nightmill") }}
+          command: [nightmill-egress, /etc/nightmill/egress.json]
+          ports:
+            - { name: proxy, containerPort: 3128 }
+            - { name: admin, containerPort: 3129 }
+          readinessProbe:
+            tcpSocket: { port: admin }
+            periodSeconds: 10
+          securityContext: {{- include "nightmill.containerSecurity" . | nindent 12 }}
+          resources: {{- toYaml .Values.egress.resources | nindent 12 }}
+          volumeMounts:
+            - { name: config, mountPath: /etc/nightmill, readOnly: true }
+            - { name: secrets, mountPath: /run/secrets, readOnly: true }
+            - { name: state, mountPath: /var/lib/nightmill-egress }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: config
+          configMap:
+            name: {{ $fullname }}-config
+            items:
+              - { key: egress.json, path: egress.json }
+              {{- if .Values.egress.policies }}
+              - { key: policies.cedar, path: policies.cedar }
+              {{- end }}
+        - name: secrets
+          projected:
+            defaultMode: 0440
+            sources:
+              - secret:
+                  name: {{ $fullname }}-internal
+                  items: [{ key: egress_token, path: egress_token }]
+              {{- with .Values.egress.secret }}
+              - secret: { name: {{ . }} }
+              {{- end }}
+        - name: state
+          persistentVolumeClaim: { claimName: {{ $fullname }}-egress }
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fullname }}-egress
+  labels: {{- include "nightmill.labels" . | nindent 4 }}
+spec:
+  selector: {{- include "nightmill.selector" $component | nindent 4 }}
+  ports:
+    - { name: proxy, port: 3128, targetPort: proxy }
+    - { name: admin, port: 3129, targetPort: admin }

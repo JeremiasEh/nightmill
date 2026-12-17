@@ -1,0 +1,12 @@
+apiVersion: v2
+name: nightmill
+description: >-
+  A self-hosted factory that turns tickets into pull requests. Every run is a
+  pod of its own, isolated with gVisor, with no way out but nightmill's egress
+  proxy.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+kubeVersion: ">=1.30.0-0"
+home: https://github.com/JeremiasEh/nightmill
+sources: [https://github.com/JeremiasEh/nightmill]

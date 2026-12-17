@@ -204,7 +204,9 @@ export class KubernetesClient {
     socket.binaryType = "arraybuffer";
 
     let status = "";
-    const closed = new Promise<void>((resolve, reject) => {
+    let refused: Promise<string> | undefined;
+    const where = `${pod}/${container}`;
+    const closed = new Promise<void>((resolve) => {
       socket.addEventListener("message", (event) => {
         const frame = Buffer.from(event.data as ArrayBuffer);
         const payload = frame.subarray(1);
@@ -212,15 +214,14 @@ export class KubernetesClient {
         else if (frame[0] === CHANNEL.stderr) io.onStderr?.(payload);
         else if (frame[0] === CHANNEL.error) status += payload.toString("utf8");
       });
+      // The WebSocket does not say why it failed: the same request without it does.
+      socket.addEventListener("error", () => {
+        refused ??= this.#refusal(url);
+      });
       socket.addEventListener("close", () => resolve());
-      socket.addEventListener("error", (event) =>
-        reject(
-          new Error(
-            `exec in ${pod}/${container} failed: ${(event as { message?: string }).message ?? "the connection failed"}`,
-          ),
-        ),
-      );
     });
+    const failure = async () =>
+      new Error(`exec in ${where} failed: ${refused ? await refused : "the connection closed"}`);
     const aborted = new Promise<never>((_, reject) => {
       const abort = () => {
         socket.close();
@@ -234,12 +235,12 @@ export class KubernetesClient {
       await new Promise<void>((resolve, reject) => {
         aborted.catch(reject);
         socket.addEventListener("open", () => resolve(), { once: true });
-        closed.then(() => reject(new Error(`exec in ${pod}/${container}: refused`)), reject);
+        closed.then(() => failure().then(reject));
       });
       if (socket.protocol !== EXEC_PROTOCOL) {
         socket.close();
         throw new Error(
-          `exec in ${pod}/${container}: the API server does not speak ${EXEC_PROTOCOL} (Kubernetes 1.30 or later)`,
+          `exec in ${where}: the API server does not speak ${EXEC_PROTOCOL} (Kubernetes 1.30 or later)`,
         );
       }
       if (io.stdin !== undefined) await Promise.race([this.#send(socket, io.stdin), aborted]);
@@ -248,7 +249,8 @@ export class KubernetesClient {
       socket.close();
       throw error;
     }
-    return { exitCode: exitCodeOf(status, `${pod}/${container}`) };
+    if (refused !== undefined && status === "") throw await failure();
+    return { exitCode: exitCodeOf(status, where) };
   }
 
   async #send(socket: WebSocket, stdin: Readable | Buffer): Promise<void> {
@@ -265,6 +267,25 @@ export class KubernetesClient {
       }
     }
     socket.send(Buffer.from([CHANNEL.close, CHANNEL.stdin]));
+  }
+
+  /** Why the API server refuses a request, such as a missing right. */
+  async #refusal(url: URL): Promise<string> {
+    const plain = new URL(url);
+    plain.protocol = "https:";
+    try {
+      const response = await request(plain, {
+        method: "GET",
+        headers: await this.#headers(),
+        dispatcher: this.#dispatcher,
+      });
+      const text = await response.body.text();
+      return response.statusCode >= 300
+        ? (await this.#error(response.statusCode, text)).message
+        : "the connection failed";
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error);
+    }
   }
 
   async #headers(): Promise<Record<string, string>> {

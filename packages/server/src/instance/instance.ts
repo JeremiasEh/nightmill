@@ -21,7 +21,12 @@ export async function readSecret(file: string): Promise<Secret> {
   return new Secret((await readFile(file, "utf8")).trim());
 }
 
-export async function openPool(config: InstanceConfig, logger: Logger): Promise<pg.Pool> {
+/** The database; `waitSeconds` long for one that is still starting. */
+export async function openPool(
+  config: InstanceConfig,
+  logger: Logger,
+  waitSeconds = 0,
+): Promise<pg.Pool> {
   const { host, port, name, user, passwordFile } = config.database;
   const password = await readSecret(passwordFile);
   const pool = new pg.Pool({
@@ -36,6 +41,7 @@ export async function openPool(config: InstanceConfig, logger: Logger): Promise<
   const lost = (error: Error) => logger.warn("database connection lost", { reason: error.message });
   pool.on("error", lost);
   pool.on("connect", (client) => client.on("error", lost));
+  if (waitSeconds > 0) await reachable(pool, logger, waitSeconds);
   return pool;
 }
 
@@ -46,4 +52,22 @@ export function openMirror(config: InstanceConfig): GitMirror {
 export function openRunLogs(config: InstanceConfig, logger: Logger): RunLogs {
   const { directory, maxMegabytesPerRun, keepDays } = config.logs;
   return new RunLogs({ directory, keepDays, maxBytes: maxMegabytesPerRun * 1024 * 1024, logger });
+}
+
+/** Network errors of a database that is still starting, as beside it in a cluster. */
+const STARTING = new Set(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "ETIMEDOUT", "57P03"]);
+
+async function reachable(pool: pg.Pool, logger: Logger, waitSeconds: number): Promise<void> {
+  const deadline = Date.now() + waitSeconds * 1000;
+  for (let waited = false; ; waited = true) {
+    try {
+      await pool.query("SELECT 1");
+      return;
+    } catch (error) {
+      const code = (error as { code?: string }).code;
+      if (code === undefined || !STARTING.has(code) || Date.now() >= deadline) throw error;
+      if (!waited) logger.info("waiting for the database", { reason: code });
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+    }
+  }
 }

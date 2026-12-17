@@ -1,0 +1,56 @@
+{{- $fullname := include "nightmill.fullname" . -}}
+{{- $database := dict "port" (int .Values.database.port) "name" .Values.database.name "user" .Values.database.user -}}
+{{- if .Values.database.builtin -}}
+{{- $_ := set $database "host" (printf "%s-postgres" $fullname) -}}
+{{- else -}}
+{{- $_ := set $database "host" (required "database.host: the database for nightmill" .Values.database.host) -}}
+{{- end -}}
+{{- $server := dict
+  "database" $database
+  "http" (dict "host" "0.0.0.0" "port" 8080 "publicUrl" .Values.publicUrl)
+  "runner" (dict "maxConcurrentRuns" (int .Values.runner.maxConcurrentRuns))
+-}}
+{{- $pullSecrets := list -}}
+{{- range .Values.imagePullSecrets -}}
+{{- $pullSecrets = append $pullSecrets .name -}}
+{{- end -}}
+{{- $runner := dict
+  "bundleDirectory" "/var/lib/nightmill/bundles"
+  "kubernetes" (dict
+    "caFile" "/run/kubernetes/ca.crt"
+    "tokenFile" "/run/kubernetes/token"
+    "namespace" (include "nightmill.runsNamespace" .)
+    "instance" $fullname
+    "runtimeClasses" (dict "gvisor" .Values.runs.runtimeClass)
+    "helperImage" (include "nightmill.image" (dict "root" . "name" "gitHelper"))
+    "imagePullSecrets" $pullSecrets
+    "nodeSelector" .Values.runs.nodeSelector
+    "requireNetworkPolicy" (and .Values.networkPolicies .Values.checkNetworkPolicies))
+  "egress" (dict
+    "admin" (dict "host" (include "nightmill.egressHost" .) "port" 3129)
+    "proxyHost" (include "nightmill.egressHost" .))
+  "service" (dict "maxConcurrentRuns" (int .Values.runner.maxConcurrentRuns))
+-}}
+{{- $egress := deepCopy .Values.egress.config -}}
+{{- $_ := set $egress "adminSocket" nil -}}
+{{- $_ := set $egress "adminPort" 3129 -}}
+{{- $_ := set $egress "identifyBy" "source" -}}
+{{- $_ := set $egress "sealingKeyFile" "/var/lib/nightmill-egress/sealing_key" -}}
+{{- $_ := set $egress "stateDirectory" "/var/lib/nightmill-egress" -}}
+{{- if .Values.egress.policies -}}
+{{- $_ := set $egress "policies" "/etc/nightmill/policies.cedar" -}}
+{{- end -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $fullname }}-config
+  labels: {{- include "nightmill.labels" . | nindent 4 }}
+data:
+  nightmill.yaml: |
+    {{- mustMergeOverwrite (deepCopy .Values.config) $server | toYaml | nindent 4 }}
+  runner.json: |
+    {{- $runner | toPrettyJson | nindent 4 }}
+  egress.json: |
+    {{- $egress | toPrettyJson | nindent 4 }}
+  policies.cedar: |
+    {{- .Values.egress.policies | nindent 4 }}

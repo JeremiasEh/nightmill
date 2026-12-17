@@ -239,3 +239,52 @@ export function runPod(spec: RunSpec, settings: PodSettings, egress: EgressAttac
     },
   };
 }
+
+/**
+ * A pod like a run's that tries to reach the Kubernetes API, which no run may:
+ * it exits with 3 if it cannot, and 0 if network policies are not enforced.
+ */
+export function networkCheckPod(name: string, settings: PodSettings) {
+  return {
+    apiVersion: "v1",
+    kind: "Pod",
+    metadata: {
+      name,
+      labels: { [LABEL_MANAGED]: "true", [LABEL_INSTANCE]: settings.instance },
+    },
+    spec: {
+      runtimeClassName: settings.runtimeClass,
+      restartPolicy: "Never",
+      activeDeadlineSeconds: settings.startTimeoutSeconds + 60,
+      terminationGracePeriodSeconds: 1,
+      automountServiceAccountToken: false,
+      enableServiceLinks: false,
+      securityContext: {
+        runAsUser: settings.uid,
+        runAsGroup: settings.gid,
+        runAsNonRoot: true,
+        seccompProfile: { type: "RuntimeDefault" },
+      },
+      ...(Object.keys(settings.nodeSelector).length > 0
+        ? { nodeSelector: settings.nodeSelector }
+        : {}),
+      ...(settings.imagePullSecrets.length > 0
+        ? { imagePullSecrets: settings.imagePullSecrets.map((secret) => ({ name: secret })) }
+        : {}),
+      containers: [
+        {
+          name: "check",
+          image: settings.helperImage,
+          imagePullPolicy: "IfNotPresent",
+          command: [
+            "/bin/bash",
+            "-c",
+            'if timeout 5 bash -c "</dev/tcp/$KUBERNETES_SERVICE_HOST/$KUBERNETES_SERVICE_PORT"; then exit 0; fi; exit 3',
+          ],
+          resources: helperResources(settings),
+          securityContext: securityContext(settings),
+        },
+      ],
+    },
+  };
+}

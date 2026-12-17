@@ -1,0 +1,90 @@
+{{- $fullname := include "nightmill.fullname" . -}}
+{{- $runs := include "nightmill.runsNamespace" . -}}
+# The namespace of run pods, for them alone. Pods there must meet the
+# restricted Pod Security Standard, and reach nothing but the egress proxy.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ $runs }}
+  labels:
+    {{- include "nightmill.labels" . | nindent 4 }}
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: {{ $fullname }}-runs
+  namespace: {{ $runs }}
+  labels: {{- include "nightmill.labels" . | nindent 4 }}
+spec:
+  hard: {{- toYaml .Values.runs.quota | nindent 4 }}
+---
+# The runner's rights: run pods in this namespace, nothing else.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $fullname }}-runner
+  namespace: {{ $runs }}
+  labels: {{- include "nightmill.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [create, get, list, delete]
+  - apiGroups: [""]
+    resources: [pods/log]
+    verbs: [get]
+  # The WebSocket of exec is a GET: some versions check `get`, others `create`.
+  - apiGroups: [""]
+    resources: [pods/exec]
+    verbs: [get, create]
+  - apiGroups: [networking.k8s.io]
+    resources: [networkpolicies]
+    verbs: [list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $fullname }}-runner
+  namespace: {{ $runs }}
+  labels: {{- include "nightmill.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $fullname }}-runner
+subjects:
+  - kind: ServiceAccount
+    name: {{ $fullname }}-runner
+    namespace: {{ .Release.Namespace }}
+{{- if .Values.networkPolicies }}
+---
+# Nothing in, nothing out...
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: deny-all
+  namespace: {{ $runs }}
+  labels: {{- include "nightmill.labels" . | nindent 4 }}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+# ...but the egress proxy.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: to-egress-proxy
+  namespace: {{ $runs }}
+  labels: {{- include "nightmill.labels" . | nindent 4 }}
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: {{ .Release.Namespace }} }
+          podSelector:
+            matchLabels: {{- include "nightmill.selector" (dict "root" . "component" "egress") | nindent 14 }}
+      ports:
+        - { protocol: TCP, port: 3128 }
+{{- end }}

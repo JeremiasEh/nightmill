@@ -7,6 +7,8 @@
  * - `helperImage`: `images/git-helper` in a registry, pinned by digest
  * - `agentImage`: any image with a POSIX shell, pinned by digest
  * - `runtimeClass`: such as `gvisor`
+ * - `namespace`: optional, `nightmill-runs` by default
+ * - `requireNetworkPolicy`: optional; false where the network plugin ignores policies
  *
  * Skipped when it is not set.
  */
@@ -34,10 +36,12 @@ const cluster =
         helperImage: string;
         agentImage: string;
         runtimeClass: string;
+        namespace?: string;
+        requireNetworkPolicy?: boolean;
       });
 
 const BRANCH = "nightmill/ticket-1";
-const NAMESPACE = "nightmill-runs";
+const NAMESPACE = cluster?.namespace ?? "nightmill-runs";
 const git = (cwd: string, ...args: string[]) =>
   execFileSync("git", ["-c", "commit.gpgsign=false", ...args], {
     cwd,
@@ -84,6 +88,7 @@ describe.skipIf(cluster === undefined)(
           runtimeClasses: { gvisor: c.runtimeClass },
           helperTimeoutSeconds: 120,
           startTimeoutSeconds: 120,
+          requireNetworkPolicy: c.requireNetworkPolicy ?? true,
         },
         { client, bundles: new DirectoryBundleStore(join(root, "bundles")), egress, pollMs: 250 },
       );

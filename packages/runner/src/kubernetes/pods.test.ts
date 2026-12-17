@@ -1,7 +1,7 @@
 import type { RunSpec } from "@nightmill/sdk";
 import { describe, expect, it } from "vitest";
 import { KubernetesRunnerSettings } from "../options.js";
-import { type PodSettings, podName, runPod } from "./pods.js";
+import { networkCheckPod, type PodSettings, podName, runPod } from "./pods.js";
 
 const digest = `sha256:${"ab".repeat(32)}`;
 
@@ -106,6 +106,27 @@ describe("run pods", () => {
     for (const volume of pod.spec.volumes) expect(volume.emptyDir.sizeLimit).toMatch(/^\d+Mi$/);
     expect(pod.spec.volumes.find((v) => v.name === "tmp")?.emptyDir).toMatchObject({
       medium: "Memory",
+    });
+  });
+});
+
+describe("the network check", () => {
+  it("runs like a run: same isolation and hardening, no token", () => {
+    const pod = networkCheckPod("nightmill-network-check-1", settings);
+    expect(pod.spec).toMatchObject({
+      runtimeClassName: "gvisor",
+      automountServiceAccountToken: false,
+      enableServiceLinks: false,
+      securityContext: { runAsNonRoot: true },
+    });
+    expect(pod.spec.containers[0]?.securityContext).toMatchObject({
+      allowPrivilegeEscalation: false,
+      readOnlyRootFilesystem: true,
+      capabilities: { drop: ["ALL"] },
+    });
+    expect(pod.metadata.labels).toEqual({
+      "io.nightmill.managed": "true",
+      "io.nightmill.instance": "nightmill",
     });
   });
 });

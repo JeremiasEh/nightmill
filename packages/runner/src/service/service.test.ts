@@ -200,6 +200,25 @@ describe("RunnerService with RemoteRunner", () => {
     expect(client.isolations).toEqual(["gvisor"]);
   });
 
+  it("waits for a runner service that is still starting", async () => {
+    await service.close();
+    const later = join(directory, "later.sock");
+    let waited = 0;
+    const connecting = RemoteRunner.connect({
+      socketPath: later,
+      token: new Secret(TOKEN),
+      waitSeconds: 10,
+      onWait: () => waited++,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    await service.listen(later);
+    expect((await connecting).isolations).toEqual(["gvisor"]);
+    expect(waited).toBe(1);
+    await expect(
+      RemoteRunner.connect({ socketPath: join(directory, "none.sock"), token: new Secret(TOKEN) }),
+    ).rejects.toThrow(/ENOENT/);
+  });
+
   it("makes the socket usable by owner and group only", () => {
     expect(statSync(socketPath).mode & 0o777).toBe(0o660);
   });

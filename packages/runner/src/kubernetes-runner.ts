@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import type { Readable } from "node:stream";
 import { StringDecoder } from "node:string_decoder";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -23,6 +24,7 @@ import type { ContainerState, KubernetesClient, Pod } from "./kubernetes/client.
 import { closedPodEgress, type PodEgress } from "./kubernetes/egress.js";
 import {
   COLLECT_SCRIPT,
+  networkCheckPod,
   POD_PATHS,
   type PodSettings,
   podName,
@@ -106,7 +108,9 @@ export class KubernetesRunner implements Runner {
 
   /**
    * Fails if the runner may not manage pods in its namespace, or, unless
-   * turned off, if no network policy there denies all traffic of every pod.
+   * turned off, if no network policy there denies all traffic of every pod,
+   * or if a pod there still reaches the Kubernetes API: the cluster's network
+   * plugin does not enforce the policies.
    */
   async verify(): Promise<void> {
     await this.#client.listPods(this.#namespace, `${LABEL_INSTANCE}=${this.#settings.instance}`);
@@ -131,6 +135,44 @@ export class KubernetesRunner implements Runner {
         `no network policy in namespace ${this.#namespace} denies all traffic of every pod: ` +
           "runs could reach the cluster (the Helm chart creates one; the cluster's network plugin must enforce it)",
       );
+    }
+    await this.#checkNetwork();
+  }
+
+  async #checkNetwork(): Promise<void> {
+    const name = `${this.#settings.instance}-network-check-${randomBytes(3).toString("hex")}`;
+    const isolation = this.isolations[0] as "gvisor";
+    const settings = {
+      ...this.#podSettings,
+      runtimeClass: this.#settings.runtimeClasses[isolation] as string,
+    };
+    await this.#client.createPod(this.#namespace, networkCheckPod(name, settings));
+    try {
+      const deadline = Date.now() + this.#settings.startTimeoutSeconds * 1000;
+      for (;;) {
+        const pod = await this.#client.getPod(this.#namespace, name);
+        const state = pod === undefined ? undefined : stateOf(pod, "check");
+        const exitCode = state?.terminated?.exitCode;
+        if (exitCode === 3) return;
+        if (exitCode === 0) {
+          throw new Error(
+            `a pod in namespace ${this.#namespace} reached the Kubernetes API: ` +
+              "the cluster's network plugin does not enforce network policies, so runs could reach the cluster",
+          );
+        }
+        const waiting = state?.waiting?.reason;
+        if (exitCode !== undefined || (waiting !== undefined && STUCK.has(waiting))) {
+          throw new Error(
+            `the network check in namespace ${this.#namespace} failed: ${waiting ?? `exit code ${exitCode}`}`,
+          );
+        }
+        if (Date.now() > deadline) {
+          throw new Error(`the network check in namespace ${this.#namespace} did not end in time`);
+        }
+        await sleep(this.#pollMs);
+      }
+    } finally {
+      await this.#client.deletePod(this.#namespace, name);
     }
   }
 

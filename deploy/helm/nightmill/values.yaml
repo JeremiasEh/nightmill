@@ -1,0 +1,128 @@
+# nightmill on Kubernetes. See docs/kubernetes.md.
+
+# Images, from a registry and pinned by digest (name@sha256:...).
+images:
+  # nightmill itself: the server, the runner and the egress proxy.
+  nightmill: ""
+  # images/git-helper: prepares and collects each run's workspace.
+  gitHelper: ""
+  # images/agent-claude-code, built and pushed by you: it contains Claude
+  # Code, which only Anthropic may distribute.
+  agentClaudeCode: ""
+# Secrets for private registries. For runs, create them in the runs namespace too.
+imagePullSecrets: []
+
+# The address people open nightmill at; links and sign-in use it.
+publicUrl: http://localhost:7080
+
+# More of nightmill.yaml: agents, prices, networks, projects... (see
+# docs/factory.md). The database, the runner and `http` are set by the chart.
+# Leave out `scm` to create the GitHub App on the Setup page.
+config:
+  agents:
+    developer:
+      plugin: claude-code
+      with:
+        credential: api-key
+        maxBudgetUsd: 5
+  prices:
+    anthropic/claude-fable-5-2:
+      { input: 8, output: 40, cacheRead: 0.2, cacheWrite: 10, cacheWriteLong: 16 }
+    anthropic/claude-opus-5-5:
+      { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5, cacheWriteLong: 8 }
+    anthropic/claude-sonnet-5-5:
+      { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5, cacheWriteLong: 4 }
+    anthropic/claude-haiku-5-5:
+      { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125, cacheWriteLong: 0.2 }
+  networks:
+    npm: [registry.npmjs.org]
+  projects: []
+
+# A Secret of yours with files for the server, such as `github_private_key`.
+# Optional: the Setup page can create the GitHub App.
+serverSecret: ""
+
+server:
+  resources:
+    requests: { cpu: 250m, memory: 512Mi }
+    limits: { cpu: "2", memory: 2Gi }
+  # Git mirrors, bundles and run logs.
+  storage:
+    size: 20Gi
+    storageClass: ""
+  service:
+    type: ClusterIP
+    port: 80
+
+runner:
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { cpu: "1", memory: 1Gi }
+  maxConcurrentRuns: 4
+
+egress:
+  # More of egress.json: models, mcp, allowSubscription... (see docs/egress.md).
+  config:
+    models:
+      anthropic: { credential: api-key }
+  # Cedar policies: what no run may do (see docs/egress.md).
+  policies: ""
+  # A Secret of yours with model credentials as files, such as
+  # `anthropic_api_key`. Optional: they can be entered on the Setup page.
+  secret: ""
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { cpu: "1", memory: 1Gi }
+  # Credentials entered on the Setup page, sealed for the proxy's key.
+  storage:
+    size: 1Gi
+    storageClass: ""
+
+runs:
+  # The namespace for run pods, created by the chart, for them alone.
+  namespace: ""
+  # The RuntimeClass that isolates runs; the cluster must have it.
+  runtimeClass: gvisor
+  # Where run pods may go, such as the nodes with gVisor.
+  nodeSelector: {}
+  # Limits of all runs together.
+  quota:
+    pods: "16"
+    requests.cpu: "32"
+    requests.memory: 128Gi
+    limits.cpu: "32"
+    limits.memory: 128Gi
+
+database:
+  # A PostgreSQL in the cluster, for a start. For production, use your own:
+  # set builtin to false, give host and the rest, and a Secret with the
+  # password under the key `postgres_password`.
+  builtin: true
+  host: ""
+  port: 5432
+  name: nightmill
+  user: nightmill
+  existingSecret: ""
+  image: postgres:18-alpine@sha256:160c9d77c84f677c94b26bd4756374f9e5a482a2d225b727776e4d8ad864bf58
+  storage:
+    size: 10Gi
+    storageClass: ""
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { cpu: "1", memory: 1Gi }
+
+ingress:
+  enabled: false
+  className: ""
+  host: ""
+  annotations: {}
+  # A Secret with the certificate for host.
+  tlsSecret: ""
+
+# Network policies that keep runs and the internal ports apart. The cluster's
+# network plugin must enforce them; without them runs could reach the cluster.
+networkPolicies: true
+# The runner checks at start that a pod in the runs namespace cannot reach the
+# Kubernetes API, and refuses to start if it can. Turn off only to try
+# nightmill where the network plugin ignores policies: runs reach the cluster.
+checkNetworkPolicies: true

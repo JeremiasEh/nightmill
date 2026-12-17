@@ -1,0 +1,21 @@
+nightmill is starting in {{ .Release.Namespace }}; its runs go to the namespace {{ include "nightmill.runsNamespace" . }}.
+
+{{- if .Values.ingress.enabled }}
+Open {{ .Values.publicUrl }} and follow the Setup page.
+{{- else }}
+To open it from here:
+
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "nightmill.fullname" . }} 7080:{{ .Values.server.service.port }}
+
+then open http://localhost:7080 and follow the Setup page.
+{{- end }}
+
+To create the first administrator, use the setup link from the server's log
+(it points to {{ .Values.publicUrl }}; with port-forward, open it on localhost:7080):
+
+  kubectl -n {{ .Release.Namespace }} logs deploy/{{ include "nightmill.fullname" . }}-server -c server | grep setup
+{{- if not .Values.images.agentClaudeCode }}
+
+MISSING: images.agentClaudeCode. Build images/agent-claude-code, push it to
+your registry and set it, pinned by digest: without it, no run can start.
+{{- end }}

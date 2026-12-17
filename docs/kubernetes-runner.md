@@ -63,31 +63,31 @@ In the runner service's config file, `kubernetes` instead of `docker`:
 }
 ```
 
-| Setting                        | Default                           | Meaning                                                                           |
-| ------------------------------ | --------------------------------- | --------------------------------------------------------------------------------- |
-| `server`                       | the cluster's own                 | API server                                                                        |
-| `caFile`, `tokenFile`          | the pod's service account         | CA and token; the token is read for each request                                  |
-| `namespace`                    | `nightmill-runs`                  | Namespace of the run pods, for them alone                                         |
-| `instance`                     | `nightmill`                       | Must differ between instances that share the namespace                            |
-| `runtimeClasses`               | `{ "gvisor": "gvisor" }`          | RuntimeClass per isolation; only listed isolations are offered                    |
-| `helperImage`                  | required                          | `images/git-helper` from a registry, pinned by digest                             |
-| `imagePullSecrets`             | none                              | Secrets in the namespace for private registries                                   |
-| `nodeSelector`                 | none                              | Where run pods may go                                                             |
-| `uid`, `gid`, `home`           | `1000`, `1000`, `/home/nightmill` | The run user                                                                      |
-| `workspaceSizeMb`              | `10240`                           | Size limit of the workspace and of the input                                      |
-| `homeSizeMb`                   | `1024`                            | Size limit of the home directory                                                  |
-| `tmpSizeMb`                    | `256`                             | `/tmp`, in memory: counts against the run's memory                                |
-| `helperCpus`, `helperMemoryMb` | `1`, `1024`                       | Limits of prepare and collect                                                     |
-| `startTimeoutSeconds`          | `600`                             | Until a container runs: scheduling and pulling images                             |
-| `helperTimeoutSeconds`         | `300`                             | For prepare and collect                                                           |
-| `maxBundleBytes`               | 512 MiB                           | Largest result                                                                    |
-| `requireNetworkPolicy`         | `true`                            | Refuses to start unless a policy in the namespace denies all traffic of every pod |
+| Setting                        | Default                           | Meaning                                                                                                                            |
+| ------------------------------ | --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `server`                       | the cluster's own                 | API server                                                                                                                         |
+| `caFile`, `tokenFile`          | the pod's service account         | CA and token; the token is read for each request                                                                                   |
+| `namespace`                    | `nightmill-runs`                  | Namespace of the run pods, for them alone                                                                                          |
+| `instance`                     | `nightmill`                       | Must differ between instances that share the namespace                                                                             |
+| `runtimeClasses`               | `{ "gvisor": "gvisor" }`          | RuntimeClass per isolation; only listed isolations are offered                                                                     |
+| `helperImage`                  | required                          | `images/git-helper` from a registry, pinned by digest                                                                              |
+| `imagePullSecrets`             | none                              | Secrets in the namespace for private registries                                                                                    |
+| `nodeSelector`                 | none                              | Where run pods may go                                                                                                              |
+| `uid`, `gid`, `home`           | `1000`, `1000`, `/home/nightmill` | The run user                                                                                                                       |
+| `workspaceSizeMb`              | `10240`                           | Size limit of the workspace and of the input                                                                                       |
+| `homeSizeMb`                   | `1024`                            | Size limit of the home directory                                                                                                   |
+| `tmpSizeMb`                    | `256`                             | `/tmp`, in memory: counts against the run's memory                                                                                 |
+| `helperCpus`, `helperMemoryMb` | `1`, `1024`                       | Limits of prepare and collect                                                                                                      |
+| `startTimeoutSeconds`          | `600`                             | Until a container runs: scheduling and pulling images                                                                              |
+| `helperTimeoutSeconds`         | `300`                             | For prepare and collect                                                                                                            |
+| `maxBundleBytes`               | 512 MiB                           | Largest result                                                                                                                     |
+| `requireNetworkPolicy`         | `true`                            | Refuses to start unless a policy in the namespace denies all traffic of every pod, and a pod there cannot reach the Kubernetes API |
 
 `egress.admin` is the proxy's admin API on its `adminPort`, `egress.proxyHost`
 its name for run pods; the proxy needs `identifyBy: "source"` (see
 [egress](egress.md)).
 
 The runner's service account needs, in the runs namespace only: `pods`
-create, get, list, delete; `pods/log` get; `pods/exec` create; and
+create, get, list, delete; `pods/log` get; `pods/exec` get and create (the API server checks one or the other, by version); and
 `networkpolicies` list. The cluster's network plugin must enforce network
 policies.
