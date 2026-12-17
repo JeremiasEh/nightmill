@@ -387,6 +387,9 @@ importers:
 
   packages/web:
     devDependencies:
+      '@nightmill/sdk':
+        specifier: workspace:*
+        version: link:../sdk
       '@nightmill/server':
         specifier: workspace:*
         version: link:../server

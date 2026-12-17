@@ -13,9 +13,10 @@ import {
 export class EgressAdminError extends Error {
   constructor(
     readonly status: number,
-    message: string,
+    /** What the proxy said, without saying who. */
+    readonly reason: string,
   ) {
-    super(`egress proxy: ${message} (HTTP ${status})`);
+    super(`egress proxy: ${reason} (HTTP ${status})`);
     this.name = "EgressAdminError";
   }
 }

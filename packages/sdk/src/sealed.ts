@@ -9,11 +9,9 @@
  * refused under another.
  */
 
-// Types only: nothing of Node reaches a browser.
-import type { webcrypto } from "node:crypto";
-
-type CryptoKey = webcrypto.CryptoKey;
-type CryptoKeyPair = webcrypto.CryptoKeyPair;
+// Web Crypto's own types, which a browser and Node name differently.
+type CryptoKey = Awaited<ReturnType<typeof crypto.subtle.deriveKey>>;
+type CryptoKeyPair = { publicKey: CryptoKey; privateKey: CryptoKey };
 
 const CURVE = { name: "ECDH", namedCurve: "P-256" } as const;
 const INFO = new TextEncoder().encode("nightmill sealed v1");
@@ -128,7 +126,7 @@ export class SealingKey {
     // The public key is in the private one; JWK is the way out of it.
     const { x, y } = await crypto.subtle.exportKey("jwk", privateKey);
     if (x === undefined || y === undefined) throw new SealedSecretError("not an EC key");
-    const publicJwk: webcrypto.JsonWebKey = { kty: "EC", crv: "P-256", x, y, ext: true };
+    const publicJwk = { kty: "EC", crv: "P-256", x, y, ext: true };
     const publicKey = await crypto.subtle.importKey("jwk", publicJwk, CURVE, true, []);
     const raw = new Uint8Array(await crypto.subtle.exportKey("raw", publicKey));
     return new SealingKey(base64url(raw), privateKey);

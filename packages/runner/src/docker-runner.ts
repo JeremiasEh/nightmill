@@ -8,6 +8,7 @@ import {
   type ImageBuildSpec,
   type Isolation,
   type Logger,
+  type ModelAccess,
   type ModelUsage,
   type RunEndReason,
   type RunHandle,
@@ -95,6 +96,10 @@ export class DockerRunner implements Runner, ImageBuilder {
     this.#egress = dependencies.egress ?? closedEgress;
     this.#logger = dependencies.logger ?? silent;
     this.isolations = Object.keys(this.#settings.runtimes) as Isolation[];
+  }
+
+  get modelAccess(): ModelAccess | undefined {
+    return this.#egress.modelAccess;
   }
 
   /** Fails if Docker is unreachable or a configured runtime is unknown to it. */

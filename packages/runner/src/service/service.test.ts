@@ -3,6 +3,8 @@ import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  type ModelAccess,
+  ModelAccessError,
   type RunHandle,
   type Runner,
   type RunnerEvent,
@@ -41,6 +43,24 @@ function spec(runId: string, changes: Partial<RunSpec> = {}): RunSpec {
 /** A runner whose runs the test drives by hand. */
 class FakeRunner implements Runner {
   readonly isolations = ["gvisor"] as const;
+  readonly credentials = new Map<string, unknown>();
+  readonly modelAccess: ModelAccess = {
+    status: async () => ({
+      sealingKey: "public",
+      credentials: {
+        anthropic: {
+          name: "anthropic_api_key",
+          source: this.credentials.has("anthropic_api_key") ? "sealed" : "missing",
+        },
+      },
+    }),
+    set: async (name, sealed) => {
+      if (name !== "anthropic_api_key") {
+        throw new ModelAccessError(404, `no model provider reads the credential ${name}`);
+      }
+      this.credentials.set(name, sealed);
+    },
+  };
   readonly runs = new Map<string, { events: Channel<RunnerEvent>; cancelled: boolean }>();
 
   async start(run: RunSpec): Promise<RunHandle> {
@@ -182,6 +202,23 @@ describe("RunnerService with RemoteRunner", () => {
 
   it("makes the socket usable by owner and group only", () => {
     expect(statSync(socketPath).mode & 0o777).toBe(0o660);
+  });
+
+  it("passes sealed model credentials on to the egress proxy", async () => {
+    expect(await client.modelAccess.status()).toEqual({
+      sealingKey: "public",
+      credentials: { anthropic: { name: "anthropic_api_key", source: "missing" } },
+    });
+    await client.modelAccess.set("anthropic_api_key", { v: 1, data: "sealed" });
+    expect(fake.credentials.get("anthropic_api_key")).toEqual({ v: 1, data: "sealed" });
+    expect((await client.modelAccess.status()).credentials.anthropic?.source).toBe("sealed");
+    // What the proxy refuses arrives as such, with its reason only.
+    const refused = client.modelAccess.set("other_key", {});
+    await expect(refused).rejects.toBeInstanceOf(ModelAccessError);
+    await expect(refused).rejects.toMatchObject({
+      status: 404,
+      message: "no model provider reads the credential other_key",
+    });
   });
 
   it("streams the events of a run to its end", async () => {

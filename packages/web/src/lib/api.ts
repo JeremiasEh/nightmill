@@ -111,6 +111,20 @@ export const addProject = (input: NewProjectInput) =>
 export const startGitHubApp = (input: { organization: string; host: string }) =>
   request<GitHubAppForm>("POST", "/setup/github", { body: input });
 
+/** The egress proxy's model credentials, by provider. */
+export interface ModelAccessView {
+  /** What the browser seals for; absent without a sealing key. */
+  sealingKey?: string;
+  credentials: Record<string, { name: string; source: "file" | "sealed" | "missing" }>;
+}
+export const modelAccessQuery = queryOptions({
+  queryKey: ["setup", "model"],
+  queryFn: ({ signal }) => request<ModelAccessView>("GET", "/setup/model", { signal }),
+});
+/** `sealed` is what only the egress proxy can open (`@nightmill/sdk/sealed`). */
+export const setModelCredential = (name: string, sealed: unknown) =>
+  request<void>("PUT", `/setup/model/${encodeURIComponent(name)}`, { body: { sealed } });
+
 /** Sign-in through OpenID Connect: `oidc` as under `login.oidc` in nightmill.yaml. */
 export const setUpLogin = (input: { oidc: Record<string, unknown>; clientSecret?: string }) =>
   request<{ version: number }>("PUT", "/setup/login", { body: input });

@@ -4,6 +4,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import {
   type ImageBuilder,
   type Logger,
+  ModelAccessError,
   type RunHandle,
   type Runner,
   RunRejectedError,
@@ -17,6 +18,7 @@ import {
   ImageBuildSpecSchema,
   RunSpecSchema,
   type RunState,
+  SealedCredentialSchema,
 } from "./protocol.js";
 import { RunLog } from "./run-log.js";
 
@@ -164,6 +166,33 @@ export class RunnerService {
       allow(method, "GET");
       const health: Health = { isolations: [...this.#runner.isolations] };
       return send(response, 200, health);
+    }
+    if (resource === "models") {
+      // The control plane passes model credentials on to the egress proxy, sealed for it.
+      const access = this.#runner.modelAccess;
+      if (access === undefined)
+        throw new HttpError(404, { error: "this runner has no egress proxy" });
+      if (parts.length === 1) {
+        allow(method, "GET");
+        return send(response, 200, await access.status());
+      }
+      if (runId === "credentials" && action !== undefined && parts.length === 3) {
+        allow(method, "PUT");
+        const parsed = SealedCredentialSchema.safeParse(
+          await readJson(request, this.#settings.maxRequestBytes),
+        );
+        if (!parsed.success) throw new HttpError(400, { error: "send { sealed }" });
+        try {
+          await access.set(decodeURIComponent(action), parsed.data.sealed);
+        } catch (error) {
+          if (error instanceof ModelAccessError) {
+            throw new HttpError(error.status, { error: error.message });
+          }
+          throw error;
+        }
+        response.writeHead(204).end();
+        return;
+      }
     }
     if (resource === "runs" && parts.length === 1) {
       allow(method, "POST");

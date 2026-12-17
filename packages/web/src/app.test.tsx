@@ -1,3 +1,4 @@
+import { newSealingKey, SealingKey } from "@nightmill/sdk/sealed";
 import type {
   Changes,
   LogEntry,
@@ -100,6 +101,10 @@ beforeEach(() => {
   vi.spyOn(window, "scrollTo").mockImplementation(() => {});
   answers = {
     "GET /session": () => [200, USER],
+    "GET /setup/model": () => [
+      200,
+      { credentials: { anthropic: { name: "anthropic_api_key", source: "file" } } },
+    ],
     "GET /projects": () => [
       200,
       {
@@ -380,6 +385,38 @@ describe("login", () => {
       },
       clientSecret: "s3cret",
     });
+  });
+
+  it("seals the model key in the browser, so that only the egress proxy can read it", async () => {
+    const proxy = await SealingKey.fromPem((await newSealingKey()).privateKey);
+    let stored = false;
+    answers["GET /setup/model"] = () => [
+      200,
+      {
+        sealingKey: proxy.publicKey,
+        credentials: {
+          anthropic: { name: "anthropic_api_key", source: stored ? "sealed" : "missing" },
+        },
+      },
+    ];
+    const sent: unknown[] = [];
+    answers["PUT /setup/model/anthropic_api_key"] = ({ body }) => {
+      sent.push(body);
+      stored = true;
+      return [204, undefined];
+    };
+    open("/setup");
+    const user = userEvent.setup();
+    await user.type(await screen.findByLabelText("Anthropic API key"), "sk-ant-secret");
+    await user.click(screen.getByRole("button", { name: "Store" }));
+    expect((await screen.findByRole("status")).textContent).toBe(
+      "Stored. Only the egress proxy can read it.",
+    );
+    expect(JSON.stringify(sent)).not.toContain("sk-ant-secret");
+    const { sealed } = sent[0] as { sealed: unknown };
+    expect(await proxy.open("anthropic_api_key", sealed)).toBe("sk-ant-secret");
+    expect(await screen.findByText("entered here")).toBeTruthy();
+    expect(screen.getByLabelText("Replace the Anthropic API key")).toBeTruthy();
   });
 
   it("shows the setup only to administrators", async () => {

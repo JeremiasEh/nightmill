@@ -6,6 +6,7 @@ import { Button } from "../components/ui/button.js";
 import { Card } from "../components/ui/card.js";
 import { Input } from "../components/ui/input.js";
 import { projectsQuery, sessionQuery, settingsQuery, startGitHubApp } from "../lib/api.js";
+import { ModelAccess, useModelAccessDone } from "./model-access.js";
 import { NewProjectForm } from "./new-project.js";
 import { SignInForm } from "./sign-in-setup.js";
 
@@ -52,6 +53,7 @@ function Steps() {
   const github = (settings.data?.settings.scm as { github?: { appId?: string } } | undefined)
     ?.github;
   const githubFromFile = settings.data?.sources.scm === "file";
+  const modelDone = useModelAccessDone();
   const oidc = (settings.data?.settings.login as { oidc?: Record<string, unknown> } | undefined)
     ?.oidc;
 
@@ -90,13 +92,8 @@ function Steps() {
             <GitHubApp />
           )}
         </Step>
-        <Step number={3} title="Model access">
-          <p>
-            Store your Anthropic API key on the server as{" "}
-            <code>deploy/secrets/egress/anthropic_api_key</code>, then restart with{" "}
-            <code>docker compose up -d</code>. It stays with the component that calls the model:
-            nightmill itself never sees it.
-          </p>
+        <Step number={3} title="Model access" done={modelDone === true}>
+          <ModelAccess />
         </Step>
         <Step number={4} title="Projects" done={(projects?.length ?? 0) > 0}>
           <p>

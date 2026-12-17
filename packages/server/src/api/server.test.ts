@@ -6,6 +6,7 @@ import { claudeCodePlugin } from "@nightmill/agent-claude-code";
 import { parseFactoryYaml, type TicketEvent } from "@nightmill/core";
 import { runMigrations } from "@nightmill/db";
 import { createTestDatabase, databaseUrl, type TestDatabase } from "@nightmill/db/testing";
+import { ModelAccessError } from "@nightmill/sdk";
 import type { FastifyInstance, InjectOptions } from "fastify";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { Engine } from "../engine/engine.js";
@@ -955,6 +956,96 @@ describe.skipIf(!databaseUrl)("API", () => {
       } finally {
         await keyless.close();
       }
+    });
+  });
+
+  describe("model access", () => {
+    let api: FastifyInstance;
+    const passed: unknown[] = [];
+    let down = false;
+    const sealed = { v: 1, key: "k", nonce: "n", data: "d" };
+
+    beforeAll(async () => {
+      api = await createApi({
+        ...options,
+        modelAccess: {
+          status: async () => {
+            if (down) throw new Error("connect ENOENT /run/nightmill/runner.sock");
+            return {
+              sealingKey: "public",
+              credentials: { anthropic: { name: "anthropic_api_key", source: "missing" } },
+            };
+          },
+          set: async (name, value) => {
+            if (name === "anthropic_oauth_token") {
+              throw new ModelAccessError(409, "the file anthropic_oauth_token exists and wins");
+            }
+            passed.push({ name, value });
+          },
+        },
+      });
+    });
+
+    afterAll(async () => {
+      await api?.close();
+    });
+
+    it("tells what to seal for, and passes the sealed credential on", async () => {
+      const status = await call("GET", "/setup/model", {}, api);
+      expect(status.json()).toEqual({
+        sealingKey: "public",
+        credentials: { anthropic: { name: "anthropic_api_key", source: "missing" } },
+      });
+      const set = await call("PUT", "/setup/model/anthropic_api_key", { body: { sealed } }, api);
+      expect(set.statusCode).toBe(204);
+      expect(passed).toEqual([{ name: "anthropic_api_key", value: sealed }]);
+    });
+
+    it("takes only something sealed, and says what went wrong", async () => {
+      const plain = await call(
+        "PUT",
+        "/setup/model/anthropic_api_key",
+        { body: { sealed: "sk-ant" } },
+        api,
+      );
+      expect(plain.statusCode).toBe(400);
+      const extra = await call(
+        "PUT",
+        "/setup/model/anthropic_api_key",
+        { body: { sealed: { ...sealed, value: "sk" } } },
+        api,
+      );
+      expect(extra.statusCode).toBe(400);
+      expect(
+        (await call("PUT", "/setup/model/Anthropic-Key", { body: { sealed } }, api)).statusCode,
+      ).toBe(400);
+      const file = await call(
+        "PUT",
+        "/setup/model/anthropic_oauth_token",
+        { body: { sealed } },
+        api,
+      );
+      expect(file.statusCode).toBe(409);
+      expect(file.json().error).toBe("the file anthropic_oauth_token exists and wins");
+      down = true;
+      const unreachable = await call("GET", "/setup/model", {}, api);
+      down = false;
+      expect(unreachable.statusCode).toBe(502);
+      // Not the socket's path.
+      expect(unreachable.json().error).toBe(
+        "the egress proxy cannot be reached: see the runner's log",
+      );
+    });
+
+    it("is only for admins", async () => {
+      const as = await login("m@example.com", await accounts.add("m@example.com", "M", "reviewer"));
+      const headers = { cookie: as.cookie };
+      expect((await call("GET", "/setup/model", { headers }, api)).statusCode).toBe(403);
+      expect(
+        (await call("PUT", "/setup/model/anthropic_api_key", { body: { sealed }, headers }, api))
+          .statusCode,
+      ).toBe(403);
+      await accounts.remove("m@example.com");
     });
   });
 

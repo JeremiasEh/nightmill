@@ -97,9 +97,43 @@ export interface RunHandle {
   cancel(): Promise<void>;
 }
 
+/** Where a model provider's credential comes from, as the egress proxy sees it. */
+export interface ModelCredentialStatus {
+  /** Such as `anthropic_api_key`. */
+  name: string;
+  source: "file" | "sealed" | "missing";
+}
+
+/**
+ * The model credentials of the runner's egress proxy. They are sealed for the
+ * proxy (`@nightmill/sdk/sealed`): whoever passes them on cannot read them.
+ */
+export interface ModelAccess {
+  status(): Promise<{
+    /** What to seal for; absent if the proxy has no sealing key. */
+    sealingKey?: string;
+    /** By model provider. */
+    credentials: Record<string, ModelCredentialStatus>;
+  }>;
+  set(name: string, sealed: unknown): Promise<void>;
+}
+
+/** The egress proxy refused a credential: 400, 404 or 409, with its reason. */
+export class ModelAccessError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+    this.name = "ModelAccessError";
+  }
+}
+
 export interface Runner {
   /** Which isolations this runner can provide. */
   readonly isolations: readonly Isolation[];
+  /** With an egress proxy that takes sealed credentials. */
+  readonly modelAccess?: ModelAccess | undefined;
   /** Implementations must reject a spec that fails `checkRunSpec`, with a `RunRejectedError`. */
   start(spec: RunSpec): Promise<RunHandle>;
 }
