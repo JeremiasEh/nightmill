@@ -64,6 +64,13 @@
       "when": 1797474284889,
       "tag": "0008_settings",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797476117956,
+      "tag": "0009_secrets",
+      "breakpoints": true
     }
   ]
 }

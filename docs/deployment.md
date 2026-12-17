@@ -60,23 +60,24 @@ Whether a subscription may be used for automated runs depends on the provider's 
 
 `docker compose exec server nightmill <command>`:
 
-| Command                                                                                 | Does                                                                                                                            |
-| --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `status [--all]`                                                                        | Lists tickets with stage and cost; `--all`: finished ones too                                                                   |
-| `show <ticket>`                                                                         | Runs, errors, pull request and history of a ticket                                                                              |
-| `logs <ticket>`                                                                         | What the agent did in the last run; `--run <n>` and `--stage <stage>` pick another, `--raw` gives the full output as JSON lines |
-| `tasks`, `start <project>/<task>`                                                       | Lists [tasks](tasks.md) and when they are due; starts one now                                                                   |
-| `approve <ticket>`                                                                      | Approves the stage the ticket waits at                                                                                          |
-| `reject <ticket> <reason>`                                                              | Sends the stage back with a comment                                                                                             |
-| `answer <ticket> <answers>`                                                             | Answers what the agent [asks](factory-yaml.md#questions), all in one text                                                       |
-| `retry <ticket>`                                                                        | Runs a blocked stage again                                                                                                      |
-| `cancel <ticket>`                                                                       | Stops working on a ticket                                                                                                       |
-| `user add <email> [--name <name>] [--role <role>]`                                      | Creates an [account](login.md) for the web interface and prints its password                                                    |
-| `user list`, `user password <email>`, `user remove <email>`, `user role <email> <role>` | Lists accounts, sets a new password, takes away access, changes the role                                                        |
-| `config show`, `config export [--all]`, `config apply <file>`, `config history`         | Shows, exports, stores and lists the [settings stored in nightmill](#settings-stored-in-nightmill)                              |
-| `check`                                                                                 | Checks access, `factory.yaml` and tickets of every project                                                                      |
-| `validate <factory.yaml>`                                                               | Checks a local file                                                                                                             |
-| `version`                                                                               | The version that is running                                                                                                     |
+| Command                                                                                 | Does                                                                                                                              |
+| --------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `status [--all]`                                                                        | Lists tickets with stage and cost; `--all`: finished ones too                                                                     |
+| `show <ticket>`                                                                         | Runs, errors, pull request and history of a ticket                                                                                |
+| `logs <ticket>`                                                                         | What the agent did in the last run; `--run <n>` and `--stage <stage>` pick another, `--raw` gives the full output as JSON lines   |
+| `tasks`, `start <project>/<task>`                                                       | Lists [tasks](tasks.md) and when they are due; starts one now                                                                     |
+| `approve <ticket>`                                                                      | Approves the stage the ticket waits at                                                                                            |
+| `reject <ticket> <reason>`                                                              | Sends the stage back with a comment                                                                                               |
+| `answer <ticket> <answers>`                                                             | Answers what the agent [asks](factory-yaml.md#questions), all in one text                                                         |
+| `retry <ticket>`                                                                        | Runs a blocked stage again                                                                                                        |
+| `cancel <ticket>`                                                                       | Stops working on a ticket                                                                                                         |
+| `user add <email> [--name <name>] [--role <role>]`                                      | Creates an [account](login.md) for the web interface and prints its password                                                      |
+| `user list`, `user password <email>`, `user remove <email>`, `user role <email> <role>` | Lists accounts, sets a new password, takes away access, changes the role                                                          |
+| `config show`, `config export [--all]`, `config apply <file>`, `config history`         | Shows, exports, stores and lists the [settings stored in nightmill](#settings-stored-in-nightmill)                                |
+| `secret list`, `secret set <name>`, `secret remove <name>`                              | Lists, sets (from standard input) and removes [secrets stored in nightmill](#secrets-stored-in-nightmill); values are never shown |
+| `check`                                                                                 | Checks access, `factory.yaml` and tickets of every project                                                                        |
+| `validate <factory.yaml>`                                                               | Checks a local file                                                                                                               |
+| `version`                                                                               | The version that is running                                                                                                       |
 
 Whoever may use Docker on the host may use all of them.
 
@@ -131,6 +132,21 @@ docker compose exec -T server nightmill config apply /dev/stdin --comment "more 
 ```
 
 `config apply` replaces the stored settings as a whole. To move settings from the file into nightmill, export them with `--all`, remove them from `nightmill.yaml`, and apply the export. If the stored settings and the file no longer fit together, the server does not start and says why; the `config` commands still work, to repair them.
+
+## Secrets stored in nightmill
+
+Secrets of plugins, such as the GitHub App's key (`github_private_key`) or the OpenID Connect client secret (`oidc_client_secret`), can also be stored in nightmill instead of a file in `secrets/server/`. This is how nightmill's own setup will store them.
+
+- **Encrypted** with AES-256-GCM, under the key in `secrets/server/secrets_key`, which `setup.sh` makes and which is not in the database. Each value is bound to its name. Without the key, secrets cannot be stored, and stored ones cannot be read: keep it, and back it up apart from the database.
+- **A file wins:** if `secrets/server/<name>` exists, the stored secret of that name is not used.
+- **Write-only:** neither the command line nor the [API](api.md) shows a value, only who set it when.
+- **Applied by a restart**, like settings.
+- The model credentials stay in `secrets/egress/`: the server never holds them.
+
+```sh
+docker compose exec -T server nightmill secret set github_private_key < your-app.private-key.pem
+docker compose exec server nightmill secret list
+```
 
 ## Budgets
 

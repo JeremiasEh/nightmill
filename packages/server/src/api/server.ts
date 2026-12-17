@@ -24,6 +24,7 @@ import {
 import { resolveApprovers } from "../factory/resolve.js";
 import type { RunLogs } from "../factory/run-logs.js";
 import { SETTINGS_KEYS } from "../instance/config.js";
+import { type SecretStore, SecretStoreError } from "../instance/secrets.js";
 import { SettingsError, type SettingsStore } from "../instance/settings.js";
 import { type Account, AccountError, type Accounts, BusyError } from "./accounts.js";
 import { LoginError, type Oidc } from "./oidc.js";
@@ -76,6 +77,8 @@ export interface ApiOptions {
   readChanges: (projectId: string, ticketId: string, since?: string) => Promise<Changes>;
   /** The settings stored in nightmill; without it, they cannot be read or changed here. */
   settings?: SettingsStore | undefined;
+  /** Secrets set in nightmill, and whether a file of a name wins over them. */
+  secrets?: { store: SecretStore; isFile: (name: string) => Promise<boolean> } | undefined;
   /** The built web interface; without it there is only the API. */
   pages?: Pages | undefined;
   /** The address people open in their browser. */
@@ -130,6 +133,14 @@ const TicketQuery = z.strictObject({
 });
 const CostQuery = z.strictObject({ period: z.enum([...BUDGET_PERIODS, "all"]).default("month") });
 const Slug = z.object({ slug: z.string() });
+const SecretName = z.object({ name: z.string().max(100) });
+/** A private key is a few kilobytes. */
+const SecretValue = z.strictObject({
+  value: z
+    .string()
+    .min(1)
+    .max(32 * 1024),
+});
 const SettingsChange = z.strictObject({
   /** The version the change was made from. */
   base: z.int().nonnegative(),
@@ -526,6 +537,44 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
         if (!(error instanceof SettingsError)) throw error;
         throw new ApiError(error.code === "invalid" ? 400 : 409, error.message);
       }
+    });
+  }
+
+  const secrets = options.secrets;
+  if (secrets !== undefined) {
+    const refuse = (error: unknown): never => {
+      if (!(error instanceof SecretStoreError)) throw error;
+      throw new ApiError(error.code === "invalid" ? 400 : 409, error.message);
+    };
+    // Never the values: only which secrets there are, and who set them when.
+    app.get("/api/v1/secrets", { config: { role: "admin" } }, async () => ({
+      available: secrets.store.available,
+      secrets: await Promise.all(
+        (await secrets.store.list()).map(async ({ name, updatedAt, updatedBy }) => ({
+          name,
+          updatedAt: updatedAt.toISOString(),
+          updatedBy,
+          file: await secrets.isFile(name),
+        })),
+      ),
+    }));
+    app.put("/api/v1/secrets/:name", { config: { role: "admin" } }, async (request, reply) => {
+      const { name } = parse(SecretName, request.params);
+      const { value } = parse(SecretValue, request.body);
+      const { id, email } = accountOf(request);
+      try {
+        await secrets.store.set(name, value, { id, name: email });
+      } catch (error) {
+        refuse(error);
+      }
+      logger.info("secret set", { name, userId: id });
+      return reply.code(204).send();
+    });
+    app.delete("/api/v1/secrets/:name", { config: { role: "admin" } }, async (request, reply) => {
+      const { name } = parse(SecretName, request.params);
+      if (!(await secrets.store.remove(name))) throw new ApiError(404, "no such secret");
+      logger.info("secret removed", { name, userId: accountOf(request).id });
+      return reply.code(204).send();
     });
   }
 

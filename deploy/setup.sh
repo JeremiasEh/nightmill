@@ -31,6 +31,8 @@ new_secret() { # <file>...: one value in every file, unless the first one exists
 new_secret secrets/postgres/postgres_password secrets/server/postgres_password
 new_secret secrets/runner/runner_token secrets/server/runner_token
 new_secret secrets/runner/egress_token secrets/egress/egress_token
+# Encrypts the secrets set in nightmill itself. Without it, they cannot be read.
+new_secret secrets/server/secrets_key
 
 if [ "$(id -u)" = 0 ]; then chown -R "$uid:$gid" config secrets; fi
 

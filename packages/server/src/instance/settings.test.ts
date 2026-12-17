@@ -1,7 +1,9 @@
+import { randomBytes } from "node:crypto";
 import { runMigrations } from "@nightmill/db";
 import { createTestDatabase, databaseUrl, type TestDatabase } from "@nightmill/db/testing";
 import type { Logger } from "@nightmill/sdk";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { SecretStore } from "./secrets.js";
 import { combine, SettingsError, SettingsStore, withoutSettings } from "./settings.js";
 
 const project = { slug: "shop", repository: "example.com/acme/shop" };
@@ -139,13 +141,30 @@ describe.skipIf(!databaseUrl)("SettingsStore", () => {
     expect(settings.stored).toEqual({ orchestrator: { maxAttempts: 9 } });
   });
 
+  it("notices a changed secret", async () => {
+    const store = new SettingsStore({ pool: db.pool, file: {}, source: "f" });
+    const secrets = new SecretStore({ pool: db.pool, key: randomBytes(32) });
+    await secrets.set("github_private_key", "one", author);
+    const changed = vi.fn();
+    const stop = await store.watch(0, changed, silent, 20);
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      expect(changed).not.toHaveBeenCalled();
+      await secrets.remove("github_private_key");
+      await vi.waitFor(() => expect(changed).toHaveBeenCalledWith({ version: 0, secrets: true }));
+    } finally {
+      stop();
+      await db.pool.query("delete from secrets");
+    }
+  });
+
   it("notices a new version", async () => {
     const store = new SettingsStore({ pool: db.pool, file: {}, source: "f" });
     const changed = vi.fn();
-    const stop = store.watch(0, changed, silent, 20);
+    const stop = await store.watch(0, changed, silent, 20);
     try {
       await store.write({ base: 0, document: {}, author });
-      await vi.waitFor(() => expect(changed).toHaveBeenCalledWith(1));
+      await vi.waitFor(() => expect(changed).toHaveBeenCalledWith({ version: 1, secrets: false }));
       await store.write({ base: 1, document: {}, author });
       await new Promise((resolve) => setTimeout(resolve, 100));
       expect(changed).toHaveBeenCalledTimes(1);

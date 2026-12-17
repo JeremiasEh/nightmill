@@ -4,7 +4,6 @@ import type { GitMirror } from "@nightmill/git";
 import githubPlugin, { githubIssuesPlugin } from "@nightmill/scm-github";
 import {
   type AgentRuntime,
-  fileSecrets,
   type Logger,
   type PluginContext,
   PluginRegistry,
@@ -17,6 +16,7 @@ import type { Pool } from "pg";
 import type { Project, Projects } from "../factory/projects.js";
 import { checkOffer, repoPath } from "../factory/resolve.js";
 import type { InstanceConfig, ProjectConfig } from "./config.js";
+import { pluginSecrets, type SecretStore } from "./secrets.js";
 
 /** The plugins that come with nightmill. */
 export function builtinPlugins(): PluginRegistry {
@@ -34,6 +34,8 @@ export interface ConfiguredProjectsOptions {
   mirror: GitMirror;
   logger: Logger;
   plugins?: PluginRegistry;
+  /** Secrets set in nightmill, for plugins whose secret is not a file. */
+  secrets?: SecretStore;
 }
 
 const ORGANIZATION = "default";
@@ -62,7 +64,7 @@ export class ConfiguredProjects implements Projects {
   #context(plugin: string): PluginContext {
     return {
       logger: this.#options.logger,
-      secret: fileSecrets(this.#options.config.secretsDirectory, plugin),
+      secret: pluginSecrets(this.#options.config.secretsDirectory, plugin, this.#options.secrets),
     };
   }
 

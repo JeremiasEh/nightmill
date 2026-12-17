@@ -4,6 +4,7 @@
  * in NIGHTMILL_CONFIG. Holds the SCM credentials; has no Docker socket and no
  * model credentials. Serves the web interface and its API.
  */
+import { access } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { runMigrations } from "@nightmill/db";
@@ -21,6 +22,7 @@ import { Factory } from "./factory/factory.js";
 import { parseInstanceConfig, readConfigFile } from "./instance/config.js";
 import { jsonLogger, openMirror, openPool, openRunLogs, readSecret } from "./instance/instance.js";
 import { ConfiguredProjects } from "./instance/projects.js";
+import { pluginSecrets, readSecretsKey, SecretStore } from "./instance/secrets.js";
 import { SettingsStore, withoutSettings } from "./instance/settings.js";
 
 const logger = jsonLogger();
@@ -49,6 +51,8 @@ async function main(): Promise<void> {
   await runMigrations(pool);
   const store = new SettingsStore({ pool, file, source: path });
   const { config, version, sources } = await store.load();
+  const secrets = new SecretStore({ pool, key: await readSecretsKey(config.secretsDirectory) });
+  if (!secrets.available) logger.warn("secrets cannot be set in nightmill: run ./setup.sh");
 
   const runner = await RemoteRunner.connect({
     socketPath: config.runner.socket,
@@ -60,7 +64,7 @@ async function main(): Promise<void> {
   }
 
   const mirror = openMirror(config);
-  const projects = new ConfiguredProjects({ config, pool, mirror, logger });
+  const projects = new ConfiguredProjects({ config, pool, mirror, logger, secrets });
   await projects.prepare();
   const logs = openRunLogs(config, logger);
   const factory = new Factory({
@@ -94,7 +98,7 @@ async function main(): Promise<void> {
       settings,
       secret: settings.publicClient
         ? undefined
-        : await readSecret(join(config.secretsDirectory, "oidc_client_secret")),
+        : await pluginSecrets(config.secretsDirectory, "oidc", secrets)("client_secret"),
       redirectUri: new URL(OIDC_CALLBACK, config.http.publicUrl).href,
       logger,
     });
@@ -121,6 +125,14 @@ async function main(): Promise<void> {
       readChanges({ pool, mirror }, await projects.get(projectId), ticketId, since),
     publicUrl: config.http.publicUrl,
     settings: store,
+    secrets: {
+      store: secrets,
+      isFile: (name) =>
+        access(join(config.secretsDirectory, name)).then(
+          () => true,
+          () => false,
+        ),
+    },
     pages,
     logger,
   });
@@ -158,10 +170,14 @@ async function main(): Promise<void> {
   process.on("SIGTERM", () => stop("SIGTERM"));
   process.on("SIGINT", () => stop("SIGINT"));
   // A restart is safe: jobs are taken over and runs followed again. The service manager starts it again.
-  store.watch(
+  await store.watch(
     version,
     (latest) => {
-      logger.info("the settings changed; restarting to apply them", { from: version, to: latest });
+      logger.info("the settings changed; restarting to apply them", {
+        from: version,
+        to: latest.version,
+        secrets: latest.secrets,
+      });
       stop("settings");
     },
     logger,

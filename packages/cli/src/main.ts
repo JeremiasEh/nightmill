@@ -14,12 +14,15 @@ import {
   parseInstanceConfig,
   priceOf,
   readConfigFile,
+  readSecretsKey,
+  SecretStore,
   SettingsStore,
   withoutSettings,
 } from "@nightmill/server";
 import type { Pool } from "pg";
 import { runTicketCommand, runUserCommand, USAGE, UsageError } from "./commands.js";
 import { runConfigCommand } from "./config-command.js";
+import { runSecretCommand } from "./secret-command.js";
 
 const write = (text: string) => {
   process.stdout.write(text);
@@ -36,11 +39,11 @@ async function validate(path: string | undefined): Promise<void> {
 }
 
 /** Reads every project as the server would, into a git copy of its own. */
-async function check(config: InstanceConfig, pool: Pool): Promise<void> {
+async function check(config: InstanceConfig, pool: Pool, secrets: SecretStore): Promise<void> {
   const gitDirectory = await mkdtemp(join(tmpdir(), "nightmill-check-"));
   try {
     const mirror = openMirror({ ...config, gitDirectory });
-    const projects = new ConfiguredProjects({ config, pool, mirror, logger });
+    const projects = new ConfiguredProjects({ config, pool, mirror, logger, secrets });
     await projects.prepare();
     let failed = 0;
     const unpriced = new Set<string>();
@@ -104,14 +107,31 @@ async function main(): Promise<void> {
         write,
       });
     }
+    const bootstrap = parseInstanceConfig(withoutSettings(file), path);
+    const secrets = new SecretStore({
+      pool,
+      key: await readSecretsKey(bootstrap.secretsDirectory),
+    });
+    if (command === "secret") {
+      return await runSecretCommand(args.slice(1), {
+        store: secrets,
+        readInput: async () => {
+          const chunks: Buffer[] = [];
+          for await (const chunk of process.stdin) chunks.push(chunk as Buffer);
+          return Buffer.concat(chunks).toString("utf8");
+        },
+        write,
+      });
+    }
     const { config } = await store.load();
-    if (command === "check") return await check(config, pool);
+    if (command === "check") return await check(config, pool, secrets);
     if (command === "user") return await runUserCommand(args.slice(1), { pool, write });
     const projects = new ConfiguredProjects({
       config,
       pool,
       mirror: openMirror(config),
       logger,
+      secrets,
     });
     await runTicketCommand(args, {
       pool,
