@@ -120,6 +120,7 @@ async function main(): Promise<void> {
     readChanges: async (projectId, ticketId, since) =>
       readChanges({ pool, mirror }, await projects.get(projectId), ticketId, since),
     publicUrl: config.http.publicUrl,
+    settings: store,
     pages,
     logger,
   });

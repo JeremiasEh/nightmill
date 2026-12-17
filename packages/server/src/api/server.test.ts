@@ -11,6 +11,7 @@ import { Engine } from "../engine/engine.js";
 import { NoChangesError } from "../factory/changes.js";
 import { EvalRefusedError } from "../factory/evals.js";
 import { RunLogs } from "../factory/run-logs.js";
+import { SettingsStore } from "../instance/settings.js";
 import { Accounts } from "./accounts.js";
 import { type ApiOptions, createApi } from "./server.js";
 import type { RunLogView, TicketDetailView, TicketView } from "./types.js";
@@ -54,7 +55,7 @@ describe.skipIf(!databaseUrl)("API", () => {
   const secrets: string[] = [];
 
   const call = (
-    method: "GET" | "POST" | "DELETE",
+    method: "GET" | "POST" | "PUT" | "DELETE",
     url: string,
     { body, ...rest }: { body?: unknown; headers?: Record<string, string> } = {},
     api = app,
@@ -771,5 +772,88 @@ describe.skipIf(!databaseUrl)("API", () => {
     expect(response.statusCode).toBe(500);
     expect(response.json()).toEqual({ error: "internal error" });
     await api.close();
+  });
+
+  describe("settings", () => {
+    let api: FastifyInstance;
+    const file = { scm: { github: { appId: "1" } } };
+
+    beforeAll(async () => {
+      const settings = new SettingsStore({ pool: db.pool, file, source: "nightmill.yaml" });
+      api = await createApi({ ...options, settings });
+    });
+
+    afterAll(async () => {
+      await api?.close();
+    });
+
+    const put = (body: unknown, headers?: Record<string, string>) =>
+      call("PUT", "/settings", { body, ...(headers ? { headers } : {}) }, api);
+
+    it("shows the settings that count, and stores a change as a new version", async () => {
+      const before = (await call("GET", "/settings", {}, api)).json();
+      expect(before).toMatchObject({
+        version: 0,
+        locked: false,
+        sources: { scm: "file", run: "default" },
+        settings: { scm: file.scm, run: { cpus: 2 } },
+        stored: {},
+      });
+      const change = { base: 0, settings: { run: { cpus: 3 } }, comment: " more room " };
+      const stored = await put(change);
+      expect(stored.statusCode).toBe(200);
+      expect(stored.json()).toEqual({ version: 1 });
+
+      const after = (await call("GET", "/settings", {}, api)).json();
+      expect(after).toMatchObject({
+        version: 1,
+        sources: { run: "store" },
+        settings: { run: { cpus: 3, memoryMb: 4096 } },
+        stored: { run: { cpus: 3 } },
+      });
+      const versions = (await call("GET", "/settings/versions", {}, api)).json().versions;
+      expect(versions).toEqual([
+        {
+          version: 1,
+          author: "Jo@example.com",
+          comment: "more room",
+          createdAt: expect.any(String),
+          settings: { run: { cpus: 3 } },
+        },
+      ]);
+    });
+
+    it("refuses an old version, an invalid change, and what the file sets", async () => {
+      const latest = (await call("GET", "/settings", {}, api)).json().version as number;
+      const stale = await put({ base: latest - 1, settings: {} });
+      expect(stale.statusCode).toBe(409);
+      expect(stale.json().error).toMatch(/changed meanwhile/);
+      const invalid = await put({ base: latest, settings: { run: { cpus: -1 } } });
+      expect(invalid.statusCode).toBe(400);
+      expect(invalid.json().error).toMatch(/run\.cpus/);
+      const fixed = await put({ base: latest, settings: { scm: {} } });
+      expect(fixed.statusCode).toBe(400);
+      expect(fixed.json().error).toMatch(/nightmill\.yaml sets `scm`/);
+      expect((await put({ base: latest })).statusCode).toBe(400);
+    });
+
+    it("is only for admins", async () => {
+      const as = await login(
+        "settings@example.com",
+        await accounts.add("settings@example.com", "S", "reviewer"),
+      );
+      const headers = { cookie: as.cookie };
+      expect((await call("GET", "/settings", { headers }, api)).statusCode).toBe(403);
+      expect((await call("GET", "/settings/versions", { headers }, api)).statusCode).toBe(403);
+      expect((await put({ base: 0, settings: {} }, headers)).statusCode).toBe(403);
+      expect((await call("GET", "/settings", { headers: { cookie: "" } }, api)).statusCode).toBe(
+        401,
+      );
+      await accounts.remove("settings@example.com");
+    });
+
+    it("is not there without a settings store", async () => {
+      expect((await call("GET", "/settings")).statusCode).toBe(404);
+    });
   });
 });
