@@ -35,9 +35,9 @@ This is the latest [release](https://github.com/JeremiasEh/nightmill/releases). 
 
 `setup.sh` fetches nightmill's images and builds the agent's image. That one is always built on your host, because it contains Claude Code, which only Anthropic may distribute. Then it creates the internal passwords and tokens, and copies the example configuration. It says what is still missing. Then:
 
-1. Store the GitHub App's private key as `secrets/server/github_private_key`.
+1. Create the GitHub App on the Setup page later ([how](scm-github.md#the-github-app)), or, for one made by hand, store its private key as `secrets/server/github_private_key`.
 2. Store the model credential as `secrets/egress/anthropic_api_key`, or enter it later on the Setup page, where only the egress proxy can read it ([how](egress.md#entered-in-the-web-interface-sealed-for-the-proxy)). For a Claude subscription, see [below](#using-a-claude-subscription).
-3. Edit `config/nightmill.yaml`: the app's id and your projects.
+3. Edit `config/nightmill.yaml`: your projects, and for an app made by hand its id under `scm`. An app created on the Setup page needs neither.
 4. Add a [`factory.yaml`](factory-yaml.md) to the default branch of each project's repository:
 
    ```yaml
