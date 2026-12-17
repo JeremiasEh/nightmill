@@ -39,6 +39,17 @@ export interface AgentStage extends StageBase {
   agentReview?: AgentReview;
   /** `false`: a human approves, however low the risk. */
   autoApprove?: false;
+  /**
+   * The documents it writes instead of code, as paths in the repository in which
+   * `<ticket>` stands for the ticket. It may change only these files.
+   */
+  delivers?: string[];
+}
+
+/** The files a stage delivers for a ticket; `ticket` is the ticket's part of the branch name. */
+export function deliveredPaths(stage: Stage, ticket: string): string[] {
+  if (stage.kind !== "agent") return [];
+  return (stage.delivers ?? []).map((path) => path.replaceAll("<ticket>", ticket));
 }
 
 export interface AgentReview {
@@ -183,6 +194,7 @@ function normalizeStage(input: ValidInput, name: string, stage: ValidStage): Sta
       ...optional("prompt", stage.prompt),
       mcp: stage.mcp ?? [],
       ...optional("autoApprove", stage.autoApprove),
+      ...optional("delivers", stage.delivers === undefined ? undefined : list(stage.delivers)),
       ...optional(
         "agentReview",
         review && {

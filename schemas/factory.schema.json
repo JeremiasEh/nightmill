@@ -281,6 +281,24 @@
             "type": "boolean",
             "const": false
           },
+          "delivers": {
+            "description": "Documents the stage writes instead of code, as files in the repository, such as `docs/stories/<ticket>.md`. It may change only these; later stages are told to read them.",
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "minItems": 1,
+                "maxItems": 10,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 200
+                }
+              }
+            ]
+          },
           "approvers": {
             "minItems": 1,
             "type": "array",

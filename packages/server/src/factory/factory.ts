@@ -7,6 +7,7 @@ import {
   type ChangeSize,
   type CommandStage,
   conflictTag,
+  deliveredPaths,
   type FactoryConfig,
   type Feedback,
   gatePrincipals,
@@ -240,7 +241,7 @@ export class Factory {
       const reviewed = this.#reviewedStage(project, ticket, name);
       if (reviewed?.agentReview !== undefined) {
         // Runs like any agent, only its result is used differently.
-        const { prompt: _, agentReview: __, ...rest } = reviewed;
+        const { prompt: _, agentReview: __, delivers: ___, ...rest } = reviewed;
         // It looks at work of others, and has no use for tools that can change something.
         return { ...rest, ...reviewed.agentReview, mcp: [], name };
       }
@@ -352,11 +353,44 @@ export class Factory {
         `## Your task: stage \`${stage.name}\``,
       ].join("\n\n"),
       instructions,
-      notes: "",
+      notes: this.#handOver(project, ticket, stage),
     };
   }
 
-  /** What the agent of an earlier run was told. */
+  /** What the stage is to deliver, and what earlier stages of the ticket delivered. */
+  #handOver(project: Project, ticket: TicketRow, stage: AgentStage): string {
+    const segment = branchSegment(ticket.externalId);
+    const { stages } = this.#pipeline(project, ticket);
+    const index = stages.findIndex(({ name }) => name === stage.name);
+    const list = (paths: string[]) => paths.map((path) => `- \`${path}\``).join("\n");
+    const earlier = stages.slice(0, Math.max(0, index)).flatMap((before) => {
+      const paths = deliveredPaths(before, segment);
+      return paths.length === 0 ? [] : [`From stage \`${before.name}\`:\n${list(paths)}`];
+    });
+    const own = deliveredPaths(stage, segment);
+    return [
+      ...(earlier.length === 0
+        ? []
+        : [
+            [
+              "## From earlier stages",
+              "These documents were written in earlier stages of this ticket and approved at their gates. Read them before you start: they belong to your assignment. Where they and the ticket disagree, they are the newer word.",
+              ...earlier,
+            ].join("\n\n"),
+          ]),
+      ...(own.length === 0
+        ? []
+        : [
+            [
+              "## What you deliver",
+              `This stage delivers documents, not code. Write your result into ${own.length === 1 ? "this file" : "these files"}; create ${own.length === 1 ? "it" : "them"}, or update ${own.length === 1 ? "it" : "them"} if ${own.length === 1 ? "it is" : "they are"} there already:`,
+              list(own),
+              "Change no other file: nightmill does not take work that does. Later stages and the reviewers read what you write, so write it for them.",
+            ].join("\n\n"),
+          ]),
+    ].join("\n\n");
+  }
+
   /** The branch a run got to merge, if it resolves conflicts. */
   async #target(runId: string): Promise<RunInput["target"]> {
     const { rows } = await this.#options.pool.query<{ target: RunInput["target"] | null }>(
@@ -366,6 +400,7 @@ export class Factory {
     return rows[0]?.target ?? undefined;
   }
 
+  /** What the agent of an earlier run was told. */
   async #runInput(runId: string): Promise<RunInput> {
     const { rows } = await this.#options.pool.query<{ input: RunInput | null }>(
       "select input from runs where id = $1",
@@ -828,6 +863,28 @@ export class Factory {
       });
       return;
     }
+    // A stage that delivers documents changes nothing else; a merge brings in what others changed.
+    const delivered = deliveredPaths(
+      this.#stage(project, ticket, ref.stage),
+      branchSegment(ticket.externalId),
+    );
+    if (delivered.length > 0 && (await this.#target(runId)) === undefined) {
+      const changed = await this.#options.mirror.changedPaths(project.repo, base, sha);
+      const others = changed.filter((path) => !delivered.includes(path));
+      if (others.length > 0) {
+        await this.#options.mirror.dropResult(project.repo, runId);
+        const named = others
+          .slice(0, 5)
+          .map((path) => `\`${path}\``)
+          .join(", ");
+        const more = others.length > 5 ? ` and ${others.length - 5} more` : "";
+        await this.#finish(context, runId, ref, {
+          ok: false,
+          reason: `the stage delivers only ${delivered.map((path) => `\`${path}\``).join(", ")}, but the run also changed ${named}${more}`,
+        });
+        return;
+      }
+    }
     // A run that resolves conflicts has to merge its target. If it keeps its own side,
     // the merge commit changes no file and is still the work.
     const target = await this.#target(runId);
@@ -1085,7 +1142,19 @@ export class Factory {
         return;
       }
     }
-    const summary = await this.#summary(context.ticketId, ref);
+    const delivered = deliveredPaths(
+      this.#stage(project, ticket, ref.stage),
+      branchSegment(ticket.externalId),
+    );
+    const summary = [
+      await this.#summary(context.ticketId, ref),
+      ...(delivered.length === 0
+        ? []
+        : [
+            "",
+            `**Stage \`${ref.stage}\` delivers ${delivered.map((path) => `\`${path}\``).join(", ")}.** Review ${delivered.length === 1 ? "it" : "them"} in the files of this pull request; the next stages build on ${delivered.length === 1 ? "it" : "them"}.`,
+          ]),
+    ].join("\n");
     const given = ticket.cause?.change;
     const main = await scm.defaultBranch(repo);
     let change = given

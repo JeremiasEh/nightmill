@@ -6,6 +6,7 @@ import { parse as parseYaml } from "yaml";
 import {
   type AgentStage,
   type DeployStage,
+  deliveredPaths,
   type FactoryConfig,
   pipelineOf,
   type Stage,
@@ -126,6 +127,30 @@ describe("defaults", () => {
       withStages("  build: { agent: developer, model: ollama/qwen-coder }\n", ""),
     );
     expect(stage(config, "build", "agent").model).toBe("ollama/qwen-coder");
+  });
+
+  it("reads the documents a stage delivers, and fills in the ticket", () => {
+    const config = valid(
+      withStages(
+        "  story: { agent: analyst, delivers: docs/stories/<ticket>.md }\n" +
+          "  plan: { agent: architect, delivers: [docs/plans/<ticket>.md, docs/adr/<ticket>.md] }\n" +
+          "  build: { agent: developer }\n",
+      ),
+    );
+    expect(stage(config, "story", "agent").delivers).toEqual(["docs/stories/<ticket>.md"]);
+    expect(deliveredPaths(stage(config, "plan", "agent"), "shop-9")).toEqual([
+      "docs/plans/shop-9.md",
+      "docs/adr/shop-9.md",
+    ]);
+    expect(deliveredPaths(stage(config, "build", "agent"), "shop-9")).toEqual([]);
+    for (const path of ["/etc/x", "docs/../x", "docs/", "docs/*.md", "docs/<id>.md", "a//b"]) {
+      expect(invalid(withStages(`  story: { agent: analyst, delivers: "${path}" }\n`))).toEqual([
+        expect.objectContaining({ path: "stages.story.delivers" }),
+      ]);
+    }
+    expect(invalid(withStages("  tests: { suites: [unit], delivers: a.md }\n"))).toEqual([
+      expect.objectContaining({ message: "`delivers` needs an `agent`" }),
+    ]);
   });
 });
 

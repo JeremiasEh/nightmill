@@ -105,6 +105,20 @@ const AgentReview = z
   })
   .strict();
 
+/** A file a stage writes, such as `docs/stories/<ticket>.md`. */
+const DeliveredPath = z
+  .string()
+  .max(200)
+  .refine(
+    (path) =>
+      /^[A-Za-z0-9_.<>/-]+$/.test(path) &&
+      !path.startsWith("/") &&
+      !path.endsWith("/") &&
+      !path.split("/").some((part) => part === "" || part === "." || part === "..") &&
+      path.replaceAll("<ticket>", "").search(/[<>]/) === -1,
+    "must be a file in the repository, such as `docs/stories/<ticket>.md`; `<ticket>` is the only placeholder",
+  );
+
 export const StageInput = z
   .object({
     description: z.string().optional(),
@@ -130,6 +144,14 @@ export const StageInput = z
     autoApprove: z.literal(false).optional().meta({
       description: "`false`: a human has to approve this stage, whatever `risk.autoApprove` says.",
     }),
+    delivers: z
+      .union([DeliveredPath, z.array(DeliveredPath).min(1).max(10)])
+      .optional()
+      .meta({
+        description:
+          "Documents the stage writes instead of code, as files in the repository, such as " +
+          "`docs/stories/<ticket>.md`. It may change only these; later stages are told to read them.",
+      }),
     approvers: Approvers.optional(),
     mcp: z
       .array(Name)
@@ -486,7 +508,14 @@ function checkStage(
   }
 
   if (stage.agent === undefined) {
-    for (const field of ["model", "prompt", "agentReview", "autoApprove", "mcp"] as const) {
+    for (const field of [
+      "model",
+      "prompt",
+      "agentReview",
+      "autoApprove",
+      "delivers",
+      "mcp",
+    ] as const) {
       if (stage[field] !== undefined) issue(field, `\`${field}\` needs an \`agent\``);
     }
   } else if (stage.model === undefined) {

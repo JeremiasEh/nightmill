@@ -32,14 +32,17 @@ tracker ──poll──▶ ticket.imported
   - a bundle of that branch;
   - the ticket's title and description, plus the file the stage's `prompt` names (or a default text). The file is read from the default branch, so a run cannot change the instructions of the next one;
   - the project's principles, with globs expanded to the files in the repository;
-  - on rework, the review comments.
+  - on rework, the review comments;
+  - the [documents](factory-yaml.md#documents) the stage is to write, and those earlier stages of the ticket wrote.
 
   It can reach the model provider of its stage and the hosts behind the stage's `network` profiles, and nothing else.
 - **A run succeeds when all of these hold:**
   - the agent exits with code 0 and reports success;
   - it leaves a result;
   - the result passes the checks of the git copy: only its branch, verified objects, building on the run's start;
-  - it changes at least one file. A [task](tasks.md) may also find nothing to do.
+  - it changes at least one file. A [task](tasks.md) may also find nothing to do;
+  - a stage that [delivers documents](factory-yaml.md#documents) changes no other file;
+  - a run that is to [resolve merge conflicts](factory-yaml.md#merging) has merged the target branch. Then a merge commit is enough, even if it changes no file.
 
   Anything else is a failed run, with the reason recorded. The orchestrator tries again or blocks the ticket.
 - **Recorded per run** in `runs`: tokens, cost, start commit and result commit. Tokens and cost are the higher of what the agent reports and what the [egress proxy counted](egress.md#counting-tokens).
