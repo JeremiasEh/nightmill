@@ -34,6 +34,7 @@ import { AuditPage } from "./pages/audit.js";
 import { BoardPage } from "./pages/board.js";
 import { CostsPage } from "./pages/costs.js";
 import { InboxPage } from "./pages/inbox.js";
+import { LibraryPage } from "./pages/library.js";
 import { LoginPage } from "./pages/login.js";
 import { PeoplePage } from "./pages/people.js";
 import { QualityPage } from "./pages/quality.js";
@@ -112,6 +113,11 @@ const account = createRoute({
 
 const people = createRoute({ getParentRoute: () => root, path: "/people", component: PeoplePage });
 const audit = createRoute({ getParentRoute: () => root, path: "/audit", component: AuditPage });
+const library = createRoute({
+  getParentRoute: () => root,
+  path: "/library",
+  component: LibraryPage,
+});
 const settings = createRoute({
   getParentRoute: () => root,
   path: "/settings",
@@ -134,6 +140,7 @@ const routeTree = root.addChildren([
   people,
   settings,
   audit,
+  library,
   setup,
   ticket,
   review,
@@ -243,6 +250,7 @@ const ADMIN_PAGES = [
   { to: "/setup", label: "Setup" },
   { to: "/people", label: "People" },
   { to: "/settings", label: "Settings" },
+  { to: "/library", label: "Library" },
   { to: "/audit", label: "Audit log" },
 ] as const;
 

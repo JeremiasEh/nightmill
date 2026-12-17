@@ -6,6 +6,7 @@ import type {
   CostView,
   Eval,
   GitHubAppForm,
+  LibraryView,
   LoginView,
   NewPasswordView,
   ProjectView,
@@ -72,6 +73,17 @@ export const backupsQuery = queryOptions({
   queryKey: ["backups"],
   queryFn: ({ signal }) => request<BackupsView>("GET", "/setup/backups", { signal }),
 });
+export const libraryQuery = queryOptions({
+  queryKey: ["library"],
+  queryFn: ({ signal }) => request<LibraryView>("GET", "/library", { signal }),
+});
+export const setPrinciple = (name: string, input: { text: string; required: boolean }) =>
+  request<{ version: number }>("PUT", `/library/principles/${encodeURIComponent(name)}`, {
+    body: input,
+  });
+export const removePrinciple = (name: string) =>
+  request<{ version: number }>("DELETE", `/library/principles/${encodeURIComponent(name)}`);
+
 export const usersQuery = queryOptions({
   queryKey: ["users"],
   queryFn: ({ signal }) => request<{ users: UserView[] }>("GET", "/users", { signal }),

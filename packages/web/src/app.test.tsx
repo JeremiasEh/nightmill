@@ -894,6 +894,39 @@ describe("audit log", () => {
     expect(asked).toEqual(["", "?before=3"]);
     expect(screen.queryByRole("button", { name: "Show older" })).toBeNull();
   });
+
+  it("keeps the organization's principles in the library", async () => {
+    let principles = [{ name: "security", text: "Never log secrets.", required: true }];
+    answers["GET /library"] = () => [200, { principles, changeable: true }];
+    const sent: unknown[] = [];
+    answers["PUT /library/principles/style"] = ({ body }) => {
+      sent.push(body);
+      principles = [
+        ...principles,
+        { name: "style", ...(body as { text: string; required: boolean }) },
+      ];
+      return [200, { version: 2 }];
+    };
+    open("/");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("link", { name: "Admin" }));
+    const admin = await screen.findByRole("navigation", { name: "Admin" });
+    await user.click(within(admin).getByRole("link", { name: "Library" }));
+    expect(await screen.findByText("required: every project")).toBeTruthy();
+    expect(screen.getByText("Never log secrets.")).toBeTruthy();
+
+    await user.click(screen.getByRole("button", { name: "Add a principle" }));
+    await user.type(screen.getByLabelText("Name"), "security");
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "There is a principle security",
+    );
+    await user.clear(screen.getByLabelText("Name"));
+    await user.type(screen.getByLabelText("Name"), "Style");
+    await user.type(screen.getByLabelText("The principle, in Markdown"), "Short functions.");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("org://style")).toBeTruthy();
+    expect(sent).toEqual([{ text: "Short functions.", required: false }]);
+  });
 });
 
 describe("board", () => {

@@ -50,6 +50,7 @@ import { SetupCode, SetupCodeError } from "./setup.js";
 import type {
   BackupsView,
   BackupView,
+  LibraryView,
   LoginProblem,
   LoginView,
   NewPasswordView,
@@ -137,6 +138,15 @@ const SealedCredential = z.strictObject({
   }),
 });
 type S3CopiesSettings = z.infer<typeof S3Copies>;
+const PrincipleName = z.strictObject({
+  name: z
+    .string()
+    .regex(/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/, "use lowercase letters, digits and dashes"),
+});
+const PrincipleInput = z.strictObject({
+  text: z.string().trim().min(1).max(100_000),
+  required: z.boolean(),
+});
 const CopiesSetup = z.strictObject({
   /** As under `backups.copies.s3` in nightmill.yaml. */
   s3: z.record(z.string(), z.unknown()),
@@ -545,6 +555,70 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
     if (options.copies === undefined) throw new ApiError(409, "copies are not set up");
     return options.copies.run();
   });
+
+  // The organization's library: what it gives all of its projects.
+  const library = options.settings;
+  if (library !== undefined) {
+    app.get("/api/v1/library", async (): Promise<LibraryView> => {
+      const current = await library.load();
+      return {
+        principles: Object.entries(current.config.library.principles)
+          .map(([name, { text, required }]) => ({ name, text, required }))
+          .sort((a, b) => a.name.localeCompare(b.name)),
+        changeable: !current.locked && current.sources.library !== "file",
+      };
+    });
+    const changePrinciples = async (
+      request: FastifyRequest,
+      /** The principles as they are to be, and what that is for the history. */
+      change: (principles: Record<string, unknown>) => [Record<string, unknown>, string],
+    ) => {
+      const current = await library.load();
+      if (current.locked || current.sources.library === "file") {
+        throw new ApiError(409, "nightmill.yaml sets `library`: change it there");
+      }
+      const latest = await library.latest();
+      const document = latest?.document ?? {};
+      const stored = (document.library ?? {}) as Record<string, unknown>;
+      const [principles, comment] = change({
+        ...((stored.principles ?? {}) as Record<string, unknown>),
+      });
+      try {
+        const version = await library.write({
+          base: latest?.version ?? 0,
+          document: { ...document, library: { ...stored, principles } },
+          author: { id: accountOf(request).id, name: accountOf(request).email },
+          comment,
+        });
+        return { version };
+      } catch (error) {
+        if (!(error instanceof SettingsError)) throw error;
+        throw new ApiError(error.code === "invalid" ? 400 : 409, error.message);
+      }
+    };
+    app.put("/api/v1/library/principles/:name", { config: { role: "admin" } }, async (request) => {
+      const { name } = parse(PrincipleName, request.params);
+      const body = parse(PrincipleInput, request.body);
+      return changePrinciples(request, (principles) => [
+        { ...principles, [name]: body },
+        `principle ${name} ${Object.hasOwn(principles, name) ? "changed" : "added"}`,
+      ]);
+    });
+    app.delete(
+      "/api/v1/library/principles/:name",
+      { config: { role: "admin" } },
+      async (request) => {
+        const { name } = parse(PrincipleName, request.params);
+        return changePrinciples(request, (principles) => {
+          if (!Object.hasOwn(principles, name)) {
+            throw new ApiError(404, `the library has no principle ${name} stored in nightmill`);
+          }
+          const { [name]: _, ...rest } = principles;
+          return [rest, `principle ${name} removed`];
+        });
+      },
+    );
+  }
 
   app.get("/api/v1/session", async (request) => session(accountOf(request)));
 
