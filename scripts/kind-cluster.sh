@@ -4,6 +4,11 @@
 # localhost:5001 that the cluster pulls from. Needs Docker and gVisor on this
 # host (scripts/install-gvisor.sh); fetches kind if it is missing.
 #
+# The network plugin is Calico, which enforces network policies on all of a
+# pod's traffic, also to the node it runs on (where the API server of a
+# one-node cluster listens). kind's own plugin does not, so nightmill's runner
+# would refuse to start. NETWORK_PLUGIN=kindnet keeps kind's own.
+#
 #   scripts/kind-cluster.sh [name]     creates the cluster (default: nightmill)
 set -euo pipefail
 
@@ -12,6 +17,9 @@ kind_version=v0.33.0
 kind_sha256=aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d
 node_image=kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
 registry_image=registry:2@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
+calico_version=v3.33.1
+calico_sha256=3368e62807b949438842e31f46c9b6df741731b4c755d0a622dd062b2cb20495
+network_plugin=${NETWORK_PLUGIN:-calico}
 
 # This version of kind, checked, unless KIND names one.
 kind=${KIND:-${RUNNER_TEMP:-/tmp}/kind-$kind_version}
@@ -34,9 +42,12 @@ mounts=""
 if [ ! -e /dev/kmsg ]; then
   mounts='    extraMounts: [{ hostPath: /dev/null, containerPath: /dev/kmsg }]'
 fi
-"$kind" create cluster --name "$name" --image "$node_image" --wait 120s --config - <<EOF
+"$kind" create cluster --name "$name" --image "$node_image" --config - <<EOF
 kind: Cluster
 apiVersion: kind.x-k8s.io/v1alpha4
+networking:
+  disableDefaultCNI: $([ "$network_plugin" = calico ] && echo true || echo false)
+  podSubnet: 192.168.0.0/16
 nodes:
   - role: control-plane
 $mounts
@@ -76,7 +87,17 @@ fi
 systemctl restart containerd
 EOF
 
-docker exec -i "$node" kubectl --kubeconfig /etc/kubernetes/admin.conf apply -f - <<'EOF'
+kubectl() { docker exec -i "$node" kubectl --kubeconfig /etc/kubernetes/admin.conf "$@"; }
+if [ "$network_plugin" = calico ]; then
+  manifest=$(mktemp)
+  curl -fsSL -o "$manifest" "https://raw.githubusercontent.com/projectcalico/calico/$calico_version/manifests/calico.yaml"
+  echo "$calico_sha256  $manifest" | sha256sum -c --quiet -
+  kubectl apply -f - < "$manifest" >/dev/null
+  rm "$manifest"
+fi
+kubectl wait --for=condition=Ready node --all --timeout=300s >/dev/null
+
+kubectl apply -f - <<'EOF'
 apiVersion: node.k8s.io/v1
 kind: RuntimeClass
 metadata: { name: gvisor }

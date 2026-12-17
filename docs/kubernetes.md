@@ -29,7 +29,8 @@ the server pod, and the database away from all but the server.
 - **A network plugin that enforces network policies**, such as Calico or
   Cilium. Many accept policies and ignore them, so the runner checks: at
   start, a pod like a run's tries to reach the Kubernetes API, and if it can,
-  the runner refuses to start.
+  the runner refuses to start. Some, such as kind's own, leave out traffic
+  to the pod's own node, where the API server of a one-node cluster listens.
 - **A registry** for the agent's image, and a default StorageClass.
 
 ## Setting it up
@@ -91,7 +92,7 @@ The rest of `values.yaml` explains itself; the most important:
 ## Trying it on your machine
 
 `scripts/kind-cluster.sh` creates a local cluster with [kind](https://kind.sigs.k8s.io),
-gVisor and a registry at `localhost:5001`; it needs Docker and gVisor
+gVisor, Calico and a registry at `localhost:5001`; it needs Docker and gVisor
 (`scripts/install-gvisor.sh`). `scripts/smoke-kubernetes.sh` then builds the
 images, installs the chart and starts a run through it, as CI does.
 
