@@ -21,7 +21,20 @@ trap 'rm -rf "$work"' EXIT
 if [ -n "$extra" ]; then cp "$extra" "$work/extra.yaml"; fi
 
 kubectl() { docker exec -i "$node" kubectl --kubeconfig /etc/kubernetes/admin.conf "$@"; }
-fail() { echo "smoke-kubernetes: $*" >&2; kubectl -n "$namespace" get pods >&2 || true; exit 1; }
+fail() {
+  echo "smoke-kubernetes: $*" >&2
+  {
+    kubectl -n "$namespace" get pods
+    for container in runner server; do
+      echo "--- $container"
+      kubectl -n "$namespace" logs deploy/nightmill-server -c "$container" --tail 20 ||
+        kubectl -n "$namespace" logs deploy/nightmill-server -c "$container" --previous --tail 20
+    done
+    echo "--- runs"
+    kubectl -n nightmill-runs get pods,events
+  } >&2 2>&1 || true
+  exit 1
+}
 
 # Images, pushed to the cluster's registry and named by digest.
 push() { # <name> <docker build arguments...>
