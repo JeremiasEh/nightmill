@@ -118,7 +118,12 @@ jobs:
           NIGHTMILL_VM_DISK_GB: 30
         run: scripts/smoke-deployment.sh
       - name: Run a sandbox with gVisor in the VM
-        run: docker --context colima-nightmill run --rm --runtime runsc --user 0 nightmill/git-helper:local dmesg | grep -i gvisor
+        # gVisor brings its own kernel: a sandbox does not see the VM's.
+        run: |
+          vm=$(colima ssh --profile nightmill -- uname -r </dev/null)
+          sandbox=$(docker --context colima-nightmill run --rm --runtime runsc nightmill/git-helper:local uname -r)
+          echo "kernel of the VM: $vm; in the sandbox: $sandbox"
+          [ -n "$sandbox" ] && [ "$sandbox" != "$vm" ]
       - name: Show what happened
         if: failure()
         run: |
