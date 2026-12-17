@@ -51,6 +51,8 @@ services:
       PGDATABASE: nightmill
       NIGHTMILL_BACKUP_AT: ${NIGHTMILL_BACKUP_AT:-03:00}
       NIGHTMILL_BACKUP_KEEP: ${NIGHTMILL_BACKUP_KEEP:-14}
+      # Changes with the script, so that `docker compose up -d` starts the new one.
+      NIGHTMILL_BACKUP_SCRIPT: ${NIGHTMILL_BACKUP_SCRIPT:-}
     volumes:
       - ./helm/nightmill/files/backup.sh:/etc/nightmill/backup.sh:ro # also the chart's
       - ./secrets/postgres:/run/secrets:ro

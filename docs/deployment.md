@@ -244,7 +244,7 @@ prices: # US dollars per million tokens
 
 ## Backups
 
-The `backup` service backs up the database every day at 03:00 UTC into `backups/`, and keeps the latest 14. It checks each backup by restoring it into a scratch database; one that does not restore is kept as `.failed`, and the log says so (`docker compose logs backup`). Setup in the web interface shows how the latest went, and warns when it failed or is more than a day old. `NIGHTMILL_BACKUP_AT` and `NIGHTMILL_BACKUP_KEEP` in `.env` change the time and the number.
+The `backup` service backs up the database every day at 03:00 UTC into `backups/`, and keeps the latest 14. It checks each backup by restoring it into a scratch database; one that does not restore is kept as `.failed`, and the log says so (`docker compose logs backup`). Setup in the web interface shows how the latest went, and warns when it failed or is more than a day old. To change the time and the number, run `NIGHTMILL_BACKUP_AT=02:30 NIGHTMILL_BACKUP_KEEP=30 ./setup.sh`, then `docker compose up -d`; `.env` keeps them for later runs of `setup.sh`.
 
 - **Now:** `docker compose run --rm backup now`.
 - **Restore:** `docker compose stop server backup`, then `docker compose run --rm backup restore nightmill-<time>.dump`, then `docker compose start server backup`. The database is backed up first, as `backups/before-restore-<time>.dump`, and replaced only if the backup restores in full. A backup of an older version is migrated when the server starts.
