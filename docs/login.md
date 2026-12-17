@@ -26,7 +26,7 @@ Open the link; the code is in its `#` part, which the browser sends to no server
 
 ## Accounts with a password
 
-There is no sign-up and no default password. Create accounts on the command line:
+There is no sign-up and no default password. Administrators create accounts under [People](web.md#people) in the web interface, or on the command line:
 
 ```sh
 docker compose exec server nightmill user add you@example.com --name "Your Name" --role reviewer

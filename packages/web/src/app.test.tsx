@@ -509,6 +509,75 @@ describe("account", () => {
   });
 });
 
+describe("people", () => {
+  it("adds someone, hands over the password once, and changes roles", async () => {
+    const people = [
+      { email: "jo@example.com", name: "Jo", role: "admin", login: "password", lastSeenAt: AT },
+      {
+        email: "sso@example.com",
+        name: "Sam",
+        role: "reviewer",
+        login: "provider",
+        lastSeenAt: null,
+      },
+    ];
+    const sent: string[] = [];
+    answers["GET /users"] = () => [200, { users: people }];
+    answers["POST /users"] = ({ body }) => {
+      sent.push(`add ${JSON.stringify(body)}`);
+      people.push({
+        email: "ada@example.com",
+        name: "Ada",
+        role: "viewer",
+        login: "password",
+        lastSeenAt: null,
+      });
+      return [201, { password: "picked-by-nightmill" }];
+    };
+    answers["PUT /users/ada%40example.com/role"] = ({ body }) => {
+      sent.push(`role ${JSON.stringify(body)}`);
+      return [204];
+    };
+    answers["DELETE /users/ada%40example.com"] = () => {
+      sent.push("remove");
+      return [204];
+    };
+    open("/");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("link", { name: "People" }));
+    await screen.findByText("sso@example.com");
+    // Not oneself, and not who the identity provider decides about.
+    expect(screen.queryByLabelText("Role of jo@example.com")).toBeNull();
+    expect(screen.queryByLabelText("Role of sso@example.com")).toBeNull();
+    expect(screen.queryAllByRole("button", { name: "New password" })).toHaveLength(0);
+
+    await user.type(screen.getByLabelText("E-mail address"), "ada@example.com");
+    await user.type(screen.getByLabelText("Name (optional)"), "Ada");
+    await user.selectOptions(screen.getByLabelText("Role"), "viewer");
+    await user.click(screen.getByRole("button", { name: "Add" }));
+    expect((await screen.findByRole("status")).textContent).toContain("picked-by-nightmill");
+    expect(sent).toEqual(['add {"email":"ada@example.com","name":"Ada","role":"viewer"}']);
+
+    await user.selectOptions(await screen.findByLabelText("Role of ada@example.com"), "reviewer");
+    await waitFor(() => expect(sent).toContain('role {"role":"reviewer"}'));
+    await user.click(screen.getByRole("button", { name: "Done" }));
+    expect(screen.queryByText("picked-by-nightmill")).toBeNull();
+
+    const row = screen.getByText("ada@example.com").closest("tr") as HTMLElement;
+    await user.click(within(row).getByRole("button", { name: "Remove" }));
+    expect(sent).not.toContain("remove");
+    await user.click(within(row).getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(sent).toContain("remove"));
+  });
+
+  it("is only for administrators", async () => {
+    answers["GET /session"] = () => [200, { ...USER, role: "reviewer" }];
+    open("/people");
+    expect(await screen.findByText(/Only an administrator can manage/)).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "People" })).toBeNull();
+  });
+});
+
 describe("board", () => {
   it("sorts tickets into columns by what they wait for", async () => {
     const tickets = [

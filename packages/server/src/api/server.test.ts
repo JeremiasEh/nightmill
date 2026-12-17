@@ -1339,4 +1339,82 @@ describe.skipIf(!databaseUrl)("API", () => {
       await accounts.remove("p@example.com");
     });
   });
+
+  describe("people", () => {
+    it("lists, adds, changes and removes accounts", async () => {
+      const added = await call("POST", "/users", {
+        body: { email: "new@example.com", name: "New", role: "viewer" },
+      });
+      expect(added.statusCode).toBe(201);
+      const first = added.json().password as string;
+      expect((await login("new@example.com", first)).cookie).not.toBe("");
+
+      const list = (await call("GET", "/users")).json().users as { email: string }[];
+      expect(list).toContainEqual(
+        expect.objectContaining({
+          email: "new@example.com",
+          name: "New",
+          role: "viewer",
+          login: "password",
+        }),
+      );
+
+      const as = (await login("new@example.com", first)).cookie;
+      expect((await call("GET", "/users", { headers: { cookie: as } })).statusCode).toBe(403);
+      expect(
+        (await call("PUT", "/users/new%40example.com/role", { body: { role: "admin" } }))
+          .statusCode,
+      ).toBe(204);
+      expect((await call("GET", "/users", { headers: { cookie: as } })).statusCode).toBe(200);
+
+      const reset = await call("POST", "/users/new%40example.com/password");
+      expect(reset.statusCode).toBe(200);
+      expect((await call("GET", "/session", { headers: { cookie: as } })).statusCode).toBe(401);
+      expect((await login("new@example.com", first)).cookie).toBe("");
+      const second = reset.json().password as string;
+      expect((await login("new@example.com", second)).cookie).not.toBe("");
+
+      expect((await call("DELETE", "/users/new%40example.com")).statusCode).toBe(204);
+      expect((await login("new@example.com", second)).cookie).toBe("");
+      expect((await call("DELETE", "/users/new%40example.com")).json().error).toMatch(/no account/);
+    });
+
+    it("refuses mistakes, and changes to one's own account", async () => {
+      expect(
+        (await call("POST", "/users", { body: { email: "nope", role: "viewer" } })).json().error,
+      ).toMatch(/not an e-mail address/);
+      expect(
+        (await call("POST", "/users", { body: { email: "x@example.com", role: "owner" } }))
+          .statusCode,
+      ).toBe(400);
+      expect(
+        (await call("POST", "/users", { body: { email: "jo@example.com", role: "viewer" } })).json()
+          .error,
+      ).toMatch(/has an account already/);
+      for (const [method, url, body] of [
+        ["PUT", "/users/JO%40example.com/role", { role: "viewer" }],
+        ["POST", "/users/jo%40example.com/password", undefined],
+        ["DELETE", "/users/jo%40example.com", undefined],
+      ] as const) {
+        const response = await call(method, url, body === undefined ? {} : { body });
+        expect(response.statusCode).toBe(400);
+        expect(response.json().error).toMatch(/another administrator/);
+      }
+    });
+
+    it("keeps at least one administrator", async () => {
+      // Every administrator but Jo goes; Jo, the last, stays.
+      const admins = (await accounts.list()).filter(
+        ({ role, email }) => role === "admin" && email.toLowerCase() !== "jo@example.com",
+      );
+      for (const { email } of admins) await accounts.remove(email, { keepAnAdmin: true });
+      await expect(accounts.remove("jo@example.com", { keepAnAdmin: true })).rejects.toThrow(
+        /at least one administrator/,
+      );
+      await expect(
+        accounts.setRole("jo@example.com", "reviewer", { keepAnAdmin: true }),
+      ).rejects.toThrow(/at least one administrator/);
+      expect((await call("GET", "/session")).json().role).toBe("admin");
+    });
+  });
 });
