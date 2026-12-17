@@ -12,7 +12,7 @@ Shows what nightmill is working on and what waits for you. `server` serves it at
 
 2. Later, open `http://localhost:7080` on the host. From another computer, use an SSH tunnel (`ssh -L 7080:localhost:7080 <host>`) or a reverse proxy; see [Reaching it](api.md#reaching-it).
 
-Administrators find Setup, People and Settings under **Admin**.
+Administrators find Setup, People, Settings and the Audit log under **Admin**.
 
 ## Setup
 
@@ -25,6 +25,10 @@ For administrators: who may use nightmill, as viewer, reviewer or administrator,
 ## Settings
 
 For administrators: where each setting comes from (`nightmill.yaml`, stored in nightmill, or the default), and every stored version with who made it, when, why and which settings it changed. **Go back to this version** stores an old version again, as a new one. **Download** gives the stored settings as YAML, to keep in Git or to move; **Upload** stores such a file as the next version, replacing the stored settings as a whole. When `nightmill.yaml` locks the settings, nothing can be stored. The same works on the command line: `nightmill config`, see [Settings stored in nightmill](deployment.md#settings-stored-in-nightmill).
+
+## Audit log
+
+For administrators: who added, changed or removed an account, stored settings, or set a secret or the model credential, and when, newest first. Changes made on the command line say so; so do those of the setup code and the identity provider. nightmill never changes or removes anything in it (the database refuses), and it never holds a password or a secret's value. What happens to a ticket is on the ticket's page.
 
 ## Board
 

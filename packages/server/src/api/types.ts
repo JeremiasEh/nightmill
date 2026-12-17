@@ -177,6 +177,18 @@ export interface SettingsView {
   stored: Record<string, unknown>;
 }
 
+/** What an administrator, or the setup, did to nightmill. */
+export interface AuditEventView {
+  id: number;
+  /** An e-mail address, or `the command line`, `the setup code`, `the identity provider`. */
+  actor: string;
+  /** Dotted, e.g. `user.added`, `settings.stored`. */
+  action: string;
+  subject: string | null;
+  details: Record<string, unknown>;
+  at: string;
+}
+
 /** A stored version of the settings, newest first. */
 export interface SettingsVersionView {
   version: number;

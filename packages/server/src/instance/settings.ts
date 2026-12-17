@@ -172,10 +172,17 @@ export class SettingsStore {
     const version = base + 1;
     try {
       // Versions follow each other without gaps, so one written meanwhile takes this number.
+      // The audit log gets it in the same statement.
       const { rowCount } = await this.#pool.query(
-        `insert into settings_versions (version, document, author_id, author_name, comment)
-         select $1, $2, $3, $4, $5
-         where coalesce((select max(version) from settings_versions), 0) = $6`,
+        `with stored as (
+           insert into settings_versions (version, document, author_id, author_name, comment)
+           select $1, $2, $3, $4, $5
+           where coalesce((select max(version) from settings_versions), 0) = $6
+           returning version
+         )
+         insert into audit_events (actor_id, actor_name, action, subject, details)
+         select $3, $4, 'settings.stored', 'version ' || version, jsonb_build_object('comment', $5::text)
+         from stored`,
         [version, JSON.stringify(document), author.id ?? null, author.name, comment, base],
       );
       if (rowCount === 0) throw new Error("conflict");

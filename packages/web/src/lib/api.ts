@@ -1,4 +1,5 @@
 import type {
+  AuditEventView,
   BackupsView,
   Changes,
   CostView,
@@ -60,6 +61,12 @@ export const setUpFirstAdmin = (input: {
   email: string;
   password: string;
 }) => request<SessionView>("POST", "/setup", { body: input });
+/** A page of the audit log, newest first; `before` continues after the last one seen. */
+export const auditPage = (before?: number) =>
+  request<{ events: AuditEventView[]; more: boolean }>(
+    "GET",
+    before === undefined ? "/audit" : `/audit?before=${before}`,
+  );
 export const backupsQuery = queryOptions({
   queryKey: ["backups"],
   queryFn: ({ signal }) => request<BackupsView>("GET", "/setup/backups", { signal }),

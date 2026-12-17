@@ -476,3 +476,31 @@ export const secrets = pgTable(
   },
   () => [check("secrets_name_format", sql`name ~ '^[a-z0-9]+(_[a-z0-9]+)+$'`)],
 );
+
+/**
+ * What administrators and the setup did to nightmill: accounts, settings,
+ * secrets, connections. Append-only, like `ticket_events`; never a secret's
+ * value or a password.
+ */
+export const auditEvents = pgTable(
+  "audit_events",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    /** The person, if one did it in the web interface. */
+    actorId: uuid("actor_id").references(() => users.id),
+    /** Their e-mail address, or what did it: `the command line`, `the setup code`, `the identity provider`. */
+    actorName: text("actor_name").notNull(),
+    /** Dotted, e.g. `user.added`, `settings.stored`, `secret.removed`. */
+    action: text("action").notNull(),
+    /** What it was done to: an e-mail address, a secret's name, a version. */
+    subject: text("subject"),
+    details: jsonb("details").notNull().default({}),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    check(
+      "audit_events_action_format",
+      sql`${t.action} ~ '^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$'`,
+    ),
+  ],
+);

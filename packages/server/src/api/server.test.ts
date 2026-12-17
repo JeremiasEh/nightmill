@@ -1443,4 +1443,168 @@ describe.skipIf(!databaseUrl)("API", () => {
       await accounts.remove("viewer@example.com");
     });
   });
+
+  describe("audit log", () => {
+    const latest = async (count: number, api = app) =>
+      (
+        (await call("GET", "/audit", {}, api)).json().events as {
+          actor: string;
+          action: string;
+          subject: string;
+          details: unknown;
+        }[]
+      )
+        .slice(0, count)
+        .map(({ actor, action, subject, details }) => ({ actor, action, subject, details }));
+
+    it("records what administrators do to accounts, and the command line", async () => {
+      await call("POST", "/users", { body: { email: "audited@example.com", role: "viewer" } });
+      await call("PUT", "/users/audited%40example.com/role", { body: { role: "reviewer" } });
+      await call("PUT", "/users/audited%40example.com/role", { body: { role: "reviewer" } }); // no change
+      await call("POST", "/users/audited%40example.com/password");
+      await accounts.remove("audited@example.com");
+      expect(await latest(4)).toEqual([
+        {
+          actor: "the command line",
+          action: "user.removed",
+          subject: "audited@example.com",
+          details: {},
+        },
+        {
+          actor: "Jo@example.com",
+          action: "user.password_reset",
+          subject: "audited@example.com",
+          details: {},
+        },
+        {
+          actor: "Jo@example.com",
+          action: "user.role_changed",
+          subject: "audited@example.com",
+          details: { role: "reviewer", before: "viewer" },
+        },
+        {
+          actor: "Jo@example.com",
+          action: "user.added",
+          subject: "audited@example.com",
+          details: { role: "viewer" },
+        },
+      ]);
+    });
+
+    it("records stored settings and secrets, never their values", async () => {
+      const store = new SecretStore({ pool: db.pool, key: randomBytes(32) });
+      const jo = await db.pool.query<{ id: string }>(
+        "select id from users where lower(email) = 'jo@example.com'",
+      );
+      await store.set("oidc_client_secret", "very secret", {
+        id: jo.rows[0]?.id as string,
+        name: "jo@example.com",
+      });
+      await store.remove("oidc_client_secret");
+      const settings = new SettingsStore({ pool: db.pool, file: {}, source: "nightmill.yaml" });
+      const base = (await settings.latest())?.version ?? 0;
+      await settings.write({
+        base,
+        document: {},
+        author: { name: "the command line" },
+        comment: "nothing",
+      });
+      expect(await latest(3)).toEqual([
+        {
+          actor: "the command line",
+          action: "settings.stored",
+          subject: `version ${base + 1}`,
+          details: { comment: "nothing" },
+        },
+        {
+          actor: "the command line",
+          action: "secret.removed",
+          subject: "oidc_client_secret",
+          details: {},
+        },
+        {
+          actor: "jo@example.com",
+          action: "secret.set",
+          subject: "oidc_client_secret",
+          details: {},
+        },
+      ]);
+      expect(JSON.stringify((await call("GET", "/audit")).json())).not.toContain("very secret");
+    });
+
+    it("records what the identity provider decides, and a password one changes oneself", async () => {
+      const identity = {
+        issuer: "https://login.example.com",
+        subject: "sso-audit",
+        email: "sso-audit@example.com",
+        name: "Sam",
+      };
+      await accounts.loginWith({ ...identity, role: "viewer" });
+      await accounts.loginWith({ ...identity, role: "viewer" }); // nothing changed
+      await accounts.loginWith({ ...identity, role: "reviewer" });
+      const secret = await accounts.add("self@example.com", undefined, "viewer");
+      const token = await accounts.login("self@example.com", secret);
+      await accounts.changePassword("self@example.com", {
+        current: secret,
+        next: "a long new password of mine",
+        token: token as string,
+      });
+      expect(await latest(4)).toEqual([
+        {
+          actor: "self@example.com",
+          action: "user.password_changed",
+          subject: "self@example.com",
+          details: {},
+        },
+        {
+          actor: "the command line",
+          action: "user.added",
+          subject: "self@example.com",
+          details: { role: "viewer" },
+        },
+        {
+          actor: "the identity provider",
+          action: "user.role_changed",
+          subject: "sso-audit@example.com",
+          details: { role: "reviewer", before: "viewer" },
+        },
+        {
+          actor: "the identity provider",
+          action: "user.added",
+          subject: "sso-audit@example.com",
+          details: { role: "viewer" },
+        },
+      ]);
+    });
+
+    it("cannot be changed afterwards", async () => {
+      await expect(db.pool.query("update audit_events set actor_name = 'nobody'")).rejects.toThrow(
+        /append-only/,
+      );
+      await expect(db.pool.query("delete from audit_events")).rejects.toThrow(/append-only/);
+      await expect(db.pool.query("truncate audit_events")).rejects.toThrow(/append-only/);
+    });
+
+    it("pages back in time, for administrators only", async () => {
+      for (const n of [1, 2, 3]) await accounts.add(`page${n}@example.com`, undefined, "viewer");
+      const first = (await call("GET", "/audit?limit=2")).json() as {
+        events: { id: number }[];
+        more: boolean;
+      };
+      expect(first.events).toHaveLength(2);
+      expect(first.more).toBe(true);
+      const ids_ = first.events.map(({ id }) => id);
+      expect(ids_).toEqual([...ids_].sort((a, b) => b - a));
+      const before = ids_[1] as number;
+      const next = (await call("GET", `/audit?before=${before}&limit=2`)).json() as {
+        events: { id: number }[];
+      };
+      expect(next.events[0]?.id).toBeLessThan(before);
+      expect((await call("GET", "/audit?before=nope")).statusCode).toBe(400);
+
+      const secret = await accounts.add("auditviewer@example.com", undefined, "reviewer");
+      const reviewer = (await login("auditviewer@example.com", secret)).cookie;
+      expect((await call("GET", "/audit", { headers: { cookie: reviewer } })).statusCode).toBe(403);
+    });
+  });
 });

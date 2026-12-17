@@ -94,11 +94,17 @@ export class SecretStore {
       cipher.final(),
       cipher.getAuthTag(),
     ]);
+    // With an entry in the audit log, in the same statement; never the value.
     await this.#pool.query(
-      `insert into secrets (name, nonce, ciphertext, updated_by_id, updated_by_name)
-       values ($1, $2, $3, $4, $5)
-       on conflict (name) do update set nonce = $2, ciphertext = $3, updated_by_id = $4,
-         updated_by_name = $5, updated_at = now()`,
+      `with stored as (
+         insert into secrets (name, nonce, ciphertext, updated_by_id, updated_by_name)
+         values ($1, $2, $3, $4, $5)
+         on conflict (name) do update set nonce = $2, ciphertext = $3, updated_by_id = $4,
+           updated_by_name = $5, updated_at = now()
+         returning name
+       )
+       insert into audit_events (actor_id, actor_name, action, subject)
+       select $4, $5, 'secret.set', name from stored`,
       [
         name,
         nonce.toString("base64"),
@@ -142,8 +148,16 @@ export class SecretStore {
   }
 
   /** False if it was not stored. */
-  async remove(name: string): Promise<boolean> {
-    const { rowCount } = await this.#pool.query("delete from secrets where name = $1", [name]);
+  async remove(
+    name: string,
+    author: { id?: string | undefined; name: string } = { name: "the command line" },
+  ): Promise<boolean> {
+    const { rowCount } = await this.#pool.query(
+      `with removed as (delete from secrets where name = $1 returning name)
+       insert into audit_events (actor_id, actor_name, action, subject)
+       select $2, $3, 'secret.removed', name from removed`,
+      [name, author.id ?? null, author.name],
+    );
     return (rowCount ?? 0) > 0;
   }
 }
