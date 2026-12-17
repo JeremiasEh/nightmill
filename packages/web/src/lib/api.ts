@@ -2,11 +2,13 @@ import type {
   Changes,
   CostView,
   Eval,
+  GitHubAppForm,
   LoginView,
   ProjectView,
   Quality,
   RunLogView,
   SessionView,
+  SettingsView,
   TaskView,
   TicketDetailView,
   TicketView,
@@ -84,6 +86,13 @@ export type TicketAction =
   | { type: "cancel" };
 export const actOn = (id: string, { type, ...body }: TicketAction) =>
   request<TicketDetailView>("POST", `/tickets/${encodeURIComponent(id)}/${type}`, { body });
+
+export const settingsQuery = queryOptions({
+  queryKey: ["settings"],
+  queryFn: ({ signal }) => request<SettingsView>("GET", "/settings", { signal }),
+});
+export const startGitHubApp = (input: { organization: string; host: string }) =>
+  request<GitHubAppForm>("POST", "/setup/github", { body: input });
 
 /** `null` without a login. */
 export const sessionQuery = queryOptions({

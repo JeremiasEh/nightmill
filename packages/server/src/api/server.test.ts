@@ -955,4 +955,108 @@ describe.skipIf(!databaseUrl)("API", () => {
       }
     });
   });
+
+  describe("creating the GitHub App", () => {
+    let api: FastifyInstance;
+    let secretStore: SecretStore;
+    let settingsStore: SettingsStore;
+    const codes: string[] = [];
+    let files = new Set<string>();
+
+    beforeAll(async () => {
+      await db.pool.query("delete from settings_versions");
+      secretStore = new SecretStore({ pool: db.pool, key: randomBytes(32) });
+      settingsStore = new SettingsStore({ pool: db.pool, file: {}, source: "nightmill.yaml" });
+      api = await createApi({
+        ...options,
+        settings: settingsStore,
+        secrets: { store: secretStore, isFile: async (name) => files.has(name) },
+        convertManifest: async ({ code, apiUrl }) => {
+          codes.push(`${apiUrl} ${code}`);
+          if (code === "bad") throw new Error("GitHub did not create the app: expired");
+          return {
+            id: 42,
+            slug: "nightmill-abc",
+            pem: "-----BEGIN RSA PRIVATE KEY-----",
+            htmlUrl: "https://github.com/apps/nightmill-abc",
+            owner: "acme",
+          };
+        },
+      });
+    });
+
+    afterAll(async () => {
+      await api?.close();
+      await db.pool.query("delete from secrets");
+      await db.pool.query("delete from settings_versions");
+    });
+
+    const start = (body: object = {}) => call("POST", "/setup/github", { body }, api);
+    const back = (query: string) =>
+      call("GET", `/setup/github/callback?${query}`, { headers: { cookie: "" } }, api);
+
+    it("sends the manifest to GitHub, and stores the app it gets back", async () => {
+      const started = await start({ organization: "acme" });
+      expect(started.statusCode).toBe(200);
+      const { action, manifest } = started.json();
+      const url = new URL(action);
+      expect(url.origin + url.pathname).toBe(
+        "https://github.com/organizations/acme/settings/apps/new",
+      );
+      const state = url.searchParams.get("state") as string;
+      expect(state).toMatch(/^[\w-]{32}$/);
+      expect(JSON.parse(manifest)).toMatchObject({
+        name: expect.stringMatching(/^nightmill-[0-9a-f]{6}$/),
+        public: false,
+        redirect_url: "http://localhost:7080/api/v1/setup/github/callback",
+        hook_attributes: { active: false },
+        default_permissions: { contents: "write", pull_requests: "write" },
+      });
+      expect(JSON.parse(manifest).default_permissions.workflows).toBeUndefined();
+
+      // Without a session: the browser comes from GitHub.
+      const done = await back(`code=abc123&state=${state}`);
+      expect(done.statusCode).toBe(303);
+      expect(done.headers.location).toBe("https://github.com/apps/nightmill-abc/installations/new");
+      expect(codes).toEqual(["https://api.github.com abc123"]);
+      expect((await secretStore.get("github_private_key"))?.reveal()).toContain("PRIVATE KEY");
+      const latest = await settingsStore.latest();
+      expect(latest).toMatchObject({
+        document: { scm: { github: { appId: "42" } } },
+        authorName: "Jo@example.com",
+        comment: "GitHub App nightmill-abc created",
+      });
+      // The state works once.
+      expect((await back(`code=abc123&state=${state}`)).headers.location).toBe(
+        "/setup?github=expired",
+      );
+    });
+
+    it("says when it did not work, and for GitHub Enterprise Server uses its host", async () => {
+      expect((await back("code=x&state=unknown")).headers.location).toBe("/setup?github=expired");
+      const ghe = new URL((await start({ host: "GHE.example.com" })).json().action);
+      expect(ghe.origin + ghe.pathname).toBe("https://ghe.example.com/settings/apps/new");
+      const failed = await back(`code=bad&state=${ghe.searchParams.get("state")}`);
+      expect(failed.headers.location).toBe("/setup?github=failed");
+      expect(codes.at(-1)).toBe("https://ghe.example.com/api/v3 bad");
+      expect((await start({ organization: "no/slash" })).statusCode).toBe(400);
+    });
+
+    it("refuses when the key would not count, and is only for admins", async () => {
+      files = new Set(["github_private_key"]);
+      const refused = await start();
+      expect(refused.statusCode).toBe(409);
+      expect(refused.json().error).toMatch(/would win/);
+      files = new Set();
+      const as = await login(
+        "gh@example.com",
+        await accounts.add("gh@example.com", "G", "reviewer"),
+      );
+      expect(
+        (await call("POST", "/setup/github", { body: {}, headers: { cookie: as.cookie } }, api))
+          .statusCode,
+      ).toBe(403);
+      await accounts.remove("gh@example.com");
+    });
+  });
 });
