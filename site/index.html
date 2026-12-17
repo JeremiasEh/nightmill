@@ -207,12 +207,14 @@ helm install nightmill nightmill/deploy/helm/nightmill -f values.yaml</pre><butt
   ];
   let shown = 0, timer = 0, stopped = false;
   const render = () => {
-    lines.forEach((line, i) => (line.hidden = i >= shown));
+    lines.forEach((line, i) => {
+      line.hidden = i >= shown;
+    });
     const step = shown === 0 ? { stage: 0, cents: 0 } : steps[shown - 1];
     stages.forEach((li, i) => {
       li.className = i < step.stage ? "done" : i === step.stage && shown > 0 ? "now" : "";
     });
-    cost.textContent = "$" + (step.cents / 100).toFixed(2);
+    cost.textContent = `$${(step.cents / 100).toFixed(2)}`;
   };
   const tick = () => {
     shown = shown >= lines.length ? 0 : shown + 1;
