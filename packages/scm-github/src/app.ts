@@ -187,6 +187,68 @@ export class GitHubApp {
     return data.data;
   }
 
+  /** All pages of a list, with the given authorization. */
+  async #pages<T>(path: string, auth: string, itemsOf: (data: unknown) => T[]): Promise<T[]> {
+    const items: T[] = [];
+    let next: string | undefined = `${path}${path.includes("?") ? "&" : "?"}per_page=100`;
+    for (let page = 0; next !== undefined; page++) {
+      if (page === MAX_PAGES) throw new Error(`more than ${MAX_PAGES} pages at ${path}`);
+      // Follow only links to the same API.
+      if (next.startsWith("http") && !next.startsWith(`${this.#options.apiUrl}/`)) {
+        throw new Error("GitHub sent a pagination link to another host");
+      }
+      const result: { data: unknown; next: string | undefined } = await this.#request<unknown>(
+        "GET",
+        next,
+        auth,
+      );
+      items.push(...itemsOf(result.data));
+      next = result.next;
+    }
+    return items;
+  }
+
+  /**
+   * Every repository the app is installed on, in all its installations. Each
+   * installation's token may only read metadata.
+   */
+  async repositories(): Promise<{ path: string; private: boolean; defaultBranch: string }[]> {
+    const app = `Bearer ${this.#appToken()}`;
+    const installations = await this.#pages<{ id: number }>(
+      "/app/installations",
+      app,
+      (data) => data as { id: number }[],
+    );
+    const found: { path: string; private: boolean; defaultBranch: string }[] = [];
+    for (const { id } of installations) {
+      const { data } = await this.#request<{ token: string }>(
+        "POST",
+        `/app/installations/${id}/access_tokens`,
+        app,
+        { permissions: { metadata: "read" } },
+      );
+      const repositories = await this.#pages<{
+        full_name: string;
+        private: boolean;
+        default_branch: string;
+        archived?: boolean;
+      }>(
+        "/installation/repositories",
+        `token ${data.token}`,
+        (page) => (page as { repositories: never[] }).repositories,
+      );
+      for (const repository of repositories) {
+        if (repository.archived || !PATH.test(repository.full_name)) continue;
+        found.push({
+          path: repository.full_name,
+          private: repository.private,
+          defaultBranch: repository.default_branch,
+        });
+      }
+    }
+    return found.sort((a, b) => a.path.localeCompare(b.path));
+  }
+
   /** All pages of a list. */
   async list<T>(
     repo: RepoRef,
@@ -200,23 +262,7 @@ export class GitHubApp {
     } = {},
   ): Promise<T[]> {
     const token = await this.token(repo, permissions);
-    const items: T[] = [];
-    let next: string | undefined = `${path}${path.includes("?") ? "&" : "?"}per_page=100`;
-    for (let page = 0; next !== undefined; page++) {
-      if (page === MAX_PAGES) throw new Error(`more than ${MAX_PAGES} pages at ${path}`);
-      // Follow only links to the same API.
-      if (next.startsWith("http") && !next.startsWith(`${this.#options.apiUrl}/`)) {
-        throw new Error("GitHub sent a pagination link to another host");
-      }
-      const result: { data: unknown; next: string | undefined } = await this.#request<unknown>(
-        "GET",
-        next,
-        `token ${token.reveal()}`,
-      );
-      items.push(...itemsOf(result.data));
-      next = result.next;
-    }
-    return items;
+    return this.#pages(path, `token ${token.reveal()}`, itemsOf);
   }
 
   /** Whether a user may push to the repository. */

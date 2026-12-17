@@ -12,8 +12,9 @@ import { Engine } from "../engine/engine.js";
 import { NoChangesError } from "../factory/changes.js";
 import { EvalRefusedError } from "../factory/evals.js";
 import { RunLogs } from "../factory/run-logs.js";
+import { ProjectSetupError } from "../instance/project-setup.js";
 import { SecretStore } from "../instance/secrets.js";
-import { SettingsStore } from "../instance/settings.js";
+import { SettingsError, SettingsStore } from "../instance/settings.js";
 import { Accounts } from "./accounts.js";
 import { type ApiOptions, createApi } from "./server.js";
 import type { RunLogView, TicketDetailView, TicketView } from "./types.js";
@@ -1057,6 +1058,84 @@ describe.skipIf(!databaseUrl)("API", () => {
           .statusCode,
       ).toBe(403);
       await accounts.remove("gh@example.com");
+    });
+  });
+
+  describe("adding projects", () => {
+    let api: FastifyInstance;
+    const created: unknown[] = [];
+
+    beforeAll(async () => {
+      api = await createApi({
+        ...options,
+        projectSetup: {
+          repositories: async () => [
+            { scm: "github", repository: "github.com/acme/shop", private: true, project: null },
+          ],
+          create: async (input, author) => {
+            created.push({ input, author });
+            if (input.slug === "taken")
+              throw new ProjectSetupError("there is a project taken already", "invalid");
+            if (input.slug === "down") throw new Error("GitHub is down");
+            if (input.slug === "late")
+              throw new SettingsError("someone changed the settings meanwhile", "conflict");
+            return { slug: input.slug, pullRequest: "https://github.com/acme/shop/pull/1" };
+          },
+        },
+      });
+    });
+
+    afterAll(async () => {
+      await api?.close();
+    });
+
+    const project = {
+      repository: "github.com/acme/shop",
+      scm: "github",
+      slug: "shop",
+      tracker: "github",
+      preset: "direct",
+      autonomy: "none",
+    };
+
+    it("lists repositories and adds a project in the name of who asked", async () => {
+      const listed = await call("GET", "/setup/repositories", {}, api);
+      expect(listed.json().repositories).toHaveLength(1);
+      const added = await call("POST", "/projects", { body: project }, api);
+      expect(added.json()).toEqual({
+        slug: "shop",
+        pullRequest: "https://github.com/acme/shop/pull/1",
+      });
+      expect(created.at(-1)).toMatchObject({ author: { name: "Jo@example.com" } });
+    });
+
+    it("says why it did not work", async () => {
+      expect(
+        (await call("POST", "/projects", { body: { ...project, slug: "Bad Name" } }, api))
+          .statusCode,
+      ).toBe(400);
+      expect(
+        (await call("POST", "/projects", { body: { ...project, preset: "magic" } }, api))
+          .statusCode,
+      ).toBe(400);
+      const taken = await call("POST", "/projects", { body: { ...project, slug: "taken" } }, api);
+      expect(taken.statusCode).toBe(400);
+      expect(taken.json().error).toMatch(/taken already/);
+      const down = await call("POST", "/projects", { body: { ...project, slug: "down" } }, api);
+      expect(down.statusCode).toBe(502);
+      expect(down.json().error).toBe("the code host: GitHub is down");
+      const late = await call("POST", "/projects", { body: { ...project, slug: "late" } }, api);
+      expect(late.statusCode).toBe(409);
+    });
+
+    it("is only for admins", async () => {
+      const as = await login("p@example.com", await accounts.add("p@example.com", "P", "reviewer"));
+      const headers = { cookie: as.cookie };
+      expect((await call("GET", "/setup/repositories", { headers }, api)).statusCode).toBe(403);
+      expect((await call("POST", "/projects", { body: project, headers }, api)).statusCode).toBe(
+        403,
+      );
+      await accounts.remove("p@example.com");
     });
   });
 });

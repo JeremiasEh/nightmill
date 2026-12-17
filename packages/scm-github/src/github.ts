@@ -8,6 +8,7 @@ import {
   type MergeInput,
   type MergeOutcome,
   type RepoRef,
+  type RepositoryListing,
   type Review,
   type ReviewComment,
   type ReviewVerdict,
@@ -93,6 +94,10 @@ export class GitHubAppHost implements ScmHost {
       headers: { Authorization: new Secret(`Basic ${basic}`) },
       ...(expiresAt && { expiresAt }),
     };
+  }
+
+  listRepositories(): Promise<RepositoryListing[]> {
+    return this.#app.repositories();
   }
 
   async defaultBranch(repo: RepoRef): Promise<string> {

@@ -130,6 +130,33 @@ describe("GitHubAppHost", () => {
     expect(api?.authorization).toBe(`token ${TOKEN}`);
   });
 
+  it("lists the repositories of all installations, with tokens that only read metadata", async () => {
+    routes["GET /app/installations"] = (_request, response) =>
+      json(response, 200, [{ id: 77 }, { id: 78 }]);
+    routes["POST /app/installations/78/access_tokens"] = (_request, response) =>
+      json(response, 201, { token: "other", expires_at: new Date(now + 3600_000).toISOString() });
+    routes["GET /installation/repositories"] = (request, response) =>
+      json(response, 200, {
+        repositories:
+          request.authorization === `token ${TOKEN}`
+            ? [
+                { full_name: "acme/shop", private: true, default_branch: "main" },
+                { full_name: "acme/old", private: false, default_branch: "main", archived: true },
+              ]
+            : [{ full_name: "beta/blog", private: false, default_branch: "trunk" }],
+      });
+    expect(await host().listRepositories()).toEqual([
+      { path: "acme/shop", private: true, defaultBranch: "main" },
+      { path: "beta/blog", private: false, defaultBranch: "trunk" },
+    ]);
+    const tokens = requests.filter(({ url }) => url.endsWith("/access_tokens"));
+    expect(tokens.map(({ body }) => body)).toEqual([
+      { permissions: { metadata: "read" } },
+      { permissions: { metadata: "read" } },
+    ]);
+    expect(requests[0]?.authorization).toMatch(/^Bearer /);
+  });
+
   it("keeps the token until shortly before it expires", async () => {
     routes["GET /repos/acme/shop"] = (_request, response) =>
       json(response, 200, { default_branch: "main" });

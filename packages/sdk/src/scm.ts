@@ -135,4 +135,13 @@ export interface ScmHost {
   /** Submitted reviews, oldest first. */
   listReviews(repo: RepoRef, id: string): Promise<Review[]>;
   comment(repo: RepoRef, id: string, body: string): Promise<void>;
+  /** The repositories nightmill may work on here, for choosing one; if the host can tell. */
+  listRepositories?(): Promise<RepositoryListing[]>;
+}
+
+export interface RepositoryListing {
+  /** Such as `acme/shop`. */
+  path: string;
+  private: boolean;
+  defaultBranch: string;
 }

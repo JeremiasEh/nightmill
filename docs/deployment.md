@@ -133,6 +133,26 @@ docker compose exec -T server nightmill config apply /dev/stdin --comment "more 
 
 `config apply` replaces the stored settings as a whole. To move settings from the file into nightmill, export them with `--all`, remove them from `nightmill.yaml`, and apply the export. If the stored settings and the file no longer fit together, the server does not start and says why; the `config` commands still work, to repair them.
 
+## Adding projects in the web interface
+
+An administrator can add a project through the [API](api.md) (and soon the web interface) instead of `nightmill.yaml`: pick a repository the GitHub App is installed on, where tickets come from, how to work and how much to let through without a human. nightmill then:
+
+1. proposes `factory.yaml` (and for **Story first** the prompt `.nightmill/story.md`) as a pull request on a branch `nightmill/setup-<project>`, unless the repository has a `factory.yaml` already;
+2. adds the project to the [stored settings](#settings-stored-in-nightmill), which restarts the server.
+
+The project starts working once the pull request is merged: the pipeline always comes from the default branch. Until then `nightmill check` reports that its `factory.yaml` is missing. This works only while `nightmill.yaml` does not set `projects`.
+
+| Preset           | Stages                                                                                                                     |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| Straight to code | `implementation`, reviewed on the pull request                                                                             |
+| Story first      | `story`: a user story a human approves (`delivers`, may ask [questions](factory-yaml.md#questions)); then `implementation` |
+
+| Autonomy | `risk`                                                                                |
+| -------- | ------------------------------------------------------------------------------------- |
+| `none`   | none: every change waits for a human                                                  |
+| `low`    | a small model rates each change; low risk is approved and merged once the checks pass |
+| `medium` | the same for low and medium risk; high risk always waits                              |
+
 ## Secrets stored in nightmill
 
 Secrets of plugins, such as the GitHub App's key (`github_private_key`) or the OpenID Connect client secret (`oidc_client_secret`), can also be stored in nightmill instead of a file in `secrets/server/`. This is how nightmill's own setup will store them.
