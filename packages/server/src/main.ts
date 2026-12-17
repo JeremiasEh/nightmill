@@ -18,9 +18,10 @@ import { Engine } from "./engine/engine.js";
 import { readChanges } from "./factory/changes.js";
 import { startEval } from "./factory/evals.js";
 import { Factory } from "./factory/factory.js";
-import { readInstanceConfig } from "./instance/config.js";
+import { parseInstanceConfig, readConfigFile } from "./instance/config.js";
 import { jsonLogger, openMirror, openPool, openRunLogs, readSecret } from "./instance/instance.js";
 import { ConfiguredProjects } from "./instance/projects.js";
+import { SettingsStore, withoutSettings } from "./instance/settings.js";
 
 const logger = jsonLogger();
 
@@ -42,10 +43,12 @@ async function main(): Promise<void> {
   if (path === undefined) {
     throw new Error("usage: nightmill-server <nightmill.yaml> (or set NIGHTMILL_CONFIG)");
   }
-  const config = await readInstanceConfig(path);
-  const pool = await openPool(config, logger);
+  const file = await readConfigFile(path);
+  const pool = await openPool(parseInstanceConfig(withoutSettings(file), path), logger);
   await claimInstance(pool);
   await runMigrations(pool);
+  const store = new SettingsStore({ pool, file, source: path });
+  const { config, version, sources } = await store.load();
 
   const runner = await RemoteRunner.connect({
     socketPath: config.runner.socket,
@@ -124,6 +127,10 @@ async function main(): Promise<void> {
   logger.info("nightmill is running", {
     version: process.env.NIGHTMILL_VERSION ?? "dev",
     projects: [...projects.slugs().keys()],
+    settings: version,
+    stored: Object.entries(sources)
+      .filter(([, source]) => source === "store")
+      .map(([key]) => key),
   });
 
   const prune = () =>
@@ -149,6 +156,15 @@ async function main(): Promise<void> {
   };
   process.on("SIGTERM", () => stop("SIGTERM"));
   process.on("SIGINT", () => stop("SIGINT"));
+  // A restart is safe: jobs are taken over and runs followed again. The service manager starts it again.
+  store.watch(
+    version,
+    (latest) => {
+      logger.info("the settings changed; restarting to apply them", { from: version, to: latest });
+      stop("settings");
+    },
+    logger,
+  );
 }
 
 main().catch((error: unknown) => {

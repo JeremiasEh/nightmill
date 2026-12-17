@@ -73,6 +73,7 @@ Whether a subscription may be used for automated runs depends on the provider's 
 | `cancel <ticket>`                                                                       | Stops working on a ticket                                                                                                       |
 | `user add <email> [--name <name>] [--role <role>]`                                      | Creates an [account](login.md) for the web interface and prints its password                                                    |
 | `user list`, `user password <email>`, `user remove <email>`, `user role <email> <role>` | Lists accounts, sets a new password, takes away access, changes the role                                                        |
+| `config show`, `config export [--all]`, `config apply <file>`, `config history`         | Shows, exports, stores and lists the [settings stored in nightmill](#settings-stored-in-nightmill)                              |
 | `check`                                                                                 | Checks access, `factory.yaml` and tickets of every project                                                                      |
 | `validate <factory.yaml>`                                                               | Checks a local file                                                                                                             |
 | `version`                                                                               | The version that is running                                                                                                     |
@@ -107,9 +108,29 @@ Whoever may use Docker on the host may use all of them.
 | `logs.keepDays`                             | `90`                    | Days until a run's log is deleted                                                                                             |
 | `runner.maxConcurrentRuns`                  | `4`                     | Runs at once; not more than in `config/runner.json`                                                                           |
 
+`settings.locked` (default `false`) makes this file the only source: see [below](#settings-stored-in-nightmill).
+
 After a change, run `docker compose restart server`. A change to a `factory.yaml` needs no restart: it is read from the default branch every minute. If it is broken, or asks for something this instance does not offer, nightmill logs why and goes on with the last good version it has read.
 
 Not supported yet, and refused rather than ignored: `extends` and `org://` principles. Test and deploy stages wait for a human.
+
+## Settings stored in nightmill
+
+Most settings can also be stored in nightmill's database instead of `nightmill.yaml`: `login`, `run`, `orchestrator`, `scm`, `agents`, `prices`, `networks`, `approvers`, `risk` and `projects`. This is how nightmill's own setup will change them. The rest (`database`, the directories, `http`, `logs`, `runner`) is only in the file, because the server needs it before it reaches the database. So is `run.isolation`: how runs are isolated is part of the host's security.
+
+- **The file wins**, key by key: what `nightmill.yaml` sets, such as `projects`, cannot be stored; the stored one counts only for keys the file leaves out.
+- **Every change is a new version**, with who made it, when and why: `nightmill config history`. Nothing is overwritten.
+- **Checked as a whole:** a change is stored only if it is valid together with the file. A change made from an old version is refused, so two people cannot overwrite each other.
+- **Applied by a restart:** the server checks for a new version every few seconds and restarts to apply it. Compose starts it again; runs go on and are followed again.
+- **Configuration as code:** `settings: { locked: true }` in `nightmill.yaml` refuses every change, so only the file counts.
+
+```sh
+docker compose exec server nightmill config show            # what counts, and where each part comes from
+docker compose exec server nightmill config export > s.yaml # the stored settings
+docker compose exec -T server nightmill config apply /dev/stdin --comment "more room" < s.yaml
+```
+
+`config apply` replaces the stored settings as a whole. To move settings from the file into nightmill, export them with `--all`, remove them from `nightmill.yaml`, and apply the export. If the stored settings and the file no longer fit together, the server does not start and says why; the `config` commands still work, to repair them.
 
 ## Budgets
 
