@@ -45,6 +45,7 @@ import {
   type RunnerEvent,
   RunRejectedError,
   type RunSpec,
+  type ScmHost,
 } from "@nightmill/sdk";
 import type { Pool } from "pg";
 import { isModelFile } from "../architecture/model.js";
@@ -108,6 +109,8 @@ const BUILD_ERROR_LINES = 5;
 /** The same for a command that failed. */
 const COMMAND_ERROR_LINES = 20;
 const MAX_ERROR_LINE = 500;
+/** While webhooks arrive, a project is looked at in full this often all the same. */
+const HOOKED_POLL_MS = 10 * 60 * 1000;
 /** How long errors are taken for passing ones when a change is to be merged. */
 const GIVE_UP_MERGING_MS = 15 * 60_000;
 const AGENT: Actor = { type: "agent" };
@@ -190,6 +193,10 @@ export class Factory {
   readonly #options: FactoryOptions;
   readonly #prefix: string;
   readonly #watcher: TaskWatcher;
+  /** When a genuine webhook last came from each host. */
+  readonly #hookedAt = new Map<ScmHost, number>();
+  /** When each project was last looked at in full. */
+  readonly #lookedAt = new Map<string, number>();
 
   constructor(options: FactoryOptions) {
     this.#options = options;
@@ -1413,13 +1420,40 @@ export class Factory {
    * tickets that were waiting for the budget, and starts tasks that are due.
    */
   async poll(store: TicketStore): Promise<void> {
+    const now = Date.now();
     for (const project of await this.#options.projects.list()) {
-      await this.#attempt(project, () => this.#importTickets(store, project));
-      await this.#attempt(project, () => this.#readReviews(store, project));
-      await this.#attempt(project, () => this.#resumeHeld(store, project));
-      await this.#attempt(project, () => this.#watcher.look(store, project));
-      await this.#attempt(project, () => this.#reportEvals(project));
+      // While its host's webhooks arrive, they say when to look; now and then all the same.
+      const hooked = now - (this.#hookedAt.get(project.scm) ?? 0) < HOOKED_POLL_MS;
+      const looked = now - (this.#lookedAt.get(project.id) ?? 0) < HOOKED_POLL_MS;
+      await this.#look(store, project, { all: !(hooked && looked) });
     }
+  }
+
+  /** Looks at one project at once, as after a webhook said something changed there. */
+  async pollProject(store: TicketStore, projectId: string): Promise<void> {
+    const project = (await this.#options.projects.list()).find(({ id }) => id === projectId);
+    if (project !== undefined) await this.#look(store, project, { all: true });
+  }
+
+  /** A webhook of this host was genuine: it tells about changes from now on. */
+  hookReceived(host: ScmHost): void {
+    this.#hookedAt.set(host, Date.now());
+  }
+
+  /**
+   * Without `all`, only what no webhook tells about: tasks that are due, and
+   * tickets waiting for the budget; tickets too, unless they are GitHub's
+   * issues, whose changes come with the same webhooks.
+   */
+  async #look(store: TicketStore, project: Project, { all }: { all: boolean }): Promise<void> {
+    if (all) this.#lookedAt.set(project.id, Date.now());
+    if (all || project.trackerName !== "github") {
+      await this.#attempt(project, () => this.#importTickets(store, project));
+    }
+    if (all) await this.#attempt(project, () => this.#readReviews(store, project));
+    await this.#attempt(project, () => this.#resumeHeld(store, project));
+    await this.#attempt(project, () => this.#watcher.look(store, project));
+    if (all) await this.#attempt(project, () => this.#reportEvals(project));
   }
 
   /** A problem with one part of the periodic work must not keep the others from being done. */

@@ -9,7 +9,14 @@ import {
   type TicketState,
 } from "@nightmill/core";
 import { appManifest, convertManifest, newAppUrl } from "@nightmill/scm-github";
-import { type Logger, type ModelAccess, ModelAccessError, Secret } from "@nightmill/sdk";
+import {
+  type Logger,
+  type ModelAccess,
+  ModelAccessError,
+  Secret,
+  type WebhookDelivery,
+  WebhookRefused,
+} from "@nightmill/sdk";
 import fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
 import type { Pool } from "pg";
 import { z } from "zod";
@@ -73,6 +80,12 @@ declare module "fastify" {
 }
 
 export interface ApiOptions {
+  /**
+   * Takes a webhook delivery for the SCM host of that name. False if there is
+   * no such host, or it takes none; throws a WebhookRefused if the delivery
+   * is not the host's.
+   */
+  webhook?: ((scm: string, delivery: WebhookDelivery) => Promise<boolean>) | undefined;
   pool: Pool;
   store: TicketStore;
   accounts: Accounts;
@@ -337,6 +350,13 @@ const Decision = z
     message: "nobody works on them after an approval",
   });
 
+/**
+ * GitHub's deliveries may be up to 25 MB, but those that matter here are far
+ * smaller, and a lost one is polled for: no one makes the server hold more.
+ */
+const MAX_WEBHOOK = 1024 * 1024;
+const WebhookParams = z.object({ scm: z.string().regex(/^[a-z][a-z0-9-]*$/) });
+
 function parse<T>(schema: z.ZodType<T>, value: unknown): T {
   const result = schema.safeParse(value ?? {});
   if (result.success) return result.data;
@@ -446,6 +466,40 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
   });
 
   app.get("/api/v1/health", { config: { public: true } }, async () => ({ status: "ok" }));
+
+  const webhook = options.webhook;
+  if (webhook !== undefined) {
+    // The body as it came, whatever its type: its signature is over these bytes.
+    await app.register(async (scope) => {
+      scope.removeAllContentTypeParsers();
+      scope.addContentTypeParser("*", { parseAs: "buffer" }, (_request, body, done) =>
+        done(null, body),
+      );
+      scope.post(
+        "/api/v1/hooks/:scm",
+        { config: { public: true }, bodyLimit: MAX_WEBHOOK },
+        async (request, reply) => {
+          const { scm } = parse(WebhookParams, request.params);
+          const headers: Record<string, string> = {};
+          for (const [name, value] of Object.entries(request.headers)) {
+            if (value !== undefined)
+              headers[name] = Array.isArray(value) ? value.join(", ") : value;
+          }
+          const body = Buffer.isBuffer(request.body) ? request.body : Buffer.alloc(0);
+          try {
+            if (!(await webhook(scm, { headers, body }))) {
+              throw new ApiError(404, `no SCM host ${scm} takes webhooks here`);
+            }
+          } catch (error) {
+            if (!(error instanceof WebhookRefused)) throw error;
+            logger.warn("a webhook delivery was refused", { scm, reason: error.message });
+            throw new ApiError(401, error.message);
+          }
+          return reply.code(202).send({ accepted: true });
+        },
+      );
+    });
+  }
 
   app.post("/api/v1/session", { config: { public: true } }, async (request, reply) => {
     const { email, password } = parse(Login, request.body);
@@ -1225,6 +1279,9 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
           });
           const author = { id: flow.userId, name: flow.email };
           await secrets.store.set("github_private_key", created.pem, author);
+          if (created.webhookSecret !== undefined) {
+            await secrets.store.set("github_webhook_secret", created.webhookSecret, author);
+          }
           const latest = await settings.latest();
           const stored = { ...(latest?.document ?? {}) };
           const scm = { ...((stored.scm as Record<string, unknown> | undefined) ?? {}) };

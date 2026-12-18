@@ -470,6 +470,7 @@ describe.skipIf(!databaseUrl)("Factory", () => {
     const submit = (id: string, event: TicketEvent) =>
       e.store.submit(id, event, { type: "user", id: "test" });
     return {
+      factory,
       mirror,
       submit,
       project,
@@ -485,6 +486,31 @@ describe.skipIf(!databaseUrl)("Factory", () => {
       state,
     };
   }
+
+  it("looks less often while webhooks tell about changes, and at once when one does", async () => {
+    const t = await setUp(commitFile("feature.txt", "v1\n"));
+    // GitHub's issues: their changes come with the same webhooks.
+    t.project.trackerName = "github";
+    let reads = 0;
+    const list = t.tracker.listTickets.bind(t.tracker);
+    t.tracker.listTickets = async () => {
+      reads++;
+      return list();
+    };
+    await t.poll();
+    expect(reads).toBe(1);
+    t.factory.hookReceived(t.scm);
+    await t.poll();
+    await t.poll();
+    expect(reads).toBe(1);
+    await t.factory.pollProject(t.store, t.project.id);
+    expect(reads).toBe(2);
+    await t.factory.pollProject(t.store, "no-such-project");
+    // Another tracker is still asked every minute.
+    t.project.trackerName = "fake";
+    await t.poll();
+    expect(reads).toBe(3);
+  });
 
   it("takes a ticket to a pull request, reworks it on review, and finishes when approved", async () => {
     const t = await setUp(commitFile("feature.txt", "v1\n"));

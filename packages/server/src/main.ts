@@ -96,6 +96,7 @@ async function main(): Promise<void> {
     orchestrator: config.orchestrator,
     runSlots: config.runner.maxConcurrentRuns,
     everyMinute: () => factory.poll(engine.store),
+    pollProject: (projectId) => factory.pollProject(engine.store, projectId),
   });
   await engine.start({ recover: true });
 
@@ -116,6 +117,21 @@ async function main(): Promise<void> {
   const pages = await readPages(fileURLToPath(new URL("../../web/dist", import.meta.url)));
   if (pages === undefined) logger.warn("the web interface is not built; there is only the API");
   const api = await createApi({
+    webhook: async (name, delivery) => {
+      const host = await projects.usedHost(name);
+      if (host?.readWebhook === undefined) return false;
+      const event = await host.readWebhook(delivery);
+      factory.hookReceived(host);
+      for (const project of await projects.list()) {
+        const concerned = event.repos.some(
+          (repo) =>
+            repo.host === project.repo.host &&
+            repo.path.toLowerCase() === project.repo.path.toLowerCase(),
+        );
+        if (project.scm === host && concerned) await engine.pollSoon(project.id);
+      }
+      return true;
+    },
     pool,
     store: engine.store,
     accounts,

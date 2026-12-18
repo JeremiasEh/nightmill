@@ -418,6 +418,31 @@ describe.skipIf(!databaseUrl)("Engine", () => {
     );
   }, 70_000);
 
+  it("looks at a project soon after it is asked, once for requests that come together", async () => {
+    const looked: string[] = [];
+    engine = new Engine({
+      pool: db.pool,
+      configFor: async () => phase1,
+      handlers: happyHandlers(),
+      logger: silent,
+      pollIntervalMs: 100,
+      pollProject: async (projectId) => {
+        looked.push(projectId);
+      },
+    });
+    await engine.start({ recover: false });
+    await engine.pollSoon("p1");
+    await engine.pollSoon("p1");
+    await engine.pollSoon("p2");
+    await until(
+      async () => looked.length,
+      (n) => n >= 2,
+      10_000,
+    );
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(looked.sort()).toEqual(["p1", "p2"]);
+  });
+
   it("writes nothing when an event cannot be stored completely", async () => {
     engine = newEngine(happyHandlers(), phase1);
     const { ticketId } = await importTicket(engine);

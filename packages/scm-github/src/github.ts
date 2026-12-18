@@ -14,8 +14,12 @@ import {
   type ReviewVerdict,
   type ScmHost,
   Secret,
+  type WebhookDelivery,
+  type WebhookEvent,
+  WebhookRefused,
 } from "@nightmill/sdk";
 import { GitHubApp, type GitHubAppOptions, GitHubError } from "./app.js";
+import { readGitHubDelivery } from "./webhook.js";
 
 /**
  * Asked for separately and only when needed: GitHub refuses a token with a
@@ -56,9 +60,21 @@ interface PullJson {
 /** GitHub as SCM host, through a GitHub App. */
 export class GitHubAppHost implements ScmHost {
   readonly #app: GitHubApp;
+  readonly #host: string;
+  readonly #webhookSecret: (() => Promise<Secret>) | undefined;
 
-  constructor(options: GitHubAppOptions) {
-    this.#app = new GitHubApp(options);
+  constructor(options: GitHubAppOptions & { webhookSecret?: () => Promise<Secret> }) {
+    const { webhookSecret, ...app } = options;
+    this.#app = new GitHubApp(app);
+    this.#host = app.host;
+    this.#webhookSecret = webhookSecret;
+  }
+
+  async readWebhook(delivery: WebhookDelivery): Promise<WebhookEvent> {
+    // Read for each delivery, so that a new secret takes effect at once.
+    const secret = await this.#webhookSecret?.().catch(() => undefined);
+    if (secret === undefined) throw new WebhookRefused("no webhook secret is set for GitHub");
+    return readGitHubDelivery(delivery, secret, this.#host);
   }
 
   #changeRequest(pull: PullJson): ChangeRequest {
