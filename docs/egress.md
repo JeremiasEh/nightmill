@@ -55,10 +55,36 @@ query string. Credentials never appear in the log.
 
 ## Model credentials
 
-| Provider    | `credential` | Secret file             | Header sent                     |
-| ----------- | ------------ | ----------------------- | ------------------------------- |
-| `anthropic` | `api-key`    | `anthropic_api_key`     | `x-api-key`                     |
-| `anthropic` | `oauth`      | `anthropic_oauth_token` | `Authorization: Bearer <token>` |
+| Provider                   | `credential` | Secret file             | Header sent                     |
+| -------------------------- | ------------ | ----------------------- | ------------------------------- |
+| `anthropic`                | `api-key`    | `anthropic_api_key`     | `x-api-key`                     |
+| `anthropic`                | `oauth`      | `anthropic_oauth_token` | `Authorization: Bearer <token>` |
+| any, with `plugin: openai` | `api-key`    | `<name>_api_key`        | `Authorization: Bearer <key>`   |
+| any, with `plugin: openai` | `none`       | none                    | none                            |
+
+### OpenAI-compatible APIs
+
+The `openai` plugin speaks to any API in OpenAI's form: OpenAI itself, Ollama, vLLM, llama.cpp, LiteLLM and other gateways. Each gets a name of its own, which is how `factory.yaml` names its models, such as `ollama/qwen3`:
+
+```json
+{
+  "models": {
+    "anthropic": { "credential": "api-key" },
+    "openai": { "upstream": "https://api.openai.com/v1" },
+    "ollama": {
+      "plugin": "openai",
+      "upstream": "http://ollama:11434/v1",
+      "credential": "none",
+      "allowHttp": true
+    }
+  }
+}
+```
+
+- `upstream` is the API's base URL, usually ending in `/v1`. Agents reach it as `modelEndpoint("ollama")`, and ask for `/chat/completions` or `/responses` below it.
+- `credential: none` is for a server in your own network that asks for no key. `http://` needs `allowHttp: true`, for a server in the same Docker network; the proxy does not check where an `upstream` points, so name only servers you run.
+- Tokens are counted from the `usage` of an answer, also of a stream, if the agent asks for it (`stream_options.include_usage`) or the server sends it anyway. Otherwise the output is estimated, and the input is not known.
+- Claude Code only speaks Anthropic's API; such models need another [agent](plugins.md).
 
 A credential is a file in `secretsDirectory`, or one entered on nightmill's
 Setup page (see below); a file wins. Both are read again for every request,
@@ -128,6 +154,6 @@ way out, which fails closed.
 | `idleTimeoutSeconds`   | `600`                              | Idle tunnels are closed                                                                                                                                              |
 | `maxConnectionsPerRun` | `64`                               | Open connections per run                                                                                                                                             |
 | `allowSubscription`    | `false`                            | Allows `credential: oauth`                                                                                                                                           |
-| `models`               | `{}`                               | Providers and their settings (`credential`, `upstream`)                                                                                                              |
+| `models`               | `{}`                               | Providers by name and their settings (`credential`, `upstream`; `plugin`, if not that of the name)                                                                   |
 | `mcp`                  | `{}`                               | [MCP servers](mcp.md) by name                                                                                                                                        |
 | `policies`             | `/etc/nightmill/policies.cedar`    | File with [policies](mcp.md#policies). Only the default one may be missing                                                                                           |
