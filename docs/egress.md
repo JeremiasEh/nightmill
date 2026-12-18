@@ -55,14 +55,16 @@ query string. Credentials never appear in the log.
 
 ## Model credentials
 
-| Provider                   | `credential` | Secret file                                                                                | Header sent                     |
-| -------------------------- | ------------ | ------------------------------------------------------------------------------------------ | ------------------------------- |
-| `anthropic`                | `api-key`    | `anthropic_api_key`                                                                        | `x-api-key`                     |
-| `anthropic`                | `oauth`      | `anthropic_oauth_token`                                                                    | `Authorization: Bearer <token>` |
-| any, with `plugin: openai` | `api-key`    | `<name>_api_key`                                                                           | `Authorization: Bearer <key>`   |
-| any, with `plugin: openai` | `none`       | none                                                                                       | none                            |
-| `bedrock`                  | `api-key`    | `bedrock_api_key`                                                                          | `Authorization: Bearer <key>`   |
-| `bedrock`                  | `aws`        | `bedrock_access_key_id`, `bedrock_secret_access_key`, `bedrock_session_token` if temporary | a Signature Version 4           |
+| Provider                   | `credential`      | Secret file                                                                                | Header sent                                                     |
+| -------------------------- | ----------------- | ------------------------------------------------------------------------------------------ | --------------------------------------------------------------- |
+| `anthropic`                | `api-key`         | `anthropic_api_key`                                                                        | `x-api-key`                                                     |
+| `anthropic`                | `oauth`           | `anthropic_oauth_token`                                                                    | `Authorization: Bearer <token>`                                 |
+| any, with `plugin: openai` | `api-key`         | `<name>_api_key`                                                                           | `Authorization: Bearer <key>`                                   |
+| any, with `plugin: openai` | `none`            | none                                                                                       | none                                                            |
+| `bedrock`                  | `api-key`         | `bedrock_api_key`                                                                          | `Authorization: Bearer <key>`                                   |
+| `bedrock`                  | `aws`             | `bedrock_access_key_id`, `bedrock_secret_access_key`, `bedrock_session_token` if temporary | a Signature Version 4                                           |
+| `vertex`                   | `service-account` | `vertex_service_account`, the key file                                                     | `Authorization: Bearer <token>`, a token the proxy gets with it |
+| `vertex`                   | `access-token`    | `vertex_access_token`, kept fresh by you                                                   | `Authorization: Bearer <token>`                                 |
 
 ### OpenAI-compatible APIs
 
@@ -105,6 +107,24 @@ The `bedrock` plugin reaches the models of an AWS account, Claude among them:
 - A run may call models only: `invoke`, `invoke-with-response-stream`, `converse`, `converse-stream` and `count-tokens`, each with `POST`. Anything else of the account is refused.
 - The model is named as Bedrock names it, such as `bedrock/eu.anthropic.claude-sonnet-5-5-v1:0`; tokens are counted for that name, also from streams.
 - The proxy reads each request whole before it signs it, up to 32 MB, as much as Anthropic's API takes.
+
+### Google Cloud Vertex AI
+
+The `vertex` plugin reaches Claude on Vertex AI:
+
+```json
+{
+  "models": {
+    "vertex": { "project": "shop-prod", "region": "global" }
+  }
+}
+```
+
+- `credential: service-account` is the key file of a service account, as Google gives it: the proxy gets an access token with it from Google and renews it before it expires. Give the account the role _Vertex AI User_, in this project only. `access-token` is a token that something else, such as a sidecar with workload identity, keeps fresh in `vertex_access_token`.
+- `region` is `global` or a region such as `europe-west1`; `upstream` follows from it, or is another endpoint of Vertex AI, ending in `/v1`.
+- Whatever project and region a run puts in a path, the proxy puts its own in: a run cannot reach another project with the token. A run may only call Anthropic's models (`rawPredict`, `streamRawPredict`, `POST`); anything else is refused.
+- The model is named as Vertex names it, such as `vertex/claude-sonnet-5-5`; tokens are counted for that name.
+- The proxy needs to reach `oauth2.googleapis.com` itself, for the tokens.
 
 A credential is a file in `secretsDirectory`, or one entered on nightmill's
 Setup page (see below); a file wins. Both are read again for every request,

@@ -24,6 +24,14 @@ describe("AWS Signature Version 4", () => {
       "feddb5fb756277b38ca6dc246ea18e3149fe44363cb12edde3a3d24a976dd74f",
     ],
     [
+      // As Claude Code sends it: the colon not encoded.
+      `${UPSTREAM}/model/eu.anthropic.claude-sonnet-5-5-v1:0/invoke-with-response-stream`,
+      '{"messages":[]}',
+      undefined,
+      "content-type;host;x-amz-content-sha256;x-amz-date",
+      "f1ce3a52cfc22433b9030e2afbbe284f4cf5c7a036268df6cbd9c25b5ae744f4",
+    ],
+    [
       `${UPSTREAM}/model/x/converse?b=2&a=1%202`,
       "",
       "SESSION/TOKEN==",
