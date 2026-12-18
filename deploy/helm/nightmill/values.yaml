@@ -9,6 +9,9 @@ images:
   # images/agent-claude-code, built and pushed by you: it contains Claude
   # Code, which only Anthropic may distribute.
   agentClaudeCode: ""
+  # images/agent-opencode, built and pushed by you; only for agents with
+  # `plugin: opencode`.
+  agentOpenCode: ""
 # Secrets for private registries. For runs, create them in the runs namespace too.
 imagePullSecrets: []
 

@@ -1,4 +1,5 @@
-import type { AgentTask, ReviewComment } from "@nightmill/sdk";
+import type { AgentTask } from "./agent.js";
+import type { ReviewComment } from "./scm.js";
 
 function where(comment: ReviewComment): string {
   if (comment.path === undefined) return "";
@@ -75,4 +76,14 @@ export function buildPrompt(task: AgentTask, organizationPrinciples: string[] = 
   );
 
   return `${parts.join("\n\n")}\n`;
+}
+
+/**
+ * A skill as agent CLIs read it (Claude Code, OpenCode): YAML front matter,
+ * then the instructions.
+ */
+export function skillFile(name: string, description: string, text: string): string {
+  // JSON strings are YAML strings: no line of the description can end the front matter.
+  const front = `name: ${name}\ndescription: ${JSON.stringify(description.replace(/\s+/g, " ").trim())}`;
+  return `---\n${front}\n---\n\n${text.trim()}\n`;
 }

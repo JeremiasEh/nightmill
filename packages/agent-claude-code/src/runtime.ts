@@ -4,10 +4,11 @@ import {
   type AgentInvocation,
   type AgentRuntime,
   type AgentTask,
+  buildPrompt,
   SECRET_PLACEHOLDER,
+  skillFile,
 } from "@nightmill/sdk";
 import { z } from "zod";
-import { buildPrompt } from "./prompt.js";
 import { parseStreamLine } from "./stream.js";
 
 const PINNED_IMAGE = /^(?:[^\s@]+@)?sha256:[0-9a-f]{64}$/;
@@ -142,11 +143,4 @@ export class ClaudeCodeRuntime implements AgentRuntime {
   parseLine(line: string): AgentEvent[] {
     return parseStreamLine(line);
   }
-}
-
-/** A skill as Claude Code reads it: YAML front matter, then the instructions. */
-export function skillFile(name: string, description: string, text: string): string {
-  // JSON strings are YAML strings: no line of the description can end the front matter.
-  const front = `name: ${name}\ndescription: ${JSON.stringify(description.replace(/\s+/g, " ").trim())}`;
-  return `---\n${front}\n---\n\n${text.trim()}\n`;
 }

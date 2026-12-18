@@ -1,4 +1,5 @@
 import { claudeCodePlugin } from "@nightmill/agent-claude-code";
+import { openCodePlugin } from "@nightmill/agent-opencode";
 import { formatFactoryError, type Minimum, parseFactoryYaml, type Task } from "@nightmill/core";
 import type { GitMirror } from "@nightmill/git";
 import githubPlugin, { githubIssuesPlugin } from "@nightmill/scm-github";
@@ -30,10 +31,17 @@ import {
 } from "./config.js";
 import { pluginSecrets, type SecretStore } from "./secrets.js";
 
+/** The environment variables with the ids of the agent images the deployment builds. */
+const AGENT_IMAGES: Record<string, string> = {
+  "claude-code": "NIGHTMILL_CLAUDE_CODE_IMAGE",
+  opencode: "NIGHTMILL_OPENCODE_IMAGE",
+};
+
 /** The plugins that come with nightmill. */
 export function builtinPlugins(): PluginRegistry {
   const plugins = new PluginRegistry();
   plugins.register(claudeCodePlugin);
+  plugins.register(openCodePlugin);
   plugins.register(githubPlugin);
   plugins.register(gitTrackerPlugin);
   plugins.register(githubIssuesPlugin);
@@ -99,10 +107,10 @@ export class ConfiguredProjects implements Projects {
     const agents = new Map<string, AgentRuntime>();
     for (const [name, agent] of Object.entries(this.#options.config.agents)) {
       const plugin = this.#plugins.get("agent-runtime", agent.plugin);
-      // The deployment builds the Claude Code image and passes its id.
-      const image = process.env.NIGHTMILL_CLAUDE_CODE_IMAGE;
-      const settings =
-        agent.plugin === "claude-code" && image ? { image, ...agent.with } : agent.with;
+      // The deployment builds the agents' images and passes their ids.
+      const variable = AGENT_IMAGES[agent.plugin];
+      const image = variable === undefined ? undefined : process.env[variable];
+      const settings = image ? { image, ...agent.with } : agent.with;
       agents.set(name, await plugin.create(settings, this.#context(agent.plugin)));
     }
     return agents;

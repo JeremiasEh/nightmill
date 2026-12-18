@@ -11,6 +11,9 @@
       "path": "../agent-claude-code"
     },
     {
+      "path": "../agent-opencode"
+    },
+    {
       "path": "../core"
     },
     {

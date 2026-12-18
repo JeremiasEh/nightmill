@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import {
   type AgentTask,
+  buildPrompt,
   checkRunSpec,
   PluginRegistry,
   type RunSpec,
@@ -8,7 +9,6 @@ import {
 } from "@nightmill/sdk";
 import { describe, expect, it } from "vitest";
 import claudeCode from "./plugin.js";
-import { buildPrompt } from "./prompt.js";
 import { ClaudeCodeRuntime } from "./runtime.js";
 import { parseStreamLine } from "./stream.js";
 

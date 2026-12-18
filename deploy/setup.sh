@@ -69,6 +69,13 @@ docker tag "$image" nightmill/nightmill:local
 docker tag "$helper" nightmill/git-helper:local
 docker tag "$builder" nightmill/image-builder:local
 docker tag "$agent" nightmill/agent-claude-code:local
+# OpenCode's only where an agent uses it: the image is large.
+opencode=
+if grep -Eq '^[[:space:]]*plugin:[[:space:]]*opencode([[:space:]]|$)' config/nightmill.yaml; then
+  echo "building OpenCode's image"
+  opencode=$(docker build --quiet ../images/agent-opencode)
+  docker tag "$opencode" nightmill/agent-opencode:local
+fi
 
 # Model credentials entered in the web interface are sealed for this key, which
 # only the egress proxy has: the server passes them on but cannot read them.
@@ -98,6 +105,7 @@ NIGHTMILL_IMAGE=$image
 NIGHTMILL_HELPER_IMAGE=$helper
 NIGHTMILL_BUILDER_IMAGE=$builder
 NIGHTMILL_CLAUDE_CODE_IMAGE=$agent
+NIGHTMILL_OPENCODE_IMAGE=$opencode
 NIGHTMILL_PORT=${port:-7080}
 NIGHTMILL_BACKUP_SCRIPT=$backup_script
 ENV
