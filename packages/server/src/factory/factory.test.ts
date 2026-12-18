@@ -1440,7 +1440,11 @@ stages:
       risks: [{ level: "high", text: "touches login, permissions or secrets" }],
       hunks: [{ lines: [{ kind: "added", new: 1, text: "check();" }] }],
     });
-    expect(first).toMatchObject({ since: null, review: { approved: true, criteria } });
+    expect(first).toMatchObject({
+      since: null,
+      review: { approved: true, criteria },
+      architecture: null,
+    });
 
     behaviour = async (work, task) => {
       await writeFile(path.join(work, "cart.ts"), "total(2);\n");
@@ -1482,6 +1486,30 @@ stages:
     ]);
     await expect(read(all.sha)).rejects.toThrow("no such earlier state");
   });
+
+  it("shows what a change does to the architecture model", async () => {
+    const model = (more: string) =>
+      `specification { element system }\nmodel {\n  shop = system 'Shop'\n${more}}\nviews { view index { include * } }\n`;
+    const t = await setUp(
+      commitFile("docs/architecture.c4", model("  pay = system 'Payments'\n  shop -> pay\n")),
+      factoryConfig("stages:\n  implement: { agent: developer, gate: review }\n"),
+      { "docs/architecture.c4": model("") },
+    );
+    t.tracker.tickets.push({ externalId: "AR-1", title: "Pay", body: "", labels: [] });
+    await t.poll();
+    await until(
+      () => t.state("AR-1"),
+      (s) => s.phase === "gate",
+    );
+    const id = await t.ticketId("AR-1");
+    const { architecture } = await readChanges({ pool: db.pool, mirror: t.mirror }, t.project, id);
+    expect(architecture).toMatchObject({
+      elements: [{ id: "pay", change: "added", title: "Payments" }],
+      relations: [{ id: "shop -> pay", change: "added" }],
+      views: [{ id: "index", before: { nodes: [{}] }, after: { nodes: [{}, {}] } }],
+      errors: [],
+    });
+  }, 60_000);
 
   it("gives MCP servers to the stage that asks, but not to those that only look", async () => {
     const t = await setUp(

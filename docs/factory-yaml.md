@@ -143,6 +143,14 @@ A list under a heading or line **Acceptance criteria**, in the ticket or in a do
 - **The [agent review](#agent-review) checks exactly them,** one by one, with evidence, and sends back what is not met. The [review page](web.md#review) shows each with its verdict.
 - The story prompt of the **Story first** preset writes them. At most 20 are taken.
 
+### Architecture
+
+If the repository has a [LikeC4](https://likec4.dev) model, in files ending in `.c4` or `.likec4`, nightmill shows what a ticket changes in it: the elements and relations added, changed and removed, and the views that show them, before and after.
+
+- **Any stage can change the model,** such as an architecture stage that `delivers` its files, or the implementation.
+- **Only the model's files are read,** never `likec4.config.*`, which can run code. A model of more than 200 files or 1 MB is not read.
+- If the model has errors after the change, they are shown instead.
+
 ## Questions
 
 With `questions: true`, the agent of a stage may ask before it works, if the ticket leaves a decision open that the code does not answer either:

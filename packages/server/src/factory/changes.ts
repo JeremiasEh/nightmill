@@ -16,6 +16,8 @@ import {
 } from "@nightmill/core";
 import type { GitMirror } from "@nightmill/git";
 import type { Pool } from "pg";
+import type { ArchitectureDelta } from "../architecture/model.js";
+import { architectureDelta } from "../architecture/read.js";
 import type { Project } from "./projects.js";
 
 /** A published state of the work. */
@@ -63,6 +65,8 @@ export interface Changes {
     /** From a stage that verifies the acceptance criteria, rather than an agent review. */
     verification?: true;
   } | null;
+  /** What the whole change does to the architecture model; null if it changes no model file. */
+  architecture: ArchitectureDelta | null;
 }
 
 /** There is nothing to show, for a reason that is worth telling. */
@@ -226,5 +230,12 @@ export async function readChanges(
     since: since ?? null,
     files,
     review: review === undefined ? null : { ...review, criteria: review.criteria ?? [] },
+    architecture: await architectureDelta(
+      mirror,
+      repo,
+      base,
+      sha,
+      all.flatMap(({ path, from: was }) => (was === undefined ? [path] : [path, was])),
+    ),
   };
 }
