@@ -165,13 +165,14 @@ describe.skipIf(cluster === undefined)(
             "echo to-stderr >&2",
             "echo done > result.txt",
           ].join(" && "),
-          { files: [{ path: "/home/nightmill/.config/settings.json", content: '{"a":1}' }] },
+          // With its newline: otherwise stderr may land on the same line.
+          { files: [{ path: "/home/nightmill/.config/settings.json", content: '{"a":1}\n' }] },
         ),
       );
       const { end, stdout } = await finish(handle.events());
       expect(end).toMatchObject({ reason: "exited", exitCode: 0 });
       expect(stdout.slice(0, 3)).toEqual(["1000", "/work", "# Playground"]);
-      // Kubernetes gives one stream; a line without its newline may come later.
+      // Kubernetes gives one stream, so the order of stdout and stderr may differ.
       expect(stdout.slice(3).sort()).toEqual(["to-stderr", '{"a":1}']);
       expect(logOf(end.resultBundle as string)).toContain("result.txt");
       expect(await pods()).toBe(0);
