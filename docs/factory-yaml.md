@@ -30,6 +30,7 @@ are only checked by nightmill itself.
 | `risk`       | no       | Who rates changes, and which ones need no human; see [Risk](#risk).                                                       |
 | `tasks`      | no       | Work nightmill starts by itself, such as updating dependencies. See [tasks](tasks.md).                                    |
 | `extends`    | no       | `org://defaults`: all principles and skills of the organization's [library](#principles).                                 |
+| `suites`     | no       | Test suites, each a shell script, that test stages run; see [Tests](#tests).                                              |
 | `principles` | no       | Guidelines for every agent: `repo://<path or glob>`, or `org://<name>` from the [library](#principles).                   |
 | `skills`     | no       | Skills of the organization's [library](#skills) the agents may use: `org://<name>`.                                       |
 
@@ -63,6 +64,31 @@ Further fields:
 | `network`     | all            | Network profiles the stage may use. Without it, the sandbox has no network. |
 | `description` | all            | Free text.                                                                  |
 | `with`        | all            | Settings for the plugin that runs the stage, passed through unchanged.      |
+
+## Tests
+
+A test stage runs the project's test suites in its [sandbox](project-images.md), at the ticket's branch, without a model:
+
+```yaml
+suites:
+  unit:
+    command: |
+      pnpm install --frozen-lockfile
+      pnpm test
+    network: npm
+  e2e: { command: pnpm test:e2e, network: npm }
+stages:
+  implementation: { agent: developer, gate: auto }
+  tests: { suites: [unit, e2e], gate: auto }
+  sign-off: { gate: review }
+```
+
+- **The suites run in their order** and stop at the first that fails. A suite passes if its script exits with 0; the script stops at its first command that fails. `CI` is set to `true`.
+- **Passed:** the stage's gate decides, as for any stage. `auto` continues.
+- **Failed:** the work goes back to the last agent stage before the tests, with the end of their output, and its agent fixes it. The tests run again after that stage's gate. After two such rounds (`orchestrator.maxTestRounds` in [`nightmill.yaml`](deployment.md#nightmillyaml)), the ticket is blocked, and a human can retry it.
+- **Nothing is kept:** what the suites write or commit is thrown away. The whole output is in the run's log.
+- **They run the ticket's code,** which an agent wrote, with the suites' `network` and no model credential. Give them only what that code may reach.
+- A stage that names a suite without a `command` here waits for a human, who runs the tests and approves.
 
 ## Documents
 

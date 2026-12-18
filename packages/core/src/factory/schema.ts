@@ -188,6 +188,17 @@ export const StageInput = z
       "a `manual` stage has none of them.",
   });
 
+const Suite = z
+  .object({
+    description: z.string().optional(),
+    command: z.string().trim().min(1).meta({
+      description: "Shell script, run at the ticket's branch; the suite passes if it exits with 0.",
+    }),
+    network: NetworkProfiles.optional(),
+  })
+  .strict()
+  .meta({ description: "A test suite." });
+
 const Pattern = z.string().regex(/^[^\s\\]+$/, "must be a name or a pattern such as `release/*`");
 
 const Trigger = z
@@ -396,6 +407,10 @@ export const FactoryInput = z
       .meta({
         description: "Guidelines given to every agent, e.g. `repo://docs/principles/*.md`.",
       }),
+    suites: z.record(Name, Suite).optional().meta({
+      description:
+        "Test suites that `suites` of a stage name: a shell script each, run in the project's sandbox.",
+    }),
     skills: z
       .array(z.string().regex(/^org:\/\/[a-z][a-z0-9]*(-[a-z0-9]+)*$/, "must be `org://<name>`"))
       .optional()

@@ -254,6 +254,10 @@ export class Factory {
         return { ...rest, ...assess, network: [], mcp: [], name };
       }
     }
+    // Its suites run as one command, at the ticket's branch.
+    if (stage?.kind === "tests" && stage.run !== undefined) {
+      return { kind: "command", name, ...stage.run, atBranch: true };
+    }
     if (stage?.kind !== "agent" && stage?.kind !== "command") {
       throw new Error(`stage ${name} has nothing to run`);
     }
@@ -530,7 +534,8 @@ export class Factory {
     }
 
     // What a command leaves behind goes nowhere, so its branch is only a name.
-    const branch = agent ? this.#branch(ticket) : this.#ownBranch(ticket);
+    const atBranch = agent !== undefined || (stage.kind === "command" && stage.atBranch === true);
+    const branch = atBranch ? this.#branch(ticket) : this.#ownBranch(ticket);
     const { mirror, bundles, runner } = this.#options;
     await mirror.sync(project.repo, await project.scm.remote(project.repo));
     // Rework continues the branch the change request shows; a first run starts from the default branch.
@@ -541,7 +546,7 @@ export class Factory {
     let base = ticket.cause?.sha ?? main;
     if (replay !== null) {
       base = await this.#replayBase(project, context, replay, !!reviewed, command.attempt);
-    } else if (agent) {
+    } else if (atBranch) {
       const existing = await mirror.head(project.repo, branch);
       if (existing === undefined && ticket.cause?.change !== undefined) {
         throw new Error(`the pull request's branch ${branch} does not exist`);

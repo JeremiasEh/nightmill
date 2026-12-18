@@ -18,6 +18,7 @@ export {
   reviewName,
   riskRules,
   type Stage,
+  suitesScript,
   type Task,
   type TestStage,
 } from "./config.js";

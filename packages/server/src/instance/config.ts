@@ -240,6 +240,11 @@ export const InstanceConfig = z
           .int()
           .nonnegative()
           .default(DEFAULT_OPTIONS.maxQuestionRounds ?? 0),
+        /** Times failed tests may send the work back before a human has to step in. */
+        maxTestRounds: z
+          .int()
+          .nonnegative()
+          .default(DEFAULT_OPTIONS.maxTestRounds ?? 0),
       })
       .prefault({}),
     /** SCM hosts: plugin name and its settings. */

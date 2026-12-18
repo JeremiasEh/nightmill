@@ -110,6 +110,7 @@ Whoever may use Docker on the host may use all of them.
 | `orchestrator.maxAttempts`                  | `2`                     | Runs per round before a ticket is blocked                                                                                     |
 | `orchestrator.maxReworkRounds`              | `3`                     | Times a review may send a stage back                                                                                          |
 | `orchestrator.maxConflictRounds`            | `2`                     | Times a stage may run again to resolve merge conflicts before a human decides; `0` never                                      |
+| `orchestrator.maxTestRounds`                | `2`                     | Times failed [tests](factory-yaml.md#tests) may send the work back before a human has to step in                              |
 | `orchestrator.maxQuestionRounds`            | `3`                     | Times the agent of a stage may [ask](factory-yaml.md#questions) before it has to decide alone                                 |
 | `run.cpus`, `run.memoryMb`, `run.pids`      | `2`, `4096`, `512`      | Limits of a run                                                                                                               |
 | `run.timeoutSeconds`                        | `3600`                  | Time limit of a run, at most three hours                                                                                      |
@@ -129,7 +130,7 @@ Whoever may use Docker on the host may use all of them.
 
 After a change, run `docker compose restart server`. A change to a `factory.yaml` needs no restart: it is read from the default branch every minute. If it is broken, or asks for something this instance does not offer, nightmill logs why and goes on with the last good version it has read.
 
-Not supported yet, and refused rather than ignored: libraries other than `org://defaults`. Test and deploy stages wait for a human.
+Not supported yet, and refused rather than ignored: libraries other than `org://defaults`. Deploy stages wait for a human, and so do test stages whose suites have no command.
 
 ## Settings stored in nightmill
 

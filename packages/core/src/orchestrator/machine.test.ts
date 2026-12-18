@@ -324,7 +324,8 @@ describe("longer pipelines", () => {
     expect(atTests).toMatchObject({
       stage: "tests",
       phase: "manual",
-      reason: "tests stages are done by a human for now",
+      reason:
+        "the suites have no `command` under `suites` in factory.yaml: a human runs the tests and approves",
     });
     const done = decide(pipeline, atTests, {
       type: "gate.decided",
@@ -333,6 +334,95 @@ describe("longer pipelines", () => {
       feedback: [],
     });
     expect(done.state.status).toBe("done");
+  });
+});
+
+describe("test stages", () => {
+  const tested = (gate: string) =>
+    factory(`suites:
+  unit: { command: pnpm test }
+stages:
+  implement: { agent: developer, gate: auto }
+  tests: { suites: [unit], gate: ${gate} }
+`);
+  const toTests = [
+    { type: "ticket.imported" },
+    { type: "run.succeeded", ...ref(1) },
+    { type: "change.published", ...ref(1) },
+  ] satisfies TicketEvent[];
+
+  it("run their suites, and pass the gate as it says", () => {
+    const auto = run(tested("auto"), toTests);
+    expect(auto.state).toMatchObject({ stage: "tests", phase: "running", attempt: 1 });
+    expect(auto.commands).toContainEqual({
+      type: "start-run",
+      stage: "tests",
+      attempt: 1,
+      feedback: [],
+    });
+    expect(
+      run(tested("auto"), [
+        ...toTests,
+        { type: "run.succeeded", ...ref(1, "tests"), unchanged: true },
+      ]).state.status,
+    ).toBe("done");
+    expect(
+      run(tested("review"), [
+        ...toTests,
+        { type: "run.succeeded", ...ref(1, "tests"), unchanged: true },
+      ]).state,
+    ).toMatchObject({ stage: "tests", phase: "gate", reason: "the tests passed" });
+  });
+
+  it("send the work back with what failed, and leave it to a human after a few rounds", () => {
+    const failed = (attempt: number) =>
+      ({ type: "run.failed", ...ref(attempt, "tests"), reason: "1 test failed" }) as const;
+    const back = run(tested("auto"), [...toTests, failed(1)]);
+    // The stage sent back to keeps counting its runs.
+    expect(back.state).toMatchObject({
+      stage: "implement",
+      phase: "running",
+      attempt: 2,
+      tested: 1,
+    });
+    const [start] = back.commands.filter((command) => command.type === "start-run").slice(-1);
+    expect(start).toMatchObject({ stage: "implement", attempt: 2 });
+    expect(start?.type === "start-run" && start.feedback[0]?.body).toContain("1 test failed");
+
+    const twice = run(tested("auto"), [
+      ...toTests,
+      failed(1),
+      { type: "run.succeeded", ...ref(2) },
+      { type: "change.published", ...ref(2) },
+      failed(2),
+      { type: "run.succeeded", ...ref(3) },
+      { type: "change.published", ...ref(3) },
+    ]);
+    expect(twice.state).toMatchObject({ stage: "tests", phase: "running", attempt: 3, tested: 2 });
+    const blocked = decide(tested("auto"), twice.state, failed(3));
+    expect(blocked.state).toMatchObject({ stage: "tests", phase: "blocked" });
+    expect(blocked.state.reason).toBe(
+      "the tests failed after 2 rounds of fixing them: 1 test failed",
+    );
+    // A human retries the tests.
+    const retried = decide(tested("auto"), blocked.state, { type: "ticket.retried" });
+    expect(retried.commands).toContainEqual({
+      type: "start-run",
+      stage: "tests",
+      attempt: 4,
+      feedback: [],
+    });
+  });
+
+  it("stay with a human while a suite has no command", () => {
+    const config = factory(`suites:
+  unit: { command: pnpm test }
+stages:
+  implement: { agent: developer, gate: auto }
+  tests: { suites: [unit, e2e], gate: auto }
+`);
+    expect(config.stages[1]).not.toHaveProperty("run");
+    expect(run(config, toTests).state).toMatchObject({ stage: "tests", phase: "manual" });
   });
 });
 

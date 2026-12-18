@@ -74,6 +74,11 @@ export const isAssessName = (name: string) => name.endsWith(".risk");
 export interface TestStage extends StageBase {
   kind: "tests";
   suites: string[];
+  /**
+   * What runs them, once `suites` in `factory.yaml` gives each a command; until
+   * then a human runs the tests and approves.
+   */
+  run?: { command: string; network: string[] };
 }
 
 /** Deploys to environments in order. The stage's own gate is unused; each environment has one. */
@@ -96,6 +101,8 @@ export interface CommandStage {
   name: string;
   command: string;
   network: string[];
+  /** It runs at the ticket's branch, as the suites of a test stage do. */
+  atBranch?: true;
 }
 
 export type Stage = AgentStage | TestStage | DeployStage | ManualStage | CommandStage;
@@ -127,6 +134,8 @@ export interface FactoryConfig {
   stages: Stage[];
   tasks: Task[];
   principles: string[];
+  /** Test suites by name, as `suites` in `factory.yaml` defines them. */
+  suites: Record<string, { description?: string; command: string; network: string[] }>;
   /** `org://<name>`: skills of the organization's library. */
   skills: string[];
 }
@@ -215,7 +224,17 @@ function normalizeStage(input: ValidInput, name: string, stage: ValidStage): Sta
       ),
     };
   }
-  if (stage.suites !== undefined) return { ...withGate, kind: "tests", suites: stage.suites };
+  if (stage.suites !== undefined) {
+    const defined = stage.suites.flatMap((suite) => {
+      const found = input.suites?.[suite];
+      return found === undefined ? [] : [{ name: suite, ...found }];
+    });
+    const run = defined.length === stage.suites.length && {
+      command: suitesScript(defined),
+      network: [...new Set([...base.network, ...defined.flatMap((suite) => list(suite.network))])],
+    };
+    return { ...withGate, kind: "tests", suites: stage.suites, ...(run && { run }) };
+  }
   return { ...withGate, kind: "manual" };
 }
 
@@ -331,6 +350,40 @@ function normalizeOwn(input: ValidInput, defaults: FactoryDefaults): FactoryConf
       normalizeTask(input, name, task),
     ),
     principles: input.principles ?? [],
+    suites: Object.fromEntries(
+      Object.entries(input.suites ?? {}).map(([name, suite]) => [
+        name,
+        {
+          ...optional("description", suite.description),
+          command: suite.command,
+          network: list(suite.network),
+        },
+      ]),
+    ),
     skills: input.skills ?? [],
   };
+}
+
+/**
+ * One script for the suites of a test stage: each in its order, each in a
+ * subshell, stopping at the first that fails. Its output says which one that was.
+ * The status is checked apart: within `( … ) || …`, `set -e` would not apply.
+ */
+export function suitesScript(suites: { name: string; command: string }[]): string {
+  return suites
+    .map(({ name, command }) =>
+      [
+        `echo "nightmill: suite ${name}"`,
+        "set +e",
+        "(",
+        "set -e",
+        command.trim(),
+        ")",
+        "status=$?",
+        "set -e",
+        `if [ "$status" -ne 0 ]; then echo "nightmill: suite ${name} failed"; exit "$status"; fi`,
+      ].join("\n"),
+    )
+    .concat('echo "nightmill: all suites passed"')
+    .join("\n");
 }
