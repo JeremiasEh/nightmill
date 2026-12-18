@@ -26,9 +26,10 @@ const settings =
       });
 
 describe.skipIf(settings === undefined)("S3Bucket against real storage", () => {
+  // Without settings, the tests are skipped, but this still runs: a stand-in secret.
   const {
     accessKeyId = "",
-    secretAccessKey = "",
+    secretAccessKey = "unset",
     ...location
   } = settings ?? {
     endpoint: "",
