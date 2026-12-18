@@ -61,6 +61,10 @@ describe("GitHub's webhook deliveries", () => {
     };
     await expect(host(missing).readWebhook(delivery("{}"))).rejects.toThrow("no webhook secret");
     await expect(host().readWebhook(delivery("{}"))).rejects.toThrow(WebhookRefused);
+    const empty = new Secret(" \n");
+    await expect(
+      host(async () => empty).readWebhook(delivery("{}", sign("{}", " \n"))),
+    ).rejects.toThrow("empty");
     await expect(host(async () => secret).readWebhook(delivery("{}"))).resolves.toEqual({
       repos: [],
     });

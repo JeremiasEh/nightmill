@@ -16,6 +16,10 @@ export function readGitHubDelivery(
   secret: Secret,
   host: string,
 ): WebhookEvent {
+  // Anyone could sign with an empty secret.
+  if (secret.reveal().trim() === "") {
+    throw new WebhookRefused("the webhook secret for GitHub is empty");
+  }
   const signature = delivery.headers["x-hub-signature-256"] ?? "";
   const expected = `sha256=${createHmac("sha256", secret.reveal()).update(delivery.body).digest("hex")}`;
   const given = Buffer.from(signature);
