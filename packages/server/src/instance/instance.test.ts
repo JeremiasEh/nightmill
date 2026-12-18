@@ -114,6 +114,7 @@ describe.skipIf(!databaseUrl)("ConfiguredProjects", () => {
       projects: [project],
       library: {
         mcp: ["docs"],
+        minimum: { autoApprove: "low" },
         principles: { security: { text: "Never log secrets.", required: true } },
         skills: { notes: { description: "For release notes.", text: "Group by feature." } },
       },
@@ -141,7 +142,14 @@ describe.skipIf(!databaseUrl)("ConfiguredProjects", () => {
     });
     const [loaded] = await projects.list();
     expect(errors).toEqual([]);
-    expect(loaded?.config.risk?.autoApprove).toBe("medium");
+    // The company's `medium`, within the minimum gates.
+    expect(loaded?.config.risk?.autoApprove).toBe("low");
+    expect(loaded?.config.limited).toEqual([
+      "risk: approves up to `low` risk by itself, not `medium`",
+    ]);
+    expect(await projects.limited()).toEqual([
+      { orgId: loaded?.orgId, slug: loaded?.slug, notes: loaded?.config.limited },
+    ]);
     // The library: its MCP servers may be named, its principles and skills arrive.
     expect(loaded?.organizationPrinciples).toEqual([
       { name: "security", text: "Never log secrets." },

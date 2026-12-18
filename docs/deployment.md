@@ -114,6 +114,7 @@ Whoever may use Docker on the host may use all of them.
 | `run.cpus`, `run.memoryMb`, `run.pids`      | `2`, `4096`, `512`      | Limits of a run                                                                                                               |
 | `run.timeoutSeconds`                        | `3600`                  | Time limit of a run, at most three hours                                                                                      |
 | `library.principles.<name>`                 | none                    | A principle of the organization, `text` and `required`; see [The library](#the-library)                                       |
+| `library.minimum`                           | allows all              | What no project goes below: `gate`, `autoApprove`, `autoMerge`; see [Minimum gates](#minimum-gates)                           |
 | `library.mcp`                               | none                    | [MCP servers](mcp.md) every project may name, besides its own `mcp`                                                           |
 | `library.skills.<name>`                     | none                    | A skill of the organization, `description`, `text` and `required`; see [The library](#the-library)                            |
 | `backups.copies`                            | none                    | Copies of the backups in S3-compatible storage; see [Copies elsewhere](#copies-elsewhere)                                     |
@@ -149,7 +150,7 @@ docker compose exec -T server nightmill config apply /dev/stdin --comment "more 
 
 ## The library
 
-What the organization gives all of its projects, kept under Admin → Library or in `nightmill.yaml`: principles and skills for the agents, besides those in each repository, and MCP servers every project may use.
+What the organization gives all of its projects, kept under Admin → Library or in `nightmill.yaml`: principles and skills for the agents, besides those in each repository, MCP servers every project may use, and the minimum gates.
 
 ```yaml
 library:
@@ -170,6 +171,23 @@ library:
 ```
 
 A change is a new version of the settings, with who made it, and nightmill restarts to apply it. How projects take them: [Principles](factory-yaml.md#principles) and [Skills](factory-yaml.md#skills).
+
+### Minimum gates
+
+What no project's `factory.yaml` can go below. Each setting only makes pipelines stricter; by default they allow everything.
+
+```yaml
+library:
+  minimum:
+    gate: review # `auto` gates count as `review`, also those of deploys and tasks
+    autoApprove: low # the most risk a project approves by itself: none, low or medium
+    autoMerge: false # no project merges by itself
+```
+
+- A stricter setting in `factory.yaml` stays as it is.
+- `nightmill check` and Admin → Library list what the minimum changes in each project, for example `implementation: the gate auto counts as review`.
+- In a [task](tasks.md) that nobody watches, what would now wait for a human ends its ticket instead.
+- Paths that must always count as high risk go under `risk.critical` here; a project's own `critical` paths add to them, and cannot take them away.
 
 ## Adding projects in the web interface
 

@@ -30,6 +30,7 @@ export {
   saysGenerated,
 } from "./diff.js";
 export { factoryJsonSchema } from "./json-schema.js";
+export { applyMinimum, type Minimum } from "./minimum.js";
 export {
   type FactoryError,
   type FactoryResult,

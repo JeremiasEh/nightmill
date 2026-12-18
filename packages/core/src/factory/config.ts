@@ -5,6 +5,7 @@
  */
 import type { z } from "zod";
 import type { GateMode } from "../domain.js";
+import { applyMinimum, type Minimum } from "./minimum.js";
 import { DEFAULT_RISK, type Risk, type RiskRules } from "./risk.js";
 import type { FactoryInput, RiskInput } from "./schema.js";
 import type { Trigger } from "./trigger.js";
@@ -120,6 +121,8 @@ export interface FactoryConfig {
   risk?: RiskRules;
   /** Nobody looks at the tickets of this pipeline: what would wait for a human ends them. */
   unattended?: true;
+  /** What the organization's minimum gates changed here, for people to read. */
+  limited?: string[];
   /** In pipeline order. */
   stages: Stage[];
   tasks: Task[];
@@ -299,10 +302,17 @@ function normalizeRisk(
 /** What a company sets for all its projects. A project's own settings come first. */
 export interface FactoryDefaults {
   risk?: ValidRisk;
+  /** What no project can go below, whatever it says. */
+  minimum?: Minimum;
 }
 
 /** Turns input that passed `FactoryInput` validation into a `FactoryConfig`. */
 export function normalizeFactory(input: ValidInput, defaults: FactoryDefaults = {}): FactoryConfig {
+  const config = normalizeOwn(input, defaults);
+  return defaults.minimum ? applyMinimum(config, defaults.minimum) : config;
+}
+
+function normalizeOwn(input: ValidInput, defaults: FactoryDefaults): FactoryConfig {
   const hasRisk = input.risk !== undefined || defaults.risk !== undefined;
   return {
     version: input.version,

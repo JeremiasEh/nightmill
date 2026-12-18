@@ -68,6 +68,9 @@ async function check(config: InstanceConfig, pool: Pool, secrets: SecretStore): 
         const tickets = await project.tracker.listTickets();
         const stages = project.config.stages.map((stage) => stage.name).join(" → ");
         write(`ok      ${slug}: ${stages}; ${tickets.length} open tickets\n`);
+        for (const note of project.config.limited ?? []) {
+          write(`        minimum gates: ${note}\n`);
+        }
       } catch (error) {
         failed++;
         write(`failed  ${slug}: ${error instanceof Error ? error.message : error}\n`);

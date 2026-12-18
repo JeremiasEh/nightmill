@@ -899,7 +899,12 @@ describe("audit log", () => {
     let principles = [{ name: "security", text: "Never log secrets.", required: true }];
     let skills: unknown[] = [];
     let mcp: string[] = [];
-    answers["GET /library"] = () => [200, { principles, skills, mcp, changeable: true }];
+    let minimum = { gate: "auto", autoApprove: "medium", autoMerge: true };
+    let limited: unknown[] = [];
+    answers["GET /library"] = () => [
+      200,
+      { principles, skills, mcp, minimum, limited, changeable: true },
+    ];
     const sent: unknown[] = [];
     answers["PUT /library/principles/style"] = ({ body }) => {
       sent.push(body);
@@ -958,6 +963,22 @@ describe("audit log", () => {
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByText("sentry")).toBeTruthy();
     expect(sent.at(-1)).toEqual({ servers: ["docs", "sentry"] });
+
+    answers["PUT /library/minimum"] = ({ body }) => {
+      sent.push(body);
+      minimum = body as typeof minimum;
+      limited = [{ project: "shop", notes: ["risk: does not merge by itself"] }];
+      return [200, { version: 5 }];
+    };
+    await user.click(screen.getByLabelText(/count as/));
+    await user.selectOptions(
+      screen.getByLabelText("The most a project may approve by itself"),
+      "low",
+    );
+    await user.click(screen.getByLabelText(/Projects may merge by themselves/));
+    await user.click(screen.getByRole("button", { name: "Save the minimum" }));
+    expect(await screen.findByText("shop: risk: does not merge by itself")).toBeTruthy();
+    expect(sent.at(-1)).toEqual({ gate: "review", autoApprove: "low", autoMerge: false });
   });
 });
 

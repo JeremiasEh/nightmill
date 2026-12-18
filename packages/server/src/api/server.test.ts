@@ -1638,6 +1638,8 @@ describe.skipIf(!databaseUrl)("API", () => {
         principles: [],
         skills: [],
         mcp: [],
+        minimum: { gate: "auto", autoApprove: "medium", autoMerge: true },
+        limited: [],
         changeable: true,
       });
       expect(
@@ -1673,9 +1675,23 @@ describe.skipIf(!databaseUrl)("API", () => {
         principles: [{ name: "security", text: "x", required: false }],
         skills: [],
         mcp: [],
+        minimum: { gate: "auto", autoApprove: "medium", autoMerge: true },
+        limited: [],
         changeable: false,
       });
       expect((await put("style", { text: "x", required: false })).statusCode).toBe(409);
+    });
+
+    it("keeps the minimum gates", async () => {
+      await start();
+      const minimum = { gate: "review", autoApprove: "low", autoMerge: false };
+      expect((await call("PUT", "/library/minimum", { body: minimum }, api)).statusCode).toBe(200);
+      expect((await call("GET", "/library", {}, api)).json().minimum).toEqual(minimum);
+      const loose = { ...minimum, autoApprove: "high" };
+      expect((await call("PUT", "/library/minimum", { body: loose }, api)).statusCode).toBe(400);
+      expect((await settingsStore.history())[0]?.comment).toBe(
+        "minimum gates: auto gates count as review, approve up to low risk by itself, no merging by itself",
+      );
     });
 
     it("names the MCP servers every project may use", async () => {

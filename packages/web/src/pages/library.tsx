@@ -8,11 +8,13 @@ import { Input } from "../components/ui/input.js";
 import { Textarea } from "../components/ui/textarea.js";
 import {
   type LibraryKind,
+  type LibraryView,
   libraryQuery,
   removeLibraryEntry,
   sessionQuery,
   setLibraryEntry,
   setLibraryMcp,
+  setLibraryMinimum,
 } from "../lib/api.js";
 
 interface Entry {
@@ -95,6 +97,11 @@ export function LibraryPage() {
           <Section kind="principles" entries={library.data.principles} changeable={changeable} />
           <Section kind="skills" entries={library.data.skills} changeable={changeable} />
           <McpSection servers={library.data.mcp} changeable={changeable} />
+          <MinimumSection
+            minimum={library.data.minimum}
+            limited={library.data.limited}
+            changeable={changeable}
+          />
         </>
       )}
     </>
@@ -144,6 +151,118 @@ function Section({
         <Button className="mt-3" onClick={() => setEditing("new")}>
           Add a {words.one}
         </Button>
+      )}
+    </section>
+  );
+}
+
+const AUTO_APPROVE = {
+  none: "None: a human approves every change",
+  low: "Up to low risk",
+  medium: "Up to medium risk (no limit)",
+} as const;
+
+/** What no project's `factory.yaml` can go below. */
+function MinimumSection({
+  minimum,
+  limited,
+  changeable,
+}: {
+  minimum: LibraryView["minimum"];
+  limited: LibraryView["limited"];
+  changeable: boolean;
+}) {
+  const client = useQueryClient();
+  const save = useMutation({
+    mutationFn: setLibraryMinimum,
+    onSuccess: () => client.invalidateQueries({ queryKey: ["library"] }),
+  });
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    save.mutate({
+      gate: data.get("review") === "on" ? "review" : "auto",
+      autoApprove: String(data.get("autoApprove")) as LibraryView["minimum"]["autoApprove"],
+      autoMerge: data.get("autoMerge") === "on",
+    });
+  };
+  return (
+    <section className="mb-8" aria-labelledby="minimum-title">
+      <h2 id="minimum-title" className="font-semibold text-lg">
+        Minimum gates
+      </h2>
+      <p className="mt-1 mb-3 max-w-2xl text-muted-foreground text-sm">
+        What no project can go below, whatever its <code>factory.yaml</code> says. They only make
+        pipelines stricter. High risk always waits for a human, and paths that must always count as
+        high risk go under <code>risk.critical</code> in <code>nightmill.yaml</code>.
+      </p>
+      <Card className="p-4">
+        <form onSubmit={submit} className="space-y-4" key={JSON.stringify(minimum)}>
+          <fieldset disabled={!changeable} className="space-y-4">
+            <label className="flex items-start gap-2 text-sm">
+              <input
+                type="checkbox"
+                name="review"
+                defaultChecked={minimum.gate === "review"}
+                className="mt-1"
+              />
+              <span>
+                <code>auto</code> gates count as <code>review</code>: nothing continues without an
+                approval, by a human or by the risk rules below.
+              </span>
+            </label>
+            <div className="space-y-2">
+              <label htmlFor="minimum-auto-approve" className="block text-sm">
+                The most a project may approve by itself
+              </label>
+              <select
+                id="minimum-auto-approve"
+                name="autoApprove"
+                defaultValue={minimum.autoApprove}
+                className="h-9 rounded-md border bg-background px-2 text-sm"
+              >
+                {Object.entries(AUTO_APPROVE).map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <label className="flex items-start gap-2 text-sm">
+              <input
+                type="checkbox"
+                name="autoMerge"
+                defaultChecked={minimum.autoMerge}
+                className="mt-1"
+              />
+              <span>Projects may merge by themselves what passed their last gate.</span>
+            </label>
+          </fieldset>
+          {save.isError && (
+            <p role="alert" className="text-destructive text-sm">
+              {save.error.message}
+            </p>
+          )}
+          {changeable && (
+            <Button type="submit" disabled={save.isPending}>
+              {save.isPending ? "Saving…" : "Save the minimum"}
+            </Button>
+          )}
+        </form>
+      </Card>
+      {limited.length > 0 && (
+        <div className="mt-3 text-sm">
+          <p className="font-medium">What they change now</p>
+          <ul className="mt-1 list-disc pl-5 text-muted-foreground">
+            {limited.flatMap(({ project, notes }) =>
+              notes.map((note) => (
+                <li key={`${project} ${note}`}>
+                  {project}: {note}
+                </li>
+              )),
+            )}
+          </ul>
+        </div>
       )}
     </section>
   );
