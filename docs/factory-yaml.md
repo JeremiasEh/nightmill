@@ -217,7 +217,7 @@ With `autoMerge`, nightmill merges its own pull request once the last gate let i
 Principles are guidelines every agent of the project reads before it works: how you write code, what is never allowed. They come from two places:
 
 - **The repository:** `repo://docs/principles/*.md`, reviewed and changed like code. A [`learn` task](tasks.md) improves these from review feedback.
-- **The organization's library:** principles an administrator keeps under Admin → Library, the same for all projects. A **required** one goes to every project, whatever its `factory.yaml` says. The others a project takes by name, `org://security`, or all at once with `extends: org://defaults`.
+- **The organization's library:** principles an administrator keeps under Admin → Library, for all projects or for a [project group](deployment.md#project-groups). A **required** one goes to every project it is for, whatever its `factory.yaml` says. The others a project takes by name, `org://security`, or all at once with `extends: org://defaults`.
 
 ```yaml
 extends: org://defaults # all of the library

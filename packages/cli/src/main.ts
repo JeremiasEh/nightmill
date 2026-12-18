@@ -67,7 +67,10 @@ async function check(config: InstanceConfig, pool: Pool, secrets: SecretStore): 
         }
         const tickets = await project.tracker.listTickets();
         const stages = project.config.stages.map((stage) => stage.name).join(" → ");
-        write(`ok      ${slug}: ${stages}; ${tickets.length} open tickets\n`);
+        const groups = project.groups?.length
+          ? `; project groups: ${project.groups.join(", ")}`
+          : "";
+        write(`ok      ${slug}: ${stages}; ${tickets.length} open tickets${groups}\n`);
         for (const note of project.config.limited ?? []) {
           write(`        minimum gates: ${note}\n`);
         }

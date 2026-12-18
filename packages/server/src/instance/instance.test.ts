@@ -7,7 +7,7 @@ import { createTestDatabase, databaseUrl, type TestDatabase } from "@nightmill/d
 import { GitMirror } from "@nightmill/git";
 import { definePlugin, type ScmHost, SDK_VERSION } from "@nightmill/sdk";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { InstanceConfig, readInstanceConfig } from "./config.js";
+import { InstanceConfig, libraryFor, readInstanceConfig } from "./config.js";
 import { openPool } from "./instance.js";
 import { builtinPlugins, ConfiguredProjects } from "./projects.js";
 
@@ -41,6 +41,54 @@ describe("InstanceConfig", () => {
     expect(InstanceConfig.safeParse({ scm: { github: {} }, projects: [project] }).success).toBe(
       true,
     );
+  });
+
+  it("gives each project what all get, and what its project groups give", () => {
+    const config = InstanceConfig.parse({
+      scm: { github: {} },
+      projects: [project, { slug: "blog", repository: "example.com/acme/blog" }],
+      library: {
+        principles: { security: { text: "s", required: true } },
+        mcp: ["docs"],
+        minimum: { autoApprove: "low" },
+        groups: {
+          regulated: {
+            projects: ["shop"],
+            principles: { pci: { text: "p", required: true } },
+            mcp: ["vault"],
+            minimum: { gate: "review", autoMerge: false },
+          },
+          strict: { projects: ["shop"], minimum: { autoApprove: "none" } },
+        },
+      },
+    });
+    const shop = libraryFor(config.library, "shop");
+    expect(shop.groups).toEqual(["regulated", "strict"]);
+    expect(Object.keys(shop.principles)).toEqual(["security", "pci"]);
+    expect(shop.mcp).toEqual(["docs", "vault"]);
+    expect(shop.minimum).toEqual({ gate: "review", autoApprove: "none", autoMerge: false });
+    const blog = libraryFor(config.library, "blog");
+    expect(blog).toMatchObject({ groups: [], mcp: ["docs"] });
+    expect(blog.minimum).toEqual({ gate: "auto", autoApprove: "low", autoMerge: true });
+  });
+
+  it("refuses names used twice in the library, and groups of unknown projects", () => {
+    const result = InstanceConfig.safeParse({
+      scm: { github: {} },
+      projects: [project],
+      library: {
+        principles: { security: { text: "s" } },
+        groups: {
+          a: { projects: ["shop", "ghost"], principles: { security: { text: "t" } } },
+        },
+      },
+    });
+    expect(
+      result.error?.issues.map(({ path, message }) => `${path.join(".")}: ${message}`),
+    ).toEqual([
+      "library.groups.a.principles.security: is in the library already: use another name",
+      "library.groups.a.projects.1: there is no project `ghost`",
+    ]);
   });
 
   it("accepts the example of the deployment", async () => {
@@ -114,7 +162,7 @@ describe.skipIf(!databaseUrl)("ConfiguredProjects", () => {
       projects: [project],
       library: {
         mcp: ["docs"],
-        minimum: { autoApprove: "low" },
+        groups: { careful: { projects: ["shop"], minimum: { autoApprove: "low" } } },
         principles: { security: { text: "Never log secrets.", required: true } },
         skills: { notes: { description: "For release notes.", text: "Group by feature." } },
       },
@@ -147,6 +195,7 @@ describe.skipIf(!databaseUrl)("ConfiguredProjects", () => {
     expect(loaded?.config.limited).toEqual([
       "risk: approves up to `low` risk by itself, not `medium`",
     ]);
+    expect(loaded?.groups).toEqual(["careful"]);
     expect(await projects.limited()).toEqual([
       { orgId: loaded?.orgId, slug: loaded?.slug, notes: loaded?.config.limited },
     ]);

@@ -18,10 +18,16 @@ import {
   checkOffer,
   DEFAULTS,
   fromLibrary,
+  type Offer,
   organizationPrinciples,
   repoPath,
 } from "../factory/resolve.js";
-import type { InstanceConfig, ProjectConfig } from "./config.js";
+import {
+  type InstanceConfig,
+  type LibraryContent,
+  libraryFor,
+  type ProjectConfig,
+} from "./config.js";
 import { pluginSecrets, type SecretStore } from "./secrets.js";
 
 /** The plugins that come with nightmill. */
@@ -248,14 +254,21 @@ export class ConfiguredProjects implements Projects {
     if (commit === undefined) throw new Error(`the repository has no branch ${branch}`);
     const text = await mirror.readFile(repo, commit, project.factory);
     if (text === undefined) throw new Error(`${project.factory} does not exist on ${branch}`);
+    const library = libraryFor(config.library, project.slug);
     const factory = parseFactoryYaml(text, {
-      ...(this.#options.config.risk && { risk: this.#options.config.risk }),
-      minimum: minimumOf(this.#options.config.library.minimum),
+      ...(config.risk && { risk: config.risk }),
+      minimum: minimumOf(library.minimum),
     });
     if (!factory.ok) {
       throw new Error(factory.errors.map((e) => formatFactoryError(e, project.factory)).join("; "));
     }
-    const { networks, approvers, library } = config;
+    const { networks, approvers } = config;
+    const elsewhere = { principle: {}, skill: {} } as NonNullable<Offer["elsewhere"]>;
+    for (const [group, entries] of Object.entries(config.library.groups)) {
+      if (library.groups.includes(group)) continue;
+      for (const name of Object.keys(entries.principles)) elsewhere.principle[name] = group;
+      for (const name of Object.keys(entries.skills)) elsewhere.skill[name] = group;
+    }
     const problems = checkOffer(factory.config, {
       agents: [...agents.keys()],
       networks,
@@ -263,6 +276,7 @@ export class ConfiguredProjects implements Projects {
       mcp: [...new Set([...project.mcp, ...library.mcp])],
       principles: Object.keys(library.principles),
       skills: Object.keys(library.skills),
+      elsewhere,
     });
     if (problems.length > 0) throw new Error(`${project.factory}: ${problems.join("; ")}`);
 
@@ -293,6 +307,7 @@ export class ConfiguredProjects implements Projects {
       networks,
       approvers,
       ...(project.budget === undefined ? {} : { budget: project.budget }),
+      groups: library.groups,
       organizationPrinciples: organizationPrinciples(factory.config, library.principles).map(
         (name) => ({ name, text: library.principles[name]?.text ?? "" }),
       ),
@@ -316,7 +331,7 @@ export class ConfiguredProjects implements Projects {
 }
 
 /** The minimum as `factory.yaml` resolution takes it: only what limits anything. */
-export function minimumOf(settings: InstanceConfig["library"]["minimum"]): Minimum {
+export function minimumOf(settings: LibraryContent["minimum"]): Minimum {
   return {
     ...(settings.gate === "review" && { gate: "review" as const }),
     ...(settings.autoApprove !== "medium" && { autoApprove: settings.autoApprove }),
