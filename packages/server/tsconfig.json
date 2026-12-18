@@ -33,6 +33,9 @@
     },
     {
       "path": "../tracker-git"
+    },
+    {
+      "path": "../tracker-jira"
     }
   ]
 }

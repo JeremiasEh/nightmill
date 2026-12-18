@@ -44,6 +44,7 @@ installer yet; [Deployment](docs/deployment.md) has the same steps by hand.
 | `packages/agent-claude-code` | Agent runtime for Claude Code                              |
 | `packages/agent-opencode`    | Agent runtime for OpenCode, for models of any provider     |
 | `packages/tracker-git`       | Git tracker: tickets as Markdown in the repository         |
+| `packages/tracker-jira`      | Jira tracker: issues with a label, Cloud and Data Center   |
 | `packages/scm-github`        | GitHub pull requests and issues, through a GitHub App      |
 | `packages/git`               | The control plane's git mirror, run bundles and pushes     |
 | `packages/sdk`               | Plugin interfaces (agent runtimes, trackers, SCM, runners) |
@@ -85,6 +86,7 @@ pnpm lint && pnpm typecheck && pnpm build && pnpm test
 - [OpenCode](docs/agent-opencode.md) — models of other providers, such as a local one
 - [Git tracker](docs/tracker-git.md) — tickets as Markdown files in the repository
 - [GitHub Issues](docs/tracker-github.md) — issues with a label as tickets, and whose count
+- [Jira](docs/tracker-jira.md) — Jira issues with a label as tickets, Cloud and Data Center
 - [GitHub and git](docs/scm-github.md) — the GitHub App, its permissions, and how run results reach a branch
 
 ## Contributing

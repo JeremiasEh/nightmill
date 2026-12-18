@@ -1,0 +1,25 @@
+{
+  "name": "@nightmill/tracker-jira",
+  "version": "0.0.0",
+  "description": "Jira tracker: issues with a label as tickets, Jira Cloud and Data Center.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "private": true,
+  "exports": {
+    ".": {
+      "source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@nightmill/sdk": "workspace:*",
+    "zod": "^4.6.7"
+  },
+  "scripts": {
+    "build": "tsc --build"
+  }
+}
