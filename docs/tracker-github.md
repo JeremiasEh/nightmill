@@ -16,7 +16,7 @@ projects:
 2. Create the label in the repository.
 3. Set it on an issue. Within a minute, nightmill starts working.
 
-A project has one tracker: its tickets come either from issues or from [files in the repository](tracker-git.md).
+A project has one tracker: its tickets come from issues, from [files in the repository](tracker-git.md), or from [Jira](tracker-jira.md).
 
 ## What happens
 
