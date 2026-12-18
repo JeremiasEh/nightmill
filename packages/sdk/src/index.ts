@@ -1,4 +1,5 @@
 export * from "./agent.js";
+export * from "./agent-prompt.js";
 export * from "./egress.js";
 export * from "./file-secrets.js";
 export * from "./image-build.js";

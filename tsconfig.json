@@ -11,6 +11,9 @@
       "path": "packages/agent-claude-code"
     },
     {
+      "path": "packages/agent-opencode"
+    },
+    {
       "path": "packages/sdk"
     },
     {

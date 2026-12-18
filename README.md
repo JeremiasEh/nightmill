@@ -42,6 +42,7 @@ installer yet; [Deployment](docs/deployment.md) has the same steps by hand.
 | `packages/runner`            | Executes runs in isolated sandboxes                        |
 | `packages/egress`            | Egress proxy: allowlists and model credentials             |
 | `packages/agent-claude-code` | Agent runtime for Claude Code                              |
+| `packages/agent-opencode`    | Agent runtime for OpenCode, for models of any provider     |
 | `packages/tracker-git`       | Git tracker: tickets as Markdown in the repository         |
 | `packages/scm-github`        | GitHub pull requests and issues, through a GitHub App      |
 | `packages/git`               | The control plane's git mirror, run bundles and pushes     |
@@ -81,6 +82,7 @@ pnpm lint && pnpm typecheck && pnpm build && pnpm test
 - [Egress proxy](docs/egress.md) — the only way out of a run, and where model credentials live
 - [MCP servers and policies](docs/mcp.md) — tools outside the sandbox, and what no run may do
 - [Claude Code](docs/agent-claude-code.md) — how nightmill runs Claude Code in a sandbox
+- [OpenCode](docs/agent-opencode.md) — models of other providers, such as a local one
 - [Git tracker](docs/tracker-git.md) — tickets as Markdown files in the repository
 - [GitHub Issues](docs/tracker-github.md) — issues with a label as tickets, and whose count
 - [GitHub and git](docs/scm-github.md) — the GitHub App, its permissions, and how run results reach a branch
