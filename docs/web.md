@@ -66,8 +66,9 @@ The same actions are on the ticket's page. You only see those your [role](login.
 **Review the changes**, in the inbox and on the ticket's page, shows what an agent changed, in the order that matters:
 
 1. Why the change is risky, what the agent says it did, and what the [agent review](factory-yaml.md#agent-review) found. If that review went through the ticket's requirements, you see for each whether it is done and how the review knows. An agent says so, and it can be wrong.
-2. The changed files, riskiest first.
-3. **Most likely not worth a look:** closed, with the reason. These are lock files, test snapshots, files that were generated before already, files that only moved, and files where only spaces around lines changed. High-risk files, binary files and files with something unusual, such as a new symbolic link or invisible characters, are never put here.
+2. **Architecture**, if the change touches the [LikeC4 model](factory-yaml.md#architecture): what it adds, changes and removes, and each view that shows it, drawn before and after. Before, what goes away is marked red; after, what is new green and what changed amber.
+3. The changed files, riskiest first.
+4. **Most likely not worth a look:** closed, with the reason. These are lock files, test snapshots, files that were generated before already, files that only moved, and files where only spaces around lines changed. High-risk files, binary files and files with something unusual, such as a new symbolic link or invisible characters, are never put here.
 
 If the agent has worked on the ticket more than once, choose to see only what is new since an earlier run.
 
