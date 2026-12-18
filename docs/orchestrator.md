@@ -59,9 +59,14 @@ events (`replay`) after a crash.
   does not count as a try, and the factory retries it once there is budget.
 - **A merged change request** ends the ticket as done; a closed one cancels
   it. Cancelling stops the active run.
-- **Test and deploy stages** are not automated yet; they wait for a human, who
-  approves them.
-- **Runs are numbered per stage** (`attempt`), across rework rounds, so every
+- **Test stages** run their suites as one command at the ticket's branch
+  (`tests.run` in the configuration). Passed, the gate decides; failed, the
+  work goes back to the last agent stage before them, with the end of the
+  output as feedback, up to `maxTestRounds` times (default 2); then the stage is
+  blocked. Without a command for each suite, a human runs them. **Deploy
+  stages** are not automated yet; they wait for a human, who approves them.
+- **Runs are numbered per stage** (`attempt`), across rework rounds and stages
+  sent back to (`attempts` keeps the last number of each stage left), so every
   run has its own number. Events of earlier runs are ignored, as is anything
   that does not apply in the current state.
 - Every change of status or stage is reported to the tracker.

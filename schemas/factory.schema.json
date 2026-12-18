@@ -624,6 +624,49 @@
         "pattern": "^(repo|org):\\/\\/\\S+$"
       }
     },
+    "suites": {
+      "description": "Test suites that `suites` of a stage name: a shell script each, run in the project's sandbox.",
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "command": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Shell script, run at the ticket's branch; the suite passes if it exits with 0."
+          },
+          "network": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+              },
+              {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+                }
+              }
+            ],
+            "description": "Network profiles the stage may use. Without this, the sandbox has no network access."
+          }
+        },
+        "required": [
+          "command"
+        ],
+        "additionalProperties": false,
+        "description": "A test suite."
+      }
+    },
     "skills": {
       "description": "Skills of the organization's library every agent may use, e.g. `org://release-notes`. Skills in the repository's own `.claude/skills` need no entry.",
       "type": "array",

@@ -1688,6 +1688,46 @@ stages:
     expect((await t.state("repair-2")).status).toBe("cancelled");
   });
 
+  it("runs the test stage at the ticket's branch, and sends failed tests back", async () => {
+    const t = await setUp(
+      async (work, task) =>
+        commitFile("feature.txt", task.feedback.length === 0 ? "bad\n" : "good\n")(work, task),
+      factoryConfig(`suites:
+  unit:
+    command: |
+      echo "checking $(cat feature.txt)"
+      test "$(cat feature.txt)" = good
+      echo "never reached when it fails"
+    network: registry
+stages:
+  implement: { agent: developer, gate: auto }
+  tests: { suites: [unit], gate: auto }
+`),
+    );
+    t.tracker.tickets.push({ externalId: "TS-1", title: "T", body: "Make it good.", labels: [] });
+    await t.poll();
+    const done = await until(
+      () => t.state("TS-1"),
+      (s) => s.status === "done",
+    );
+    expect(done.status).toBe("done");
+    // The agent ran twice: the second time with what the tests said.
+    const [first, second] = t.agent.tasks;
+    expect(first?.feedback).toEqual([]);
+    expect(second?.feedback[0]?.author).toBe("nightmill's tests");
+    expect(second?.feedback[0]?.body).toContain("checking bad");
+    expect(second?.feedback[0]?.body).toContain("nightmill: suite unit failed");
+    expect(second?.feedback[0]?.body).not.toContain("never reached");
+    // The suites ran at the ticket's branch, with their network, and changed nothing.
+    const tests = t.runner.specs.filter((spec) => spec.about.stage === "tests");
+    expect(tests).toHaveLength(2);
+    expect(tests[0]).toMatchObject({
+      models: [],
+      egress: ["registry.npmjs.org"],
+      workspace: { branch: "nightmill/ts-1" },
+    });
+  });
+
   it("runs a command at the commit that started it, and reports the result there", async () => {
     const config = factoryConfig(
       "stages:\n  implement: { agent: developer }\ntasks:\n  e2e:\n" +

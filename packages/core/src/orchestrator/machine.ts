@@ -88,6 +88,10 @@ export interface TicketState {
   failed?: "running" | "publishing";
   /** In `blocked`: nothing failed, the run only has to wait. nightmill retries it by itself. */
   held?: true;
+  /** The last run's number of each stage the ticket left, so that a stage sent back to keeps counting. */
+  attempts?: Record<string, number>;
+  /** Times failed tests sent the work back to an earlier stage. */
+  tested?: number;
 }
 
 export const INITIAL_STATE: TicketState = { status: "open", attempt: 0, tries: 0, rework: 0 };
@@ -207,6 +211,8 @@ export interface OrchestratorOptions {
   maxConflictRounds?: number;
   /** Times the agent of a stage may ask before it has to decide alone. */
   maxQuestionRounds?: number;
+  /** Times failed tests may send the work back before a human has to step in. */
+  maxTestRounds?: number;
 }
 
 export const DEFAULT_OPTIONS: OrchestratorOptions = {
@@ -214,6 +220,7 @@ export const DEFAULT_OPTIONS: OrchestratorOptions = {
   maxReworkRounds: 3,
   maxConflictRounds: 2,
   maxQuestionRounds: 3,
+  maxTestRounds: 2,
 };
 
 /** The tag under which a run that resolves conflicts finds `target`. */
@@ -336,11 +343,15 @@ function round({
   target,
   asked,
   feedback,
+  attempts,
+  tested,
 }: TicketState): Partial<TicketState> {
   return {
     attempt,
     tries,
     rework,
+    ...(attempts === undefined ? {} : { attempts }),
+    ...(tested === undefined ? {} : { tested }),
     ...(asked === undefined ? {} : { asked }),
     ...(reviews === undefined ? {} : { reviews }),
     ...(conflicts === undefined ? {} : { conflicts }),
@@ -365,12 +376,20 @@ function enter(
   rework: number,
   feedback: Feedback[],
 ): Transition {
+  // What holds for the whole ticket goes on from stage to stage.
+  const { attempts, tested } = before;
+  const ticketWide = {
+    ...(attempts === undefined ? {} : { attempts }),
+    ...(tested === undefined ? {} : { tested }),
+  };
   switch (stage.kind) {
     case "command":
     case "agent": {
       // Rework continues the stage's numbering: events of earlier runs stay stale.
-      const attempt = (before.stage === stage.name ? before.attempt : 0) + 1;
+      const attempt =
+        (before.stage === stage.name ? before.attempt : (attempts?.[stage.name] ?? 0)) + 1;
       const after = inPhase(stage.name, "running", {
+        ...ticketWide,
         attempt,
         tries: 1,
         rework,
@@ -381,8 +400,18 @@ function enter(
       return to(before, after, [startRun(after, stage.name, attempt, feedback, ask)]);
     }
     case "manual":
-      return to(before, inPhase(stage.name, "manual", { rework }), []);
-    case "tests":
+      return to(before, inPhase(stage.name, "manual", { ...ticketWide, rework }), []);
+    case "tests": {
+      if (stage.run === undefined) {
+        const reason =
+          "the suites have no `command` under `suites` in factory.yaml: a human runs the tests and approves";
+        return to(before, { ...inPhase(stage.name, "manual", ticketWide), reason }, []);
+      }
+      const attempt =
+        (before.stage === stage.name ? before.attempt : (attempts?.[stage.name] ?? 0)) + 1;
+      const after = inPhase(stage.name, "running", { ...ticketWide, attempt, tries: 1, rework });
+      return to(before, after, [startRun(after, stage.name, attempt, [], false)]);
+    }
     case "deploy": {
       // Not automated yet: a human does them and approves.
       const reason = `${stage.kind} stages are done by a human for now`;
@@ -396,8 +425,50 @@ function advance(config: FactoryConfig, before: TicketState): Transition {
   const index = config.stages.findIndex((stage) => stage.name === before.stage);
   const next = config.stages[index + 1];
   if (next === undefined) return to(before, { ...INITIAL_STATE, status: "done" }, []);
-  return enter(before, next, 0, []);
+  return enter(left(before), next, 0, []);
 }
+
+/** The state as a stage is left: its last run's number is kept. */
+function left(before: TicketState): TicketState {
+  if (before.stage === undefined || before.attempt === 0) return before;
+  return { ...before, attempts: { ...before.attempts, [before.stage]: before.attempt } };
+}
+
+/**
+ * Failed tests send the work back to the last agent stage before them, with
+ * what failed; after `maxTestRounds`, or without such a stage, a human looks.
+ */
+function testsFailed(
+  config: FactoryConfig,
+  before: TicketState,
+  reason: string,
+  options: OrchestratorOptions,
+): Transition {
+  const index = config.stages.findIndex((stage) => stage.name === before.stage);
+  const back = config.stages
+    .slice(0, Math.max(0, index))
+    .reverse()
+    .find((stage) => stage.kind === "agent");
+  const tested = (before.tested ?? 0) + 1;
+  const max = options.maxTestRounds ?? DEFAULT_OPTIONS.maxTestRounds ?? 0;
+  if (back === undefined || tested > max) {
+    const why = back === undefined ? "" : ` after ${max} rounds of fixing them`;
+    return to(before, blocked(before, "running", `the tests failed${why}: ${reason}`), []);
+  }
+  const feedback: Feedback = {
+    author: TESTS,
+    body: [
+      `The tests of stage \`${before.stage}\` failed. Make them pass: fix the code, or a test if the test is wrong. The end of their output:`,
+      "```",
+      reason,
+      "```",
+    ].join("\n"),
+  };
+  return enter(left({ ...before, tested }), back, 0, [feedback]);
+}
+
+/** Who sends work back when its tests fail. */
+export const TESTS = "nightmill's tests";
 
 /** A human decides, also if the gate is `auto`. */
 function askHuman(config: FactoryConfig, before: TicketState, reason: string): Transition {
@@ -503,6 +574,12 @@ export function decide(
       if (state.phase !== "running" || !isCurrent(state, event)) {
         return ignore(state, "not the current run");
       }
+      // The tests passed; they change nothing, so there is nothing to publish.
+      if (stage?.kind === "tests") {
+        if (stage.gate.mode === "auto") return advance(config, state);
+        const reason = "the tests passed";
+        return to(state, { ...state, phase: "gate", status: "waiting", reason }, []);
+      }
       if (event.unchanged) return advance(config, state);
       const after: TicketState = { ...state, phase: "publishing" };
       return to(state, after, [{ type: "publish", stage: event.stage, attempt: event.attempt }]);
@@ -522,6 +599,7 @@ export function decide(
       if (config.unattended) {
         return to(state, { ...state, status: "cancelled", reason: event.reason }, []);
       }
+      if (stage?.kind === "tests") return testsFailed(config, state, event.reason, options);
       // A command that failed has given its answer; an agent may do better the next time.
       if (state.tries < options.maxAttempts && stage?.kind !== "command") {
         const attempt = state.attempt + 1;
