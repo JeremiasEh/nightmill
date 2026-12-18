@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { type FormEvent, useState } from "react";
+import { createContext, type FormEvent, useContext, useState } from "react";
 import { Message } from "../components/message.js";
 import { Badge } from "../components/ui/badge.js";
 import { Button } from "../components/ui/button.js";
@@ -11,8 +11,10 @@ import {
   type LibraryView,
   libraryQuery,
   removeLibraryEntry,
+  removeLibraryGroup,
   sessionQuery,
   setLibraryEntry,
+  setLibraryGroup,
   setLibraryMcp,
   setLibraryMinimum,
 } from "../lib/api.js";
@@ -34,7 +36,7 @@ const KINDS: Record<
     empty: string;
     textLabel: string;
     placeholder: string;
-    requiredLabel: string;
+    requiredLabel: (group: string | undefined) => string;
   }
 > = {
   principles: {
@@ -51,7 +53,8 @@ const KINDS: Record<
       "No principles yet. Start with what every change must respect, such as how secrets are handled.",
     textLabel: "The principle, in Markdown",
     placeholder: "# Secrets\n\nNever log or commit secrets. Read them from files…",
-    requiredLabel: "Required: the agents of every project follow it, whatever they name.",
+    requiredLabel: (group) =>
+      `Required: the agents of every project${group ? ` in ${group}` : ""} follow it, whatever they name.`,
   },
   skills: {
     title: "Skills",
@@ -67,24 +70,35 @@ const KINDS: Record<
     empty: "No skills yet.",
     textLabel: "The instructions, in Markdown",
     placeholder: "# Release notes\n\nGroup the changes by feature…",
-    requiredLabel: "Required: the agents of every project may use it.",
+    requiredLabel: (group) =>
+      `Required: the agents of every project${group ? ` in ${group}` : ""} may use it.`,
   },
 };
 
-/** What the organization gives all of its projects. */
+/** The project group whose part of the library is shown, or undefined for what all projects get. */
+const Scope = createContext<string | undefined>(undefined);
+
+/** What the organization gives all of its projects, and those of each project group. */
 export function LibraryPage() {
   const { data: session } = useQuery(sessionQuery);
   const library = useQuery(libraryQuery);
+  const [scope, setScope] = useState<string | "new">();
   const admin = session?.role === "admin";
   const changeable = admin && library.data?.changeable === true;
+  const group =
+    scope === undefined || scope === "new"
+      ? undefined
+      : library.data?.groups.find(({ name }) => name === scope);
+  const content = group ?? library.data;
 
   return (
     <>
       <title>Library · nightmill</title>
       <h1 className="font-semibold text-xl">Library</h1>
       <p className="mt-1 mb-4 max-w-2xl text-muted-foreground text-sm">
-        What your organization gives the agents of every project. A <strong>required</strong> entry
-        goes to every project; a project takes the others by name, or all of them with{" "}
+        What your organization gives the agents of its projects: all of them, and those of each
+        project group, such as the ones that handle payments. A <strong>required</strong> entry goes
+        to every project it is for; a project takes the others by name, or all of them with{" "}
         <code>extends: org://defaults</code> in its <code>factory.yaml</code>. Every change is a new
         version of the settings, and nightmill restarts to apply it.
       </p>
@@ -93,18 +107,253 @@ export function LibraryPage() {
         <Message>nightmill.yaml sets the library, or locks the settings: change it there.</Message>
       )}
       {library.data && (
-        <>
-          <Section kind="principles" entries={library.data.principles} changeable={changeable} />
-          <Section kind="skills" entries={library.data.skills} changeable={changeable} />
-          <McpSection servers={library.data.mcp} changeable={changeable} />
+        <nav aria-label="Parts of the library" className="mb-6 flex flex-wrap gap-2">
+          <ScopeButton current={scope} value={undefined} onSelect={setScope}>
+            All projects
+          </ScopeButton>
+          {library.data.groups.map(({ name }) => (
+            <ScopeButton key={name} current={scope} value={name} onSelect={setScope}>
+              {name}
+            </ScopeButton>
+          ))}
+          {changeable && (
+            <ScopeButton current={scope} value="new" onSelect={setScope}>
+              New project group…
+            </ScopeButton>
+          )}
+        </nav>
+      )}
+      {library.data && scope === "new" && (
+        <GroupForm
+          projects={library.data.projects}
+          taken={library.data.groups.map(({ name }) => name)}
+          onDone={(name) => setScope(name)}
+        />
+      )}
+      {library.data && content && scope !== "new" && (
+        <Scope.Provider value={group?.name} key={group?.name ?? ""}>
+          {group && (
+            <GroupHeader
+              group={group}
+              projects={library.data.projects}
+              changeable={changeable}
+              onRemoved={() => setScope(undefined)}
+            />
+          )}
+          <Section kind="principles" entries={content.principles} changeable={changeable} />
+          <Section kind="skills" entries={content.skills} changeable={changeable} />
+          <McpSection servers={content.mcp} changeable={changeable} />
           <MinimumSection
-            minimum={library.data.minimum}
-            limited={library.data.limited}
+            minimum={content.minimum}
+            limited={group ? [] : library.data.limited}
             changeable={changeable}
           />
-        </>
+        </Scope.Provider>
       )}
     </>
+  );
+}
+
+function ScopeButton({
+  current,
+  value,
+  onSelect,
+  children,
+}: {
+  current: string | undefined;
+  value: string | undefined;
+  onSelect: (value: string | undefined) => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <Button
+      className="h-8"
+      variant={current === value ? "default" : "outline"}
+      aria-pressed={current === value}
+      onClick={() => onSelect(value)}
+    >
+      {children}
+    </Button>
+  );
+}
+
+type Group = LibraryView["groups"][number];
+
+/** What a project group is for, and its projects. */
+function GroupHeader({
+  group,
+  projects,
+  changeable,
+  onRemoved,
+}: {
+  group: Group;
+  projects: string[];
+  changeable: boolean;
+  onRemoved: () => void;
+}) {
+  const client = useQueryClient();
+  const [editing, setEditing] = useState(false);
+  const remove = useMutation({
+    mutationFn: () => removeLibraryGroup(group.name),
+    onSuccess: async () => {
+      await client.invalidateQueries({ queryKey: ["library"] });
+      onRemoved();
+    },
+  });
+  if (editing) {
+    return (
+      <GroupForm group={group} projects={projects} taken={[]} onDone={() => setEditing(false)} />
+    );
+  }
+  return (
+    <Card className="mb-8 p-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 className="font-semibold text-lg">Project group {group.name}</h2>
+        {changeable && (
+          <span className="ml-auto flex gap-2">
+            <Button className="h-8" variant="outline" onClick={() => setEditing(true)}>
+              Change…
+            </Button>
+            <Button
+              className="h-8"
+              variant="outline"
+              disabled={remove.isPending}
+              onClick={() => {
+                if (
+                  window.confirm(
+                    `Remove the project group ${group.name}, with its principles, skills, MCP servers and minimum gates?`,
+                  )
+                ) {
+                  remove.mutate();
+                }
+              }}
+            >
+              Remove
+            </Button>
+          </span>
+        )}
+      </div>
+      {group.description && <p className="mt-1 text-sm">{group.description}</p>}
+      <p className="mt-2 text-muted-foreground text-sm">
+        {group.projects.length === 0
+          ? "No projects yet."
+          : `Its projects: ${group.projects.join(", ")}. They get what all projects get, and what is below; of the minimum gates, the strictest counts.`}
+      </p>
+      {remove.isError && (
+        <p role="alert" className="mt-2 text-destructive text-sm">
+          {remove.error.message}
+        </p>
+      )}
+    </Card>
+  );
+}
+
+/** Adds a project group, or changes what it is for and its projects. */
+function GroupForm({
+  group,
+  projects,
+  taken,
+  onDone,
+}: {
+  group?: Group;
+  projects: string[];
+  taken: string[];
+  onDone: (name: string) => void;
+}) {
+  const client = useQueryClient();
+  const [name, setName] = useState(group?.name ?? "");
+  const save = useMutation({
+    mutationFn: (input: { name: string; description: string; projects: string[] }) =>
+      setLibraryGroup(input.name, {
+        projects: input.projects,
+        ...(input.description ? { description: input.description } : {}),
+      }),
+    onSuccess: async (_, input) => {
+      await client.invalidateQueries({ queryKey: ["library"] });
+      onDone(input.name);
+    },
+  });
+  const clash = group === undefined && taken.includes(name);
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    save.mutate({
+      name: name.trim(),
+      description: String(data.get("description") ?? "").trim(),
+      projects: data.getAll("projects").map(String),
+    });
+  };
+  return (
+    <Card className="mb-8 p-4">
+      <form onSubmit={submit} className="space-y-4">
+        <h2 className="font-semibold text-lg">
+          {group ? `Change the project group ${group.name}` : "New project group"}
+        </h2>
+        {group === undefined && (
+          <div className="space-y-2">
+            <label htmlFor="group-name" className="block text-sm">
+              Name
+            </label>
+            <Input
+              id="group-name"
+              value={name}
+              onChange={(event) => setName(event.target.value.toLowerCase())}
+              pattern="[a-z][a-z0-9]*(-[a-z0-9]+)*"
+              maxLength={64}
+              placeholder="regulated"
+              required
+            />
+            {clash && (
+              <p role="alert" className="text-destructive text-sm">
+                There is a project group {name} already.
+              </p>
+            )}
+          </div>
+        )}
+        <div className="space-y-2">
+          <label htmlFor="group-description" className="block text-sm">
+            What it is for
+          </label>
+          <Input
+            id="group-description"
+            name="description"
+            defaultValue={group?.description ?? ""}
+            maxLength={500}
+            placeholder="Projects that handle payments or personal data"
+          />
+        </div>
+        <fieldset className="space-y-1">
+          <legend className="mb-1 text-sm">Its projects</legend>
+          {projects.length === 0 && (
+            <p className="text-muted-foreground text-sm">There are no projects yet.</p>
+          )}
+          {projects.map((slug) => (
+            <label key={slug} className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                name="projects"
+                value={slug}
+                defaultChecked={group?.projects.includes(slug) ?? false}
+              />
+              {slug}
+            </label>
+          ))}
+        </fieldset>
+        {save.isError && (
+          <p role="alert" className="text-destructive text-sm">
+            {save.error.message}
+          </p>
+        )}
+        <div className="flex gap-2">
+          <Button type="submit" disabled={save.isPending || clash}>
+            {save.isPending ? "Saving…" : "Save"}
+          </Button>
+          <Button type="button" variant="outline" onClick={() => onDone(group?.name ?? "")}>
+            Cancel
+          </Button>
+        </div>
+      </form>
+    </Card>
   );
 }
 
@@ -172,9 +421,10 @@ function MinimumSection({
   limited: LibraryView["limited"];
   changeable: boolean;
 }) {
+  const group = useContext(Scope);
   const client = useQueryClient();
   const save = useMutation({
-    mutationFn: setLibraryMinimum,
+    mutationFn: (value: LibraryView["minimum"]) => setLibraryMinimum(value, group),
     onSuccess: () => client.invalidateQueries({ queryKey: ["library"] }),
   });
   const submit = (event: FormEvent<HTMLFormElement>) => {
@@ -192,9 +442,10 @@ function MinimumSection({
         Minimum gates
       </h2>
       <p className="mt-1 mb-3 max-w-2xl text-muted-foreground text-sm">
-        What no project can go below, whatever its <code>factory.yaml</code> says. They only make
-        pipelines stricter. High risk always waits for a human, and paths that must always count as
-        high risk go under <code>risk.critical</code> in <code>nightmill.yaml</code>.
+        What no project{group ? ` in ${group}` : ""} can go below, whatever its{" "}
+        <code>factory.yaml</code> says. They only make pipelines stricter. High risk always waits
+        for a human, and paths that must always count as high risk go under{" "}
+        <code>risk.critical</code> in <code>nightmill.yaml</code>.
       </p>
       <Card className="p-4">
         <form onSubmit={submit} className="space-y-4" key={JSON.stringify(minimum)}>
@@ -270,10 +521,11 @@ function MinimumSection({
 
 /** MCP servers every project may name, besides its own. */
 function McpSection({ servers, changeable }: { servers: string[]; changeable: boolean }) {
+  const group = useContext(Scope);
   const client = useQueryClient();
   const [editing, setEditing] = useState(false);
   const save = useMutation({
-    mutationFn: setLibraryMcp,
+    mutationFn: (servers: string[]) => setLibraryMcp(servers, group),
     onSuccess: async () => {
       await client.invalidateQueries({ queryKey: ["library"] });
       setEditing(false);
@@ -290,9 +542,10 @@ function McpSection({ servers, changeable }: { servers: string[]; changeable: bo
         MCP servers
       </h2>
       <p className="mt-1 mb-3 max-w-2xl text-muted-foreground text-sm">
-        Servers every project may name for its stages, as <code>mcp: [&lt;name&gt;]</code>, besides
-        those its own <code>mcp</code> in <code>nightmill.yaml</code> allows. How to reach them, and
-        which of their tools runs may call, stays in <code>egress.json</code>.
+        Servers every project{group ? ` in ${group}` : ""} may name for its stages, as{" "}
+        <code>mcp: [&lt;name&gt;]</code>, besides those its own <code>mcp</code> in{" "}
+        <code>nightmill.yaml</code> allows. How to reach them, and which of their tools runs may
+        call, stays in <code>egress.json</code>.
       </p>
       {editing ? (
         <Card className="p-4">
@@ -348,9 +601,10 @@ function EntryCard({
   changeable: boolean;
   onEdit: () => void;
 }) {
+  const group = useContext(Scope);
   const client = useQueryClient();
   const remove = useMutation({
-    mutationFn: () => removeLibraryEntry(kind, entry.name),
+    mutationFn: () => removeLibraryEntry(kind, entry.name, group),
     onSuccess: () => client.invalidateQueries({ queryKey: ["library"] }),
   });
   const reference = `org://${entry.name}`;
@@ -359,7 +613,7 @@ function EntryCard({
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="font-medium">{entry.name}</h3>
         {entry.required ? (
-          <Badge tone="info">required: every project</Badge>
+          <Badge tone="info">{`required: every project${group ? ` in ${group}` : ""}`}</Badge>
         ) : (
           <Badge>
             optional: <code>{reference}</code>
@@ -413,13 +667,14 @@ function EntryForm({
   taken: string[];
   onDone: () => void;
 }) {
+  const group = useContext(Scope);
   const client = useQueryClient();
   const words = KINDS[kind];
   const [name, setName] = useState(entry?.name ?? "");
   const save = useMutation({
     mutationFn: (input: { name: string } & Omit<Entry, "name">) => {
       const { name: entryName, ...body } = input;
-      return setLibraryEntry(kind, entryName, body);
+      return setLibraryEntry(kind, entryName, body, group);
     },
     onSuccess: async () => {
       await client.invalidateQueries({ queryKey: ["library"] });
@@ -508,7 +763,7 @@ function EntryForm({
             defaultChecked={entry?.required ?? false}
             className="mt-1"
           />
-          <span>{words.requiredLabel}</span>
+          <span>{words.requiredLabel(group)}</span>
         </label>
         {save.isError && (
           <p role="alert" className="text-destructive text-sm">

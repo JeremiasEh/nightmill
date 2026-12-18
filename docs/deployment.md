@@ -197,6 +197,7 @@ library:
 - Names are unique in the whole library, so `org://<name>` always means one entry.
 - MCP servers add up; of the minimum gates, the strictest counts.
 - `nightmill check` names the groups of each project.
+- Admin → Library edits them like the rest of the library: pick the group above the principles.
 
 ### Minimum gates
 

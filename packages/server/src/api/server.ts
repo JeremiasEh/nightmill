@@ -26,7 +26,7 @@ import {
 import { resolveApprovers } from "../factory/resolve.js";
 import type { RunLogs } from "../factory/run-logs.js";
 import { type BackupCopies, S3Target } from "../instance/backup-copies.js";
-import { OidcConfig, S3Copies, SETTINGS_KEYS } from "../instance/config.js";
+import { type LibraryContent, OidcConfig, S3Copies, SETTINGS_KEYS } from "../instance/config.js";
 import { NewProject, type ProjectSetup, ProjectSetupError } from "../instance/project-setup.js";
 import { S3Bucket, type S3Credentials, S3Error } from "../instance/s3.js";
 import { type SecretStore, SecretStoreError } from "../instance/secrets.js";
@@ -50,6 +50,7 @@ import { SetupCode, SetupCodeError } from "./setup.js";
 import type {
   BackupsView,
   BackupView,
+  LibraryContentView,
   LibraryView,
   LoginProblem,
   LoginView,
@@ -142,7 +143,8 @@ const SealedCredential = z.strictObject({
 type S3CopiesSettings = z.infer<typeof S3Copies>;
 type LibraryKind = "principles" | "skills";
 const KIND_NAMES: Record<LibraryKind, string> = { principles: "principle", skills: "skill" };
-const LibraryEntry = z.strictObject({
+// Not strict: under a project group the path has its name, too.
+const LibraryEntry = z.object({
   kind: z.enum(["principles", "skills"]),
   name: z
     .string()
@@ -165,7 +167,16 @@ const LibraryMinimum = z.strictObject({
   autoApprove: z.enum(["none", "low", "medium"]),
   autoMerge: z.boolean(),
 });
-const entriesOf = (stored: unknown) => ({ ...(stored as Record<string, unknown> | undefined) });
+const GroupParams = z.object({
+  group: z
+    .string()
+    .max(64)
+    .regex(/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/, "use lowercase letters, digits and dashes"),
+});
+const GroupInput = z.strictObject({
+  description: z.string().trim().max(500).optional(),
+  projects: z.array(z.string()).max(1000),
+});
 const SkillInput = PrincipleInput.extend({ description: z.string().trim().min(1).max(1024) });
 const CopiesSetup = z.strictObject({
   /** As under `backups.copies.s3` in nightmill.yaml. */
@@ -576,9 +587,20 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
     return options.copies.run();
   });
 
-  // The organization's library: what it gives all of its projects.
+  // The organization's library: what it gives all of its projects, and those of each project group.
   const library = options.settings;
   if (library !== undefined) {
+    const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
+    const contentView = (part: LibraryContent): LibraryContentView => ({
+      principles: Object.entries(part.principles)
+        .map(([name, { text, required }]) => ({ name, text, required }))
+        .sort(byName),
+      skills: Object.entries(part.skills)
+        .map(([name, { description, text, required }]) => ({ name, description, text, required }))
+        .sort(byName),
+      mcp: part.mcp,
+      minimum: part.minimum,
+    });
     app.get("/api/v1/library", async (request): Promise<LibraryView> => {
       const current = await library.load();
       const { orgIds } = accountOf(request);
@@ -586,30 +608,59 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
         .filter(({ orgId }) => orgIds.includes(orgId))
         .map(({ slug, notes }) => ({ project: slug, notes }))
         .sort((a, b) => a.project.localeCompare(b.project));
-      const { principles, skills } = current.config.library;
-      const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
+      const { groups, ...all } = current.config.library;
       return {
-        principles: Object.entries(principles)
-          .map(([name, { text, required }]) => ({ name, text, required }))
+        ...contentView(all),
+        groups: Object.entries(groups)
+          .map(([name, { description, projects, ...content }]) => ({
+            name,
+            description: description ?? null,
+            projects,
+            ...contentView(content),
+          }))
           .sort(byName),
-        skills: Object.entries(skills)
-          .map(([name, { description, text, required }]) => ({ name, description, text, required }))
-          .sort(byName),
-        mcp: current.config.library.mcp,
-        minimum: current.config.library.minimum,
+        projects: current.config.projects.map(({ slug }) => slug).sort(),
         limited,
         changeable: !current.locked && current.sources.library !== "file",
       };
     });
-    /** Stores the library with one entry of `kind` changed, as the next version of the settings. */
-    /** Stores the library with its part `part` changed, as the next version of the settings. */
+
+    type Stored = Record<string, unknown>;
+    const objectOf = (value: unknown): Stored =>
+      typeof value === "object" && value !== null && !Array.isArray(value)
+        ? { ...(value as Stored) }
+        : {};
+    /**
+     * Stores the library with one part changed, as the next version of the
+     * settings: a part of what all projects get, or of a project group's.
+     */
     const changeLibrary = async <T>(
       request: FastifyRequest,
+      group: string | undefined,
       part: LibraryKind | "mcp" | "minimum",
       /** The part as stored now, or undefined. */
       read: (stored: unknown) => T,
       /** The part as it is to be, and what that is for the history. */
       change: (stored: T) => [unknown, string],
+    ) =>
+      storeLibrary(request, (stored) => {
+        const groups = objectOf(stored.groups);
+        if (group !== undefined && !Object.hasOwn(groups, group)) {
+          throw new ApiError(404, `there is no project group ${group} stored in nightmill`);
+        }
+        const scope = group === undefined ? stored : objectOf(groups[group]);
+        const [value, comment] = change(read(scope[part]));
+        const changed = { ...scope, [part]: value };
+        const where = group === undefined ? "" : `project group ${group}: `;
+        return [
+          group === undefined ? changed : { ...stored, groups: { ...groups, [group]: changed } },
+          where + comment,
+        ];
+      });
+    /** Stores the library as `change` makes it from the stored one. */
+    const storeLibrary = async (
+      request: FastifyRequest,
+      change: (stored: Stored) => [Stored, string],
     ) => {
       const current = await library.load();
       if (current.locked || current.sources.library === "file") {
@@ -617,12 +668,11 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       }
       const latest = await library.latest();
       const document = latest?.document ?? {};
-      const stored = (document.library ?? {}) as Record<string, unknown>;
-      const [value, comment] = change(read(stored[part]));
+      const [changed, comment] = change(objectOf(document.library));
       try {
         const version = await library.write({
           base: latest?.version ?? 0,
-          document: { ...document, library: { ...stored, [part]: value } },
+          document: { ...document, library: changed },
           author: { id: accountOf(request).id, name: accountOf(request).email },
           comment,
         });
@@ -632,58 +682,101 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
         throw new ApiError(error.code === "invalid" ? 400 : 409, error.message);
       }
     };
-    app.put("/api/v1/library/:kind/:name", { config: { role: "admin" } }, async (request) => {
-      const { kind, name } = parse(LibraryEntry, request.params);
-      const body = parse(kind === "skills" ? SkillInput : PrincipleInput, request.body);
-      return changeLibrary(request, kind, entriesOf, (entries) => [
-        { ...entries, [name]: body },
-        `${KIND_NAMES[kind]} ${name} ${Object.hasOwn(entries, name) ? "changed" : "added"}`,
-      ]);
-    });
-    app.delete("/api/v1/library/:kind/:name", { config: { role: "admin" } }, async (request) => {
-      const { kind, name } = parse(LibraryEntry, request.params);
-      return changeLibrary(request, kind, entriesOf, (entries) => {
-        if (!Object.hasOwn(entries, name)) {
-          throw new ApiError(
-            404,
-            `the library has no ${KIND_NAMES[kind]} ${name} stored in nightmill`,
-          );
-        }
-        const { [name]: _, ...rest } = entries;
-        return [rest, `${KIND_NAMES[kind]} ${name} removed`];
+
+    // The same routes for what all projects get, and for each project group.
+    const scopes = [
+      { prefix: "/api/v1/library", groupOf: (_: FastifyRequest) => undefined },
+      {
+        prefix: "/api/v1/library/groups/:group",
+        groupOf: (request: FastifyRequest) => parse(GroupParams, request.params).group,
+      },
+    ];
+    for (const { prefix, groupOf } of scopes) {
+      const admin = { config: { role: "admin" } } as const;
+      app.put(`${prefix}/:kind/:name`, admin, async (request) => {
+        const { kind, name } = parse(LibraryEntry, request.params);
+        const body = parse(kind === "skills" ? SkillInput : PrincipleInput, request.body);
+        return changeLibrary(request, groupOf(request), kind, objectOf, (entries) => [
+          { ...entries, [name]: body },
+          `${KIND_NAMES[kind]} ${name} ${Object.hasOwn(entries, name) ? "changed" : "added"}`,
+        ]);
+      });
+      app.delete(`${prefix}/:kind/:name`, admin, async (request) => {
+        const { kind, name } = parse(LibraryEntry, request.params);
+        return changeLibrary(request, groupOf(request), kind, objectOf, (entries) => {
+          if (!Object.hasOwn(entries, name)) {
+            throw new ApiError(404, `there is no ${KIND_NAMES[kind]} ${name} stored in nightmill`);
+          }
+          const { [name]: _, ...rest } = entries;
+          return [rest, `${KIND_NAMES[kind]} ${name} removed`];
+        });
+      });
+      app.put(`${prefix}/minimum`, admin, async (request) => {
+        const minimum = parse(LibraryMinimum, request.body);
+        const said = [
+          minimum.gate === "review" ? "auto gates count as review" : "auto gates allowed",
+          `approve up to ${minimum.autoApprove} risk by itself`,
+          minimum.autoMerge ? "merging by itself allowed" : "no merging by itself",
+        ];
+        return changeLibrary(
+          request,
+          groupOf(request),
+          "minimum",
+          () => undefined,
+          () => [minimum, `minimum gates: ${said.join(", ")}`],
+        );
+      });
+      app.put(`${prefix}/mcp`, admin, async (request) => {
+        const { servers } = parse(LibraryMcp, request.body);
+        const wanted = [...new Set(servers)].sort();
+        return changeLibrary(
+          request,
+          groupOf(request),
+          "mcp",
+          (stored) => (Array.isArray(stored) ? (stored as string[]) : []),
+          (before) => {
+            const added = wanted.filter((name) => !before.includes(name));
+            const removed = before.filter((name) => !wanted.includes(name));
+            const said = [
+              added.length > 0 && `added ${added.join(", ")}`,
+              removed.length > 0 && `removed ${removed.join(", ")}`,
+            ].filter(Boolean);
+            return [wanted, `MCP servers: ${said.join("; ") || "unchanged"}`];
+          },
+        );
+      });
+    }
+
+    // Project groups themselves: what they are for, and their projects.
+    app.put("/api/v1/library/groups/:group", { config: { role: "admin" } }, async (request) => {
+      const { group } = parse(GroupParams, request.params);
+      const { description, projects } = parse(GroupInput, request.body);
+      return storeLibrary(request, (stored) => {
+        const groups = objectOf(stored.groups);
+        const before = objectOf(groups[group]);
+        const exists = Object.hasOwn(groups, group);
+        const { description: _, ...rest } = before;
+        const changed = {
+          ...rest,
+          ...(description ? { description } : {}),
+          projects: [...new Set(projects)].sort(),
+        };
+        return [
+          { ...stored, groups: { ...groups, [group]: changed } },
+          `project group ${group} ${exists ? "changed" : "added"}: projects ${changed.projects.join(", ") || "none"}`,
+        ];
       });
     });
-    app.put("/api/v1/library/minimum", { config: { role: "admin" } }, async (request) => {
-      const minimum = parse(LibraryMinimum, request.body);
-      const said = [
-        minimum.gate === "review" ? "auto gates count as review" : "auto gates allowed",
-        `approve up to ${minimum.autoApprove} risk by itself`,
-        minimum.autoMerge ? "merging by itself allowed" : "no merging by itself",
-      ];
-      return changeLibrary(
-        request,
-        "minimum",
-        () => undefined,
-        () => [minimum, `minimum gates: ${said.join(", ")}`],
-      );
-    });
-    app.put("/api/v1/library/mcp", { config: { role: "admin" } }, async (request) => {
-      const { servers } = parse(LibraryMcp, request.body);
-      const wanted = [...new Set(servers)].sort();
-      return changeLibrary(
-        request,
-        "mcp",
-        (stored) => (Array.isArray(stored) ? (stored as string[]) : []),
-        (before) => {
-          const added = wanted.filter((name) => !before.includes(name));
-          const removed = before.filter((name) => !wanted.includes(name));
-          const said = [
-            added.length > 0 && `added ${added.join(", ")}`,
-            removed.length > 0 && `removed ${removed.join(", ")}`,
-          ].filter(Boolean);
-          return [wanted, `MCP servers for all projects: ${said.join("; ") || "unchanged"}`];
-        },
-      );
+    app.delete("/api/v1/library/groups/:group", { config: { role: "admin" } }, async (request) => {
+      const { group } = parse(GroupParams, request.params);
+      return storeLibrary(request, (stored) => {
+        const groups = objectOf(stored.groups);
+        if (!Object.hasOwn(groups, group)) {
+          throw new ApiError(404, `there is no project group ${group} stored in nightmill`);
+        }
+        const { [group]: _, ...rest } = groups;
+        return [{ ...stored, groups: rest }, `project group ${group} removed`];
+      });
     });
   }
 

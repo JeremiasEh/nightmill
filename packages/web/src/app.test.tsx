@@ -901,9 +901,19 @@ describe("audit log", () => {
     let mcp: string[] = [];
     let minimum = { gate: "auto", autoApprove: "medium", autoMerge: true };
     let limited: unknown[] = [];
+    let groups: { name: string; projects: string[]; [key: string]: unknown }[] = [];
     answers["GET /library"] = () => [
       200,
-      { principles, skills, mcp, minimum, limited, changeable: true },
+      {
+        principles,
+        skills,
+        mcp,
+        minimum,
+        limited,
+        groups,
+        projects: ["shop", "blog"],
+        changeable: true,
+      },
     ];
     const sent: unknown[] = [];
     answers["PUT /library/principles/style"] = ({ body }) => {
@@ -979,6 +989,44 @@ describe("audit log", () => {
     await user.click(screen.getByRole("button", { name: "Save the minimum" }));
     expect(await screen.findByText("shop: risk: does not merge by itself")).toBeTruthy();
     expect(sent.at(-1)).toEqual({ gate: "review", autoApprove: "low", autoMerge: false });
+
+    // A project group, with its own part of the library.
+    const empty = { principles: [], skills: [], mcp: [], minimum };
+    answers["PUT /library/groups/regulated"] = ({ body }) => {
+      sent.push(body);
+      groups = [
+        {
+          name: "regulated",
+          description: "Payments",
+          ...empty,
+          ...(body as object),
+          projects: ["shop"],
+        },
+      ];
+      return [200, { version: 6 }];
+    };
+    await user.click(screen.getByRole("button", { name: "New project group…" }));
+    await user.type(screen.getByLabelText("Name"), "regulated");
+    await user.type(screen.getByLabelText("What it is for"), "Payments");
+    await user.click(screen.getByLabelText("shop"));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Project group regulated")).toBeTruthy();
+    expect(sent.at(-1)).toEqual({ description: "Payments", projects: ["shop"] });
+    expect(screen.getByRole("button", { name: "regulated", pressed: true })).toBeTruthy();
+
+    answers["PUT /library/groups/regulated/principles/pci"] = ({ body }) => {
+      sent.push(body);
+      const group = groups[0];
+      if (group) group.principles = [{ name: "pci", ...(body as object) }];
+      return [200, { version: 7 }];
+    };
+    await user.click(screen.getByRole("button", { name: "Add a principle" }));
+    await user.type(screen.getByLabelText("Name"), "pci");
+    await user.type(screen.getByLabelText("The principle, in Markdown"), "Cards stay in payments.");
+    await user.click(screen.getByLabelText(/every project in regulated follow it/));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("required: every project in regulated")).toBeTruthy();
+    expect(sent.at(-1)).toEqual({ text: "Cards stay in payments.", required: true });
   });
 });
 

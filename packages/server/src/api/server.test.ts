@@ -1639,6 +1639,8 @@ describe.skipIf(!databaseUrl)("API", () => {
         skills: [],
         mcp: [],
         minimum: { gate: "auto", autoApprove: "medium", autoMerge: true },
+        groups: [],
+        projects: [],
         limited: [],
         changeable: true,
       });
@@ -1676,10 +1678,63 @@ describe.skipIf(!databaseUrl)("API", () => {
         skills: [],
         mcp: [],
         minimum: { gate: "auto", autoApprove: "medium", autoMerge: true },
+        groups: [],
+        projects: [],
         limited: [],
         changeable: false,
       });
       expect((await put("style", { text: "x", required: false })).statusCode).toBe(409);
+    });
+
+    it("keeps project groups, with their own part of the library", async () => {
+      await start({
+        scm: { github: {} },
+        projects: [
+          { slug: "shop", repository: "github.com/acme/shop" },
+          { slug: "blog", repository: "github.com/acme/blog" },
+        ],
+      });
+      const group = (body: object) => call("PUT", "/library/groups/regulated", { body }, api);
+      expect(
+        (await call("PUT", "/library/groups/regulated/mcp", { body: { servers: [] } }, api))
+          .statusCode,
+      ).toBe(404);
+      expect((await group({ description: "Payments", projects: ["shop"] })).statusCode).toBe(200);
+      expect((await group({ projects: ["ghost"] })).statusCode).toBe(400);
+      const pci = { text: "Card numbers stay in the payment service.", required: true };
+      expect(
+        (await call("PUT", "/library/groups/regulated/principles/pci", { body: pci }, api))
+          .statusCode,
+      ).toBe(200);
+      const minimum = { gate: "review", autoApprove: "none", autoMerge: false };
+      expect(
+        (await call("PUT", "/library/groups/regulated/minimum", { body: minimum }, api)).statusCode,
+      ).toBe(200);
+      // Names are unique in the whole library.
+      expect((await put("pci", { text: "x", required: false })).statusCode).toBe(400);
+
+      const view = (await call("GET", "/library", {}, api)).json();
+      expect(view.projects).toEqual(["blog", "shop"]);
+      expect(view.principles).toEqual([]);
+      expect(view.groups).toEqual([
+        {
+          name: "regulated",
+          description: "Payments",
+          projects: ["shop"],
+          principles: [{ name: "pci", ...pci }],
+          skills: [],
+          mcp: [],
+          minimum,
+        },
+      ]);
+      expect((await call("DELETE", "/library/groups/regulated", {}, api)).statusCode).toBe(200);
+      expect((await call("DELETE", "/library/groups/regulated", {}, api)).statusCode).toBe(404);
+      expect((await settingsStore.history()).map((version) => version.comment)).toEqual([
+        "project group regulated removed",
+        "project group regulated: minimum gates: auto gates count as review, approve up to none risk by itself, no merging by itself",
+        "project group regulated: principle pci added",
+        "project group regulated added: projects shop",
+      ]);
     });
 
     it("keeps the minimum gates", async () => {
@@ -1702,8 +1757,8 @@ describe.skipIf(!databaseUrl)("API", () => {
       expect((await put(["docs", "../x"])).statusCode).toBe(400);
       expect((await put(["docs", "sentry"])).statusCode).toBe(200);
       expect((await settingsStore.history()).map((version) => version.comment)).toEqual([
-        "MCP servers for all projects: added sentry; removed issues",
-        "MCP servers for all projects: added docs, issues",
+        "MCP servers: added sentry; removed issues",
+        "MCP servers: added docs, issues",
       ]);
     });
 

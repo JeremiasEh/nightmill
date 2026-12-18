@@ -81,20 +81,33 @@ export const libraryQuery = queryOptions({
   queryFn: ({ signal }) => request<LibraryView>("GET", "/library", { signal }),
 });
 export type LibraryKind = "principles" | "skills";
+/** Where a part of the library is: what all projects get, or a project group's. */
+const libraryPath = (group: string | undefined) =>
+  group === undefined ? "/library" : `/library/groups/${encodeURIComponent(group)}`;
 export const setLibraryEntry = (
   kind: LibraryKind,
   name: string,
   input: { text: string; required: boolean; description?: string },
+  group?: string,
 ) =>
-  request<{ version: number }>("PUT", `/library/${kind}/${encodeURIComponent(name)}`, {
+  request<{ version: number }>("PUT", `${libraryPath(group)}/${kind}/${encodeURIComponent(name)}`, {
     body: input,
   });
-export const setLibraryMinimum = (minimum: LibraryView["minimum"]) =>
-  request<{ version: number }>("PUT", "/library/minimum", { body: minimum });
-export const setLibraryMcp = (servers: string[]) =>
-  request<{ version: number }>("PUT", "/library/mcp", { body: { servers } });
-export const removeLibraryEntry = (kind: LibraryKind, name: string) =>
-  request<{ version: number }>("DELETE", `/library/${kind}/${encodeURIComponent(name)}`);
+export const setLibraryMinimum = (minimum: LibraryView["minimum"], group?: string) =>
+  request<{ version: number }>("PUT", `${libraryPath(group)}/minimum`, { body: minimum });
+export const setLibraryMcp = (servers: string[], group?: string) =>
+  request<{ version: number }>("PUT", `${libraryPath(group)}/mcp`, { body: { servers } });
+export const removeLibraryEntry = (kind: LibraryKind, name: string, group?: string) =>
+  request<{ version: number }>(
+    "DELETE",
+    `${libraryPath(group)}/${kind}/${encodeURIComponent(name)}`,
+  );
+export const setLibraryGroup = (
+  name: string,
+  input: { description?: string; projects: string[] },
+) => request<{ version: number }>("PUT", libraryPath(name), { body: input });
+export const removeLibraryGroup = (name: string) =>
+  request<{ version: number }>("DELETE", libraryPath(name));
 
 export const usersQuery = queryOptions({
   queryKey: ["users"],
