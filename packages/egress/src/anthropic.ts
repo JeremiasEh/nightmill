@@ -27,6 +27,7 @@ export function anthropicProvider(options: {
     ...(options.credentialName ? { credentialName: options.credentialName } : {}),
     credential: options.credential,
     authHeaders(credential) {
+      if (credential.type === "none") return {};
       return credential.type === "api-key"
         ? { "x-api-key": credential.key }
         : { authorization: new Secret(`Bearer ${credential.accessToken.reveal()}`) };

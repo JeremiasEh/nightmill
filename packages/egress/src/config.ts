@@ -54,7 +54,11 @@ export const EgressConfig = z
      * operator decides.
      */
     allowSubscription: z.boolean().default(false),
-    /** Model providers and their settings. Only `anthropic` is built in. */
+    /**
+     * Model providers by the name models have in `factory.yaml`, and their
+     * settings. `plugin` says which plugin serves one, if not that of its name:
+     * built in are `anthropic` and `openai`, for any OpenAI-compatible API.
+     */
     models: z
       .record(z.string().regex(PROVIDER_NAME), z.record(z.string(), z.unknown()))
       .default({}),

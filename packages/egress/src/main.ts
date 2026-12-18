@@ -17,6 +17,7 @@ import { AdminServer } from "./admin/server.js";
 import anthropic from "./anthropic.js";
 import { EgressConfig } from "./config.js";
 import type { McpServer } from "./mcp.js";
+import openai from "./openai.js";
 import { readPolicies } from "./policies.js";
 import { EgressProxy } from "./proxy.js";
 import { Registry } from "./registry.js";
@@ -61,16 +62,16 @@ async function main(): Promise<void> {
 
   const plugins = new PluginRegistry();
   plugins.register(anthropic);
+  plugins.register(openai);
   const providers = new Map<string, ModelProvider>();
-  for (const [name, settings] of Object.entries(config.models)) {
-    const plugin = plugins.get("model", name);
-    providers.set(
-      name,
-      await plugin.create(settings, {
-        logger,
-        secret: credentials.secrets(name),
-      }),
-    );
+  for (const [name, { plugin: pluginName, ...settings }] of Object.entries(config.models)) {
+    // `plugin` lets several providers use one plugin, such as `ollama` and `vllm` with `openai`.
+    const plugin = plugins.get("model", typeof pluginName === "string" ? pluginName : name);
+    const provider = await plugin.create(settings, {
+      logger,
+      secret: credentials.secrets(name),
+    });
+    providers.set(name, { ...provider, provider: name });
   }
   const mcp = new Map<string, McpServer>();
   for (const [name, { url, tools, credential }] of Object.entries(config.mcp)) {

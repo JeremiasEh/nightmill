@@ -126,7 +126,9 @@ const model = definePlugin({
       authHeaders: (credential) =>
         credential.type === "api-key"
           ? { "x-api-key": credential.key }
-          : { authorization: new Secret(`Bearer ${credential.accessToken.reveal()}`) },
+          : credential.type === "oauth"
+            ? { authorization: new Secret(`Bearer ${credential.accessToken.reveal()}`) }
+            : {},
     };
   },
 });

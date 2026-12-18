@@ -11,11 +11,14 @@ import type { Secret } from "./secret.js";
  * - `oauth`: a token from a subscription login. Whether a subscription may be
  *   used for automated runs depends on the provider's terms; the operator
  *   decides and has to enable it explicitly.
+ * - `none`: a server in the operator's own network that asks for none.
  */
 export type ModelCredential =
-  { type: "api-key"; key: Secret } | { type: "oauth"; accessToken: Secret; expiresAt?: Date };
+  | { type: "api-key"; key: Secret }
+  | { type: "oauth"; accessToken: Secret; expiresAt?: Date }
+  | { type: "none" };
 
-export const MODEL_CREDENTIAL_TYPES = ["api-key", "oauth"] as const;
+export const MODEL_CREDENTIAL_TYPES = ["api-key", "oauth", "none"] as const;
 export type ModelCredentialType = (typeof MODEL_CREDENTIAL_TYPES)[number];
 
 /** The tokens a model used, each counted once. */
