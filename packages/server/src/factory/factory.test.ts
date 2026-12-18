@@ -1120,6 +1120,7 @@ stages:
   implement: { agent: developer, gate: auto }
   verify: { agent: developer, verifies: true, gate: review }
 `),
+      { "architecture/model.c4": "model {}\n" },
     );
     const answer = (verdict: string, met: string) =>
       `Checked.\n\n\`\`\`json\n${JSON.stringify({
@@ -1148,6 +1149,15 @@ stages:
     expect(verifier?.prompt).toContain("# Review the work of another agent");
     expect(verifier?.prompt).toContain("go through the acceptance criteria one by one");
     expect(verifier?.prompt).toContain("1. It says v2");
+    // With a model in the repository, it also checks that the code has not left it behind.
+    expect(verifier?.prompt).toContain(
+      "2. The code and the LikeC4 architecture model in `architecture/` agree",
+    );
+    expect(verifier?.prompt).toContain(
+      "(from the ticket; the last because the repository has an architecture model)",
+    );
+    expect(first?.prompt).toContain("1. It says v2");
+    expect(first?.prompt).not.toContain("architecture model");
     // What was not met went back to the stage that does the work.
     expect(second?.stage).toBe("implement");
     expect(second?.feedback[0]).toMatchObject({ author: "nightmill's verification" });
