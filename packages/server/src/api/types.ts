@@ -272,14 +272,22 @@ export interface BackupsView {
 }
 
 /** The organization's library. */
-export interface LibraryView {
+/** What the library gives: all projects, or those of one project group. */
+export interface LibraryContentView {
   principles: { name: string; text: string; required: boolean }[];
   skills: { name: string; description: string; text: string; required: boolean }[];
-  /** MCP servers every project may name. */
+  /** MCP servers its projects may name. */
   mcp: string[];
-  /** What no project can go below. */
+  /** What none of its projects can go below. */
   minimum: { gate: "auto" | "review"; autoApprove: "none" | "low" | "medium"; autoMerge: boolean };
-  /** What the minimum changes, in the projects of the reader's organizations that it changes. */
+}
+
+/** What all projects get, at the top, and what each project group gives. */
+export interface LibraryView extends LibraryContentView {
+  groups: (LibraryContentView & { name: string; description: string | null; projects: string[] })[];
+  /** The slugs of all projects, to put into groups. */
+  projects: string[];
+  /** What the minimum gates change, in the projects of the reader's organizations that they change. */
   limited: { project: string; notes: string[] }[];
   /** Whether it can be changed here; not where nightmill.yaml sets it, or locks the settings. */
   changeable: boolean;

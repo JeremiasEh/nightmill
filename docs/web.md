@@ -28,7 +28,7 @@ For administrators: where each setting comes from (`nightmill.yaml`, stored in n
 
 ## Library
 
-What the organization gives all of its projects: principles for their agents, and skills they use when the work fits, in Markdown, the [MCP servers](mcp.md) every project may use, and the [minimum gates](deployment.md#minimum-gates) no project goes below, with what they change in which project. A **required** entry goes to every project; the others to projects whose `factory.yaml` names them, as `org://<name>`, or extends `org://defaults`. Administrators add, change and remove them here; everyone can read them. See [Principles](factory-yaml.md#principles) and [Skills](factory-yaml.md#skills).
+What the organization gives all of its projects: principles for their agents, and skills they use when the work fits, in Markdown, the [MCP servers](mcp.md) every project may use, and the [minimum gates](deployment.md#minimum-gates) no project goes below, with what they change in which project. A **required** entry goes to every project; the others to projects whose `factory.yaml` names them, as `org://<name>`, or extends `org://defaults`. Above them, choose **All projects** or a [project group](deployment.md#project-groups): a group has the same parts for its projects only, with what it is for and which projects are in it. **New project group…** adds one. Administrators add, change and remove all of it here; everyone can read it. See [Principles](factory-yaml.md#principles) and [Skills](factory-yaml.md#skills).
 
 ## Audit log
 
