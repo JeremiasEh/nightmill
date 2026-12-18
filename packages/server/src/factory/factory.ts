@@ -47,6 +47,7 @@ import {
   type RunSpec,
 } from "@nightmill/sdk";
 import type { Pool } from "pg";
+import { isModelFile } from "../architecture/model.js";
 import type { CommandContext, CommandHandlers } from "../engine/engine.js";
 import { readLessons } from "../engine/lessons.js";
 import type { Actor, TicketStore } from "../engine/store.js";
@@ -389,17 +390,40 @@ export class Factory {
     const segment = branchSegment(ticket.externalId);
     const { stages } = this.#pipeline(project, ticket);
     const index = stages.findIndex(({ name }) => name === stage.name);
-    for (const before of stages.slice(0, Math.max(0, index)).reverse()) {
+    let found: { criteria: string[]; from: string } | undefined;
+    search: for (const before of stages.slice(0, Math.max(0, index)).reverse()) {
       for (const path of deliveredPaths(before, segment)) {
         const text = await this.#options.mirror.readFile(project.repo, head, path);
         const criteria = text === undefined ? [] : acceptanceCriteria(text);
         if (criteria.length > 0) {
-          return criteriaNote(criteria, `from \`${path}\`, written in stage \`${before.name}\``);
+          found = { criteria, from: `from \`${path}\`, written in stage \`${before.name}\`` };
+          break search;
         }
       }
     }
-    const criteria = acceptanceCriteria(body);
-    return criteria.length > 0 ? criteriaNote(criteria, "from the ticket") : "";
+    found ??= { criteria: acceptanceCriteria(body), from: "from the ticket" };
+    // A verification also checks that the code has not left the architecture model behind.
+    const drift = stage.verifies ? await this.#driftCriterion(project, head) : undefined;
+    if (drift !== undefined) {
+      const from =
+        found.criteria.length === 0
+          ? "because the repository has an architecture model"
+          : `${found.from}; the last because the repository has an architecture model`;
+      return criteriaNote([...found.criteria, drift], from);
+    }
+    return found.criteria.length > 0 ? criteriaNote(found.criteria, found.from) : "";
+  }
+
+  /** That code and architecture model agree, if the repository has a model. */
+  async #driftCriterion(project: Project, head: string): Promise<string | undefined> {
+    const files = (await this.#options.mirror.files(project.repo, head)).filter(isModelFile);
+    if (files.length === 0) return undefined;
+    const folders = [...new Set(files.map((file) => file.replace(/[^/]*$/, "") || "./"))];
+    const where = folders
+      .slice(0, 3)
+      .map((folder) => `\`${folder}\``)
+      .join(", ");
+    return `The code and the LikeC4 architecture model in ${where} agree: what the code has, such as a service, a database or a call between them, is in the model, and the model shows nothing the code does not have`;
   }
 
   /** What the stage is to deliver, and what earlier stages of the ticket delivered. */

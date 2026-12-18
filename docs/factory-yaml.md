@@ -103,6 +103,7 @@ stages:
 ```
 
 - **Criterion by criterion, with evidence:** it runs the tests, the program or a request where it can, and says for each criterion whether it holds and how it knows. Its `prompt`, if any, says what else to look at.
+- **Code and [architecture](#architecture) agree:** if the repository has a LikeC4 model, this is one more criterion. What the code has, such as a service, a database or a call between them, must be in the model, and the model must show nothing the code does not have. Otherwise the work goes back like any criterion not met.
 - **Met:** the stage's gate decides. `auto` continues; as the last stage, with `risk.autoMerge`, nightmill merges the pull request.
 - **Not met:** the work goes back to the last agent stage before it that does the work, with what was not met and why. Then the verification runs again. After `orchestrator.maxTestRounds` such rounds, as for [tests](#tests), the ticket is blocked.
 - **The result** appears as a comment on the pull request and on the [review page](web.md#review).
@@ -163,6 +164,7 @@ If the repository has a [LikeC4](https://likec4.dev) model, in files ending in `
   The preset **Story and architecture first** sets this up, with a prompt and the C4 kinds of elements (person, software system, container, component, database) in `architecture/spec.c4`. If the gate is rejected, the comments go back to the agent, as at any gate.
 - **Only the model's files are read,** never `likec4.config.*`, which can run code. A model of more than 200 files or 1 MB is not read.
 - If the model has errors after the change, they are shown instead.
+- **Drift:** a [verification](#verification) stage checks that code and model still agree.
 
 ## Questions
 
