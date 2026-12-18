@@ -121,12 +121,15 @@ describe("checkRunSpec", () => {
     expect(fields(with_({ models }))).toEqual(["models[2]", "models[3]", "models[4]", "models[5]"]);
   });
 
-  it("rejects credential-like variable names unless they hold the placeholder", () => {
+  it("rejects credential-like variable names unless they hold the placeholder or a switch", () => {
     const env = {
       GITHUB_TOKEN: "abc",
       NPM_CONFIG__AUTH: "abc",
       DB_PASSWORD: "abc",
+      SKIP_AUTH: "yes",
       ANTHROPIC_AUTH_TOKEN: SECRET_PLACEHOLDER,
+      CLAUDE_CODE_SKIP_BEDROCK_AUTH: "1",
+      USE_TOKEN: "true",
       GIT_AUTHOR_NAME: "nightmill",
       TOKENIZERS_PARALLELISM: "false",
     };
@@ -134,6 +137,7 @@ describe("checkRunSpec", () => {
       "env.GITHUB_TOKEN",
       "env.NPM_CONFIG__AUTH",
       "env.DB_PASSWORD",
+      "env.SKIP_AUTH",
     ]);
   });
 

@@ -160,9 +160,59 @@ describe("ClaudeCodeRuntime.invocation", () => {
     });
   });
 
+  it("reaches Claude on Bedrock and Vertex through the proxy, which logs in for it", () => {
+    const run = (model: string, settings = {}) => {
+      const [provider] = model.split("/");
+      const invocation = new ClaudeCodeRuntime({ image, ...settings }).invocation({
+        ...task,
+        model,
+        modelEndpoint: `http://nightmill-egress:3128/model/${provider}`,
+      });
+      return {
+        env: invocation.env,
+        model: invocation.command[invocation.command.indexOf("--model") + 1],
+      };
+    };
+    const bedrock = run("bedrock/eu.anthropic.claude-sonnet-5-5-v1:0", {
+      smallModel: "eu.anthropic.claude-haiku-5-5-v1:0",
+    });
+    expect(bedrock).toEqual({
+      model: "eu.anthropic.claude-sonnet-5-5-v1:0",
+      env: {
+        CLAUDE_CODE_USE_BEDROCK: "1",
+        ANTHROPIC_BEDROCK_BASE_URL: "http://nightmill-egress:3128/model/bedrock",
+        CLAUDE_CODE_SKIP_BEDROCK_AUTH: "1",
+        AWS_REGION: "us-east-1",
+        ANTHROPIC_DEFAULT_HAIKU_MODEL: "eu.anthropic.claude-haiku-5-5-v1:0",
+        CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+        DISABLE_AUTOUPDATER: "1",
+      },
+    });
+    expect(run("vertex/claude-sonnet-5-5")).toEqual({
+      model: "claude-sonnet-5-5",
+      env: {
+        CLAUDE_CODE_USE_VERTEX: "1",
+        ANTHROPIC_VERTEX_BASE_URL: "http://nightmill-egress:3128/model/vertex",
+        CLAUDE_CODE_SKIP_VERTEX_AUTH: "1",
+        ANTHROPIC_VERTEX_PROJECT_ID: "nightmill",
+        CLOUD_ML_REGION: "global",
+        CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+        DISABLE_AUTOUPDATER: "1",
+      },
+    });
+    // Another name for a provider, and an ARN of Bedrock with slashes of its own.
+    const arn = "arn:aws:bedrock:eu-central-1:123456789012:application-inference-profile/abc";
+    const named = run(`aws-eu/${arn}`, { apis: { "aws-eu": "bedrock" } });
+    expect(named.model).toBe(arn);
+    expect(named.env.CLAUDE_CODE_USE_BEDROCK).toBe("1");
+    expect(named.env.ANTHROPIC_API_KEY).toBeUndefined();
+    expect(checkRunSpec(runSpec(runtime, { model: "vertex/claude-sonnet-5-5" }))).toEqual([]);
+  });
+
   it("refuses models of other providers", () => {
     expect(() => runtime.invocation({ ...task, model: "openai/gpt-x" })).toThrow(/anthropic/);
     expect(() => runtime.invocation({ ...task, model: "claude-opus-5-5" })).toThrow(/anthropic/);
+    expect(() => runtime.invocation({ ...task, model: "anthropic/a/b" })).toThrow(/anthropic/);
   });
 
   it("refuses an image that is not pinned", () => {
