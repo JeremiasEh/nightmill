@@ -2,6 +2,7 @@ import { newSealingKey, SealingKey } from "@nightmill/sdk/sealed";
 import type {
   Changes,
   LogEntry,
+  ModelView,
   ProjectView,
   RunLogView,
   RunView,
@@ -1601,6 +1602,94 @@ describe("review", () => {
     sessionStorage.clear();
     answers["GET /tickets/t1"] = () => [200, detail(atGate)];
     answers["GET /tickets/t1/changes"] = () => [200, changes()];
+  });
+
+  it("shows what the change does to the architecture, before and after", async () => {
+    const node = (element: string, x: number) => ({
+      element,
+      parent: null,
+      title: element.toUpperCase(),
+      kind: "system",
+      technology: null,
+      x,
+      y: 0,
+      width: 100,
+      height: 50,
+    });
+    const view = (nodes: ReturnType<typeof node>[], edges: ModelView["edges"]): ModelView => ({
+      id: "index",
+      title: "Landscape",
+      width: 400,
+      height: 50,
+      nodes,
+      edges,
+    });
+    const edge = (source: string, target: string) => ({
+      source,
+      target,
+      label: null,
+      relations: [`${source} -> ${target}`],
+      points: [
+        [100, 25],
+        [150, 25],
+        [150, 25],
+        [200, 25],
+      ] as [number, number][],
+    });
+    answers["GET /tickets/t1/changes"] = () => [
+      200,
+      changes({
+        architecture: {
+          elements: [
+            { id: "pay", change: "added", kind: "system", title: "Payments", fields: [] },
+            {
+              id: "shop",
+              change: "changed",
+              kind: "system",
+              title: "Shop",
+              fields: [{ field: "technology", before: null, after: "Node" }],
+            },
+            { id: "old", change: "removed", kind: "system", title: "Old", fields: [] },
+          ],
+          relations: [
+            {
+              id: "shop -> pay",
+              change: "added",
+              source: "shop",
+              target: "pay",
+              title: null,
+              fields: [],
+            },
+          ],
+          views: [
+            {
+              id: "index",
+              title: "Landscape",
+              before: view([node("shop", 0), node("old", 200)], []),
+              after: view([node("shop", 0), node("pay", 200)], [edge("shop", "pay")]),
+            },
+          ],
+          errors: ["model.c4:3: Could not resolve reference"],
+        },
+      }),
+    ];
+    open("/tickets/t1/review");
+    const section = await screen.findByRole("region", { name: "Architecture" });
+    expect(within(section).getByText("2 added, 1 changed, 1 removed")).toBeTruthy();
+    expect(within(section).getByText("technology: none → Node")).toBeTruthy();
+    expect(within(section).getByText("model.c4:3: Could not resolve reference")).toBeTruthy();
+    const marks = (name: string) =>
+      [...within(section).getByRole("img", { name }).querySelectorAll("[data-change]")].map(
+        (element) =>
+          `${element.querySelector("title")?.textContent ?? "edge"} ${element.getAttribute("data-change")}`,
+      );
+    // Before shows what is gone, after what is new or changed.
+    expect(marks("Landscape, before")).toEqual(["OLD (system): removed removed"]);
+    expect(marks("Landscape, after")).toEqual([
+      "SHOP (system): changed changed",
+      "PAY (system): added added",
+      "edge added",
+    ]);
   });
 
   it("shows what matters, and sends comments on lines with the decision", async () => {

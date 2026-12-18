@@ -145,7 +145,7 @@ A list under a heading or line **Acceptance criteria**, in the ticket or in a do
 
 ### Architecture
 
-If the repository has a [LikeC4](https://likec4.dev) model, in files ending in `.c4` or `.likec4`, nightmill shows what a ticket changes in it: the elements and relations added, changed and removed, and the views that show them, before and after.
+If the repository has a [LikeC4](https://likec4.dev) model, in files ending in `.c4` or `.likec4`, nightmill shows what a ticket changes in it on the [review page](web.md#review): the elements and relations added, changed and removed, and the views that show them, drawn before and after.
 
 - **Any stage can change the model,** such as an architecture stage that `delivers` its files, or the implementation.
 - **Only the model's files are read,** never `likec4.config.*`, which can run code. A model of more than 200 files or 1 MB is not read.

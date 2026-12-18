@@ -2,6 +2,7 @@ import type { Changes, TicketDetailView } from "@nightmill/server/api";
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { useState } from "react";
+import { Architecture } from "../components/architecture.js";
 import { ExternalLink } from "../components/external-link.js";
 import { FileDiff } from "../components/file-diff.js";
 import { Message } from "../components/message.js";
@@ -76,7 +77,7 @@ function Work({
   changes: Changes;
   onLatest: () => void;
 }) {
-  const { sha, url, files, review, since } = changes;
+  const { sha, url, files, review, since, architecture } = changes;
   const drafts = useDrafts(ticket.id, sha);
   const [deciding, setDeciding] = useState(false);
   const role = useQuery(sessionQuery).data?.role;
@@ -114,6 +115,7 @@ function Work({
           elsewhere={review.feedback.filter(({ path }) => path === undefined || !paths.has(path))}
         />
       )}
+      {architecture && <Architecture delta={architecture} />}
       <section aria-labelledby="changes" className="space-y-3">
         <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
           <h2 id="changes" className="font-medium">
