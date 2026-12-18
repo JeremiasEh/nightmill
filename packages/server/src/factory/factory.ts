@@ -1442,12 +1442,12 @@ export class Factory {
 
   /**
    * Without `all`, only what no webhook tells about: tasks that are due, and
-   * tickets waiting for the budget; tickets too, unless they are GitHub's
-   * issues, whose changes come with the same webhooks.
+   * tickets waiting for the budget; tickets too, unless they are the SCM
+   * host's issues, whose changes come with the same webhooks.
    */
   async #look(store: TicketStore, project: Project, { all }: { all: boolean }): Promise<void> {
     if (all) this.#lookedAt.set(project.id, Date.now());
-    if (all || project.trackerName !== "github") {
+    if (all || project.trackerHooked !== true) {
       await this.#attempt(project, () => this.#importTickets(store, project));
     }
     if (all) await this.#attempt(project, () => this.#readReviews(store, project));
