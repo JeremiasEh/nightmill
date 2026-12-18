@@ -17,6 +17,11 @@ const PRESETS: { value: NewProjectInput["preset"]; title: string; text: string }
     title: "Story first",
     text: "An agent writes a user story and may ask questions; you approve it, then the code follows.",
   },
+  {
+    value: "architecture",
+    title: "Story and architecture first",
+    text: "After the story, an agent proposes the change to the architecture model; you see it drawn and approve it, then the code follows.",
+  },
 ];
 
 const AUTONOMY: { value: NewProjectInput["autonomy"]; title: string; text: string }[] = [

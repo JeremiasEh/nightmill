@@ -221,15 +221,16 @@ library:
 
 An administrator can add a project through the [API](api.md) (and soon the web interface) instead of `nightmill.yaml`: pick a repository the GitHub App is installed on, where tickets come from, how to work and how much to let through without a human. nightmill then:
 
-1. proposes `factory.yaml` (and for **Story first** the prompt `.nightmill/story.md`) as a pull request on a branch `nightmill/setup-<project>`, unless the repository has a `factory.yaml` already;
+1. proposes `factory.yaml` (and the prompts in `.nightmill/` and the model's `architecture/spec.c4` that the preset uses) as a pull request on a branch `nightmill/setup-<project>`, unless the repository has a `factory.yaml` already;
 2. adds the project to the [stored settings](#settings-stored-in-nightmill), which restarts the server.
 
 The project starts working once the pull request is merged: the pipeline always comes from the default branch. Until then `nightmill check` reports that its `factory.yaml` is missing. This works only while `nightmill.yaml` does not set `projects`.
 
-| Preset           | Stages                                                                                                                     |
-| ---------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| Straight to code | `implementation`, reviewed on the pull request                                                                             |
-| Story first      | `story`: a user story a human approves (`delivers`, may ask [questions](factory-yaml.md#questions)); then `implementation` |
+| Preset                       | Stages                                                                                                                                                                                                    |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Straight to code             | `implementation`, reviewed on the pull request                                                                                                                                                            |
+| Story first                  | `story`: a user story a human approves (`delivers`, may ask [questions](factory-yaml.md#questions)); then `implementation`                                                                                |
+| Story and architecture first | As Story first, and between them `architecture`: the change to the [LikeC4 model](factory-yaml.md#architecture) in `architecture/`, and a decision record if it decides something, which a human approves |
 
 | Autonomy | `risk`                                                                                |
 | -------- | ------------------------------------------------------------------------------------- |

@@ -282,7 +282,7 @@
             "const": false
           },
           "delivers": {
-            "description": "Documents the stage writes instead of code, as files in the repository, such as `docs/stories/<ticket>.md`. It may change only these; later stages are told to read them.",
+            "description": "Documents the stage writes instead of code, as files in the repository, such as `docs/stories/<ticket>.md`, or folders ending in `/`, such as `architecture/`. It may change only these; later stages are told to read them.",
             "anyOf": [
               {
                 "type": "string",

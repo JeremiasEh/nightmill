@@ -12,6 +12,7 @@ import {
   type Feedback,
   gatePrincipals,
   isAssessName,
+  isDelivered,
   isReviewName,
   type PublishedChange,
   pipelineOf,
@@ -429,6 +430,9 @@ export class Factory {
               "## What you deliver",
               `This stage delivers documents, not code. Write your result into ${own.length === 1 ? "this file" : "these files"}; create ${own.length === 1 ? "it" : "them"}, or update ${own.length === 1 ? "it" : "them"} if ${own.length === 1 ? "it is" : "they are"} there already:`,
               list(own),
+              ...(own.some((path) => path.endsWith("/"))
+                ? ["A path that ends in `/` is a folder: write any files in it that you need."]
+                : []),
               "Change no other file: nightmill does not take work that does. Later stages and the reviewers read what you write, so write it for them.",
             ].join("\n\n"),
           ]),
@@ -984,7 +988,7 @@ export class Factory {
     );
     if (delivered.length > 0 && (await this.#target(runId)) === undefined) {
       const changed = await this.#options.mirror.changedPaths(project.repo, base, sha);
-      const others = changed.filter((path) => !delivered.includes(path));
+      const others = changed.filter((path) => !isDelivered(path, delivered));
       if (others.length > 0) {
         await this.#options.mirror.dropResult(project.repo, runId);
         const named = others

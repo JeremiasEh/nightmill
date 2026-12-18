@@ -11,6 +11,7 @@ export {
   type Gate,
   gatePrincipals,
   isAssessName,
+  isDelivered,
   isReviewName,
   type ManualStage,
   normalizeFactory,

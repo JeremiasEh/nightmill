@@ -113,10 +113,12 @@ const DeliveredPath = z
     (path) =>
       /^[A-Za-z0-9_.<>/-]+$/.test(path) &&
       !path.startsWith("/") &&
-      !path.endsWith("/") &&
-      !path.split("/").some((part) => part === "" || part === "." || part === "..") &&
+      !path
+        .replace(/\/$/, "")
+        .split("/")
+        .some((part) => part === "" || part === "." || part === "..") &&
       path.replaceAll("<ticket>", "").search(/[<>]/) === -1,
-    "must be a file in the repository, such as `docs/stories/<ticket>.md`; `<ticket>` is the only placeholder",
+    "must be a file in the repository, such as `docs/stories/<ticket>.md`, or a folder ending in `/`; `<ticket>` is the only placeholder",
   );
 
 export const StageInput = z
@@ -150,7 +152,8 @@ export const StageInput = z
       .meta({
         description:
           "Documents the stage writes instead of code, as files in the repository, such as " +
-          "`docs/stories/<ticket>.md`. It may change only these; later stages are told to read them.",
+          "`docs/stories/<ticket>.md`, or folders ending in `/`, such as `architecture/`. It may " +
+          "change only these; later stages are told to read them.",
       }),
     questions: z
       .literal(true)

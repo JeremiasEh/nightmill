@@ -123,7 +123,7 @@ stages:
 ```
 
 - **Files in the repository.** The document is committed to the ticket's branch like any other work. It is reviewed in the same pull request, at the stage's gate, and merged with the code. `<ticket>` is the ticket's part of the branch name, such as `shop-42`.
-- **Only those files.** nightmill tells the agent where to write, and does not take a run that changes any other file.
+- **Only those files.** nightmill tells the agent where to write, and does not take a run that changes any other file. A path that ends in `/` is a folder, such as `architecture/`: any file in it.
 - **Handed over.** The agents of later stages are told which documents the earlier stages delivered, and to read them first. So are their [agent reviews](#agent-review).
 - **Approved by a human.** By the [rules](#rated-by-rules), documents under `docs/` are of low risk. If a human should always read them, give the stage `autoApprove: false`.
 
@@ -147,7 +147,20 @@ A list under a heading or line **Acceptance criteria**, in the ticket or in a do
 
 If the repository has a [LikeC4](https://likec4.dev) model, in files ending in `.c4` or `.likec4`, nightmill shows what a ticket changes in it on the [review page](web.md#review): the elements and relations added, changed and removed, and the views that show them, drawn before and after.
 
-- **Any stage can change the model,** such as an architecture stage that `delivers` its files, or the implementation.
+- **Any stage can change the model,** such as the implementation. Best, a stage proposes it before anything is built, and a human approves it at its gate:
+
+  ```yaml
+  stages:
+    story: { agent: analyst, delivers: docs/stories/<ticket>.md }
+    architecture:
+      agent: architect
+      prompt: repo://.nightmill/architecture.md
+      delivers: [architecture/, docs/adr/<ticket>.md]
+      autoApprove: false
+    implementation: { agent: developer }
+  ```
+
+  The preset **Story and architecture first** sets this up, with a prompt and the C4 kinds of elements (person, software system, container, component, database) in `architecture/spec.c4`. If the gate is rejected, the comments go back to the agent, as at any gate.
 - **Only the model's files are read,** never `likec4.config.*`, which can run code. A model of more than 200 files or 1 MB is not read.
 - If the model has errors after the change, they are shown instead.
 
