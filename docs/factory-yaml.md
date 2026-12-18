@@ -84,7 +84,7 @@ stages:
 ```
 
 - **The suites run in their order** and stop at the first that fails. A suite passes if its script exits with 0; the script stops at its first command that fails. `CI` is set to `true`.
-- **Passed:** the stage's gate decides, as for any stage. `auto` continues.
+- **Passed:** the stage's gate decides, as for any stage. `auto` continues; as the last stage, with `risk.autoMerge`, nightmill merges the pull request.
 - **Failed:** the work goes back to the last agent stage before the tests, with the end of their output, and its agent fixes it. The tests run again after that stage's gate. After two such rounds (`orchestrator.maxTestRounds` in [`nightmill.yaml`](deployment.md#nightmillyaml)), the ticket is blocked, and a human can retry it.
 - **Nothing is kept:** what the suites write or commit is thrown away. The whole output is in the run's log.
 - **They run the ticket's code,** which an agent wrote, with the suites' `network` and no model credential. Give them only what that code may reach.

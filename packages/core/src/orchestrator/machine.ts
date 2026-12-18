@@ -576,7 +576,14 @@ export function decide(
       }
       // The tests passed; they change nothing, so there is nothing to publish.
       if (stage?.kind === "tests") {
-        if (stage.gate.mode === "auto") return advance(config, state);
+        if (stage.gate.mode === "auto") {
+          // Passed without a human: the last gate of the pipeline, so nightmill may merge.
+          const isLast = config.stages.at(-1)?.name === stage.name;
+          if (isLast && config.risk?.autoMerge && !state.theirs) {
+            return to(state, { ...state, phase: "merging", status: "running" }, []);
+          }
+          return advance(config, state);
+        }
         const reason = "the tests passed";
         return to(state, { ...state, phase: "gate", status: "waiting", reason }, []);
       }

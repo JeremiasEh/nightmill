@@ -414,6 +414,24 @@ stages:
     });
   });
 
+  it("merge by themselves as the last gate, if the project merges by itself", () => {
+    const config = factory(`suites:
+  unit: { command: pnpm test }
+risk: { autoApprove: medium, autoMerge: true }
+stages:
+  implement: { agent: developer, gate: auto }
+  tests: { suites: [unit], gate: auto }
+`);
+    const risk = { level: "low" as const, reasons: [] };
+    const passed = run(config, [
+      { type: "ticket.imported" },
+      { type: "run.succeeded", ...ref(1) },
+      { type: "change.published", ...ref(1), risk },
+      { type: "run.succeeded", ...ref(1, "tests"), unchanged: true },
+    ]);
+    expect(passed.state).toMatchObject({ stage: "tests", phase: "merging", status: "running" });
+  });
+
   it("stay with a human while a suite has no command", () => {
     const config = factory(`suites:
   unit: { command: pnpm test }
