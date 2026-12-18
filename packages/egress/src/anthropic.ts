@@ -27,10 +27,11 @@ export function anthropicProvider(options: {
     ...(options.credentialName ? { credentialName: options.credentialName } : {}),
     credential: options.credential,
     authHeaders(credential) {
-      if (credential.type === "none") return {};
-      return credential.type === "api-key"
-        ? { "x-api-key": credential.key }
-        : { authorization: new Secret(`Bearer ${credential.accessToken.reveal()}`) };
+      if (credential.type === "api-key") return { "x-api-key": credential.key };
+      if (credential.type === "oauth") {
+        return { authorization: new Secret(`Bearer ${credential.accessToken.reveal()}`) };
+      }
+      return {};
     },
     meter: (contentType) => new AnthropicMeter(contentType),
   };

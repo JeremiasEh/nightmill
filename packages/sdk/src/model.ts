@@ -12,13 +12,15 @@ import type { Secret } from "./secret.js";
  *   used for automated runs depends on the provider's terms; the operator
  *   decides and has to enable it explicitly.
  * - `none`: a server in the operator's own network that asks for none.
+ * - `aws`: access keys of AWS, with which the provider signs each request.
  */
 export type ModelCredential =
   | { type: "api-key"; key: Secret }
   | { type: "oauth"; accessToken: Secret; expiresAt?: Date }
-  | { type: "none" };
+  | { type: "none" }
+  | { type: "aws"; accessKeyId: Secret; secretAccessKey: Secret; sessionToken?: Secret };
 
-export const MODEL_CREDENTIAL_TYPES = ["api-key", "oauth", "none"] as const;
+export const MODEL_CREDENTIAL_TYPES = ["api-key", "oauth", "none", "aws"] as const;
 export type ModelCredentialType = (typeof MODEL_CREDENTIAL_TYPES)[number];
 
 /** The tokens a model used, each counted once. */
@@ -53,8 +55,39 @@ export interface ModelProvider {
   /** Headers the proxy sets on a forwarded request. */
   authHeaders(credential: ModelCredential): Record<string, Secret>;
   /**
+   * Checks, rewrites or signs a request after the auth headers are set. With
+   * it, the proxy reads the whole request first, up to a limit, and sends what
+   * this returns, to the upstream's host only. Throws a {@link RefusedRequest}
+   * to refuse it.
+   */
+  prepare?(
+    request: ModelRequest,
+    credential: ModelCredential,
+  ): Promise<ModelRequest> | ModelRequest;
+  /**
    * Counts the tokens of a successful answer, which arrives uncompressed.
    * Without it, only the agent itself says what a run has cost.
    */
-  meter?(contentType: string): UsageMeter;
+  meter?(contentType: string, request: { path: string }): UsageMeter;
+}
+
+/** A request on its way to a model provider. */
+export interface ModelRequest {
+  method: string;
+  /** Where it goes: the upstream with the path the run asked for. */
+  url: URL;
+  /** Lower case; the auth headers are among them, as plain text. */
+  headers: Record<string, string>;
+  body: Buffer;
+}
+
+/** A request a provider does not send on, with the reason the run gets. */
+export class RefusedRequest extends Error {
+  constructor(
+    message: string,
+    readonly status = 403,
+  ) {
+    super(message);
+    this.name = "RefusedRequest";
+  }
 }

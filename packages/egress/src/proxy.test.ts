@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import {
   Agent,
@@ -15,6 +16,7 @@ import { EgressAdminClient, EgressAdminError } from "./admin/client.js";
 import { AdminServer } from "./admin/server.js";
 import anthropic, { AnthropicSettings, anthropicProvider } from "./anthropic.js";
 import { AnthropicMeter } from "./anthropic-meter.js";
+import { bedrockProvider } from "./bedrock.js";
 import { EgressConfig } from "./config.js";
 import { isPublicAddress } from "./policy.js";
 import { EgressProxy } from "./proxy.js";
@@ -152,7 +154,7 @@ describe("EgressProxy", () => {
       runId: "run-1",
       address: RUN,
       hosts: ["allowed.test", "*.wild.test", "private.test", "missing.test"],
-      models: ["fake"],
+      models: ["fake", "signed", "astray"],
       mcp: [],
       about: ABOUT,
     });
@@ -184,6 +186,27 @@ describe("EgressProxy", () => {
       providers: new Map([
         ["fake", provider],
         ["second", { ...provider, provider: "second" }],
+        [
+          "signed",
+          bedrockProvider({
+            provider: "signed",
+            region: "eu-central-1",
+            upstream: `http://127.0.0.1:${upstreamPort}/base`,
+            credential: async () => ({
+              type: "aws",
+              accessKeyId: new Secret("AKIDEXAMPLE"),
+              secretAccessKey: new Secret(REAL_KEY),
+            }),
+          }),
+        ],
+        [
+          "astray",
+          {
+            ...provider,
+            provider: "astray",
+            prepare: (request) => ({ ...request, url: new URL("http://elsewhere.test/") }),
+          },
+        ],
       ]),
       logger,
       ports: [echoPort],
@@ -346,6 +369,38 @@ describe("EgressProxy", () => {
       ["encoded dot segments", "/model/fake/%2e%2e/x", 400],
     ])("refuses %s", async (_, path, status) => {
       expect((await call(RUN, proxyPort, path)).status).toBe(status);
+      expect(seen).toEqual([]);
+    });
+
+    it("sends what a provider prepares: the whole body, signed", async () => {
+      const body = JSON.stringify({ messages: [{ role: "user", content: "é".repeat(70_000) }] });
+      const answer = await call(
+        RUN,
+        proxyPort,
+        "/model/signed/model/eu.anthropic.claude-sonnet-5-5-v1%3A0/invoke",
+        { "content-type": "application/json", authorization: "Bearer placeholder" },
+        body,
+      );
+      expect(answer.status).toBe(200);
+      const [forwarded] = seen;
+      expect(forwarded?.path).toBe("/base/model/eu.anthropic.claude-sonnet-5-5-v1%3A0/invoke");
+      expect(forwarded?.body).toBe(body);
+      expect(forwarded?.headers["content-length"]).toBe(String(Buffer.byteLength(body)));
+      expect(forwarded?.headers.host).toBe(`127.0.0.1:${upstreamPort}`);
+      expect(forwarded?.headers["x-amz-content-sha256"]).toBe(
+        createHash("sha256").update(body).digest("hex"),
+      );
+      expect(forwarded?.headers.authorization).toMatch(
+        /^AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE\/\d{8}\/eu-central-1\/bedrock\/aws4_request, SignedHeaders=content-type;host;x-amz-content-sha256;x-amz-date, Signature=[0-9a-f]{64}$/,
+      );
+    });
+
+    it("refuses what a provider refuses, and never sends elsewhere", async () => {
+      const other = await call(RUN, proxyPort, "/model/signed/foundation-models", {}, "{}");
+      expect(other.status).toBe(403);
+      expect(other.body).toContain("only call models of Bedrock");
+      const astray = await call(RUN, proxyPort, "/model/astray/v1/x", {}, "{}");
+      expect(astray.status).toBe(502);
       expect(seen).toEqual([]);
     });
 
