@@ -1080,6 +1080,52 @@ stages:
     expect(rows).toEqual([{ input: 11_010, output: 501, cost: 4000 + 10_000 + 2000 }]);
   });
 
+  it("verifies the acceptance criteria, and sends back what is not met", async () => {
+    let version = 0;
+    const t = await setUp(
+      async (work, task) => commitFile("feature.txt", `v${++version}\n`)(work, task),
+      factoryConfig(`stages:
+  implement: { agent: developer, gate: auto }
+  verify: { agent: developer, verifies: true, gate: review }
+`),
+    );
+    const answer = (verdict: string, met: string) =>
+      `Checked.\n\n\`\`\`json\n${JSON.stringify({
+        verdict,
+        criteria: [
+          { text: "It says v2", met, evidence: `feature.txt says v${met === "yes" ? 2 : 1}` },
+        ],
+      })}\n\`\`\``;
+    t.agent.answers = [answer("request_changes", "no"), answer("approve", "yes")];
+    t.tracker.tickets.push({
+      externalId: "VF-1",
+      title: "V2",
+      body: "## Acceptance criteria\n\n- It says v2",
+      labels: [],
+    });
+    await t.poll();
+    const state = await until(
+      () => t.state("VF-1"),
+      (s) => s.stage === "verify" && s.phase === "gate",
+    );
+    expect(state.reason).toBe("the acceptance criteria are met");
+    const [first, verifier, second, again] = t.agent.tasks;
+    expect(first?.stage).toBe("implement");
+    // The verification changes nothing, and checks exactly the ticket's criteria.
+    expect(verifier).toMatchObject({ stage: "verify", readOnly: true });
+    expect(verifier?.prompt).toContain("# Review the work of another agent");
+    expect(verifier?.prompt).toContain("go through the acceptance criteria one by one");
+    expect(verifier?.prompt).toContain("1. It says v2");
+    // What was not met went back to the stage that does the work.
+    expect(second?.stage).toBe("implement");
+    expect(second?.feedback[0]).toMatchObject({ author: "nightmill's verification" });
+    expect(second?.feedback[0]?.body).toContain("- It says v2 (not met): feature.txt says v1");
+    expect(again?.stage).toBe("verify");
+    expect(t.scm.comments.map(({ body }) => body).join("\n")).toContain(
+      "not all acceptance criteria are met, so the work goes back",
+    );
+  });
+
   it("has an agent review the work, send it back once, and then asks a human", async () => {
     let version = 0;
     const t = await setUp(

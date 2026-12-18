@@ -157,7 +157,13 @@ export type TicketEvent =
       summary?: string;
       unchanged?: true;
       /** Of an agent review: what it decided. */
-      review?: { approved: boolean; feedback: Feedback[]; criteria?: Criterion[] };
+      review?: {
+        approved: boolean;
+        feedback: Feedback[];
+        criteria?: Criterion[];
+        /** From a stage that verifies the acceptance criteria. */
+        verification?: true;
+      };
       /** Of a run that rates the risk: the result. */
       risk?: Risk;
     } & RunRef)
@@ -435,26 +441,40 @@ function left(before: TicketState): TicketState {
 }
 
 /**
- * Failed tests send the work back to the last agent stage before them, with
- * what failed; after `maxTestRounds`, or without such a stage, a human looks.
+ * Failed tests or unmet acceptance criteria send the work back to the last
+ * agent stage before them that does the work, with what went wrong; after
+ * `maxTestRounds`, or without such a stage, a human looks.
  */
-function testsFailed(
+function sendBack(
   config: FactoryConfig,
   before: TicketState,
-  reason: string,
+  feedback: Feedback[],
+  /** What went wrong, for humans, in a few words, and the details. */
+  what: string,
+  detail: string | undefined,
   options: OrchestratorOptions,
 ): Transition {
   const index = config.stages.findIndex((stage) => stage.name === before.stage);
   const back = config.stages
     .slice(0, Math.max(0, index))
     .reverse()
-    .find((stage) => stage.kind === "agent");
+    .find((stage) => stage.kind === "agent" && !stage.verifies);
   const tested = (before.tested ?? 0) + 1;
   const max = options.maxTestRounds ?? DEFAULT_OPTIONS.maxTestRounds ?? 0;
   if (back === undefined || tested > max) {
-    const why = back === undefined ? "" : ` after ${max} rounds of fixing them`;
-    return to(before, blocked(before, "running", `the tests failed${why}: ${reason}`), []);
+    const why = back === undefined ? "" : ` after ${max} rounds of fixing`;
+    const reason = `${what}${why}${detail === undefined ? "" : `: ${detail}`}`;
+    return to(before, blocked(before, "running", reason), []);
   }
+  return enter(left({ ...before, tested }), back, 0, feedback);
+}
+
+function testsFailed(
+  config: FactoryConfig,
+  before: TicketState,
+  reason: string,
+  options: OrchestratorOptions,
+): Transition {
   const feedback: Feedback = {
     author: TESTS,
     body: [
@@ -464,8 +484,60 @@ function testsFailed(
       "```",
     ].join("\n"),
   };
-  return enter(left({ ...before, tested }), back, 0, [feedback]);
+  return sendBack(config, before, [feedback], "the tests failed", reason, options);
 }
+
+/** A verification that found acceptance criteria not met: what it found goes back. */
+function notVerified(
+  config: FactoryConfig,
+  before: TicketState,
+  review: { feedback: Feedback[]; criteria?: Criterion[] },
+  options: OrchestratorOptions,
+): Transition {
+  const unmet = (review.criteria ?? []).filter(({ met }) => met !== "yes").length;
+  const summary = unmetCriteria(`Stage \`${before.stage}\``, review.criteria, VERIFIER);
+  const what = `the verification found ${unmet === 0 ? "problems" : `${unmet} acceptance criteria not met`}`;
+  return sendBack(config, before, [...summary, ...review.feedback], what, undefined, options);
+}
+
+/** What was not met of the criteria an agent checked, as feedback for the agent that does the work. */
+function unmetCriteria(who: string, criteria: Criterion[] = [], author = REVIEWER): Feedback[] {
+  const unmet = criteria.filter(({ met }) => met !== "yes");
+  if (unmet.length === 0) return [];
+  const lines = unmet.map(
+    ({ text, met, evidence }) =>
+      `- ${text} (${met === "no" ? "not met" : "unclear"})${evidence ? `: ${evidence}` : ""}`,
+  );
+  return [
+    { author, body: [`${who} checked the acceptance criteria. Not met yet:`, ...lines].join("\n") },
+  ];
+}
+
+/** Who reviews the work of an agent before a human does. */
+const REVIEWER = "nightmill's agent review";
+
+/**
+ * Tests or a verification passed. They change nothing, so the gate decides at
+ * once; passed without a human as the last gate, nightmill may merge.
+ */
+function passed(
+  config: FactoryConfig,
+  before: TicketState,
+  stage: Stage,
+  reason: string,
+): Transition {
+  if ("gate" in stage && stage.gate.mode === "auto") {
+    const isLast = config.stages.at(-1)?.name === stage.name;
+    if (isLast && config.risk?.autoMerge && !before.theirs) {
+      return to(before, { ...before, phase: "merging", status: "running" }, []);
+    }
+    return advance(config, before);
+  }
+  return to(before, { ...before, phase: "gate", status: "waiting", reason }, []);
+}
+
+/** Who sends work back when the acceptance criteria are not met. */
+export const VERIFIER = "nightmill's verification";
 
 /** Who sends work back when its tests fail. */
 export const TESTS = "nightmill's tests";
@@ -481,13 +553,16 @@ function reviewed(
   config: FactoryConfig,
   state: TicketState,
   stage: Stage | undefined,
-  review: { approved: boolean; feedback: Feedback[] } | undefined,
+  review: { approved: boolean; feedback: Feedback[]; criteria?: Criterion[] } | undefined,
 ): Transition {
   if (stage?.kind !== "agent" || review === undefined) {
     return askHuman(config, state, "the agent review left no result");
   }
   if (review.approved) return reachGate(config, state, stage);
-  const { feedback } = review;
+  const feedback = [
+    ...unmetCriteria(`The agent review of stage \`${stage.name}\``, review.criteria),
+    ...review.feedback,
+  ];
   const reviews = state.reviews ?? 0;
   if (reviews >= (stage.agentReview?.rounds ?? 0)) {
     return askHuman(config, state, "the agent review still asks for changes");
@@ -575,17 +650,13 @@ export function decide(
         return ignore(state, "not the current run");
       }
       // The tests passed; they change nothing, so there is nothing to publish.
-      if (stage?.kind === "tests") {
-        if (stage.gate.mode === "auto") {
-          // Passed without a human: the last gate of the pipeline, so nightmill may merge.
-          const isLast = config.stages.at(-1)?.name === stage.name;
-          if (isLast && config.risk?.autoMerge && !state.theirs) {
-            return to(state, { ...state, phase: "merging", status: "running" }, []);
-          }
-          return advance(config, state);
+      if (stage?.kind === "tests") return passed(config, state, stage, "the tests passed");
+      if (stage?.kind === "agent" && stage.verifies) {
+        if (event.review === undefined) {
+          return askHuman(config, state, "the verification gave no verdict");
         }
-        const reason = "the tests passed";
-        return to(state, { ...state, phase: "gate", status: "waiting", reason }, []);
+        if (!event.review.approved) return notVerified(config, state, event.review, options);
+        return passed(config, state, stage, "the acceptance criteria are met");
       }
       if (event.unchanged) return advance(config, state);
       const after: TicketState = { ...state, phase: "publishing" };

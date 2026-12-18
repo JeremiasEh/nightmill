@@ -56,7 +56,13 @@ export interface Changes {
   /** The riskiest first, those that are not worth a look last. */
   files: FileChange[];
   /** What the agent review of this very state says. */
-  review: { approved: boolean; feedback: Feedback[]; criteria: Criterion[] } | null;
+  review: {
+    approved: boolean;
+    feedback: Feedback[];
+    criteria: Criterion[];
+    /** From a stage that verifies the acceptance criteria, rather than an agent review. */
+    verification?: true;
+  } | null;
 }
 
 /** There is nothing to show, for a reason that is worth telling. */
@@ -189,14 +195,23 @@ export async function readChanges(
     left -= used;
   }
 
+  // The agent review of this state, or a verification of it, whichever came last.
   const reviews = await pool.query<{
-    review: { approved: boolean; feedback: Feedback[]; criteria?: Criterion[] };
+    review: {
+      approved: boolean;
+      feedback: Feedback[];
+      criteria?: Criterion[];
+      verification?: true;
+    };
   }>(
     `select payload->'event'->'review' as review from ticket_events
-     where ticket_id = $1 and type = 'run.succeeded' and stage = $2
-       and (payload->'event'->>'attempt')::int = $3 and payload->'event' ? 'review'
+     where ticket_id = $1 and type = 'run.succeeded' and payload->'event' ? 'review'
+       and not payload ? 'ignored'
+       and ((stage = $2 and (payload->'event'->>'attempt')::int = $3)
+         or (coalesce((payload->'event'->'review'->>'verification')::boolean, false)
+           and created_at >= $4))
      order by id desc limit 1`,
-    [ticketId, reviewName(current.stage), current.attempt],
+    [ticketId, reviewName(current.stage), current.attempt, current.at],
   );
   const review = reviews.rows[0]?.review;
   return {
