@@ -57,8 +57,8 @@ export const EgressConfig = z
     /**
      * Model providers by the name models have in `factory.yaml`, and their
      * settings. `plugin` says which plugin serves one, if not that of its name:
-     * built in are `anthropic`, `openai`, for any OpenAI-compatible API, and
-     * `bedrock`.
+     * built in are `anthropic`, `openai`, for any OpenAI-compatible API,
+     * `bedrock` and `vertex`.
      */
     models: z
       .record(z.string().regex(PROVIDER_NAME), z.record(z.string(), z.unknown()))

@@ -23,6 +23,7 @@ import { readPolicies } from "./policies.js";
 import { EgressProxy } from "./proxy.js";
 import { Registry } from "./registry.js";
 import { SealedCredentials } from "./sealed-credentials.js";
+import vertex from "./vertex.js";
 
 function jsonLogger(): Logger {
   const write =
@@ -65,6 +66,7 @@ async function main(): Promise<void> {
   plugins.register(anthropic);
   plugins.register(openai);
   plugins.register(bedrock);
+  plugins.register(vertex);
   const providers = new Map<string, ModelProvider>();
   for (const [name, { plugin: pluginName, ...settings }] of Object.entries(config.models)) {
     // `plugin` lets several providers use one plugin, such as `ollama` and `vllm` with `openai`.
