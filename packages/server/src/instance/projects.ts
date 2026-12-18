@@ -1,5 +1,5 @@
 import { claudeCodePlugin } from "@nightmill/agent-claude-code";
-import { formatFactoryError, parseFactoryYaml, type Task } from "@nightmill/core";
+import { formatFactoryError, type Minimum, parseFactoryYaml, type Task } from "@nightmill/core";
 import type { GitMirror } from "@nightmill/git";
 import githubPlugin, { githubIssuesPlugin } from "@nightmill/scm-github";
 import {
@@ -188,6 +188,18 @@ export class ConfiguredProjects implements Projects {
   }
 
   /** The tasks of all projects, as last read. A project that could not be read has none. */
+  /** What the organization's minimum gates change in each project, where they change something. */
+  async limited(): Promise<{ orgId: string; slug: string; notes: string[] }[]> {
+    const read = [...this.#entries.keys()].map(async (projectId) => {
+      const project = await this.get(projectId).catch(() => undefined);
+      const notes = project?.config.limited ?? [];
+      return project && notes.length > 0
+        ? [{ orgId: project.orgId, slug: project.slug, notes }]
+        : [];
+    });
+    return (await Promise.all(read)).flat();
+  }
+
   async tasks(): Promise<{ projectId: string; task: Task }[]> {
     const read = [...this.#entries.keys()].map(async (projectId) => {
       const project = await this.get(projectId).catch(() => undefined);
@@ -236,10 +248,10 @@ export class ConfiguredProjects implements Projects {
     if (commit === undefined) throw new Error(`the repository has no branch ${branch}`);
     const text = await mirror.readFile(repo, commit, project.factory);
     if (text === undefined) throw new Error(`${project.factory} does not exist on ${branch}`);
-    const factory = parseFactoryYaml(
-      text,
-      this.#options.config.risk && { risk: this.#options.config.risk },
-    );
+    const factory = parseFactoryYaml(text, {
+      ...(this.#options.config.risk && { risk: this.#options.config.risk }),
+      minimum: minimumOf(this.#options.config.library.minimum),
+    });
     if (!factory.ok) {
       throw new Error(factory.errors.map((e) => formatFactoryError(e, project.factory)).join("; "));
     }
@@ -301,4 +313,13 @@ export class ConfiguredProjects implements Projects {
     this.#loaded.set(projectId, loaded);
     return loaded;
   }
+}
+
+/** The minimum as `factory.yaml` resolution takes it: only what limits anything. */
+export function minimumOf(settings: InstanceConfig["library"]["minimum"]): Minimum {
+  return {
+    ...(settings.gate === "review" && { gate: "review" as const }),
+    ...(settings.autoApprove !== "medium" && { autoApprove: settings.autoApprove }),
+    ...(!settings.autoMerge && { autoMerge: false as const }),
+  };
 }

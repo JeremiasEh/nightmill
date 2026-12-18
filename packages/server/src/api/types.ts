@@ -277,6 +277,10 @@ export interface LibraryView {
   skills: { name: string; description: string; text: string; required: boolean }[];
   /** MCP servers every project may name. */
   mcp: string[];
+  /** What no project can go below. */
+  minimum: { gate: "auto" | "review"; autoApprove: "none" | "low" | "medium"; autoMerge: boolean };
+  /** What the minimum changes, in the projects of the reader's organizations that it changes. */
+  limited: { project: string; notes: string[] }[];
   /** Whether it can be changed here; not where nightmill.yaml sets it, or locks the settings. */
   changeable: boolean;
 }

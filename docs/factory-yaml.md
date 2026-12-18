@@ -134,6 +134,8 @@ Every stage ends in a gate; a deploy stage has one gate per environment.
   This is the default, so nothing continues unseen unless you say so.
 - `manual` — a human does the stage; nightmill only records it.
 
+The organization can set [minimum gates](deployment.md#minimum-gates) that no project goes below: `auto` gates that count as `review`, a limit for `risk.autoApprove`, no `autoMerge`. `nightmill check` lists what they change in a project.
+
 ## Risk
 
 nightmill rates every change as low, medium or high risk, and shows the rating with its reasons in the pull request and in the inbox. With a `risk` section it also acts on it. For example, this has an agent rate each change, and approves and merges those of low and medium risk without a human:
@@ -164,7 +166,7 @@ risk:
 
 ### For all projects
 
-The same section in [`nightmill.yaml`](deployment.md#nightmillyaml) applies to all projects of the instance. A project's `factory.yaml` can set each setting differently, for example `autoApprove: none`. Only the `critical` paths of both add up.
+The same section in [`nightmill.yaml`](deployment.md#nightmillyaml) applies to all projects of the instance. A project's `factory.yaml` can set each setting differently, for example `autoApprove: none`. Only the `critical` paths of both add up. What a project must not loosen goes into the [minimum gates](deployment.md#minimum-gates).
 
 ### Rated by an agent
 

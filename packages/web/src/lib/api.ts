@@ -22,6 +22,9 @@ import type {
   TicketView,
   UserView,
 } from "@nightmill/server/api";
+
+export type { LibraryView };
+
 import { queryOptions } from "@tanstack/react-query";
 
 export class ApiError extends Error {
@@ -86,6 +89,8 @@ export const setLibraryEntry = (
   request<{ version: number }>("PUT", `/library/${kind}/${encodeURIComponent(name)}`, {
     body: input,
   });
+export const setLibraryMinimum = (minimum: LibraryView["minimum"]) =>
+  request<{ version: number }>("PUT", "/library/minimum", { body: minimum });
 export const setLibraryMcp = (servers: string[]) =>
   request<{ version: number }>("PUT", "/library/mcp", { body: { servers } });
 export const removeLibraryEntry = (kind: LibraryKind, name: string) =>

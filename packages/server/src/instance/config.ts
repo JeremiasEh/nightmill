@@ -252,6 +252,20 @@ export const InstanceConfig = z
          * under its own `mcp`. How to reach them is in `egress.json`.
          */
         mcp: z.array(Name).default([]),
+        /**
+         * What no project's `factory.yaml` can go below. The defaults allow
+         * everything; each setting only ever makes pipelines stricter.
+         */
+        minimum: z
+          .strictObject({
+            /** `review`: `auto` gates wait for a human, as `review` gates do. */
+            gate: z.enum(["auto", "review"]).default("auto"),
+            /** The most risk a project may approve by itself. */
+            autoApprove: z.enum(["none", "low", "medium"]).default("medium"),
+            /** `false`: no project merges by itself. */
+            autoMerge: z.boolean().default(true),
+          })
+          .prefault({}),
         skills: z
           .record(
             Name.max(64),

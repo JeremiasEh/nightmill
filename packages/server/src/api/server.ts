@@ -87,6 +87,8 @@ export interface ApiOptions {
   budgetOf: (slug: string) => Budget | undefined;
   /** The tasks of all configured projects. */
   tasks: () => Promise<ProjectTask[]>;
+  /** What the organization's minimum gates change in each project. */
+  limited?: () => Promise<{ orgId: string; slug: string; notes: string[] }[]>;
   /** Repeats earlier runs to compare them. Throws `EvalRefusedError` if that cannot be done. */
   startEval: (projectId: string, input: EvalInput, userId: string) => Promise<{ eval: string }>;
   /** A ticket's changes for its review. Throws `NoChangesError` if there are none. */
@@ -157,6 +159,11 @@ const LibraryMcp = z.strictObject({
       z.string().regex(/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/, "use lowercase letters, digits and dashes"),
     )
     .max(100),
+});
+const LibraryMinimum = z.strictObject({
+  gate: z.enum(["auto", "review"]),
+  autoApprove: z.enum(["none", "low", "medium"]),
+  autoMerge: z.boolean(),
 });
 const entriesOf = (stored: unknown) => ({ ...(stored as Record<string, unknown> | undefined) });
 const SkillInput = PrincipleInput.extend({ description: z.string().trim().min(1).max(1024) });
@@ -572,8 +579,13 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
   // The organization's library: what it gives all of its projects.
   const library = options.settings;
   if (library !== undefined) {
-    app.get("/api/v1/library", async (): Promise<LibraryView> => {
+    app.get("/api/v1/library", async (request): Promise<LibraryView> => {
       const current = await library.load();
+      const { orgIds } = accountOf(request);
+      const limited = ((await options.limited?.()) ?? [])
+        .filter(({ orgId }) => orgIds.includes(orgId))
+        .map(({ slug, notes }) => ({ project: slug, notes }))
+        .sort((a, b) => a.project.localeCompare(b.project));
       const { principles, skills } = current.config.library;
       const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
       return {
@@ -584,6 +596,8 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
           .map(([name, { description, text, required }]) => ({ name, description, text, required }))
           .sort(byName),
         mcp: current.config.library.mcp,
+        minimum: current.config.library.minimum,
+        limited,
         changeable: !current.locked && current.sources.library !== "file",
       };
     });
@@ -591,7 +605,7 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
     /** Stores the library with its part `part` changed, as the next version of the settings. */
     const changeLibrary = async <T>(
       request: FastifyRequest,
-      part: LibraryKind | "mcp",
+      part: LibraryKind | "mcp" | "minimum",
       /** The part as stored now, or undefined. */
       read: (stored: unknown) => T,
       /** The part as it is to be, and what that is for the history. */
@@ -638,6 +652,20 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
         const { [name]: _, ...rest } = entries;
         return [rest, `${KIND_NAMES[kind]} ${name} removed`];
       });
+    });
+    app.put("/api/v1/library/minimum", { config: { role: "admin" } }, async (request) => {
+      const minimum = parse(LibraryMinimum, request.body);
+      const said = [
+        minimum.gate === "review" ? "auto gates count as review" : "auto gates allowed",
+        `approve up to ${minimum.autoApprove} risk by itself`,
+        minimum.autoMerge ? "merging by itself allowed" : "no merging by itself",
+      ];
+      return changeLibrary(
+        request,
+        "minimum",
+        () => undefined,
+        () => [minimum, `minimum gates: ${said.join(", ")}`],
+      );
     });
     app.put("/api/v1/library/mcp", { config: { role: "admin" } }, async (request) => {
       const { servers } = parse(LibraryMcp, request.body);
