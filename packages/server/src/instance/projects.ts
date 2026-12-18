@@ -3,6 +3,7 @@ import { openCodePlugin } from "@nightmill/agent-opencode";
 import { formatFactoryError, type Minimum, parseFactoryYaml, type Task } from "@nightmill/core";
 import type { GitMirror } from "@nightmill/git";
 import githubPlugin, { githubIssuesPlugin } from "@nightmill/scm-github";
+import gitlabPlugin, { gitlabIssuesPlugin } from "@nightmill/scm-gitlab";
 import {
   type AgentRuntime,
   type Logger,
@@ -39,6 +40,9 @@ const AGENT_IMAGES: Record<string, string> = {
 };
 
 /** The plugins that come with nightmill. */
+/** Trackers for the issues of an SCM host of the same name. */
+const SCM_TRACKERS = new Set(["github", "gitlab"]);
+
 export function builtinPlugins(): PluginRegistry {
   const plugins = new PluginRegistry();
   plugins.register(claudeCodePlugin);
@@ -47,6 +51,8 @@ export function builtinPlugins(): PluginRegistry {
   plugins.register(gitTrackerPlugin);
   plugins.register(githubIssuesPlugin);
   plugins.register(jiraPlugin);
+  plugins.register(gitlabPlugin);
+  plugins.register(gitlabIssuesPlugin);
   return plugins;
 }
 
@@ -174,11 +180,12 @@ export class ConfiguredProjects implements Projects {
     if (plugin === "git") {
       settings.repository ??= mirror.directory(repo);
       settings.ref ??= `refs/heads/${branch}`;
-    } else if (plugin === "github") {
-      if (this.#scmName(project) !== "github") {
-        throw new Error("the `github` tracker needs the project to be on GitHub");
+    } else if (SCM_TRACKERS.has(plugin)) {
+      // The issues of the project's own host, with the host's settings and secret.
+      if (this.#scmName(project) !== plugin) {
+        throw new Error(`the \`${plugin}\` tracker needs the project to be on ${plugin}`);
       }
-      Object.assign(settings, config.scm.github, { repository: repo.path });
+      Object.assign(settings, config.scm[plugin], { repository: repo.path });
     }
     const key = JSON.stringify(settings);
     const known = this.#trackers.get(projectId);
@@ -320,6 +327,7 @@ export class ConfiguredProjects implements Projects {
       scm,
       tracker,
       trackerName: project.tracker.plugin,
+      trackerHooked: SCM_TRACKERS.has(project.tracker.plugin),
       networks,
       approvers,
       ...(project.budget === undefined ? {} : { budget: project.budget }),

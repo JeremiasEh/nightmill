@@ -1,0 +1,25 @@
+{
+  "name": "@nightmill/scm-gitlab",
+  "version": "0.0.0",
+  "description": "GitLab as SCM host, and its issues as tickets.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "private": true,
+  "exports": {
+    ".": {
+      "source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@nightmill/sdk": "workspace:*",
+    "zod": "^4.6.7"
+  },
+  "scripts": {
+    "build": "tsc --build"
+  }
+}

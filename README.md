@@ -46,6 +46,7 @@ installer yet; [Deployment](docs/deployment.md) has the same steps by hand.
 | `packages/tracker-git`       | Git tracker: tickets as Markdown in the repository         |
 | `packages/tracker-jira`      | Jira tracker: issues with a label, Cloud and Data Center   |
 | `packages/scm-github`        | GitHub pull requests and issues, through a GitHub App      |
+| `packages/scm-gitlab`        | GitLab merge requests and issues, through an access token  |
 | `packages/git`               | The control plane's git mirror, run bundles and pushes     |
 | `packages/sdk`               | Plugin interfaces (agent runtimes, trackers, SCM, runners) |
 | `packages/cli`               | Command-line interface                                     |
@@ -88,6 +89,7 @@ pnpm lint && pnpm typecheck && pnpm build && pnpm test
 - [GitHub Issues](docs/tracker-github.md) — issues with a label as tickets, and whose count
 - [Jira](docs/tracker-jira.md) — Jira issues with a label as tickets, Cloud and Data Center
 - [GitHub and git](docs/scm-github.md) — the GitHub App, its permissions, and how run results reach a branch
+- [GitLab](docs/scm-gitlab.md) — the token, merge requests and their approvals, issues as tickets, webhooks
 
 ## Contributing
 

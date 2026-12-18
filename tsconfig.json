@@ -39,6 +39,9 @@
     },
     {
       "path": "packages/scm-github"
+    },
+    {
+      "path": "packages/scm-gitlab"
     }
   ]
 }

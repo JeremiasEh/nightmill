@@ -36,6 +36,9 @@
     },
     {
       "path": "../tracker-jira"
+    },
+    {
+      "path": "../scm-gitlab"
     }
   ]
 }

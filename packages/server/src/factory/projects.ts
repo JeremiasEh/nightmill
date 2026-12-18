@@ -24,6 +24,8 @@ export interface Project {
   tracker: Tracker;
   /** Name of the tracker plugin, as stored with the tickets. */
   trackerName: string;
+  /** The tracker is the SCM host's issues: their changes come with its webhooks. */
+  trackerHooked?: boolean;
   /** Hosts of each network profile a stage may name. */
   networks: Offer["networks"];
   /** Logins behind the `role:` and `group:` principals a gate may name. */

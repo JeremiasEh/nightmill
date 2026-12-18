@@ -324,6 +324,15 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
 
+  packages/scm-gitlab:
+    dependencies:
+      '@nightmill/sdk':
+        specifier: workspace:*
+        version: link:../sdk
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+
   packages/sdk:
     dependencies:
       '@nightmill/core':
@@ -359,6 +368,9 @@ importers:
       '@nightmill/scm-github':
         specifier: workspace:*
         version: link:../scm-github
+      '@nightmill/scm-gitlab':
+        specifier: workspace:*
+        version: link:../scm-gitlab
       '@nightmill/sdk':
         specifier: workspace:*
         version: link:../sdk

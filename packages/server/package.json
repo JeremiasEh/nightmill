@@ -30,6 +30,7 @@
     "@nightmill/git": "workspace:*",
     "@nightmill/runner": "workspace:*",
     "@nightmill/scm-github": "workspace:*",
+    "@nightmill/scm-gitlab": "workspace:*",
     "@nightmill/sdk": "workspace:*",
     "@nightmill/tracker-git": "workspace:*",
     "@nightmill/tracker-jira": "workspace:*",
