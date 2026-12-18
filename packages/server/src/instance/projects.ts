@@ -188,6 +188,12 @@ export class ConfiguredProjects implements Projects {
     return tracker;
   }
 
+  /** The SCM host of that name, if a project uses it. */
+  async usedHost(name: string): Promise<ScmHost | undefined> {
+    const used = [...this.#entries.values()].some(({ project }) => this.#scmName(project) === name);
+    return used ? this.#host(name) : undefined;
+  }
+
   #scmName(project: ProjectConfig): string {
     return project.scm ?? (Object.keys(this.#options.config.scm)[0] as string);
   }

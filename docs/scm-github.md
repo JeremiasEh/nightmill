@@ -13,7 +13,7 @@ Both run in the control plane only. No run sandbox ever sees a GitHub credential
 
 In the web interface, an administrator opens **Setup** and clicks **Create GitHub App** (for an organization, enter its name; GitHub Enterprise Server works too). GitHub shows the app with the permissions below and lets you change its name; after you confirm, nightmill stores the app's id in its [settings](deployment.md#settings-stored-in-nightmill) and its private key, encrypted, as a [secret](deployment.md#secrets-stored-in-nightmill). Then GitHub asks which repositories to install it on, and nightmill restarts to use it.
 
-The app gets every permission below that a feature of nightmill may need, including Issues and Commit statuses; the tokens still ask only for what each request needs. It receives no webhooks. This needs `secrets/server/secrets_key` (made by `setup.sh`), and neither `scm` in `nightmill.yaml` nor the file `github_private_key`: those would win.
+The app gets every permission below that a feature of nightmill may need, including Issues and Commit statuses; the tokens still ask only for what each request needs. If GitHub can reach nightmill's `publicUrl`, the app sends [webhooks](#webhooks), and nightmill keeps their secret, encrypted, as `github_webhook_secret`. This needs `secrets/server/secrets_key` (made by `setup.sh`), and neither `scm` in `nightmill.yaml` nor the file `github_private_key`: those would win.
 
 ### By hand
 
@@ -50,6 +50,20 @@ Each request is made with an installation token, and each token is created:
 The app's own JWT is valid for ten minutes and is used only to create tokens.
 
 API errors carry GitHub's message but never a token. Pagination links are followed only within the configured API, so a token cannot be sent elsewhere.
+
+### Webhooks
+
+Without webhooks, nightmill asks GitHub every minute what changed. With them, GitHub tells it: nightmill looks at the project a few seconds later, and asks on its own only every ten minutes, in case a delivery was lost. Tasks that are due still start every minute.
+
+They need an address that GitHub can reach: `http.publicUrl` with https and a public name. An app made [with one click](#with-one-click) gets them by itself when the address is such; an instance only in your own network goes on asking every minute.
+
+For an app made by hand, or one made before nightmill could take webhooks:
+
+1. In the app's settings on GitHub, under **Webhook**, turn on **Active**, set the URL to `https://<publicUrl>/api/v1/hooks/github`, and enter a secret: a long random value, such as from `openssl rand -hex 32`.
+2. Store the same secret as the file `github_webhook_secret` in the [deployment](deployment.md).
+3. Under **Permissions & events**, subscribe to: Issues, Issue comment, Pull request, Pull request review, Pull request review comment, Check suite, Status and Push.
+
+nightmill checks each delivery's `X-Hub-Signature-256` against the secret, and refuses deliveries without a valid one (401). A delivery only makes nightmill look sooner; what it does next, it reads from GitHub itself. Deliveries over 1 MB are refused and left to the next look.
 
 ### Reviews
 

@@ -137,6 +137,32 @@ export interface ScmHost {
   comment(repo: RepoRef, id: string, body: string): Promise<void>;
   /** The repositories nightmill may work on here, for choosing one; if the host can tell. */
   listRepositories?(): Promise<RepositoryListing[]>;
+  /**
+   * Reads a webhook delivery, after checking that the host sent it: so
+   * nightmill looks at once at what changed, instead of at its next round.
+   * Throws a {@link WebhookRefused} if the delivery is not the host's.
+   */
+  readWebhook?(delivery: WebhookDelivery): Promise<WebhookEvent>;
+}
+
+export interface WebhookDelivery {
+  /** Lower case. */
+  headers: Record<string, string>;
+  /** As it came: signatures are over these bytes. */
+  body: Buffer;
+}
+
+export interface WebhookEvent {
+  /** The repositories it concerns; none for one about the host itself, such as a ping. */
+  repos: RepoRef[];
+}
+
+/** A delivery that is not the host's, such as one with a wrong signature. */
+export class WebhookRefused extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "WebhookRefused";
+  }
 }
 
 export interface RepositoryListing {

@@ -32,7 +32,12 @@ export default definePlugin({
   },
   async create(settings, context): Promise<ScmHost> {
     const config = GitHubSettings.parse(settings);
-    return new GitHubAppHost({ ...config, privateKey: await context.secret("private_key") });
+    return new GitHubAppHost({
+      ...config,
+      privateKey: await context.secret("private_key"),
+      // Only for webhooks, which are optional: without it, nightmill polls.
+      webhookSecret: () => context.secret("webhook_secret"),
+    });
   },
 });
 

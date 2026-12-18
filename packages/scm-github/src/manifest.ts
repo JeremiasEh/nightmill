@@ -21,9 +21,36 @@ export interface ManifestOptions {
   name: string;
 }
 
+/** What nightmill looks at again when GitHub tells it about one: tickets, reviews, checks. */
+export const APP_EVENTS = [
+  "issues",
+  "issue_comment",
+  "pull_request",
+  "pull_request_review",
+  "pull_request_review_comment",
+  "check_suite",
+  "status",
+  "push",
+] as const;
+
+/**
+ * Whether GitHub can reach this address: https, and a name or address that
+ * is not of a local network. Otherwise its deliveries would only fail.
+ */
+export function reachableFromGitHub(publicUrl: string): boolean {
+  const { protocol, hostname } = new URL(publicUrl);
+  if (protocol !== "https:" || !hostname.includes(".")) return false;
+  if (/\.(?:local|localhost|internal|lan|home\.arpa)$/.test(hostname)) return false;
+  // Addresses of loopback and private networks, IPv4 and IPv6.
+  return !/^(?:127\.|10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|169\.254\.|\[(?:::1|f[cd]|fe80))/i.test(
+    hostname,
+  );
+}
+
 /** The manifest, as GitHub expects it in the form field `manifest`. */
 export function appManifest({ publicUrl, name }: ManifestOptions): Record<string, unknown> {
   const at = (path: string) => new URL(path, publicUrl).href;
+  const hooks = reachableFromGitHub(publicUrl);
   return {
     name,
     url: at("/"),
@@ -31,10 +58,10 @@ export function appManifest({ publicUrl, name }: ManifestOptions): Record<string
     public: false,
     redirect_url: at("/api/v1/setup/github/callback"),
     setup_url: at("/setup?github=installed"),
-    // nightmill asks GitHub; it receives no webhooks. GitHub requires an address all the same.
-    hook_attributes: { url: at("/api/v1/github/events"), active: false },
+    // Where GitHub cannot reach nightmill, it asks GitHub every minute instead.
+    hook_attributes: { url: at("/api/v1/hooks/github"), active: hooks },
     default_permissions: APP_PERMISSIONS,
-    default_events: [],
+    default_events: hooks ? APP_EVENTS : [],
   };
 }
 
@@ -58,6 +85,8 @@ export interface CreatedApp {
   /** The app's page on GitHub; installing it is at `<htmlUrl>/installations/new`. */
   htmlUrl: string;
   owner: string;
+  /** For checking the app's webhook deliveries; GitHub makes one. */
+  webhookSecret?: string;
 }
 
 /**
@@ -95,6 +124,7 @@ export async function convertManifest(options: {
     pem?: unknown;
     html_url?: unknown;
     owner?: { login?: unknown };
+    webhook_secret?: unknown;
   };
   if (
     typeof app.id !== "number" ||
@@ -111,5 +141,8 @@ export async function convertManifest(options: {
     pem: app.pem,
     htmlUrl: app.html_url,
     owner: typeof app.owner?.login === "string" ? app.owner.login : "",
+    ...(typeof app.webhook_secret === "string" && app.webhook_secret !== ""
+      ? { webhookSecret: app.webhook_secret }
+      : {}),
   };
 }

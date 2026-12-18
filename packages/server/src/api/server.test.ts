@@ -1183,6 +1183,7 @@ describe.skipIf(!databaseUrl)("API", () => {
             pem: "-----BEGIN RSA PRIVATE KEY-----",
             htmlUrl: "https://github.com/apps/nightmill-abc",
             owner: "acme",
+            webhookSecret: "whsec-1",
           };
         },
       });
@@ -1223,6 +1224,7 @@ describe.skipIf(!databaseUrl)("API", () => {
       expect(done.headers.location).toBe("https://github.com/apps/nightmill-abc/installations/new");
       expect(codes).toEqual(["https://api.github.com abc123"]);
       expect((await secretStore.get("github_private_key"))?.reveal()).toContain("PRIVATE KEY");
+      expect((await secretStore.get("github_webhook_secret"))?.reveal()).toBe("whsec-1");
       const latest = await settingsStore.latest();
       expect(latest).toMatchObject({
         document: { scm: { github: { appId: "42" } } },

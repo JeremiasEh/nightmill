@@ -58,9 +58,14 @@ export interface EngineOptions {
    * Never twice at the same time; a missed minute is not made up.
    */
   everyMinute?: () => Promise<void>;
+  /** The same for one project, soon after a webhook said that something changed there. */
+  pollProject?: (projectId: string) => Promise<void>;
 }
 
 const PERIODIC_TASK = "nightmill_every_minute";
+const POLL_PROJECT_TASK = "nightmill_poll_project";
+/** Deliveries that come together, such as a review and its comments, make one round. */
+const POLL_DELAY_MS = 3000;
 
 const SYSTEM: Actor = { type: "system", id: "engine" };
 
@@ -114,6 +119,18 @@ export class Engine {
     });
   }
 
+  /**
+   * Looks at a project shortly, once for all requests until then. A request
+   * while it is being looked at makes another round after it.
+   */
+  async pollSoon(projectId: string): Promise<void> {
+    await this.#options.pool.query(
+      `select graphile_worker.add_job($1, $2::json, job_key => $3, max_attempts => 1,
+         run_at => now() + $4 * interval '1 millisecond', job_key_mode => 'preserve_run_at')`,
+      [POLL_PROJECT_TASK, JSON.stringify({ projectId }), `poll:${projectId}`, POLL_DELAY_MS],
+    );
+  }
+
   async stop(): Promise<void> {
     await this.#runner?.stop();
     this.#runner = undefined;
@@ -165,6 +182,21 @@ export class Engine {
           });
         } finally {
           busy = false;
+        }
+      };
+    }
+    const pollProject = this.#options.pollProject;
+    if (pollProject) {
+      list[POLL_PROJECT_TASK] = async (payload) => {
+        const { projectId } = payload as { projectId: string };
+        try {
+          await pollProject(projectId);
+        } catch (error) {
+          // The round every minute, or the next webhook, looks again.
+          this.#options.logger.error("looking at a project failed", {
+            projectId,
+            reason: error instanceof Error ? error.message : String(error),
+          });
         }
       };
     }
