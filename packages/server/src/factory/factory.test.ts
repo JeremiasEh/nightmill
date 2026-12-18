@@ -830,6 +830,38 @@ stages:
     );
   });
 
+  it("takes any file in a folder the stage delivers, and no other", async () => {
+    let other = false;
+    const t = await setUp(async (work, task) => {
+      await mkdir(path.join(work, "architecture"), { recursive: true });
+      await writeFile(path.join(work, "architecture", "shop.c4"), "model {}\n");
+      if (other) await writeFile(path.join(work, "architecture.md"), "no\n");
+      return commitFile("architecture/views.c4", "views {}\n")(work, task);
+    }, factoryConfig(
+      "stages:\n  architecture: { agent: developer, delivers: [architecture/], gate: review }\n",
+    ));
+    t.tracker.tickets.push({ externalId: "AF-1", title: "Model", body: "", labels: [] });
+    await t.poll();
+    await until(
+      () => t.state("AF-1"),
+      (s) => s.phase === "gate",
+    );
+    expect(t.agent.tasks[0]?.prompt).toContain(
+      "A path that ends in `/` is a folder: write any files in it that you need.",
+    );
+
+    other = true;
+    t.tracker.tickets.push({ externalId: "AF-2", title: "Model", body: "", labels: [] });
+    await t.poll();
+    const blocked = await until(
+      () => t.state("AF-2"),
+      (s) => s.phase === "blocked",
+    );
+    expect(blocked.reason).toContain(
+      "the stage delivers only `architecture/`, but the run also changed `architecture.md`",
+    );
+  });
+
   it("does not take work that was to resolve conflicts but did not merge", async () => {
     const t = await setUp(
       async (work, task) =>

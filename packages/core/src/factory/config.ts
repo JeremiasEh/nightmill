@@ -51,10 +51,18 @@ export interface AgentStage extends StageBase {
   verifies?: true;
 }
 
-/** The files a stage delivers for a ticket; `ticket` is the ticket's part of the branch name. */
+/**
+ * The files a stage delivers for a ticket; `ticket` is the ticket's part of the
+ * branch name. A path that ends in `/` is a folder, with any file in it.
+ */
 export function deliveredPaths(stage: Stage, ticket: string): string[] {
   if (stage.kind !== "agent") return [];
   return (stage.delivers ?? []).map((path) => path.replaceAll("<ticket>", ticket));
+}
+
+/** Whether a file is one of those delivered, or in one of the folders. */
+export function isDelivered(path: string, delivered: readonly string[]): boolean {
+  return delivered.some((each) => (each.endsWith("/") ? path.startsWith(each) : path === each));
 }
 
 export interface AgentReview {

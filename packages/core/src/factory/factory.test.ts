@@ -8,6 +8,7 @@ import {
   type DeployStage,
   deliveredPaths,
   type FactoryConfig,
+  isDelivered,
   pipelineOf,
   type Stage,
 } from "./config.js";
@@ -143,11 +144,29 @@ describe("defaults", () => {
       "docs/adr/shop-9.md",
     ]);
     expect(deliveredPaths(stage(config, "build", "agent"), "shop-9")).toEqual([]);
-    for (const path of ["/etc/x", "docs/../x", "docs/", "docs/*.md", "docs/<id>.md", "a//b"]) {
+    for (const path of [
+      "/etc/x",
+      "docs/../x",
+      "../",
+      "/",
+      "docs//",
+      "docs/*.md",
+      "docs/<id>.md",
+      "a//b",
+    ]) {
       expect(invalid(withStages(`  story: { agent: analyst, delivers: "${path}" }\n`))).toEqual([
         expect.objectContaining({ path: "stages.story.delivers" }),
       ]);
     }
+    // A folder, with any file in it.
+    expect(
+      parseFactoryYaml(withStages("  model: { agent: architect, delivers: [architecture/] }\n")).ok,
+    ).toBe(true);
+    expect(isDelivered("architecture/shop.c4", ["architecture/"])).toBe(true);
+    expect(isDelivered("architecture/a/b.c4", ["architecture/"])).toBe(true);
+    expect(isDelivered("architecture.md", ["architecture/"])).toBe(false);
+    expect(isDelivered("docs/adr/x.md", ["docs/adr/x.md"])).toBe(true);
+    expect(isDelivered("docs/adr/x.md.bak", ["docs/adr/x.md"])).toBe(false);
     expect(invalid(withStages("  tests: { suites: [unit], delivers: a.md }\n"))).toEqual([
       expect.objectContaining({ message: "`delivers` needs an `agent`" }),
     ]);

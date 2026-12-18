@@ -1,6 +1,23 @@
 import { parseFactoryYaml } from "@nightmill/core";
 import { describe, expect, it } from "vitest";
-import { AUTONOMY, type Autonomy, PRESETS, type Preset, projectFiles } from "./presets.js";
+import { readModel } from "../architecture/read.js";
+import { AUTONOMY, type Autonomy, C4_SPEC, PRESETS, type Preset, projectFiles } from "./presets.js";
+
+const STAGES: Record<Preset, string[]> = {
+  direct: ["implementation"],
+  story: ["story", "implementation"],
+  architecture: ["story", "architecture", "implementation"],
+};
+const FILES: Record<Preset, string[]> = {
+  direct: ["factory.yaml"],
+  story: [".nightmill/story.md", "factory.yaml"],
+  architecture: [
+    ".nightmill/architecture.md",
+    ".nightmill/story.md",
+    "architecture/spec.c4",
+    "factory.yaml",
+  ],
+};
 
 const models = {
   agent: "developer",
@@ -16,17 +33,13 @@ describe("project presets", () => {
         const parsed = parseFactoryYaml(files["factory.yaml"] as string);
         if (!parsed.ok) throw new Error(JSON.stringify(parsed.errors));
         const { config } = parsed;
-        expect(config.stages.map(({ name }) => name)).toEqual(
-          preset === "story" ? ["story", "implementation"] : ["implementation"],
-        );
+        expect(config.stages.map(({ name }) => name)).toEqual(STAGES[preset]);
         if (autonomy === "none") {
           expect(config.risk).toBeUndefined();
         } else {
           expect(config.risk).toMatchObject({ autoApprove: autonomy, autoMerge: true });
         }
-        expect(Object.keys(files).sort()).toEqual(
-          preset === "story" ? [".nightmill/story.md", "factory.yaml"] : ["factory.yaml"],
-        );
+        expect(Object.keys(files).sort()).toEqual(FILES[preset]);
       });
     }
   }
@@ -38,4 +51,40 @@ describe("project presets", () => {
     const story = parsed.config.stages[0] as { autoApprove?: boolean; questions?: boolean };
     expect(story).toMatchObject({ autoApprove: false });
   });
+
+  it("lets a human approve the change to the architecture model before it is built", () => {
+    const text = projectFiles({ preset: "architecture", autonomy: "low", ...models })[
+      "factory.yaml"
+    ];
+    const parsed = parseFactoryYaml(text as string);
+    if (!parsed.ok) throw new Error("invalid");
+    expect(parsed.config.stages[1]).toMatchObject({
+      name: "architecture",
+      autoApprove: false,
+      delivers: ["architecture/", "docs/adr/<ticket>.md"],
+    });
+  });
+
+  it("starts the model with the C4 kinds of elements, which LikeC4 reads", async () => {
+    const model = await readModel({
+      "architecture/spec.c4": C4_SPEC,
+      "architecture/model.c4": `model {
+  customer = person 'Customer'
+  shop = softwareSystem 'Shop' {
+    api = container 'API' { api = component 'Orders' }
+    db = database 'Orders'
+  }
+  customer -> shop.api
+  shop.api -> shop.db
+}`,
+    });
+    expect(model.errors).toEqual([]);
+    expect(model.elements.map(({ kind }) => kind)).toEqual([
+      "person",
+      "softwareSystem",
+      "container",
+      "database",
+      "component",
+    ]);
+  }, 30_000);
 });

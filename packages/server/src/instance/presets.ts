@@ -4,6 +4,8 @@ export const PRESETS = {
   direct: "Straight to code",
   /** An agent writes a user story first, a human approves it, then the code follows. */
   story: "Story first",
+  /** As `story`, and an agent then proposes the change to the architecture model, which a human approves. */
+  architecture: "Story and architecture first",
 } as const;
 export type Preset = keyof typeof PRESETS;
 
@@ -26,6 +28,34 @@ Write it in this form:
 - **Open questions:** what the ticket leaves open, and the answer you assumed for each.
 
 Keep it short: a page at most. Write no code and no tests; the next stage does that.
+`;
+
+export const ARCHITECTURE_PROMPT = `Propose what the ticket changes in the architecture, before anyone builds it.
+
+The architecture is a LikeC4 model in \`architecture/\`, in C4 terms: systems and the people who use them, the containers a system consists of (applications, services, databases), and the components of a container. \`architecture/spec.c4\` defines these element kinds; keep it.
+
+1. Read the story and the code, to see what the ticket touches.
+2. If the model does not yet describe that part of the system as it is today, add it first, as the code shows it: do not guess.
+3. Then change the model as the ticket needs: new or changed elements, relations with what they carry (such as "reads orders over HTTPS"), technologies. Remove what the ticket takes away. Keep the names of what stays, so that the change shows as a change.
+4. Make sure views show what changed: a view of each affected system with \`include *\` is often enough.
+5. If you decide something that someone could reasonably have decided otherwise, such as a new service rather than a module, or a database, write an architecture decision record in \`docs/adr/<ticket>.md\`: context, decision, the options you did not take and why, consequences. Otherwise write none.
+
+Model only what matters to understand the system; no classes or functions. Write no code; the next stage does that, from your model.
+`;
+
+/** The C4 element kinds, for a project's LikeC4 model to start from. */
+export const C4_SPEC = `// The C4 model's kinds of elements: https://c4model.com
+specification {
+  element person {
+    style { shape person }
+  }
+  element softwareSystem
+  element container
+  element component
+  element database {
+    style { shape storage }
+  }
+}
 `;
 
 const SCHEMA =
@@ -61,7 +91,7 @@ export function projectFiles(options: {
     );
   }
   lines.push("stages:");
-  if (preset === "story") {
+  if (preset === "story" || preset === "architecture") {
     lines.push(
       "  story: # a human reads the story before anything is built",
       `    agent: ${agent}`,
@@ -71,8 +101,21 @@ export function projectFiles(options: {
       "    autoApprove: false",
     );
   }
+  if (preset === "architecture") {
+    lines.push(
+      "  architecture: # a human approves the change to the model before it is built",
+      `    agent: ${agent}`,
+      "    prompt: repo://.nightmill/architecture.md",
+      "    delivers: [architecture/, docs/adr/<ticket>.md] # the LikeC4 model, and a decision record",
+      "    autoApprove: false",
+    );
+  }
   lines.push(`  implementation: { agent: ${agent}, gate: review }`);
   const files: Record<string, string> = { "factory.yaml": `${lines.join("\n")}\n` };
-  if (preset === "story") files[".nightmill/story.md"] = STORY_PROMPT;
+  if (preset !== "direct") files[".nightmill/story.md"] = STORY_PROMPT;
+  if (preset === "architecture") {
+    files[".nightmill/architecture.md"] = ARCHITECTURE_PROMPT;
+    files["architecture/spec.c4"] = C4_SPEC;
+  }
   return files;
 }

@@ -179,7 +179,7 @@ export interface NewProjectInput {
   scm: string;
   slug: string;
   tracker: "github" | "git";
-  preset: "direct" | "story";
+  preset: "direct" | "story" | "architecture";
   autonomy: "none" | "low" | "medium";
   monthUsd?: number;
 }
