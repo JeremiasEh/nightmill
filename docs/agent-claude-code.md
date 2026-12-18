@@ -18,6 +18,13 @@ its output.
 - **Model:** `anthropic/<model>` from `factory.yaml`. Claude Code talks to
   `ANTHROPIC_BASE_URL`, the proxy's model endpoint, and sends a placeholder as
   its credential; the proxy puts the real one in.
+- **On Bedrock and Vertex:** `bedrock/<model>` or `vertex/<model>`, as the
+  provider names it, such as `bedrock/eu.anthropic.claude-sonnet-5-5-v1:0`.
+  Claude Code runs in its Bedrock or Vertex mode against the proxy, without a
+  login of its own (`CLAUDE_CODE_SKIP_BEDROCK_AUTH`, `CLAUDE_CODE_SKIP_VERTEX_AUTH`);
+  the [proxy](egress.md) signs or adds the token, and puts in its own region
+  and project. Set `smallModel`, so that Claude Code does not guess a small
+  model your account may not have.
 - **Prompt:** the stage's instructions, then the principles to read, then the
   review comments to address when the stage runs again after "changes
   requested", each quoted with its file and line, then how to work: commit on
@@ -40,13 +47,15 @@ reached budget.
 
 ## Settings
 
-| Setting        | Default                                         | Meaning                                                   |
-| -------------- | ----------------------------------------------- | --------------------------------------------------------- |
-| `image`        | required                                        | The agent image, pinned by digest                         |
-| `credential`   | `api-key`                                       | `api-key` or `oauth` (subscription); must match the proxy |
-| `home`         | `/home/nightmill`                               | The run user's home, as set by the runner                 |
-| `gitAuthor`    | `nightmill <nightmill@users.noreply.localhost>` | Author of the agent's commits                             |
-| `maxBudgetUsd` | none                                            | Ends the run when Claude Code has spent this much         |
+| Setting        | Default                                         | Meaning                                                                                                               |
+| -------------- | ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `image`        | required                                        | The agent image, pinned by digest                                                                                     |
+| `credential`   | `api-key`                                       | `api-key` or `oauth` (subscription); must match the proxy                                                             |
+| `home`         | `/home/nightmill`                               | The run user's home, as set by the runner                                                                             |
+| `gitAuthor`    | `nightmill <nightmill@users.noreply.localhost>` | Author of the agent's commits                                                                                         |
+| `maxBudgetUsd` | none                                            | Ends the run when Claude Code has spent this much                                                                     |
+| `apis`         | `{}`                                            | Which API each provider is, by name: `anthropic`, `bedrock` or `vertex`. Providers of those names are that by default |
+| `smallModel`   | Claude Code's choice                            | The small model Claude Code uses on the side, as the provider names it                                                |
 
 With `credential: oauth`, Claude Code authenticates as a subscription
 (`CLAUDE_CODE_OAUTH_TOKEN`) and sends the headers that go with it. The proxy

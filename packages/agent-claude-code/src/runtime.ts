@@ -30,17 +30,75 @@ export const ClaudeCodeSettings = z.strictObject({
     .default({ name: "nightmill", email: "nightmill@users.noreply.localhost" }),
   /** Stops the run when Claude Code has spent this much on the model. */
   maxBudgetUsd: z.number().positive().optional(),
+  /**
+   * Which API each provider of the egress proxy is, by its name: `anthropic`,
+   * `bedrock` or `vertex`. Providers of those names are that by default.
+   */
+  apis: z
+    .record(z.string().regex(/^[a-z][a-z0-9-]*$/), z.enum(["anthropic", "bedrock", "vertex"]))
+    .default({}),
+  /**
+   * The small model Claude Code uses on the side, such as for titles, as the
+   * provider names it. Set it on Bedrock and Vertex, where Claude Code would
+   * otherwise guess one that your account may not have.
+   */
+  smallModel: z.string().min(1).optional(),
 });
 export type ClaudeCodeSettings = z.infer<typeof ClaudeCodeSettings>;
 export type ClaudeCodeSettingsInput = z.input<typeof ClaudeCodeSettings>;
 
-/** `anthropic/claude-opus-5-5` → `claude-opus-5-5`. */
-function anthropicModel(model: string): string {
-  const [provider, name, ...rest] = model.split("/");
-  if (provider !== "anthropic" || !name || rest.length > 0) {
-    throw new Error(`Claude Code needs an \`anthropic/<model>\` model, not \`${model}\``);
+type Api = "anthropic" | "bedrock" | "vertex";
+const APIS: readonly string[] = ["anthropic", "bedrock", "vertex"];
+
+/**
+ * `anthropic/claude-opus-5-5` → Anthropic's API and `claude-opus-5-5`. A
+ * model of Bedrock may have slashes of its own, as an ARN has.
+ */
+function modelOf(model: string, apis: Record<string, Api>): { api: Api; name: string } {
+  const [provider = "", ...rest] = model.split("/");
+  const name = rest.join("/");
+  const api = apis[provider] ?? (APIS.includes(provider) ? (provider as Api) : undefined);
+  if (api === undefined || !name || (api !== "bedrock" && rest.length > 1)) {
+    throw new Error(
+      `Claude Code needs a model of Anthropic's API, Bedrock or Vertex, such as \`anthropic/<model>\`, not \`${model}\``,
+    );
   }
-  return name;
+  return { api, name };
+}
+
+/**
+ * Claude Code's settings for each API. It authenticates to none of them: the
+ * proxy does, so Bedrock and Vertex skip their own login, and the region and
+ * project it sends are the proxy's to replace.
+ */
+function apiEnv(
+  api: Api,
+  endpoint: string,
+  credential: "api-key" | "oauth",
+): Record<string, string> {
+  if (api === "bedrock") {
+    return {
+      CLAUDE_CODE_USE_BEDROCK: "1",
+      ANTHROPIC_BEDROCK_BASE_URL: endpoint,
+      CLAUDE_CODE_SKIP_BEDROCK_AUTH: "1",
+      AWS_REGION: "us-east-1",
+    };
+  }
+  if (api === "vertex") {
+    return {
+      CLAUDE_CODE_USE_VERTEX: "1",
+      ANTHROPIC_VERTEX_BASE_URL: endpoint,
+      CLAUDE_CODE_SKIP_VERTEX_AUTH: "1",
+      ANTHROPIC_VERTEX_PROJECT_ID: "nightmill",
+      CLOUD_ML_REGION: "global",
+    };
+  }
+  return {
+    ANTHROPIC_BASE_URL: endpoint,
+    ...(credential === "api-key"
+      ? { ANTHROPIC_API_KEY: SECRET_PLACEHOLDER }
+      : { CLAUDE_CODE_OAUTH_TOKEN: SECRET_PLACEHOLDER }),
+  };
 }
 
 function gitConfig(author: { name: string; email: string }): string {
@@ -72,7 +130,8 @@ export class ClaudeCodeRuntime implements AgentRuntime {
   }
 
   invocation(task: AgentTask): AgentInvocation {
-    const { home, credential, gitAuthor, maxBudgetUsd, image } = this.#settings;
+    const { home, credential, gitAuthor, maxBudgetUsd, image, apis, smallModel } = this.#settings;
+    const model = modelOf(task.model, apis);
     const dir = posix.join(home, ".nightmill");
     const promptFile = posix.join(dir, "prompt.md");
     const args = [
@@ -81,7 +140,7 @@ export class ClaudeCodeRuntime implements AgentRuntime {
       "stream-json",
       "--verbose",
       "--model",
-      anthropicModel(task.model),
+      model.name,
       "--permission-mode",
       "bypassPermissions",
       "--no-session-persistence",
@@ -128,10 +187,8 @@ export class ClaudeCodeRuntime implements AgentRuntime {
       // stays a file, which the run checks scan like everything else.
       command: ["/bin/sh", "-c", 'exec claude "$@" < "$0"', promptFile, ...args],
       env: {
-        ANTHROPIC_BASE_URL: task.modelEndpoint,
-        ...(credential === "api-key"
-          ? { ANTHROPIC_API_KEY: SECRET_PLACEHOLDER }
-          : { CLAUDE_CODE_OAUTH_TOKEN: SECRET_PLACEHOLDER }),
+        ...apiEnv(model.api, task.modelEndpoint, credential),
+        ...(smallModel ? { ANTHROPIC_DEFAULT_HAIKU_MODEL: smallModel } : {}),
         CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
         DISABLE_AUTOUPDATER: "1",
       },

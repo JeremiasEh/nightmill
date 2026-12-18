@@ -144,7 +144,9 @@ export function checkRunSpec(spec: RunSpec, options: CheckRunSpecOptions = {}): 
   });
 
   for (const [name, value] of Object.entries(spec.env)) {
-    if (CREDENTIAL_NAME.test(name) && value !== SECRET_PLACEHOLDER) {
+    // A switch, such as `CLAUDE_CODE_SKIP_BEDROCK_AUTH=1`, holds no credential.
+    const flag = /^(?:0|1|true|false)$/.test(value);
+    if (CREDENTIAL_NAME.test(name) && value !== SECRET_PLACEHOLDER && !flag) {
       problem(
         `env.${name}`,
         `looks like a credential; credentials stay outside the sandbox (use \`${SECRET_PLACEHOLDER}\` if the CLI needs the variable set)`,
