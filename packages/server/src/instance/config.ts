@@ -103,6 +103,55 @@ const ProjectConfig = z.strictObject({
 });
 export type ProjectConfig = z.infer<typeof ProjectConfig>;
 
+/** What the library gives projects: all of them, or those of one project group. */
+const LIBRARY = {
+  /**
+   * Guidelines for the agents. A required one goes to every project it is for;
+   * the others to those whose `factory.yaml` names `org://<name>` in
+   * `principles`, or has `extends: org://defaults`.
+   */
+  principles: z
+    .record(
+      Name,
+      z.strictObject({
+        text: z.string().trim().min(1).max(100_000),
+        required: z.boolean().default(false),
+      }),
+    )
+    .default({}),
+  /** Skills the agents may use, as Claude Code skills, offered like principles. */
+  skills: z
+    .record(
+      Name.max(64),
+      z.strictObject({
+        /** When the agent should use it: the agent decides by this. */
+        description: z.string().trim().min(1).max(1024),
+        text: z.string().trim().min(1).max(100_000),
+        required: z.boolean().default(false),
+      }),
+    )
+    .default({}),
+  /**
+   * MCP servers its projects may name in their `factory.yaml`, besides those
+   * under their own `mcp`. How to reach them is in `egress.json`.
+   */
+  mcp: z.array(Name).default([]),
+  /**
+   * What none of its projects' `factory.yaml` can go below. The defaults allow
+   * everything; each setting only ever makes pipelines stricter.
+   */
+  minimum: z
+    .strictObject({
+      /** `review`: `auto` gates wait for a human, as `review` gates do. */
+      gate: z.enum(["auto", "review"]).default("auto"),
+      /** The most risk a project may approve by itself. */
+      autoApprove: z.enum(["none", "low", "medium"]).default("medium"),
+      /** `false`: no project merges by itself. */
+      autoMerge: z.boolean().default(true),
+    })
+    .prefault({}),
+};
+
 /** `nightmill.yaml`: one nightmill instance and the projects it works on. */
 export const InstanceConfig = z
   .strictObject({
@@ -225,55 +274,22 @@ export const InstanceConfig = z
       .default({}),
     /** For all projects, setting by setting, as far as their `factory.yaml` says nothing else. */
     risk: RiskInput.optional(),
-    /** What the organization gives its projects. */
+    /** What the organization gives its projects: all of them, and those of each project group. */
     library: z
       .strictObject({
+        ...LIBRARY,
         /**
-         * Guidelines for the agents. A required one goes to every project; the
-         * others to those whose `factory.yaml` names `org://<name>` in `principles`,
-         * or has `extends: org://defaults`.
+         * Project groups, such as `regulated` or `internal-tools`: what their
+         * projects get besides what all projects get.
          */
-        principles: z
+        groups: z
           .record(
             Name,
             z.strictObject({
-              text: z.string().trim().min(1).max(100_000),
-              required: z.boolean().default(false),
-            }),
-          )
-          .default({}),
-        /**
-         * Skills the agents may use, as Claude Code skills: a required one in
-         * every project; the others where `factory.yaml` names `org://<name>` in
-         * `skills`, or has `extends: org://defaults`.
-         */
-        /**
-         * MCP servers every project may name in its `factory.yaml`, besides those
-         * under its own `mcp`. How to reach them is in `egress.json`.
-         */
-        mcp: z.array(Name).default([]),
-        /**
-         * What no project's `factory.yaml` can go below. The defaults allow
-         * everything; each setting only ever makes pipelines stricter.
-         */
-        minimum: z
-          .strictObject({
-            /** `review`: `auto` gates wait for a human, as `review` gates do. */
-            gate: z.enum(["auto", "review"]).default("auto"),
-            /** The most risk a project may approve by itself. */
-            autoApprove: z.enum(["none", "low", "medium"]).default("medium"),
-            /** `false`: no project merges by itself. */
-            autoMerge: z.boolean().default(true),
-          })
-          .prefault({}),
-        skills: z
-          .record(
-            Name.max(64),
-            z.strictObject({
-              /** When the agent should use it: the agent decides by this. */
-              description: z.string().trim().min(1).max(1024),
-              text: z.string().trim().min(1).max(100_000),
-              required: z.boolean().default(false),
+              description: z.string().trim().max(500).optional(),
+              /** Slugs of its projects, as under `projects`. */
+              projects: z.array(Name).default([]),
+              ...LIBRARY,
             }),
           )
           .default({}),
@@ -310,8 +326,59 @@ export const InstanceConfig = z
         issue(["projects", index, "scm"], "name one of the hosts under `scm`");
       }
     });
+    // `org://<name>` must say which entry it means, wherever in the library it is.
+    for (const kind of ["principles", "skills"] as const) {
+      const seen = new Set(Object.keys(config.library[kind]));
+      for (const [group, { [kind]: entries }] of Object.entries(config.library.groups)) {
+        for (const name of Object.keys(entries)) {
+          if (seen.has(name)) {
+            issue(
+              ["library", "groups", group, kind, name],
+              "is in the library already: use another name",
+            );
+          }
+          seen.add(name);
+        }
+      }
+    }
+    for (const [group, { projects }] of Object.entries(config.library.groups)) {
+      projects.forEach((slug, index) => {
+        if (!slugs.has(slug)) {
+          issue(["library", "groups", group, "projects", index], `there is no project \`${slug}\``);
+        }
+      });
+    }
   });
 export type InstanceConfig = z.infer<typeof InstanceConfig>;
+export type LibraryContent = Omit<InstanceConfig["library"], "groups">;
+
+/**
+ * What the library gives one project: what all projects get, and what its
+ * project groups give. Lists add up; of the minimums, the strictest counts.
+ */
+export function libraryFor(
+  library: InstanceConfig["library"],
+  slug: string,
+): LibraryContent & { groups: string[] } {
+  const groups = Object.entries(library.groups).filter(([, group]) =>
+    group.projects.includes(slug),
+  );
+  const parts: LibraryContent[] = [library, ...groups.map(([, group]) => group)];
+  const approve = ["none", "low", "medium"] as const;
+  return {
+    groups: groups.map(([name]) => name),
+    principles: Object.assign({}, ...parts.map((part) => part.principles)),
+    skills: Object.assign({}, ...parts.map((part) => part.skills)),
+    mcp: [...new Set(parts.flatMap((part) => part.mcp))],
+    minimum: {
+      gate: parts.some((part) => part.minimum.gate === "review") ? "review" : "auto",
+      autoApprove:
+        approve[Math.min(...parts.map((part) => approve.indexOf(part.minimum.autoApprove)))] ??
+        "none",
+      autoMerge: parts.every((part) => part.minimum.autoMerge),
+    },
+  };
+}
 
 /**
  * What can be set in nightmill itself as well as in `nightmill.yaml`. The rest

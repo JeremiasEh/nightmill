@@ -2,6 +2,7 @@ import { parseFactoryYaml } from "@nightmill/core";
 import { describe, expect, it } from "vitest";
 import {
   checkOffer,
+  type Offer,
   organizationPrinciples,
   resolveApprovers,
   resolveHosts,
@@ -17,12 +18,12 @@ const offer = {
   approvers: { "role:architect": ["alice"], "role:nobody": [] },
 };
 
-function problems(yaml: string): string[] {
+function problems(yaml: string, elsewhere?: Offer["elsewhere"]): string[] {
   const result = parseFactoryYaml(
     `version: 1\nmodels: { default: anthropic/claude-opus-5-5 }\n${yaml}`,
   );
   if (!result.ok) throw new Error(JSON.stringify(result.errors));
-  return checkOffer(result.config, offer);
+  return checkOffer(result.config, { ...offer, ...(elsewhere && { elsewhere }) });
 }
 
 describe("resolving what factory.yaml names", () => {
@@ -76,6 +77,19 @@ skills: [org://release-notes, org://deploy]
       "stages.implement.approvers: nobody is configured for `role:cto`",
       "stages.implement.agent: no agent `ghost` is configured",
       "stages.implement.mcp: this project may not use an MCP server `github`",
+    ]);
+  });
+
+  it("says which project group an entry is for", () => {
+    const elsewhere = { principle: { pci: "regulated" }, skill: { audit: "regulated" } };
+    expect(
+      problems(
+        "stages: { implement: { agent: developer } }\nprinciples: [org://pci]\nskills: [org://audit]",
+        elsewhere,
+      ),
+    ).toEqual([
+      "principles: org://pci is for the project group regulated, which this project is not in",
+      "skills: org://audit is for the project group regulated, which this project is not in",
     ]);
   });
 

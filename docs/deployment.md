@@ -114,6 +114,7 @@ Whoever may use Docker on the host may use all of them.
 | `run.cpus`, `run.memoryMb`, `run.pids`      | `2`, `4096`, `512`      | Limits of a run                                                                                                               |
 | `run.timeoutSeconds`                        | `3600`                  | Time limit of a run, at most three hours                                                                                      |
 | `library.principles.<name>`                 | none                    | A principle of the organization, `text` and `required`; see [The library](#the-library)                                       |
+| `library.groups.<name>`                     | none                    | A [project group](#project-groups): `description`, `projects`, and its own principles, skills, `mcp` and `minimum`            |
 | `library.minimum`                           | allows all              | What no project goes below: `gate`, `autoApprove`, `autoMerge`; see [Minimum gates](#minimum-gates)                           |
 | `library.mcp`                               | none                    | [MCP servers](mcp.md) every project may name, besides its own `mcp`                                                           |
 | `library.skills.<name>`                     | none                    | A skill of the organization, `description`, `text` and `required`; see [The library](#the-library)                            |
@@ -171,6 +172,31 @@ library:
 ```
 
 A change is a new version of the settings, with who made it, and nightmill restarts to apply it. How projects take them: [Principles](factory-yaml.md#principles) and [Skills](factory-yaml.md#skills).
+
+### Project groups
+
+Different kinds of projects need different rules: a shop that handles payments more than an internal tool. A project group gives its projects more than all projects get: its own principles, skills, MCP servers and minimum gates.
+
+```yaml
+library:
+  minimum: { autoApprove: medium } # all projects
+  groups:
+    regulated:
+      description: Payments and personal data
+      projects: [shop, billing]
+      principles:
+        pci:
+          required: true
+          text: Card numbers never leave the payment service.
+      mcp: [vault-docs]
+      minimum: { gate: review, autoApprove: none, autoMerge: false }
+```
+
+- A project gets what all projects get and what each of its groups gives; it can be in several.
+- A group's required principles and skills go to its projects only. They take its others by name, `org://pci`, or with `extends: org://defaults`; a project outside the group that names one is stopped with a message.
+- Names are unique in the whole library, so `org://<name>` always means one entry.
+- MCP servers add up; of the minimum gates, the strictest counts.
+- `nightmill check` names the groups of each project.
 
 ### Minimum gates
 

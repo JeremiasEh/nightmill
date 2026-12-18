@@ -15,6 +15,8 @@ export interface Offer {
   principles: readonly string[];
   /** The skills of the organization's library, by name. */
   skills: readonly string[];
+  /** Entries of project groups the project is not in: their group, by kind and name. */
+  elsewhere?: { principle: Record<string, string>; skill: Record<string, string> };
 }
 
 /** The library's principles, as `library.principles` in nightmill.yaml. */
@@ -112,6 +114,12 @@ export function organizationPrinciples(
  * refused than ignored: a skipped principle or gate would go unnoticed.
  */
 export function checkOffer(config: FactoryConfig, offer: Offer): string[] {
+  const missing = (kind: "principle" | "skill", reference: string) => {
+    const group = offer.elsewhere?.[kind][reference.slice(ORG.length)];
+    return group === undefined
+      ? `the organization's library has no ${kind} ${reference}`
+      : `${reference} is for the project group ${group}, which this project is not in`;
+  };
   const problems: string[] = [];
   const attempt = (where: string, resolve: () => unknown) => {
     try {
@@ -127,12 +135,12 @@ export function checkOffer(config: FactoryConfig, offer: Offer): string[] {
     if (!principle.startsWith(ORG)) {
       attempt("principles", () => repoPath(principle));
     } else if (!offer.principles.includes(principle.slice(ORG.length))) {
-      problems.push(`principles: the organization's library has no principle ${principle}`);
+      problems.push(`principles: ${missing("principle", principle)}`);
     }
   }
   for (const skill of config.skills) {
     if (!offer.skills.includes(skill.slice(ORG.length))) {
-      problems.push(`skills: the organization's library has no skill ${skill}`);
+      problems.push(`skills: ${missing("skill", skill)}`);
     }
   }
   const { risk, sandbox } = config;
