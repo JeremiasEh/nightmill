@@ -42,9 +42,13 @@ export function openAiProvider(options: {
     ...(options.credentialName ? { credentialName: options.credentialName } : {}),
     credential: options.credential,
     authHeaders(credential) {
-      if (credential.type === "none") return {};
-      const token = credential.type === "api-key" ? credential.key : credential.accessToken;
-      return { authorization: new Secret(`Bearer ${token.reveal()}`) };
+      const token =
+        credential.type === "api-key"
+          ? credential.key
+          : credential.type === "oauth"
+            ? credential.accessToken
+            : undefined;
+      return token ? { authorization: new Secret(`Bearer ${token.reveal()}`) } : {};
     },
     meter: (contentType) => new OpenAiMeter(contentType),
   };

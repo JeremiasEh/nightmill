@@ -13,7 +13,14 @@ import {
 import { Agent as HttpsAgent, request as httpsRequest } from "node:https";
 import { connect as netConnect, type Socket } from "node:net";
 import type { Duplex } from "node:stream";
-import { EGRESS_HOSTNAME, type Logger, type ModelProvider, type UsageMeter } from "@nightmill/sdk";
+import {
+  EGRESS_HOSTNAME,
+  type Logger,
+  type ModelProvider,
+  type ModelRequest,
+  RefusedRequest,
+  type UsageMeter,
+} from "@nightmill/sdk";
 import {
   EventReader,
   filterAnswer,
@@ -74,6 +81,11 @@ const CREDENTIAL_HEADERS = new Set(["authorization", "x-api-key", "cookie"]);
 const MCP_PATH = /^\/mcp\/([^/?#]+)$/;
 const MAX_MCP_REQUEST = 4 * 1024 * 1024;
 const MAX_MCP_ANSWER = 16 * 1024 * 1024;
+/**
+ * For a provider that signs requests and so reads them whole: a long context,
+ * with images. As much as Anthropic's API takes.
+ */
+const MAX_PREPARED_REQUEST = 32 * 1024 * 1024;
 const MODEL_PATH = /^\/model\/([^/?#]+)(\/[^?#]*)?(\?[^#]*)?$/;
 
 interface Entry {
@@ -325,8 +337,8 @@ export class EgressProxy {
     }
 
     const upstream = new URL(provider.upstream);
-    const target = new URL(`${upstream.pathname.replace(/\/+$/, "")}${rest}${query}`, upstream);
-    const headers = forwardHeaders(request.headers);
+    let target = new URL(`${upstream.pathname.replace(/\/+$/, "")}${rest}${query}`, upstream);
+    let headers = forwardHeaders(request.headers);
     let credential: Awaited<ReturnType<ModelProvider["credential"]>>;
     try {
       credential = await provider.credential();
@@ -340,6 +352,38 @@ export class EgressProxy {
 
     // Only a plain answer can be read along.
     if (provider.meter !== undefined) headers["accept-encoding"] = "identity";
+
+    let body: Buffer | undefined;
+    if (provider.prepare !== undefined) {
+      body = await readBytes(request, MAX_PREPARED_REQUEST);
+      if (body === undefined) return refuse(413, "the request is too large");
+      const plain: Record<string, string> = {};
+      for (const [header, value] of Object.entries(headers)) {
+        if (value !== undefined)
+          plain[header] = Array.isArray(value) ? value.join(", ") : String(value);
+      }
+      let prepared: ModelRequest;
+      try {
+        prepared = await provider.prepare(
+          { method: request.method ?? "GET", url: target, headers: plain, body },
+          credential,
+        );
+      } catch (error) {
+        if (error instanceof RefusedRequest) return refuse(error.status, error.message);
+        this.#logger.error("a model request could not be prepared", {
+          provider: name,
+          error: String(error),
+        });
+        return refuse(502, `cannot prepare the request for the model provider ${name}`);
+      }
+      // A provider rewrites the path, never the host: the credential is for that one.
+      if (prepared.url.origin !== upstream.origin) {
+        return refuse(502, `the model provider ${name} wanted to send the request elsewhere`);
+      }
+      target = prepared.url;
+      body = prepared.body;
+      headers = { ...prepared.headers, "content-length": String(body.length) };
+    }
 
     const secure = target.protocol === "https:";
     const send = secure ? httpsRequest : httpRequest;
@@ -356,7 +400,7 @@ export class EgressProxy {
       status = answer.statusCode ?? 502;
       response.writeHead(status, responseHeaders(answer.headers));
       if (status >= 200 && status < 300) {
-        meter = provider.meter?.(answer.headers["content-type"] ?? "");
+        meter = provider.meter?.(answer.headers["content-type"] ?? "", { path: target.pathname });
         if (meter !== undefined) run.meter(name, meter);
       }
       answer.on("data", (chunk: Buffer) => {
@@ -369,10 +413,15 @@ export class EgressProxy {
       if (!response.headersSent) return refuse(502, `cannot reach the model provider ${name}`);
       response.destroy();
     });
-    request.on("data", (chunk: Buffer) => {
-      bytesSent += chunk.length;
-    });
-    request.pipe(outgoing);
+    if (body !== undefined) {
+      bytesSent = body.length;
+      outgoing.end(body);
+    } else {
+      request.on("data", (chunk: Buffer) => {
+        bytesSent += chunk.length;
+      });
+      request.pipe(outgoing);
+    }
     response.on("close", () => {
       if (!response.writableFinished) outgoing.destroy();
       if (meter !== undefined) run.settle(meter);
@@ -568,6 +617,10 @@ export class EgressProxy {
 
 /** Undefined if it is larger than `limit`. */
 async function readBody(message: IncomingMessage, limit: number): Promise<string | undefined> {
+  return (await readBytes(message, limit))?.toString("utf8");
+}
+
+async function readBytes(message: IncomingMessage, limit: number): Promise<Buffer | undefined> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of message) {
@@ -575,7 +628,7 @@ async function readBody(message: IncomingMessage, limit: number): Promise<string
     if (size > limit) return undefined;
     chunks.push(chunk as Buffer);
   }
-  return Buffer.concat(chunks).toString("utf8");
+  return Buffer.concat(chunks);
 }
 
 function connectionHeaders(headers: IncomingHttpHeaders): Set<string> {

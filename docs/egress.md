@@ -55,12 +55,14 @@ query string. Credentials never appear in the log.
 
 ## Model credentials
 
-| Provider                   | `credential` | Secret file             | Header sent                     |
-| -------------------------- | ------------ | ----------------------- | ------------------------------- |
-| `anthropic`                | `api-key`    | `anthropic_api_key`     | `x-api-key`                     |
-| `anthropic`                | `oauth`      | `anthropic_oauth_token` | `Authorization: Bearer <token>` |
-| any, with `plugin: openai` | `api-key`    | `<name>_api_key`        | `Authorization: Bearer <key>`   |
-| any, with `plugin: openai` | `none`       | none                    | none                            |
+| Provider                   | `credential` | Secret file                                                                                | Header sent                     |
+| -------------------------- | ------------ | ------------------------------------------------------------------------------------------ | ------------------------------- |
+| `anthropic`                | `api-key`    | `anthropic_api_key`                                                                        | `x-api-key`                     |
+| `anthropic`                | `oauth`      | `anthropic_oauth_token`                                                                    | `Authorization: Bearer <token>` |
+| any, with `plugin: openai` | `api-key`    | `<name>_api_key`                                                                           | `Authorization: Bearer <key>`   |
+| any, with `plugin: openai` | `none`       | none                                                                                       | none                            |
+| `bedrock`                  | `api-key`    | `bedrock_api_key`                                                                          | `Authorization: Bearer <key>`   |
+| `bedrock`                  | `aws`        | `bedrock_access_key_id`, `bedrock_secret_access_key`, `bedrock_session_token` if temporary | a Signature Version 4           |
 
 ### OpenAI-compatible APIs
 
@@ -84,7 +86,25 @@ The `openai` plugin speaks to any API in OpenAI's form: OpenAI itself, Ollama, v
 - `upstream` is the API's base URL, usually ending in `/v1`. Agents reach it as `modelEndpoint("ollama")`, and ask for `/chat/completions` or `/responses` below it.
 - `credential: none` is for a server in your own network that asks for no key. `http://` needs `allowHttp: true`, for a server in the same Docker network; the proxy does not check where an `upstream` points, so name only servers you run.
 - Tokens are counted from the `usage` of an answer, also of a stream, if the agent asks for it (`stream_options.include_usage`) or the server sends it anyway. Otherwise the output is estimated, and the input is not known.
-- Claude Code only speaks Anthropic's API; such models need another [agent](plugins.md).
+- Claude Code only speaks Anthropic's API; for such models, use [OpenCode](agent-opencode.md).
+
+### Amazon Bedrock
+
+The `bedrock` plugin reaches the models of an AWS account, Claude among them:
+
+```json
+{
+  "models": {
+    "bedrock": { "region": "eu-central-1", "credential": "aws" }
+  }
+}
+```
+
+- `credential: api-key` is a Bedrock API key; `aws` are access keys, with which the proxy signs each request (Signature Version 4). Give the keys no more rights than invoking models needs. Temporary keys need `bedrock_session_token`, which the proxy reads again for each request: renew the files, and the proxy takes them. Roles of the machine or of a pod are not used.
+- `upstream` is `https://bedrock-runtime.<region>.amazonaws.com`, or another endpoint of Bedrock's runtime, such as one in your VPC.
+- A run may call models only: `invoke`, `invoke-with-response-stream`, `converse`, `converse-stream` and `count-tokens`, each with `POST`. Anything else of the account is refused.
+- The model is named as Bedrock names it, such as `bedrock/eu.anthropic.claude-sonnet-5-5-v1:0`; tokens are counted for that name, also from streams.
+- The proxy reads each request whole before it signs it, up to 32 MB, as much as Anthropic's API takes.
 
 A credential is a file in `secretsDirectory`, or one entered on nightmill's
 Setup page (see below); a file wins. Both are read again for every request,

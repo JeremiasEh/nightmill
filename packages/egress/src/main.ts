@@ -15,6 +15,7 @@ import { newSealingKey, SealingKey } from "@nightmill/sdk/sealed";
 import type { CredentialStatus } from "./admin/protocol.js";
 import { AdminServer } from "./admin/server.js";
 import anthropic from "./anthropic.js";
+import bedrock from "./bedrock.js";
 import { EgressConfig } from "./config.js";
 import type { McpServer } from "./mcp.js";
 import openai from "./openai.js";
@@ -63,6 +64,7 @@ async function main(): Promise<void> {
   const plugins = new PluginRegistry();
   plugins.register(anthropic);
   plugins.register(openai);
+  plugins.register(bedrock);
   const providers = new Map<string, ModelProvider>();
   for (const [name, { plugin: pluginName, ...settings }] of Object.entries(config.models)) {
     // `plugin` lets several providers use one plugin, such as `ollama` and `vllm` with `openai`.
