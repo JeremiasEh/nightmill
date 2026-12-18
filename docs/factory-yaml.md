@@ -50,20 +50,21 @@ What a stage does is defined by exactly one of these fields:
 
 Further fields:
 
-| Field         | For            | Description                                                                 |
-| ------------- | -------------- | --------------------------------------------------------------------------- |
-| `gate`        | all but deploy | `auto`, `review` or `manual`. Default: `review`.                            |
-| `approvers`   | all but deploy | Who may decide a `review` or `manual` gate: `role:`, `group:` or `user:`.   |
-| `model`       | agent          | A model alias or `<provider>/<model>`. Default: `models.default`.           |
-| `prompt`      | agent          | Prompt file in the repository, `repo://<path>`.                             |
-| `autoApprove` | agent          | `false`: a human approves, however low the [risk](#risk).                   |
-| `agentReview` | agent          | A second agent reviews the work first; see [below](#agent-review).          |
-| `delivers`    | agent          | Documents the stage writes instead of code; see [below](#documents).        |
-| `questions`   | agent          | `true`: the agent may ask before it works; see [below](#questions).         |
-| `mcp`         | agent          | [MCP servers](mcp.md) the agent may use, of those the project is given.     |
-| `network`     | all            | Network profiles the stage may use. Without it, the sandbox has no network. |
-| `description` | all            | Free text.                                                                  |
-| `with`        | all            | Settings for the plugin that runs the stage, passed through unchanged.      |
+| Field         | For            | Description                                                                   |
+| ------------- | -------------- | ----------------------------------------------------------------------------- |
+| `gate`        | all but deploy | `auto`, `review` or `manual`. Default: `review`.                              |
+| `approvers`   | all but deploy | Who may decide a `review` or `manual` gate: `role:`, `group:` or `user:`.     |
+| `model`       | agent          | A model alias or `<provider>/<model>`. Default: `models.default`.             |
+| `prompt`      | agent          | Prompt file in the repository, `repo://<path>`.                               |
+| `autoApprove` | agent          | `false`: a human approves, however low the [risk](#risk).                     |
+| `agentReview` | agent          | A second agent reviews the work first; see [below](#agent-review).            |
+| `delivers`    | agent          | Documents the stage writes instead of code; see [below](#documents).          |
+| `questions`   | agent          | `true`: the agent may ask before it works; see [below](#questions).           |
+| `verifies`    | agent          | `true`: the agent checks the acceptance criteria; see [below](#verification). |
+| `mcp`         | agent          | [MCP servers](mcp.md) the agent may use, of those the project is given.       |
+| `network`     | all            | Network profiles the stage may use. Without it, the sandbox has no network.   |
+| `description` | all            | Free text.                                                                    |
+| `with`        | all            | Settings for the plugin that runs the stage, passed through unchanged.        |
 
 ## Tests
 
@@ -89,6 +90,23 @@ stages:
 - **Nothing is kept:** what the suites write or commit is thrown away. The whole output is in the run's log.
 - **They run the ticket's code,** which an agent wrote, with the suites' `network` and no model credential. Give them only what that code may reach.
 - A stage that names a suite without a `command` here waits for a human, who runs the tests and approves.
+
+## Verification
+
+A stage with `verifies: true` has its agent check the work against the [acceptance criteria](#acceptance-criteria), by trying it, and changes nothing:
+
+```yaml
+stages:
+  story: { agent: analyst, delivers: docs/stories/<ticket>.md }
+  implementation: { agent: developer, gate: auto }
+  verify: { agent: qa, verifies: true, network: npm, gate: auto }
+```
+
+- **Criterion by criterion, with evidence:** it runs the tests, the program or a request where it can, and says for each criterion whether it holds and how it knows. Its `prompt`, if any, says what else to look at.
+- **Met:** the stage's gate decides. `auto` continues; as the last stage, with `risk.autoMerge`, nightmill merges the pull request.
+- **Not met:** the work goes back to the last agent stage before it that does the work, with what was not met and why. Then the verification runs again. After `orchestrator.maxTestRounds` such rounds, as for [tests](#tests), the ticket is blocked.
+- **The result** appears as a comment on the pull request and on the [review page](web.md#review).
+- Unlike an [agent review](#agent-review), which looks at one stage's changes, it checks the whole ticket's work, after the stages that do it. It has no `delivers`, `questions` or `agentReview`, and is not a task.
 
 ## Documents
 

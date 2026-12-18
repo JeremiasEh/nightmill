@@ -160,6 +160,14 @@ export const StageInput = z
           "`true`: if the ticket leaves a decision open, the agent may ask before it works, " +
           "with the answers it suggests. A human answers, and the stage runs again.",
       }),
+    verifies: z
+      .literal(true)
+      .optional()
+      .meta({
+        description:
+          "`true`: the agent checks the work of the earlier stages against the acceptance criteria " +
+          "and changes nothing. What is not met goes back to the last agent stage before it.",
+      }),
     approvers: Approvers.optional(),
     mcp: z
       .array(Name)
@@ -546,6 +554,7 @@ function checkStage(
       "autoApprove",
       "delivers",
       "questions",
+      "verifies",
       "mcp",
     ] as const) {
       if (stage[field] !== undefined) issue(field, `\`${field}\` needs an \`agent\``);
@@ -556,6 +565,13 @@ function checkStage(
     }
   } else if (NAME_PATTERN.test(stage.model) && config.models?.[stage.model] === undefined) {
     issue("model", `model alias \`${stage.model}\` is not defined under \`models\``);
+  }
+  if (stage.verifies) {
+    // It changes nothing and looks at what others did, so these do not apply.
+    for (const field of ["delivers", "questions", "agentReview"] as const) {
+      if (stage[field] !== undefined) issue(field, `a stage that \`verifies\` has no \`${field}\``);
+    }
+    if (path[0] === "tasks") issue("verifies", "only a stage of the pipeline verifies");
   }
   const reviewModel = typeof stage.agentReview === "object" ? stage.agentReview.model : undefined;
   if (

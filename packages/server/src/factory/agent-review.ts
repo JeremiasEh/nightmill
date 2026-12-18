@@ -37,9 +37,19 @@ export interface AgentVerdict {
   feedback: Feedback[];
   /** What the assignment asks for, one by one. */
   criteria?: Criterion[];
+  /** It comes from a stage that verifies the acceptance criteria. */
+  verification?: true;
 }
 
 export const REVIEWER = "nightmill's agent review";
+
+export const DEFAULT_VERIFY_PROMPT = [
+  "Verify that the work does what the ticket asks: go through the acceptance criteria one by one, and",
+  "try each where you can, by running the tests, the program or a request against it. Look at the code",
+  "only to understand what you try. A criterion is met only if you saw it hold; say how. Then the",
+  "verdict is `approve` if every criterion is met, and `request_changes` otherwise, with a comment for",
+  "each criterion that is not met, saying what you tried and what happened.",
+].join("\n");
 
 export const DEFAULT_REVIEW_PROMPT = [
   "Look for what would make a careful maintainer send this back: parts of the task that are missing",
@@ -94,8 +104,9 @@ export function parseVerdict(text: string): AgentVerdict | undefined {
   const answer = Answer.safeParse(json);
   if (!answer.success) return undefined;
   const { verdict, comments, criteria } = answer.data;
-  // Without saying what to change, another round would be a guess.
-  if (verdict === "request_changes" && comments.length === 0) return undefined;
+  // Without saying what to change, another round would be a guess. Criteria not met say it.
+  const unmet = criteria.some(({ met }) => met !== "yes");
+  if (verdict === "request_changes" && comments.length === 0 && !unmet) return undefined;
   return {
     approved: verdict === "approve",
     feedback: comments.map(({ path, line, body }) => ({
@@ -115,13 +126,31 @@ export function parseVerdict(text: string): AgentVerdict | undefined {
 }
 
 /** The review as a comment on the change request. */
-export function reviewComment(sha: string, { approved, feedback }: AgentVerdict): string {
-  const verdict = approved
-    ? `An agent reviewed \`${sha.slice(0, 8)}\` and found nothing that has to change.`
-    : `An agent reviewed \`${sha.slice(0, 8)}\` and asks for changes.`;
+export function reviewComment(
+  sha: string,
+  { approved, feedback, criteria = [], verification }: AgentVerdict,
+): string {
+  const commit = `\`${sha.slice(0, 8)}\``;
+  const verdict = verification
+    ? approved
+      ? `An agent verified ${commit}: the acceptance criteria are met.`
+      : `An agent verified ${commit}: not all acceptance criteria are met, so the work goes back.`
+    : approved
+      ? `An agent reviewed ${commit} and found nothing that has to change.`
+      : `An agent reviewed ${commit} and asks for changes.`;
+  const checked = verification
+    ? criteria.map(
+        ({ text, met, evidence }) =>
+          `- ${met === "yes" ? "met" : met === "no" ? "**not met**" : "**unclear**"}: ${text}${evidence ? ` (${evidence})` : ""}`,
+      )
+    : [];
   const comments = feedback.map(({ path, line, body }) => {
     const where = path && `\`${path}${line === undefined ? "" : `:${line}`}\`: `;
     return `- ${where ?? ""}${body.split("\n").join("\n  ")}`;
   });
-  return [verdict, ...(comments.length === 0 ? [] : ["", ...comments])].join("\n");
+  return [
+    verdict,
+    ...(checked.length === 0 ? [] : ["", ...checked]),
+    ...(comments.length === 0 ? [] : ["", ...comments]),
+  ].join("\n");
 }

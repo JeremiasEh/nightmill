@@ -401,9 +401,7 @@ stages:
     expect(twice.state).toMatchObject({ stage: "tests", phase: "running", attempt: 3, tested: 2 });
     const blocked = decide(tested("auto"), twice.state, failed(3));
     expect(blocked.state).toMatchObject({ stage: "tests", phase: "blocked" });
-    expect(blocked.state.reason).toBe(
-      "the tests failed after 2 rounds of fixing them: 1 test failed",
-    );
+    expect(blocked.state.reason).toBe("the tests failed after 2 rounds of fixing: 1 test failed");
     // A human retries the tests.
     const retried = decide(tested("auto"), blocked.state, { type: "ticket.retried" });
     expect(retried.commands).toContainEqual({
@@ -441,6 +439,67 @@ stages:
 `);
     expect(config.stages[1]).not.toHaveProperty("run");
     expect(run(config, toTests).state).toMatchObject({ stage: "tests", phase: "manual" });
+  });
+});
+
+describe("verification stages", () => {
+  const verified = (gate: string) =>
+    factory(`stages:
+  implement: { agent: developer, gate: auto }
+  verify: { agent: qa, verifies: true, gate: ${gate} }
+`);
+  const toVerify = [
+    { type: "ticket.imported" },
+    { type: "run.succeeded", ...ref(1) },
+    { type: "change.published", ...ref(1) },
+  ] satisfies TicketEvent[];
+  const verdict = (approved: boolean) => ({
+    type: "run.succeeded" as const,
+    ...ref(1, "verify"),
+    review: {
+      approved,
+      feedback: [],
+      criteria: [
+        {
+          text: "Shows the currency",
+          met: approved ? ("yes" as const) : ("no" as const),
+          evidence: "tried it",
+        },
+      ],
+      verification: true as const,
+    },
+  });
+
+  it("pass the gate when the criteria are met", () => {
+    expect(run(verified("auto"), [...toVerify, verdict(true)]).state.status).toBe("done");
+    expect(run(verified("review"), [...toVerify, verdict(true)]).state).toMatchObject({
+      stage: "verify",
+      phase: "gate",
+      reason: "the acceptance criteria are met",
+    });
+  });
+
+  it("send what is not met back to the stage that does the work", () => {
+    const back = run(verified("review"), [...toVerify, verdict(false)]);
+    expect(back.state).toMatchObject({
+      stage: "implement",
+      phase: "running",
+      attempt: 2,
+      tested: 1,
+    });
+    const start = back.commands.filter((command) => command.type === "start-run").at(-1);
+    expect(start?.type === "start-run" && start.feedback[0]?.body).toBe(
+      "Stage `verify` checked the acceptance criteria. Not met yet:\n- Shows the currency (not met): tried it",
+    );
+  });
+
+  it("leave it to a human without a verdict", () => {
+    const { review: _, ...without } = verdict(true);
+    expect(run(verified("auto"), [...toVerify, without]).state).toMatchObject({
+      stage: "verify",
+      phase: "gate",
+      reason: "the verification gave no verdict",
+    });
   });
 });
 

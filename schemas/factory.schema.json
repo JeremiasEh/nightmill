@@ -304,6 +304,11 @@
             "type": "boolean",
             "const": true
           },
+          "verifies": {
+            "description": "`true`: the agent checks the work of the earlier stages against the acceptance criteria and changes nothing. What is not met goes back to the last agent stage before it.",
+            "type": "boolean",
+            "const": true
+          },
           "approvers": {
             "minItems": 1,
             "type": "array",

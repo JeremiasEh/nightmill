@@ -52,6 +52,7 @@ import type { Actor, TicketStore } from "../engine/store.js";
 import {
   type AgentVerdict,
   DEFAULT_REVIEW_PROMPT,
+  DEFAULT_VERIFY_PROMPT,
   parseVerdict,
   reviewComment,
   reviewPrompt,
@@ -327,8 +328,10 @@ export class Factory {
       return { assignment, instructions: replay.instructions ?? instructions, notes };
     }
     const task = project.config.tasks.find(({ name }) => name === ticket.task);
-    const instructions =
-      stage.prompt === undefined
+    // A verification's own prompt is what to check, given with the review's form.
+    const instructions = stage.verifies
+      ? ""
+      : stage.prompt === undefined
         ? task?.learn
           ? LEARN_PROMPT
           : DEFAULT_PROMPT
@@ -636,16 +639,18 @@ export class Factory {
         );
         await pool.query("update runs set input = $2 where id = $1", [run.id, input]);
       }
-      if (prompt !== undefined && about !== undefined) {
+      const verifies = stage.verifies === true && about === undefined;
+      if (prompt !== undefined && (about !== undefined || verifies)) {
         const file = stage.prompt;
         const instructions = file && (await mirror.readFile(project.repo, main, repoPath(file)));
         if (file && instructions === undefined)
           throw new Error(`the prompt ${file} does not exist`);
         const start = replay?.start ?? (await mirror.mergeBase(project.repo, main, base));
-        if (reviewed !== undefined) {
+        if (reviewed !== undefined || verifies) {
           prompt = reviewPrompt({
             assignment: prompt,
-            instructions: instructions ?? DEFAULT_REVIEW_PROMPT,
+            instructions:
+              instructions ?? (verifies ? DEFAULT_VERIFY_PROMPT : DEFAULT_REVIEW_PROMPT),
             base: start,
           });
         } else {
@@ -675,7 +680,7 @@ export class Factory {
         model: stage.model,
         modelEndpoint: modelEndpoint(provider),
         prompt,
-        ...(about && { readOnly: true as const }),
+        ...((about || stage.verifies) && { readOnly: true as const }),
         principles: resolvePrinciples(
           project.config.principles,
           project.config.principles.some((reference) => reference.startsWith("repo://"))
@@ -934,6 +939,13 @@ export class Factory {
       await this.#finishReview(context, project, ticket, runId, ref, base, result.summary);
       return;
     }
+    const verification = this.#pipeline(project, ticket).stages.find(
+      (stage) => stage.name === ref.stage && stage.kind === "agent" && stage.verifies,
+    );
+    if (verification !== undefined) {
+      await this.#finishReview(context, project, ticket, runId, ref, base, result.summary, true);
+      return;
+    }
     if (this.#assessedStage(project, ticket, ref.stage) !== undefined) {
       await this.#finishAssessment(context, project, ticket, runId, ref, base, result.summary);
       return;
@@ -1029,13 +1041,16 @@ export class Factory {
     ref: RunRef,
     sha: string,
     answer: string,
+    /** Of a stage that verifies the acceptance criteria, rather than an agent review. */
+    verification?: true,
   ): Promise<void> {
-    const review = parseVerdict(answer);
-    if (review === undefined) {
+    const verdict = parseVerdict(answer);
+    if (verdict === undefined) {
       const reason = "the agent's answer has no valid verdict";
       await this.#finish(context, runId, ref, { ok: false, reason });
       return;
     }
+    const review = { ...verdict, ...(verification && { verification }) };
     await this.#say(context, project, ticket, reviewComment(sha, review));
     await this.#finish(context, runId, ref, { ok: true, summary: answer, review });
   }

@@ -196,7 +196,7 @@ const MET: Record<AgentReviewData["criteria"][number]["met"], [string, Tone]> = 
 };
 
 function AgentReview({
-  review: { approved, criteria },
+  review: { approved, criteria, verification },
   elsewhere,
 }: {
   review: AgentReviewData;
@@ -207,10 +207,16 @@ function AgentReview({
     <section aria-labelledby="agent-review">
       <div className="mb-2 flex flex-wrap items-center gap-3">
         <h2 id="agent-review" className="font-medium">
-          Agent review
+          {verification ? "Verification" : "Agent review"}
         </h2>
         <Badge tone={approved ? "success" : "warning"}>
-          {approved ? "Approved" : "Changes requested"}
+          {verification
+            ? approved
+              ? "Criteria met"
+              : "Criteria not met"
+            : approved
+              ? "Approved"
+              : "Changes requested"}
         </Badge>
         <span className="text-muted-foreground text-sm">
           What another agent says. It can be wrong.
