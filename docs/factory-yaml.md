@@ -83,6 +83,22 @@ stages:
 - **Handed over.** The agents of later stages are told which documents the earlier stages delivered, and to read them first. So are their [agent reviews](#agent-review).
 - **Approved by a human.** By the [rules](#rated-by-rules), documents under `docs/` are of low risk. If a human should always read them, give the stage `autoApprove: false`.
 
+### Acceptance criteria
+
+A list under a heading or line **Acceptance criteria**, in the ticket or in a document an earlier stage delivered, says when the ticket is done:
+
+```markdown
+## Acceptance criteria
+
+1. `GET /cart` answers with the currency
+2. An unknown cart answers 404
+```
+
+- **Every later stage is told them,** numbered, and to make sure each one holds.
+- **The newest list counts:** that of the latest document with one, such as the story, and the ticket's only until then.
+- **The [agent review](#agent-review) checks exactly them,** one by one, with evidence, and sends back what is not met. The [review page](web.md#review) shows each with its verdict.
+- The story prompt of the **Story first** preset writes them. At most 20 are taken.
+
 ## Questions
 
 With `questions: true`, the agent of a stage may ask before it works, if the ticket leaves a decision open that the code does not answer either:
@@ -111,7 +127,7 @@ stages:
     agentReview: true
 ```
 
-It gets the ticket, the stage's prompt and the changes, and either approves or asks for changes. It also goes through what the ticket asks for and says what is done. Its findings appear as a comment on the pull request and on the [review page](web.md#review). If it asks for changes, the first agent works on them, and the review looks again. After that, the stage's gate decides as usual.
+It gets the ticket, the stage's prompt and the changes, and either approves or asks for changes. It also goes through the [acceptance criteria](#acceptance-criteria), or else what the ticket asks for, and says what is done; a criterion that is not met is a reason to ask for changes. Its findings appear as a comment on the pull request and on the [review page](web.md#review). If it asks for changes, the first agent works on them, and the review looks again. After that, the stage's gate decides as usual.
 
 | Setting in `agentReview` | Default           | Description                                                                     |
 | ------------------------ | ----------------- | ------------------------------------------------------------------------------- |

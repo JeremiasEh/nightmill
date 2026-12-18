@@ -767,7 +767,10 @@ stages:
       await mkdir(path.join(work, "docs/stories"), { recursive: true });
       const ticket = task.prompt.includes("ST-2") ? "st-2" : "st-1";
       if (ticket === "st-2") await writeFile(path.join(work, "other.txt"), "x\n");
-      return commitFile(`docs/stories/${ticket}.md`, "As a shopper I want ...\n")(work, task);
+      return commitFile(
+        `docs/stories/${ticket}.md`,
+        "As a shopper I want ...\n\n## Acceptance criteria\n\n1. The cart shows the currency\n",
+      )(work, task);
     };
     const t = await setUp(
       behaviour,
@@ -777,7 +780,12 @@ stages:
 `),
     );
     const story = "docs/stories/st-1.md";
-    t.tracker.tickets.push({ externalId: "ST-1", title: "Story", body: "Shop.", labels: [] });
+    t.tracker.tickets.push({
+      externalId: "ST-1",
+      title: "Story",
+      body: "Shop.\n\nAcceptance criteria:\n- People can pay",
+      labels: [],
+    });
     await t.poll();
     await until(
       () => t.state("ST-1"),
@@ -787,6 +795,10 @@ stages:
     expect(writer?.prompt).toContain("## What you deliver");
     expect(writer?.prompt).toContain(`- \`${story}\``);
     expect(writer?.prompt).not.toContain("## From earlier stages");
+    // The ticket's acceptance criteria, numbered, until a document has newer ones.
+    expect(writer?.prompt).toContain("## Acceptance criteria");
+    expect(writer?.prompt).toContain("(from the ticket)");
+    expect(writer?.prompt).toContain("1. People can pay");
     expect(t.scm.bodies.get("1")).toContain(`**Stage \`story\` delivers \`${story}\`.**`);
 
     // Approved, it goes to the next stage, which is told to read it.
@@ -802,6 +814,9 @@ stages:
     expect(builder?.prompt).toContain(`## From earlier stages`);
     expect(builder?.prompt).toContain(`From stage \`story\`:\n- \`${story}\``);
     expect(builder?.prompt).not.toContain("## What you deliver");
+    expect(builder?.prompt).toContain(`(from \`${story}\`, written in stage \`story\`)`);
+    expect(builder?.prompt).toContain("1. The cart shows the currency");
+    expect(builder?.prompt).not.toContain("1. People can pay");
 
     // A run that changes more than the document is not taken.
     t.tracker.tickets.push({ externalId: "ST-2", title: "Story", body: "More.", labels: [] });

@@ -58,6 +58,7 @@ import {
 } from "./agent-review.js";
 import { assessPrompt, DEFAULT_ASSESS_PROMPT, parseRating } from "./assessment.js";
 import { budgetUsedUp } from "./budget.js";
+import { acceptanceCriteria, criteriaNote } from "./criteria.js";
 import { composePrompt, evalReport, readEvals } from "./evals.js";
 import { LEARN_PROMPT, learningNotes } from "./learning.js";
 import { type MergeResult, mergeApproved } from "./merging.js";
@@ -313,6 +314,8 @@ export class Factory {
     ticketId: string,
     stage: AgentStage,
     main: string,
+    /** The commit the run starts from: where earlier stages' documents are. */
+    head: string,
   ): Promise<Omit<RunInput, "feedback"> | undefined> {
     const { replay } = ticket;
     if (replay !== null) {
@@ -355,8 +358,40 @@ export class Factory {
         `## Your task: stage \`${stage.name}\``,
       ].join("\n\n"),
       instructions,
-      notes: this.#handOver(project, ticket, stage),
+      notes: [
+        this.#handOver(project, ticket, stage),
+        await this.#criteria(project, ticket, stage, head, body),
+      ]
+        .filter(Boolean)
+        .join("\n\n"),
     };
+  }
+
+  /**
+   * The acceptance criteria a run is told: those of the latest document an
+   * earlier stage delivered that has some, or else the ticket's own.
+   */
+  async #criteria(
+    project: Project,
+    ticket: TicketRow,
+    stage: AgentStage,
+    head: string,
+    body: string,
+  ): Promise<string> {
+    const segment = branchSegment(ticket.externalId);
+    const { stages } = this.#pipeline(project, ticket);
+    const index = stages.findIndex(({ name }) => name === stage.name);
+    for (const before of stages.slice(0, Math.max(0, index)).reverse()) {
+      for (const path of deliveredPaths(before, segment)) {
+        const text = await this.#options.mirror.readFile(project.repo, head, path);
+        const criteria = text === undefined ? [] : acceptanceCriteria(text);
+        if (criteria.length > 0) {
+          return criteriaNote(criteria, `from \`${path}\`, written in stage \`${before.name}\``);
+        }
+      }
+    }
+    const criteria = acceptanceCriteria(body);
+    return criteria.length > 0 ? criteriaNote(criteria, "from the ticket") : "";
   }
 
   /** What the stage is to deliver, and what earlier stages of the ticket delivered. */
@@ -569,7 +604,14 @@ export class Factory {
     const models: string[] = [];
     let invocation: AgentInvocation;
     if (stage.kind === "agent") {
-      const told = await this.#prompt(project, ticket, context.ticketId, about ?? stage, main);
+      const told = await this.#prompt(
+        project,
+        ticket,
+        context.ticketId,
+        about ?? stage,
+        main,
+        base,
+      );
       // Only a ticket's own run may ask: nobody answers a task or a replay.
       const ask = command.ask && about === undefined && replay === null && ticket.task === null;
       let prompt =
