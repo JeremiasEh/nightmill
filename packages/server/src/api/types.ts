@@ -8,12 +8,31 @@ import type {
   TicketEvent,
   TicketStatus,
 } from "@nightmill/core";
+import type {
+  ArchitectureDelta,
+  ElementChange,
+  ModelView,
+  RelationChange,
+} from "../architecture/model.js";
 import type { BudgetStatus } from "../factory/budget.js";
 import type { Changes, FileChange } from "../factory/changes.js";
 import type { Eval, EvalItem, Outcome, Quality } from "../factory/evals.js";
 import type { Role } from "./roles.js";
 
-export type { BudgetStatus, Changes, Eval, EvalItem, FileChange, Outcome, Quality, Role };
+export type {
+  ArchitectureDelta,
+  BudgetStatus,
+  Changes,
+  ElementChange,
+  Eval,
+  EvalItem,
+  FileChange,
+  ModelView,
+  Outcome,
+  Quality,
+  RelationChange,
+  Role,
+};
 
 export interface SessionView {
   user: { id: string; email: string; name: string };

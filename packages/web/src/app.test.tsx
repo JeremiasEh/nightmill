@@ -1591,6 +1591,7 @@ describe("review", () => {
       ],
       criteria: [{ text: "Users can log in", met: "no", evidence: "No test." }],
     },
+    architecture: null,
     ...fields,
   });
   const change = (sha: string) => ({ id: "7", url: "https://example.com/pull/7", sha });
