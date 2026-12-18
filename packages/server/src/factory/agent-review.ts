@@ -1,9 +1,9 @@
 import type { Criterion, Feedback } from "@nightmill/core";
 import { z } from "zod";
+import { MAX_CRITERIA } from "./criteria.js";
 
 /** More would not be read, and the answer could be cut off. */
 const MAX_COMMENTS = 20;
-const MAX_CRITERIA = 20;
 
 const Answer = z.object({
   verdict: z.enum(["approve", "request_changes"]),
@@ -74,9 +74,9 @@ export function reviewPrompt(input: {
       "}",
       "```",
       "",
-      `\`criteria\` are the things the assignment asks for, at most ${MAX_CRITERIA}, in a few words each. \`met\` is \`yes\`, \`no\` or \`unclear\`; say \`yes\` only if you saw it in the code or tried it, and name that as \`evidence\`. A human reads them to see what was checked.`,
+      `\`criteria\`: if the assignment has a section "Acceptance criteria", exactly those, in their order and with their words. Otherwise the things the assignment asks for, at most ${MAX_CRITERIA}, in a few words each. \`met\` is \`yes\`, \`no\` or \`unclear\`; say \`yes\` only if you saw it in the code or tried it, and name that as \`evidence\`. A human reads them to see what was checked.`,
       "",
-      "Use `request_changes` only for what has to be fixed before a merge. Otherwise the verdict is `approve`; comments are then hints for the human who decides.",
+      "Use `request_changes` only for what has to be fixed before a merge, which includes an acceptance criterion that is not met. Otherwise the verdict is `approve`; comments are then hints for the human who decides.",
     ].join("\n"),
   ].join("\n\n");
 }

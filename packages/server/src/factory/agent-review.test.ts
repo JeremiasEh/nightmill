@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseVerdict, REVIEWER, reviewComment } from "./agent-review.js";
+import { parseVerdict, REVIEWER, reviewComment, reviewPrompt } from "./agent-review.js";
 
 const block = (value: unknown) =>
   `\`\`\`json\n${typeof value === "string" ? value : JSON.stringify(value)}\n\`\`\``;
@@ -40,5 +40,19 @@ describe("parseVerdict", () => {
     expect(reviewComment("a".repeat(40), { approved: false, feedback })).toBe(
       "An agent reviewed `aaaaaaaa` and asks for changes.\n\n- `a.ts`: One.\n  Two.",
     );
+  });
+});
+
+describe("the review prompt", () => {
+  it("has the reviewer check exactly the acceptance criteria, and send back what is not met", () => {
+    const prompt = reviewPrompt({
+      assignment: "# Ticket\n\n## Acceptance criteria\n\n1. The cart shows the currency",
+      instructions: "Check it.",
+      base: "abc",
+    });
+    expect(prompt).toContain(
+      'if the assignment has a section "Acceptance criteria", exactly those',
+    );
+    expect(prompt).toContain("an acceptance criterion that is not met");
   });
 });
