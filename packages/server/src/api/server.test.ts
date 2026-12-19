@@ -1542,6 +1542,84 @@ describe.skipIf(!databaseUrl)("API", () => {
     });
   });
 
+  describe("roles in projects", () => {
+    it("give more in their project than elsewhere, by address or by the provider's groups", async () => {
+      const added = await call("POST", "/users", {
+        body: { email: "pv@example.com", role: "viewer" },
+      });
+      const pv = (await login("pv@example.com", added.json().password as string)).cookie;
+      const login2 = await accounts.loginWith({
+        issuer: "https://login.example.com",
+        subject: "dev-1",
+        email: "dev@example.com",
+        name: "Dev",
+        role: "viewer",
+        groups: ["shop-devs"],
+      });
+      const dev = `nightmill=${(login2 as { token: string }).token}`;
+      let rules: Record<string, object> = {
+        shop: { reviewer: ["user:PV@example.com"], admin: ["group:shop-devs"] },
+      };
+      const api = await createApi({ ...options, projectRoles: () => rules });
+      const as = (cookieOf: string) => ({ headers: { cookie: cookieOf } });
+
+      expect((await call("GET", "/session", as(pv), api)).json()).toMatchObject({
+        role: "viewer",
+        projectRoles: { shop: "reviewer" },
+      });
+      expect((await call("GET", "/session", as(dev), api)).json().projectRoles).toEqual({
+        shop: "admin",
+      });
+
+      const id = await ticket();
+      await toGate(id);
+      // A reviewer in `shop` decides there; only the project's admin cancels.
+      expect((await call("POST", `/tickets/${id}/cancel`, { ...as(pv) }, api)).json().error).toBe(
+        "this takes the role admin; yours is reviewer",
+      );
+      expect(
+        (
+          await call(
+            "POST",
+            `/tickets/${id}/decision`,
+            { body: approve("implement").body, ...as(pv) },
+            api,
+          )
+        ).statusCode,
+      ).toBe(200);
+      expect((await call("POST", `/tickets/${id}/cancel`, as(dev), api)).statusCode).toBe(200);
+      expect(
+        (await call("POST", "/projects/shop/tasks/update/start", as(pv), api)).statusCode,
+      ).toBe(403);
+      // Not elsewhere, and not for what is not a project's.
+      expect((await call("GET", "/users", as(dev), api)).statusCode).toBe(403);
+      expect(
+        (await call("POST", "/projects/other/evals", { body: {}, ...as(dev) }, api)).statusCode,
+      ).toBe(403);
+      // They never take away: a project that gives less leaves the account's own role.
+      rules = { shop: { viewer: ["everyone"] } };
+      expect((await call("GET", "/session", {}, api)).json().projectRoles).toEqual({});
+      const other = await ticket();
+      expect((await call("POST", `/tickets/${other}/cancel`, {}, api)).statusCode).toBe(200);
+      // Without the rule, the viewer is a viewer again, at once.
+      expect((await call("GET", "/session", as(pv), api)).json().projectRoles).toEqual({});
+      await api.close();
+    });
+
+    it("are not for API tokens", async () => {
+      const made = await call("POST", "/tokens", { body: { name: "ro", role: "viewer", days: 1 } });
+      const api = await createApi({
+        ...options,
+        projectRoles: () => ({ shop: { admin: ["everyone"] } }),
+      });
+      const headers = { authorization: `Bearer ${made.json().token}`, cookie: "" };
+      const id = await ticket();
+      expect((await call("POST", `/tickets/${id}/cancel`, { headers }, api)).statusCode).toBe(403);
+      expect((await call("GET", "/session", { headers }, api)).json().projectRoles).toEqual({});
+      await api.close();
+    });
+  });
+
   describe("backups", () => {
     it("lists them for administrators, and says where nightmill makes none", async () => {
       const backup = {

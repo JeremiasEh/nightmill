@@ -16,6 +16,8 @@ export interface Account {
   hasPassword: boolean;
   /** Set when an API token stands for the account, not a person. */
   token?: { id: string };
+  /** The identity provider's groups at the session's login; none for passwords and tokens. */
+  groups?: readonly string[];
 }
 
 /** Who someone is, according to the OpenID Connect provider. */
@@ -26,6 +28,8 @@ export interface Identity {
   name: string;
   /** What the provider's groups give; undefined if nothing. */
   role: Role | undefined;
+  /** The provider's groups, for roles in projects. */
+  groups?: readonly string[];
 }
 
 export class AccountError extends Error {}
@@ -435,9 +439,9 @@ export class Accounts {
       }
       const token = randomBytes(32).toString("base64url");
       await client.query(
-        `insert into sessions (token_sha256, user_id, expires_at)
-         values ($1, $2, now() + make_interval(days => $3))`,
-        [sha256(token), userId, OIDC_SESSION_DAYS],
+        `insert into sessions (token_sha256, user_id, expires_at, groups)
+         values ($1, $2, now() + make_interval(days => $3), $4)`,
+        [sha256(token), userId, OIDC_SESSION_DAYS, (identity.groups ?? []).slice(0, 500)],
       );
       return { token };
     });
@@ -485,18 +489,20 @@ export class Accounts {
         stale: boolean;
         orgId: string;
         roles: string[];
+        groups: string[];
       }
     >(
       `select u.id, u.email, u.display_name as name, m.org_id as "orgId",
          array_agg(m.role) as roles,
          exists (select from user_passwords p where p.user_id = u.id) as "hasPassword",
-         s.last_seen_at < now() - interval '5 minutes' as stale
+         s.last_seen_at < now() - interval '5 minutes' as stale,
+         s.groups
        from sessions s
        join users u on u.id = s.user_id
        join memberships m on m.user_id = u.id
        where s.token_sha256 = $1 and s.expires_at > now()
          and s.last_seen_at > now() - make_interval(days => $2)
-       group by u.id, s.token_sha256, m.org_id`,
+       group by u.id, s.token_sha256, s.groups, m.org_id`,
       [hash, IDLE_DAYS],
     );
     const memberships = rows.flatMap(({ orgId, roles }) => {
@@ -506,9 +512,9 @@ export class Accounts {
     const role = ROLES.find((candidate) => memberships.some((each) => each.role === candidate));
     const row = rows[0];
     if (row === undefined || role === undefined) return undefined;
-    const { id, email, name, hasPassword, stale } = row;
+    const { id, email, name, hasPassword, stale, groups } = row;
     const orgIds = memberships.map(({ orgId }) => orgId);
-    const account = { id, email, name, hasPassword, role, orgIds };
+    const account = { id, email, name, hasPassword, role, orgIds, groups };
     if (stale) {
       await this.#pool.query("update sessions set last_seen_at = now() where token_sha256 = $1", [
         hash,

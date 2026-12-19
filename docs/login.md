@@ -12,6 +12,25 @@ People log in to the [web interface](web.md) with an account on this nightmill, 
 
 If a gate in `factory.yaml` names `approvers`, only they may decide it, and only as `reviewer` or `admin`. Name people by their e-mail address: as `user:you@example.com`, or behind a `role:` in `nightmill.yaml`.
 
+### Roles in a project
+
+A project in `nightmill.yaml` can give more in it than elsewhere: who reviews or administers one project need not do so everywhere.
+
+```yaml
+projects:
+  - slug: shop
+    repository: github.com/acme/shop
+    roles:
+      reviewer: ["group:shop-developers"]
+      admin: ["user:lead@example.com"]
+```
+
+- Rules are written as under `login.oidc.roles`: `group:<name>` (the identity provider's groups, as they were at login), `user:<e-mail address>` or `everyone`.
+- They **only give more**: an account keeps its own role everywhere, and a project gives the stronger one of the two. So everyone needs a role of their own, such as `viewer: [everyone]` for the provider.
+- They count for what is done with a project's tickets and tasks: deciding gates and answering agents (`reviewer`), retrying and cancelling tickets, starting tasks and repeating runs (`admin`). Settings, people and setup stay with administrators of nightmill.
+- Gates that name `approvers` still decide alone who may decide them.
+- [API tokens](api.md#api-tokens) have only their own role.
+
 Roles are about the web interface and its [API](api.md). Who may review on GitHub is decided there, and whoever may use Docker on the host may use the whole command line.
 
 ## The first administrator

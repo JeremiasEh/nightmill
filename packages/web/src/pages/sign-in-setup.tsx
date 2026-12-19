@@ -11,8 +11,23 @@ interface Roles {
   viewer?: string[];
 }
 
-const groupOf = (rules: string[] | undefined) =>
-  rules?.find((rule) => rule.startsWith("group:"))?.slice("group:".length) ?? "";
+/** The groups of a role, as the form shows them: separated by commas. */
+const groupsOf = (rules: string[] | undefined) =>
+  (rules ?? [])
+    .filter((rule) => rule.startsWith("group:"))
+    .map((rule) => rule.slice("group:".length))
+    .join(", ");
+
+/** Rules the form does not show, such as `user:`; they stay. */
+const kept = (rules: string[] | undefined) =>
+  (rules ?? []).filter((rule) => !rule.startsWith("group:") && rule !== "everyone");
+
+const groupRules = (text: string) =>
+  text
+    .split(",")
+    .map((group) => group.trim())
+    .filter(Boolean)
+    .map((group) => `group:${group}`);
 
 /** What everyone else who signs in becomes. */
 function othersOf(roles: Roles): "" | "viewer" | "reviewer" {
@@ -41,7 +56,14 @@ export function SignInForm({ current }: { current: Record<string, unknown> | und
     const data = new FormData(event.currentTarget);
     const field = (name: string) => String(data.get(name) ?? "").trim();
     const others = field("others");
-    const reviewers = field("reviewers");
+    const role = (name: keyof Roles, groups: string, everyone: boolean) => {
+      const rules = [
+        ...groupRules(groups),
+        ...kept(roles[name]),
+        ...(everyone ? ["everyone"] : []),
+      ];
+      return rules.length > 0 ? { [name]: rules } : {};
+    };
     const oidc: Record<string, unknown> = {
       // Settings the form does not show stay as they were.
       ...current,
@@ -51,16 +73,9 @@ export function SignInForm({ current }: { current: Record<string, unknown> | und
       publicClient,
       trustEmail: data.get("trustEmail") === "on",
       roles: {
-        admin: [`group:${field("admins")}`],
-        ...(reviewers || others === "reviewer"
-          ? {
-              reviewer: [
-                ...(reviewers ? [`group:${reviewers}`] : []),
-                ...(others === "reviewer" ? ["everyone"] : []),
-              ],
-            }
-          : {}),
-        ...(others === "viewer" ? { viewer: ["everyone"] } : {}),
+        ...role("admin", field("admins"), false),
+        ...role("reviewer", field("reviewers"), others === "reviewer"),
+        ...role("viewer", field("viewers"), others === "viewer"),
       },
     };
     if (field("groupsClaim")) oidc.groupsClaim = field("groupsClaim");
@@ -131,16 +146,22 @@ export function SignInForm({ current }: { current: Record<string, unknown> | und
       )}
       <Field
         id="admins"
-        label="Group of the administrators"
-        hint="Its members may change everything here. Ask the provider to send the groups."
-        defaultValue={groupOf(roles.admin)}
+        label="Groups of the administrators"
+        hint="Their members may change everything here. Several are separated by commas. Ask the provider to send the groups."
+        defaultValue={groupsOf(roles.admin)}
         required
       />
       <Field
         id="reviewers"
-        label="Group of the reviewers (optional)"
-        hint="Its members approve and reject the work."
-        defaultValue={groupOf(roles.reviewer)}
+        label="Groups of the reviewers (optional)"
+        hint="Their members approve and reject the work. Roles in single projects are under projects in the settings."
+        defaultValue={groupsOf(roles.reviewer)}
+      />
+      <Field
+        id="viewers"
+        label="Groups of the viewers (optional)"
+        hint="Their members may look at everything."
+        defaultValue={groupsOf(roles.viewer)}
       />
       <div className="space-y-2">
         <label htmlFor="others" className="block">

@@ -7,6 +7,7 @@ import { Button } from "../components/ui/button.js";
 import { Card } from "../components/ui/card.js";
 import { sessionQuery, startTask, tasksQuery } from "../lib/api.js";
 import { formatDateTime } from "../lib/format.js";
+import { roleIn } from "../lib/roles.js";
 
 export function TasksPage() {
   const { data, error } = useQuery(tasksQuery);
@@ -34,7 +35,7 @@ export function TasksPage() {
 
 function Task({ task }: { task: TaskView }) {
   const { project, name, description, trigger, next, startable, busy, problem, last } = task;
-  const admin = useQuery(sessionQuery).data?.role === "admin";
+  const admin = roleIn(useQuery(sessionQuery).data, project) === "admin";
   const navigate = useNavigate();
   const client = useQueryClient();
   const start = useMutation({

@@ -13,6 +13,13 @@ const RoleRule = z
   .string()
   .regex(/^(group:.+|user:[^\s@]+@[^\s@]+|everyone)$/, "use `group:`, `user:` or `everyone`");
 
+/** Who gets which role, from least to most. */
+const RoleRules = z.strictObject({
+  viewer: z.array(RoleRule).optional(),
+  reviewer: z.array(RoleRule).optional(),
+  admin: z.array(RoleRule).optional(),
+});
+
 const LOCAL = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 export const OidcConfig = z.strictObject({
@@ -29,13 +36,10 @@ export const OidcConfig = z.strictObject({
   groupsClaim: z.string().min(1).default("groups"),
   /** Takes the e-mail address as it comes, for providers that do not say whether they checked it. */
   trustEmail: z.boolean().default(false),
-  roles: z
-    .strictObject({
-      viewer: z.array(RoleRule).optional(),
-      reviewer: z.array(RoleRule).optional(),
-      admin: z.array(RoleRule).optional(),
-    })
-    .refine((roles) => Object.values(roles).some((rules) => rules?.length), "give someone a role"),
+  roles: RoleRules.refine(
+    (roles) => Object.values(roles).some((rules) => rules?.length),
+    "give someone a role",
+  ),
 });
 
 /** S3-compatible storage for copies of the backups; the key is in the secrets `s3_access_key_id` and `s3_secret_access_key`. */
@@ -90,6 +94,11 @@ const ProjectConfig = z.strictObject({
   factory: z.string().min(1).default("factory.yaml"),
   /** MCP servers its `factory.yaml` may name. How to reach them is in `egress.json`. */
   mcp: z.array(Name).default([]),
+  /**
+   * Roles in this project only, on top of the one each account has: they
+   * give more, never less.
+   */
+  roles: RoleRules.optional(),
   /** In US dollars, per calendar day and month in UTC. No new run starts once one is used up. */
   budget: z
     .strictObject({

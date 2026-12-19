@@ -1,0 +1,1 @@
+ALTER TABLE "sessions" ADD COLUMN "groups" text[] DEFAULT '{}'::text[] NOT NULL;
