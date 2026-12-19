@@ -97,7 +97,7 @@ Approving here does not merge the pull request, just like an approval on GitHub.
 
 - **Closed by default.** Every route needs a login, except `/health`, the login itself and the files of the web interface, which hold no data.
 - **Other websites stay out.** The session cookie is `HttpOnly` and `SameSite=Strict`. Requests must be addressed to nightmill (against DNS rebinding), and changes must not come from pages of another origin.
-- **Roles** are checked on every request, so a change counts at once.
+- **Roles** are checked on every request, so a change counts at once. For a project's tickets and tasks, the role in that project counts; see [Roles in a project](login.md#roles-in-a-project).
 - **API tokens** have 256 random bits and the prefix `nmt_`, which secret scanners can look for. Only their SHA-256 is stored. They always expire, reach only the routes [listed above](#api-tokens), and cannot make tokens.
 - **Sessions** end after 30 days, or 7 days without use; those from a [provider](login.md#login-through-openid-connect) after one day. The database holds only hashes of passwords and session tokens.
 - **Guessing passwords** is slow: after 10 wrong ones for an address, nightmill refuses further attempts for up to a minute. The passwords it picks are random, with 125 bits; those people choose have at least 15 characters. It checks only a few at once, so that attempts do not tie up the server.

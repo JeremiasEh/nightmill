@@ -14,6 +14,7 @@ import { Button } from "../components/ui/button.js";
 import { Card } from "../components/ui/card.js";
 import { ApiError, changesQuery, sessionQuery, ticketQuery } from "../lib/api.js";
 import { formatDateTime } from "../lib/format.js";
+import { roleIn } from "../lib/roles.js";
 import { useDrafts } from "../lib/use-drafts.js";
 
 const route = getRouteApi("/tickets/$id/review");
@@ -80,7 +81,7 @@ function Work({
   const { sha, url, files, review, since, architecture } = changes;
   const drafts = useDrafts(ticket.id, sha);
   const [deciding, setDeciding] = useState(false);
-  const role = useQuery(sessionQuery).data?.role;
+  const role = roleIn(useQuery(sessionQuery).data, ticket.project);
   const outdated = ticket.change !== null && ticket.change.sha !== sha;
   const decides = (role === "admin" || role === "reviewer") && ticket.phase === "gate";
   const seen = files.filter(({ quiet }) => quiet === null);

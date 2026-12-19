@@ -52,7 +52,7 @@ import {
   readTicket,
   readTickets,
 } from "./reads.js";
-import { includesRole, ROLES, type Role } from "./roles.js";
+import { includesRole, ROLES, type Role, type RoleRules, roleFor } from "./roles.js";
 import { SetupCode, SetupCodeError } from "./setup.js";
 import { ApiTokens, MAX_TOKEN_DAYS, TOKEN_NAME, TokenProblem } from "./tokens.js";
 import type {
@@ -74,6 +74,11 @@ declare module "fastify" {
     public?: boolean;
     /** The role it takes. A route that changes something has to name one. */
     role?: Role;
+    /**
+     * The role is the one in the route's project: of `:slug`, or of the
+     * ticket `:id`. A project's `roles` may give more there than elsewhere.
+     */
+    inProject?: boolean;
   }
   interface FastifyRequest {
     account: Account | null;
@@ -94,6 +99,8 @@ export interface ApiOptions {
   oidc?: Oidc | undefined;
   logs: RunLogs;
   agent: AgentOf;
+  /** Each project's `roles`, by slug, as in `nightmill.yaml`. */
+  projectRoles?: (() => Readonly<Record<string, RoleRules>>) | undefined;
   /** The logins behind `role:` and `group:`, as in `nightmill.yaml`. */
   approvers: Readonly<Record<string, readonly string[]>>;
   /** Whether a project is still in `nightmill.yaml`. */
@@ -409,6 +416,27 @@ function parseUrl(text: string): URL | undefined {
 export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
   const { pool, store, accounts, logs, agent, logger } = options;
   const tokens = new ApiTokens(pool);
+
+  /** The account's role in a project: never less than its own. Tokens have only their own. */
+  const roleIn = (account: Account, slug: string): Role => {
+    const rules = options.projectRoles?.()[slug];
+    if (rules === undefined || account.token !== undefined) return account.role;
+    const given = roleFor(rules, { email: account.email, groups: account.groups ?? [] });
+    return given !== undefined && includesRole(given, account.role) ? given : account.role;
+  };
+  /** The slug of the project a route is about, if it is one the account can see. */
+  const projectOfRoute = async (request: FastifyRequest): Promise<string | undefined> => {
+    const params = (request.params ?? {}) as { slug?: unknown; id?: unknown };
+    if (typeof params.slug === "string") return params.slug;
+    const id = Id.safeParse({ id: params.id });
+    if (!id.success || request.account === null) return undefined;
+    const { rows } = await pool.query<{ slug: string }>(
+      `select p.slug from tickets t join projects p on p.id = t.project_id
+       where t.id = $1 and t.org_id = any($2)`,
+      [id.data.id, request.account.orgIds],
+    );
+    return rows[0]?.slug;
+  };
   const publicUrl = new URL(options.publicUrl);
   const secure = publicUrl.protocol === "https:";
   // Browsers accept `__Host-` cookies only over HTTPS and from this very host.
@@ -468,9 +496,12 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       request.account = token ? ((await accounts.authenticate(token)) ?? null) : null;
     }
     if (request.account === null) throw new ApiError(401, "log in first");
-    const { role } = request.routeOptions.config;
-    if (role !== undefined && !includesRole(request.account.role, role)) {
-      throw new ApiError(403, `this takes the role ${role}; yours is ${request.account.role}`);
+    const { role, inProject } = request.routeOptions.config;
+    if (role === undefined || includesRole(request.account.role, role)) return;
+    const project = inProject ? await projectOfRoute(request) : undefined;
+    const here = project === undefined ? request.account.role : roleIn(request.account, project);
+    if (!includesRole(here, role)) {
+      throw new ApiError(403, `this takes the role ${role}; yours is ${here}`);
     }
   });
 
@@ -501,11 +532,15 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
     const { id, email, name, token } = accountOf(request);
     return token === undefined ? { id, name: email } : { name: `API token ${name}` };
   };
-  const session = ({ id, email, name, role, hasPassword }: Account): SessionView => ({
-    user: { id, email, name },
-    role,
-    hasPassword,
-  });
+  const session = (account: Account): SessionView => {
+    const { id, email, name, role, hasPassword } = account;
+    const projectRoles: Record<string, Role> = {};
+    for (const slug of Object.keys(options.projectRoles?.() ?? {})) {
+      const here = roleIn(account, slug);
+      if (here !== role) projectRoles[slug] = here;
+    }
+    return { user: { id, email, name }, role, projectRoles, hasPassword };
+  };
 
   app.get("/api/v1/health", { config: { public: true } }, async () => ({ status: "ok" }));
 
@@ -1006,7 +1041,7 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
   }));
   app.post(
     "/api/v1/projects/:slug/tasks/:name/start",
-    { config: { role: "admin" } },
+    { config: { role: "admin", inProject: true } },
     async (request) => {
       const { slug, name } = parse(TaskParams, request.params);
       const { id, orgIds } = accountOf(request);
@@ -1039,27 +1074,31 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
     return { quality, evals };
   });
   // Repeating runs costs money.
-  app.post("/api/v1/projects/:slug/evals", { config: { role: "admin" } }, async (request) => {
-    const { slug } = parse(Slug, request.params);
-    const body = parse(EvalBody, request.body);
-    const { id, orgIds } = accountOf(request);
-    const { rows } = await pool.query<{ id: string }>(
-      "select id from projects where slug = $1 and org_id = any($2)",
-      [slug, orgIds],
-    );
-    const project = rows[0];
-    if (project === undefined || !options.isConfigured(slug)) {
-      throw new ApiError(404, "no such project");
-    }
-    try {
-      const started = await options.startEval(project.id, body, id);
-      const [result] = await readEvals(pool, { orgIds, id: started.eval });
-      return result;
-    } catch (error) {
-      if (error instanceof EvalRefusedError) throw new ApiError(409, error.message);
-      throw error;
-    }
-  });
+  app.post(
+    "/api/v1/projects/:slug/evals",
+    { config: { role: "admin", inProject: true } },
+    async (request) => {
+      const { slug } = parse(Slug, request.params);
+      const body = parse(EvalBody, request.body);
+      const { id, orgIds } = accountOf(request);
+      const { rows } = await pool.query<{ id: string }>(
+        "select id from projects where slug = $1 and org_id = any($2)",
+        [slug, orgIds],
+      );
+      const project = rows[0];
+      if (project === undefined || !options.isConfigured(slug)) {
+        throw new ApiError(404, "no such project");
+      }
+      try {
+        const started = await options.startEval(project.id, body, id);
+        const [result] = await readEvals(pool, { orgIds, id: started.eval });
+        return result;
+      } catch (error) {
+        if (error instanceof EvalRefusedError) throw new ApiError(409, error.message);
+        throw error;
+      }
+    },
+  );
   const settings = options.settings;
   if (settings !== undefined) {
     app.get("/api/v1/settings", { config: { role: "admin" } }, async () => {
@@ -1521,7 +1560,10 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
     }
   };
 
-  const decisionRoute = { config: { role: "reviewer" }, bodyLimit: 512 * 1024 } as const;
+  const decisionRoute = {
+    config: { role: "reviewer", inProject: true },
+    bodyLimit: 512 * 1024,
+  } as const;
   app.post("/api/v1/tickets/:id/decision", decisionRoute, async (request) => {
     const { stage, attempt, decision, comment, comments } = parse(Decision, request.body);
     const { email, name } = accountOf(request);
@@ -1565,12 +1607,13 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       mayDecide(config, state, stage, email);
     });
   });
-  app.post("/api/v1/tickets/:id/retry", { config: { role: "admin" } }, async (request) =>
+  const ticketAdmin = { config: { role: "admin", inProject: true } } as const;
+  app.post("/api/v1/tickets/:id/retry", ticketAdmin, async (request) =>
     act(request, { type: "ticket.retried" }, (state) => {
       if (state.phase !== "blocked") throw new ApiError(409, "the ticket is not blocked");
     }),
   );
-  app.post("/api/v1/tickets/:id/cancel", { config: { role: "admin" } }, async (request) =>
+  app.post("/api/v1/tickets/:id/cancel", ticketAdmin, async (request) =>
     act(request, { type: "ticket.cancelled" }, (state) => {
       if (state.status === "done" || state.status === "cancelled") {
         throw new ApiError(409, `the ticket is ${state.status} already`);

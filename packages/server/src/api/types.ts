@@ -37,6 +37,8 @@ export type {
 export interface SessionView {
   user: { id: string; email: string; name: string };
   role: Role;
+  /** Projects where the account has more than `role`, by slug. */
+  projectRoles: Record<string, Role>;
   /** Without one, the account only logs in through the OpenID Connect provider. */
   hasPassword: boolean;
 }

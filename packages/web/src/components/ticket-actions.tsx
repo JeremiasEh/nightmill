@@ -2,6 +2,7 @@ import type { TicketView } from "@nightmill/server/api";
 import { useQuery } from "@tanstack/react-query";
 import { type FormEvent, useId, useState } from "react";
 import { type LineComment, sessionQuery, type TicketAction } from "../lib/api.js";
+import { roleIn } from "../lib/roles.js";
 import { useTicketAction } from "../lib/use-ticket-action.js";
 import { Button } from "./ui/button.js";
 import { Input } from "./ui/input.js";
@@ -38,7 +39,7 @@ export function TicketActions({
 }) {
   const [started, setStarted] = useState<Started | null>(null);
   const action = useTicketAction(ticket.id);
-  const role = useQuery(sessionQuery).data?.role;
+  const role = roleIn(useQuery(sessionQuery).data, ticket.project);
   const { phase, stage, attempt, status } = ticket;
 
   const start = (kind: Kind) => {

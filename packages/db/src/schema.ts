@@ -142,6 +142,8 @@ export const sessions = pgTable(
     createdAt: createdAt(),
     lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    /** The groups the identity provider sent at this login; for roles in projects. */
+    groups: text("groups").array().notNull().default(sql`'{}'::text[]`),
   },
   (t) => [
     index("sessions_user_id_idx").on(t.userId),

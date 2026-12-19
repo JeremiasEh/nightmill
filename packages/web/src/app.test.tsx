@@ -23,6 +23,7 @@ let answers: Record<string, Answer>;
 const USER: SessionView = {
   user: { id: "u1", email: "jo@example.com", name: "Jo" },
   role: "admin",
+  projectRoles: {},
   hasPassword: true,
 };
 const AT = "2026-01-02T12:00:00.000Z";
@@ -505,7 +506,10 @@ describe("login", () => {
     await user.type(screen.getByLabelText("Issuer address"), "https://down.example.com");
     await user.type(screen.getByLabelText("Client ID"), "nightmill");
     await user.type(screen.getByLabelText("Client secret"), "s3cret");
-    await user.type(screen.getByLabelText("Group of the administrators"), "nightmill-admins");
+    await user.type(
+      screen.getByLabelText("Groups of the administrators"),
+      "nightmill-admins, platform",
+    );
     await user.selectOptions(screen.getByLabelText("Everyone else the provider lets in"), "viewer");
     await user.click(screen.getByRole("button", { name: "Save sign-in" }));
     expect((await screen.findByRole("alert")).textContent).toBe(
@@ -524,7 +528,7 @@ describe("login", () => {
         clientId: "nightmill",
         publicClient: false,
         trustEmail: false,
-        roles: { admin: ["group:nightmill-admins"], viewer: ["everyone"] },
+        roles: { admin: ["group:nightmill-admins", "group:platform"], viewer: ["everyone"] },
       },
       clientSecret: "s3cret",
     });

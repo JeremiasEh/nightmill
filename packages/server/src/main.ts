@@ -139,6 +139,12 @@ async function main(): Promise<void> {
     logs,
     agent: (name) => projects.agent(name),
     approvers: config.approvers,
+    projectRoles: () =>
+      Object.fromEntries(
+        config.projects.flatMap((project) =>
+          project.roles ? [[project.slug, project.roles]] : [],
+        ),
+      ),
     isConfigured: (slug) => projects.slugs().has(slug),
     budgetOf: (slug) => config.projects.find((project) => project.slug === slug)?.budget,
     tasks: () => projects.tasks(),

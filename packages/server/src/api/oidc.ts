@@ -181,6 +181,7 @@ export class Oidc {
     return {
       issuer,
       subject,
+      groups,
       email,
       name: typeof name === "string" && name.trim() !== "" ? name.trim().slice(0, 200) : email,
       role,
