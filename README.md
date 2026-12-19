@@ -72,6 +72,7 @@ pnpm lint && pnpm typecheck && pnpm build && pnpm test
 - [Orchestrator](docs/orchestrator.md) — how a ticket moves through its stages
 - [Deployment](docs/deployment.md) — running nightmill with Docker Compose, and the command line
 - [Kubernetes](docs/kubernetes.md) — running nightmill on a cluster with the Helm chart
+- [Upgrading](docs/upgrading.md) — what changes for a running instance, release by release
 - [macOS](docs/macos.md) — running nightmill on a Mac, in a small Linux VM
 - [Web interface](docs/web.md) — the board, inbox, review, tasks, quality, costs and ticket pages, and how to open them
 - [Quality](docs/quality.md) — compare models and prompts by repeating earlier runs
