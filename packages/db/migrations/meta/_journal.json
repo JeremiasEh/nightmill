@@ -78,6 +78,13 @@
       "when": 1797534137845,
       "tag": "0010_audit_events",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797638161650,
+      "tag": "0011_api_tokens",
+      "breakpoints": true
     }
   ]
 }

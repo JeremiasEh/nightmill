@@ -1,4 +1,4 @@
-import type { Role, UserView } from "@nightmill/server/api";
+import type { ApiTokenView, NewApiTokenView, Role, UserView } from "@nightmill/server/api";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 import { Message } from "../components/message.js";
@@ -7,10 +7,13 @@ import { Card } from "../components/ui/card.js";
 import { Input } from "../components/ui/input.js";
 import {
   addUser,
+  createToken,
   removeUser,
   resetUserPassword,
+  revokeToken,
   sessionQuery,
   setUserRole,
+  tokensQuery,
   usersQuery,
 } from "../lib/api.js";
 import { formatAge } from "../lib/format.js";
@@ -81,7 +84,179 @@ function People({ you }: { you: string }) {
         </Card>
       )}
       <AddForm onAdded={setHandover} />
+      <Tokens />
     </>
+  );
+}
+
+/** Tokens for scripts and CI. */
+function Tokens() {
+  const client = useQueryClient();
+  const tokens = useQuery(tokensQuery);
+  const [made, setMade] = useState<NewApiTokenView>();
+  const now = useNow(60_000);
+  const refresh = () => client.invalidateQueries({ queryKey: tokensQuery.queryKey });
+  const create = useMutation({
+    mutationFn: createToken,
+    onSuccess: (token) => {
+      setMade(token);
+      return refresh();
+    },
+  });
+  const revoke = useMutation({ mutationFn: revokeToken, onSettled: refresh });
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    create.mutate(
+      {
+        name: String(data.get("name") ?? "").trim(),
+        role: String(data.get("role")) as Role,
+        days: Number(data.get("days")),
+      },
+      { onSuccess: () => form.reset() },
+    );
+  };
+
+  return (
+    <section className="mt-8 max-w-3xl">
+      <h2 className="font-medium text-lg">API tokens</h2>
+      <p className="mt-1 mb-3 text-muted-foreground text-sm">
+        For scripts and CI: send one as <code>Authorization: Bearer …</code>. A token reads tickets,
+        runs, projects and costs, and acts on tickets and tasks as far as its role allows; it never
+        manages people, tokens, secrets or settings. It belongs to nightmill, not to whoever made
+        it, and always expires.
+      </p>
+      {made && <TokenHandover token={made} onDone={() => setMade(undefined)} />}
+      {tokens.isError && <Message error>Cannot load the tokens: {tokens.error.message}</Message>}
+      {revoke.isError && <Message error>{revoke.error.message}</Message>}
+      {tokens.data && tokens.data.tokens.length > 0 && (
+        <Card className="mb-4 overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="text-left text-muted-foreground">
+              <tr>
+                <th className="p-3 font-normal">Name</th>
+                <th className="p-3 font-normal">Role</th>
+                <th className="p-3 font-normal">Expires</th>
+                <th className="p-3 font-normal">Last used</th>
+                <th className="p-3 font-normal">
+                  <span className="sr-only">Actions</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {tokens.data.tokens.map((token: ApiTokenView) => (
+                <tr key={token.id} className="border-t align-top">
+                  <td className="p-3">
+                    <div className="font-medium">{token.name}</div>
+                    <div className="text-muted-foreground">by {token.createdBy}</div>
+                  </td>
+                  <td className="p-3">
+                    {ROLES.find(({ role }) => role === token.role)?.label ?? token.role}
+                  </td>
+                  <td className="whitespace-nowrap p-3">
+                    {new Date(token.expiresAt).toISOString().slice(0, 10)}
+                  </td>
+                  <td className="whitespace-nowrap p-3 text-muted-foreground">
+                    {token.lastUsedAt ? formatAge(token.lastUsedAt, now) : "never"}
+                  </td>
+                  <td className="p-3 text-right">
+                    <Button
+                      variant="ghost"
+                      onClick={() => revoke.mutate(token.name)}
+                      disabled={revoke.isPending}
+                    >
+                      Revoke
+                    </Button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </Card>
+      )}
+      <Card className="max-w-xl p-4">
+        <h3 className="mb-3 font-medium">Make a token</h3>
+        <form onSubmit={submit} className="grid gap-3 sm:grid-cols-3">
+          <div className="space-y-1 text-sm">
+            <label htmlFor="token-name" className="block">
+              Name
+            </label>
+            <Input
+              id="token-name"
+              name="name"
+              required
+              pattern="[a-z0-9][a-z0-9._\-]{0,62}"
+              placeholder="ci"
+              autoComplete="off"
+            />
+          </div>
+          <label className="space-y-1 text-sm">
+            <span className="block">Its role</span>
+            <select
+              name="role"
+              defaultValue="viewer"
+              className="w-full rounded-md border bg-card px-2 py-2"
+            >
+              {ROLES.map(({ role, label }) => (
+                <option key={role} value={role}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="space-y-1 text-sm">
+            <span className="block">Expires in</span>
+            <select
+              name="days"
+              defaultValue="90"
+              className="w-full rounded-md border bg-card px-2 py-2"
+            >
+              <option value="30">30 days</option>
+              <option value="90">90 days</option>
+              <option value="366">a year</option>
+            </select>
+          </label>
+          <div className="sm:col-span-3">
+            <Button type="submit" disabled={create.isPending}>
+              Make token
+            </Button>
+          </div>
+          {create.isError && (
+            <p role="alert" className="text-destructive text-sm sm:col-span-3">
+              {create.error.message}
+            </p>
+          )}
+        </form>
+      </Card>
+    </section>
+  );
+}
+
+function TokenHandover({ token, onDone }: { token: NewApiTokenView; onDone: () => void }) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    await navigator.clipboard.writeText(token.token).then(
+      () => setCopied(true),
+      () => setCopied(false),
+    );
+  };
+  return (
+    <Card role="status" className="mb-4 max-w-xl border-primary p-4 text-sm">
+      <p>
+        The token <span className="font-medium">{token.name}</span>, shown only now. Keep it as a
+        secret of your CI or script:
+      </p>
+      <p className="my-3 flex items-center gap-2">
+        <code className="break-all rounded bg-muted px-2 py-1">{token.token}</code>
+        <Button variant="outline" onClick={copy}>
+          {copied ? "Copied" : "Copy"}
+        </Button>
+      </p>
+      <Button variant="ghost" onClick={onDone}>
+        Done
+      </Button>
+    </Card>
   );
 }
 

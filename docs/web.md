@@ -20,7 +20,7 @@ For administrators: what nightmill still needs, step by step, and what is done. 
 
 ## People
 
-For administrators: who may use nightmill, as viewer, reviewer or administrator, and when they were last seen. **Add** makes an account with a password that nightmill picks and shows once, to hand over safely; the person can change it under their name. Each account can get another role, a new password (which logs it out everywhere) or lose all access. Nobody changes their own account here, and the last administrator stays. People who sign in through your [identity provider](login.md#login-through-openid-connect) get their role from it. The same works on the command line, with `nightmill user`.
+For administrators: who may use nightmill, as viewer, reviewer or administrator, and when they were last seen. **Add** makes an account with a password that nightmill picks and shows once, to hand over safely; the person can change it under their name. Each account can get another role, a new password (which logs it out everywhere) or lose all access. Nobody changes their own account here, and the last administrator stays. People who sign in through your [identity provider](login.md#login-through-openid-connect) get their role from it. The same works on the command line, with `nightmill user`. Below, **API tokens** for scripts and CI: each with a name, a role and an expiry, shown once, revocable at once; see [API tokens](api.md#api-tokens).
 
 ## Settings
 

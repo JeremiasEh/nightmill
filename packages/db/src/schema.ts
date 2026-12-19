@@ -149,6 +149,39 @@ export const sessions = pgTable(
   ],
 );
 
+/**
+ * Tokens for scripts and CI. They belong to the organization, not to a
+ * person, have a role and always expire. Only their SHA-256 is kept.
+ */
+export const apiTokens = pgTable(
+  "api_tokens",
+  {
+    id: id(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    name: text("name").notNull(),
+    tokenSha256: text("token_sha256").notNull().unique(),
+    role: text("role").notNull(),
+    createdBy: uuid("created_by")
+      .notNull()
+      .references(() => users.id),
+    createdAt: createdAt(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  },
+  (t) => [
+    // A name is free again once its token is revoked.
+    uniqueIndex("api_tokens_active_name_key")
+      .on(t.orgId, t.name)
+      .where(sql`${t.revokedAt} is null`),
+    check("api_tokens_token_sha256_format", sql`${t.tokenSha256} ~ '^[0-9a-f]{64}$'`),
+    check("api_tokens_name_format", sql`${t.name} ~ '^[a-z0-9][a-z0-9._-]{0,62}$'`),
+    check("api_tokens_role", sql`${t.role} in ('viewer', 'reviewer', 'admin')`),
+  ],
+);
+
 export const projects = pgTable(
   "projects",
   {

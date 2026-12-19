@@ -1,4 +1,5 @@
 import type {
+  ApiTokenView,
   AuditEventView,
   BackupsView,
   Changes,
@@ -8,6 +9,7 @@ import type {
   GitHubAppForm,
   LibraryView,
   LoginView,
+  NewApiTokenView,
   NewPasswordView,
   ProjectView,
   Quality,
@@ -121,6 +123,14 @@ export const setUserRole = (email: string, role: Role) =>
 export const resetUserPassword = (email: string) =>
   request<NewPasswordView>("POST", `${userPath(email)}/password`);
 export const removeUser = (email: string) => request<void>("DELETE", userPath(email));
+export const tokensQuery = queryOptions({
+  queryKey: ["tokens"],
+  queryFn: ({ signal }) => request<{ tokens: ApiTokenView[] }>("GET", "/tokens", { signal }),
+});
+export const createToken = (input: { name: string; role: Role; days: number }) =>
+  request<NewApiTokenView>("POST", "/tokens", { body: input });
+export const revokeToken = (name: string) =>
+  request<void>("DELETE", `/tokens/${encodeURIComponent(name)}`);
 export const changePassword = (current: string, password: string) =>
   request<void>("POST", "/password", { body: { current, password } });
 export const getRunLog = (runId: string, after: number, signal: AbortSignal) =>

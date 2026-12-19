@@ -6,6 +6,20 @@
 
 Every route but the login needs an account: `viewer`, `reviewer` or `admin`. See [Accounts and login](login.md).
 
+### API tokens
+
+Scripts and CI use an API token instead: send it as `Authorization: Bearer nmt_…`.
+
+```sh
+curl -H "Authorization: Bearer $NIGHTMILL_TOKEN" https://nightmill.example.com/api/v1/tickets
+```
+
+Administrators make tokens under **People** in the web interface, or with `POST /tokens`. Each has a name, a role, and expires after at most a year; it is shown once. A token belongs to nightmill, not to whoever made it: it keeps working when they leave, until it expires or is revoked. What it does is recorded in its name, such as `token:ci`; making and revoking tokens is in the audit log.
+
+A token reaches only these routes, and only as far as its role allows: `GET /session`, `/projects`, `/costs`, `/tasks`, `/quality`, `/tickets`, `/tickets/:id`, `/tickets/:id/changes` and `/runs/:id/log`; `POST /projects/:slug/tasks/:name/start`, `/projects/:slug/evals` and `/tickets/:id/decision`, `answers`, `retry` and `cancel`. Never accounts, tokens, secrets, settings, the library, setup or the audit log: those need a person logged in. A request with a token of nightmill (`Bearer nmt_…`) is judged by it alone, never by a cookie; other `Authorization` headers, such as a proxy's, are left alone.
+
+A gate whose `approvers` name people cannot be decided by a token.
+
 ## Reaching it
 
 The API listens on `http://localhost:7080`, for the host itself only. For another port, run `NIGHTMILL_PORT=8000 ./setup.sh` and set `http.publicUrl` to match.
@@ -31,6 +45,9 @@ All are under `/api/v1` and speak JSON. The answers' types are in [`types.ts`](.
 | PUT    | `/users/{email}/role`               | Changes an account's `role` (`admin`). Not for one's own account, nor for those the provider decides about                                                                                                                                                                                                                                |
 | POST   | `/users/{email}/password`           | Sets a new `password` (`admin`), answered once, and logs the account out everywhere. Not for one's own account                                                                                                                                                                                                                            |
 | DELETE | `/users/{email}`                    | Takes away an account's access (`admin`). Not one's own; at least one administrator stays                                                                                                                                                                                                                                                 |
+| GET    | `/tokens`                           | API tokens that can still be used (`admin`, not with a token): `name`, `role`, `createdBy`, `createdAt`, `expiresAt`, `lastUsedAt`; never the token                                                                                                                                                                                       |
+| POST   | `/tokens`                           | Makes an API token (`admin`, not with a token): `name` (lowercase letters, digits, `._-`), `role`, `days` (1 to 366). Answers 201 with the `token`, shown only now; 400 if a token of that name exists                                                                                                                                    |
+| DELETE | `/tokens/:name`                     | Revokes an API token at once (`admin`, not with a token)                                                                                                                                                                                                                                                                                  |
 | GET    | `/projects`                         | Projects with their cost, number of tickets per status, and how much of each budget is used                                                                                                                                                                                                                                               |
 | GET    | `/tasks`                            | [Tasks](tasks.md) of all projects, when they are due, and their last ticket                                                                                                                                                                                                                                                               |
 | POST   | `/projects/:slug/tasks/:name/start` | Starts a task now (`admin`); 409 while its last ticket is open (a failed command gives way), if it needs a pull request, or if there is nothing to learn                                                                                                                                                                                  |
@@ -81,6 +98,7 @@ Approving here does not merge the pull request, just like an approval on GitHub.
 - **Closed by default.** Every route needs a login, except `/health`, the login itself and the files of the web interface, which hold no data.
 - **Other websites stay out.** The session cookie is `HttpOnly` and `SameSite=Strict`. Requests must be addressed to nightmill (against DNS rebinding), and changes must not come from pages of another origin.
 - **Roles** are checked on every request, so a change counts at once.
+- **API tokens** have 256 random bits and the prefix `nmt_`, which secret scanners can look for. Only their SHA-256 is stored. They always expire, reach only the routes [listed above](#api-tokens), and cannot make tokens.
 - **Sessions** end after 30 days, or 7 days without use; those from a [provider](login.md#login-through-openid-connect) after one day. The database holds only hashes of passwords and session tokens.
 - **Guessing passwords** is slow: after 10 wrong ones for an address, nightmill refuses further attempts for up to a minute. The passwords it picks are random, with 125 bits; those people choose have at least 15 characters. It checks only a few at once, so that attempts do not tie up the server.
 - **Run logs** can contain parts of your code. Whoever has an account can read them.
