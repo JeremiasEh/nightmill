@@ -179,6 +179,8 @@ interface TicketRow {
   cause: Cause | null;
   /** Set if it repeats the run of another ticket. It publishes nothing. */
   replay: Replay | null;
+  /** The tracker's; some make the risk higher. */
+  labels: string[];
 }
 
 interface RunRow {
@@ -250,7 +252,7 @@ export class Factory {
 
   async #ticket(ticketId: string): Promise<TicketRow> {
     const { rows } = await this.#options.pool.query<TicketRow>(
-      `select external_id as "externalId", title, external_url as url, task, cause, replay from tickets where id = $1`,
+      `select external_id as "externalId", title, external_url as url, task, cause, replay, labels from tickets where id = $1`,
       [ticketId],
     );
     const row = rows[0];
@@ -716,7 +718,7 @@ export class Factory {
             base: start,
           });
         } else {
-          const rules = await this.#rulesRisk(project, base, main);
+          const rules = await this.#rulesRisk(project, ticket, base, main);
           prompt = assessPrompt({
             assignment: prompt,
             instructions: instructions ?? DEFAULT_ASSESS_PROMPT,
@@ -1135,7 +1137,7 @@ export class Factory {
     const { repo, scm } = project;
     const main = await this.#options.mirror.head(repo, await scm.defaultBranch(repo));
     if (main === undefined) throw new Error("the repository has no default branch");
-    const risk = rateRisk(await this.#rulesRisk(project, sha, main), rated);
+    const risk = rateRisk(await this.#rulesRisk(project, ticket, sha, main), rated);
     await this.#say(context, project, ticket, riskNote(risk));
     await this.#finish(context, runId, ref, { ok: true, summary: answer, risk });
   }
@@ -1330,7 +1332,7 @@ export class Factory {
     if (ticket.replay !== null) {
       // It stays here, for the review and for whoever compares.
       const from = ticket.replay.start;
-      const rated = await this.#assess(context, project, from, run.resultCommit);
+      const rated = await this.#assess(context, project, ticket, from, run.resultCommit);
       await context.submit({ type: "change.published", ...ref, ...rated }, SYSTEM);
       return;
     }
@@ -1376,7 +1378,7 @@ export class Factory {
       .head(repo, target)
       .then((head) => head && mirror.mergeBase(repo, head, run.resultCommit as string))
       .catch(() => undefined);
-    const rated = await this.#assess(context, project, from, run.resultCommit);
+    const rated = await this.#assess(context, project, ticket, from, run.resultCommit);
     // If an agent rates it, that comes as a comment of its own.
     const isFinal = project.config.risk?.assess === undefined;
     const note = rated === undefined || !isFinal ? [] : ["", riskNote(rated.risk)];
@@ -1431,6 +1433,7 @@ export class Factory {
   async #assess(
     context: CommandContext,
     { repo, config }: Project,
+    { labels }: TicketRow,
     from: string | undefined,
     sha: string,
   ): Promise<{ risk: Risk; size: ChangeSize } | undefined> {
@@ -1439,7 +1442,7 @@ export class Factory {
       const files = await this.#options.mirror.changedFiles(repo, from, sha);
       const sum = (of: "added" | "deleted") => files.reduce((all, file) => all + file[of], 0);
       const size = { files: files.length, added: sum("added"), deleted: sum("deleted") };
-      return { risk: assessRisk(files, riskRules(config)), size };
+      return { risk: assessRisk(files, riskRules(config), labels), size };
     } catch (error) {
       context.logger.warn("cannot tell the risk of a change", {
         ticketId: context.ticketId,
@@ -1449,10 +1452,15 @@ export class Factory {
     }
   }
 
-  async #rulesRisk({ repo, config }: Project, sha: string, target: string): Promise<Risk> {
+  async #rulesRisk(
+    { repo, config }: Project,
+    { labels }: TicketRow,
+    sha: string,
+    target: string,
+  ): Promise<Risk> {
     const { mirror } = this.#options;
     const from = await mirror.mergeBase(repo, target, sha);
-    return assessRisk(await mirror.changedFiles(repo, from, sha), riskRules(config));
+    return assessRisk(await mirror.changedFiles(repo, from, sha), riskRules(config), labels);
   }
 
   #body(ticket: TicketRow, summary: string, closes?: string): string {

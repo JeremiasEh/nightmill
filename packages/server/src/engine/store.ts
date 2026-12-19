@@ -144,10 +144,11 @@ export class TicketStore {
     ticket: TrackedTicket;
   }): Promise<{ ticketId: string; created: boolean }> {
     const { rows } = await this.#pool.query<{ id: string; created: boolean; started: boolean }>(
-      `insert into tickets (org_id, project_id, tracker, external_id, external_url, title)
-       values ($1, $2, $3, $4, $5, $6)
+      `insert into tickets (org_id, project_id, tracker, external_id, external_url, title, labels)
+       values ($1, $2, $3, $4, $5, $6, $7)
        on conflict (project_id, tracker, external_id)
        do update set title = excluded.title, external_url = excluded.external_url,
+         labels = excluded.labels,
          -- Trackers report every ticket again and again.
          updated_at = case
            when (tickets.title, tickets.external_url) is distinct from
@@ -162,6 +163,8 @@ export class TicketStore {
         input.ticket.externalId,
         input.ticket.url ?? null,
         input.ticket.title,
+        // Some of them can make the ticket's gates stricter: `risk.labels`.
+        input.ticket.labels.slice(0, 50).map((label) => label.slice(0, 100)),
       ],
     );
     const row = rows[0] as { id: string; created: boolean; started: boolean };

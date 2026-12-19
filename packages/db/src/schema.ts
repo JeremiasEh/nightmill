@@ -290,6 +290,8 @@ export const tickets = pgTable(
     externalId: text("external_id").notNull(),
     externalUrl: text("external_url"),
     title: text("title").notNull(),
+    /** As the tracker had them when it last reported the ticket. */
+    labels: text("labels").array().notNull().default(sql`'{}'::text[]`),
     status: ticketStatus("status").notNull().default("open"),
     /** Name of the stage from `factory.yaml` the ticket is in; null before the first stage. */
     currentStage: text("current_stage"),

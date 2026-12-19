@@ -141,6 +141,22 @@
             "pattern": "^(?!\\/)\\S+$"
           }
         },
+        "labels": {
+          "description": "Labels of tickets that make their changes at least this risky, e.g. `security: high`. Whatever the rules or an agent say; a label never lowers the risk.",
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 50
+          },
+          "additionalProperties": {
+            "type": "string",
+            "enum": [
+              "medium",
+              "high"
+            ]
+          }
+        },
         "harmless": {
           "description": "Paths that do not count, unless they are critical. Default: `docs/**`, `**/*.md`.",
           "type": "array",

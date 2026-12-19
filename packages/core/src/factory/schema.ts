@@ -361,6 +361,14 @@ export const RiskInput = z
     critical: z.array(PathPattern).min(1).optional().meta({
       description: "Paths that are always of high risk, e.g. `src/payments/**`.",
     }),
+    labels: z
+      .record(z.string().trim().min(1).max(50), z.enum(["medium", "high"]))
+      .optional()
+      .meta({
+        description:
+          "Labels of tickets that make their changes at least this risky, e.g. `security: high`. " +
+          "Whatever the rules or an agent say; a label never lowers the risk.",
+      }),
     harmless: z
       .array(PathPattern)
       .optional()
