@@ -228,7 +228,7 @@ function AgentReview({
       {(criteria.length > 0 || elsewhere.length > 0) && (
         <Card>
           <ul className="divide-y text-sm">
-            {criteria.map(({ text, met, evidence, path, line }) => (
+            {criteria.map(({ text, met, evidence, path, line, tests }) => (
               <li key={text} className="flex items-start gap-3 px-3 py-2">
                 <Badge tone={MET[met][1]}>{MET[met][0]}</Badge>
                 <div className="min-w-0 break-words">
@@ -242,6 +242,23 @@ function AgentReview({
                       </code>
                     )}
                   </p>
+                  {verification && (
+                    <p className="text-muted-foreground text-xs">
+                      {tests && tests.length > 0 ? (
+                        <>
+                          Tested by{" "}
+                          {tests.map((test, index) => (
+                            <span key={test}>
+                              {index > 0 && ", "}
+                              <code className="break-all">{test}</code>
+                            </span>
+                          ))}
+                        </>
+                      ) : (
+                        "No test checks it."
+                      )}
+                    </p>
+                  )}
                 </div>
               </li>
             ))}

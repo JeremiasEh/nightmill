@@ -1768,6 +1768,31 @@ describe("review", () => {
     ]);
   });
 
+  it("shows which tests check each criterion of a verification", async () => {
+    answers["GET /tickets/t1/changes"] = () => [
+      200,
+      changes({
+        review: {
+          approved: true,
+          feedback: [],
+          verification: true,
+          criteria: [
+            {
+              text: "Users can log in",
+              met: "yes",
+              evidence: "Tried it.",
+              tests: ["src/login.test.ts: logs in"],
+            },
+            { text: "Errors are friendly", met: "yes", evidence: "Read it." },
+          ],
+        },
+      }),
+    ];
+    open("/tickets/t1/review");
+    expect(await screen.findByText("src/login.test.ts: logs in")).toBeTruthy();
+    expect(screen.getByText("No test checks it.")).toBeTruthy();
+  });
+
   it("shows what matters, and sends comments on lines with the decision", async () => {
     let sent: unknown;
     answers["POST /tickets/t1/decision"] = ({ body }) => {

@@ -4,6 +4,8 @@ import { MAX_CRITERIA } from "./criteria.js";
 
 /** More would not be read, and the answer could be cut off. */
 const MAX_COMMENTS = 20;
+/** Tests named for one criterion. */
+const MAX_TESTS = 10;
 
 const Answer = z.object({
   verdict: z.enum(["approve", "request_changes"]),
@@ -26,6 +28,7 @@ const Answer = z.object({
         evidence: z.string().trim().max(1000).default(""),
         path: z.string().min(1).max(500).nullish(),
         line: z.number().int().positive().nullish(),
+        tests: z.array(z.string().trim().min(1).max(300)).max(MAX_TESTS).catch([]).default([]),
       }),
     )
     .max(MAX_CRITERIA)
@@ -79,12 +82,12 @@ export function reviewPrompt(input: {
       "```json",
       "{",
       '  "verdict": "request_changes",',
-      '  "criteria": [{ "text": "Prices show the currency", "met": "yes", "evidence": "The new test in cart.test.ts covers EUR and USD.", "path": "src/cart.ts", "line": 12 }],',
+      '  "criteria": [{ "text": "Prices show the currency", "met": "yes", "evidence": "The new test covers EUR and USD, and it passes.", "path": "src/cart.ts", "line": 12, "tests": ["src/cart.test.ts: shows prices with their currency"] }],',
       '  "comments": [{ "path": "src/cart.ts", "line": 12, "body": "What is wrong, why it matters, and how to fix it." }]',
       "}",
       "```",
       "",
-      `\`criteria\`: if the assignment has a section "Acceptance criteria", exactly those, in their order and with their words. Otherwise the things the assignment asks for, at most ${MAX_CRITERIA}, in a few words each. \`met\` is \`yes\`, \`no\` or \`unclear\`; say \`yes\` only if you saw it in the code or tried it, and name that as \`evidence\`. A human reads them to see what was checked.`,
+      `\`criteria\`: if the assignment has a section "Acceptance criteria", exactly those, in their order and with their words. Otherwise the things the assignment asks for, at most ${MAX_CRITERIA}, in a few words each. \`met\` is \`yes\`, \`no\` or \`unclear\`; say \`yes\` only if you saw it in the code or tried it, and name that as \`evidence\`. \`tests\`: the tests that check the criterion, as \`<file>: <name of the test>\`, at most ${MAX_TESTS}; an empty list if no test does, which a human should see. A human reads them to see what was checked.`,
       "",
       "Use `request_changes` only for what has to be fixed before a merge, which includes an acceptance criterion that is not met. Otherwise the verdict is `approve`; comments are then hints for the human who decides.",
     ].join("\n"),
@@ -116,10 +119,11 @@ export function parseVerdict(text: string): AgentVerdict | undefined {
       ...(path == null || line == null ? {} : { line }),
     })),
     ...(criteria.length > 0 && {
-      criteria: criteria.map(({ path, line, ...rest }) => ({
+      criteria: criteria.map(({ path, line, tests, ...rest }) => ({
         ...rest,
         ...(path == null ? {} : { path }),
         ...(path == null || line == null ? {} : { line }),
+        ...(tests.length === 0 ? {} : { tests }),
       })),
     }),
   };
@@ -139,10 +143,14 @@ export function reviewComment(
       ? `An agent reviewed ${commit} and found nothing that has to change.`
       : `An agent reviewed ${commit} and asks for changes.`;
   const checked = verification
-    ? criteria.map(
-        ({ text, met, evidence }) =>
-          `- ${met === "yes" ? "met" : met === "no" ? "**not met**" : "**unclear**"}: ${text}${evidence ? ` (${evidence})` : ""}`,
-      )
+    ? criteria.map(({ text, met, evidence, tests = [] }) => {
+        const state = met === "yes" ? "met" : met === "no" ? "**not met**" : "**unclear**";
+        const tested =
+          tests.length === 0
+            ? "no test checks it"
+            : `tested by ${tests.map((test) => `\`${test.replaceAll("`", "'")}\``).join(", ")}`;
+        return `- ${state}: ${text}${evidence ? ` (${evidence})` : ""}; ${tested}`;
+      })
     : [];
   const comments = feedback.map(({ path, line, body }) => {
     const where = path && `\`${path}${line === undefined ? "" : `:${line}`}\`: `;

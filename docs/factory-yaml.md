@@ -125,7 +125,7 @@ stages:
   verify: { agent: qa, verifies: true, network: npm, gate: auto }
 ```
 
-- **Criterion by criterion, with evidence:** it runs the tests, the program or a request where it can, and says for each criterion whether it holds and how it knows. Its `prompt`, if any, says what else to look at.
+- **Criterion by criterion, with evidence:** it runs the tests, the program or a request where it can, and says for each criterion whether it holds and how it knows, and which tests check it. A criterion that no test checks is shown as such: ticket → criterion → tests, for whoever decides. Its `prompt`, if any, says what else to look at.
 - **Code and [architecture](#architecture) agree:** if the repository has a LikeC4 model, this is one more criterion. What the code has, such as a service, a database or a call between them, must be in the model, and the model must show nothing the code does not have. Otherwise the work goes back like any criterion not met.
 - **Met:** the stage's gate decides. `auto` continues; as the last stage, with `risk.autoMerge`, nightmill merges the pull request.
 - **Not met:** the work goes back to the last agent stage before it that does the work, with what was not met and why. Then the verification runs again. After `orchestrator.maxTestRounds` such rounds, as for [tests](#tests), the ticket is blocked.
