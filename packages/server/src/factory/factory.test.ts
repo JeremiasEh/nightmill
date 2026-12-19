@@ -747,6 +747,33 @@ stages:
     expect((await t.state("AM-1")).status).toBe("done");
   });
 
+  it("merges after a last stage that publishes nothing, such as tests", async () => {
+    const config = factoryConfig(`
+suites: { unit: { command: "true" } }
+risk: { autoApprove: low, autoMerge: true }
+stages:
+  implement: { agent: developer, gate: auto }
+  tests: { suites: [unit], gate: auto }
+`);
+    const t = await setUp(write("docs/notes.md"), config);
+    t.tracker.tickets.push({
+      externalId: "LT-1",
+      title: "Notes",
+      body: "Write notes.",
+      labels: [],
+    });
+    t.scm.results = { state: "passed", failures: [] };
+    await t.poll();
+    await until(
+      () => t.state("LT-1"),
+      (s) => s.phase === "merging",
+    );
+    await t.poll();
+    const sha = git(t.origin, "rev-parse", "refs/heads/nightmill/lt-1");
+    expect(t.scm.merges).toEqual([{ id: "1", sha, method: "merge" }]);
+    expect((await t.state("LT-1")).status).toBe("done");
+  });
+
   it("lets the agent resolve conflicts with the target branch, and rates the result again", async () => {
     const resolve: Behaviour = async (work, task) => {
       if (task.feedback.at(-1)?.author !== "nightmill")

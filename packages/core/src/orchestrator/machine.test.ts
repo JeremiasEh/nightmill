@@ -559,6 +559,17 @@ stages:
       { type: "run.succeeded", ...ref(1, "tests"), unchanged: true },
     ]);
     expect(passed.state).toMatchObject({ stage: "tests", phase: "merging", status: "running" });
+    // Until it is merged, a review may still object: a human decides then.
+    const objected = run(
+      config,
+      [{ type: "gate.decided", stage: "tests", decision: "rejected", feedback: [] }],
+      passed.state,
+    );
+    expect(objected.state).toMatchObject({
+      phase: "gate",
+      status: "waiting",
+      reason: "a review asks for changes",
+    });
   });
 
   it("stay with a human while a suite has no command", () => {

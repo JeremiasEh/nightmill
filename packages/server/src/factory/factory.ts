@@ -163,6 +163,8 @@ interface Reviewable {
   phase: string;
   /** What its stage published last. */
   change: PublishedChange | null;
+  /** What any of its stages published last: tests and verification publish nothing. */
+  latest: PublishedChange | null;
   risk: Risk | null;
   /** In a deploy stage, the environment it waits at. */
   environment: string | null;
@@ -1608,7 +1610,10 @@ export class Factory {
          t.cause->'change'->>'id' as given,
          (select e.payload->'event'->'change' from ticket_events e
           where e.ticket_id = t.id and e.type = 'change.published' and e.stage = t.current_stage
-          order by e.id desc limit 1) as change
+          order by e.id desc limit 1) as change,
+         (select e.payload->'event'->'change' from ticket_events e
+          where e.ticket_id = t.id and e.type = 'change.published' and e.payload->'event' ? 'change'
+          order by e.id desc limit 1) as latest
        from tickets t
        cross join lateral (
          select e.payload->'state'->>'phase' as phase, e.payload->'state'->'risk' as risk,
@@ -1624,7 +1629,7 @@ export class Factory {
   }
 
   async #readReview(store: TicketStore, project: Project, row: Reviewable): Promise<void> {
-    const id = row.change?.id ?? row.given;
+    const id = (row.change ?? row.latest)?.id ?? row.given;
     if (id === null) return;
     const change = await project.scm.getChangeRequest(project.repo, id);
     if (change.state === "merged") {
@@ -1635,7 +1640,9 @@ export class Factory {
       await store.submit(row.ticketId, { type: "change.closed" }, { type: "system", id: "scm" });
       return;
     }
-    if (row.phase === "blocked" || row.change === null) return;
+    // A gate is decided on what its own stage published; merging takes the pull request as it is.
+    const published = row.phase === "merging" ? (row.change ?? row.latest) : row.change;
+    if (row.phase === "blocked" || published === null) return;
     const config = pipelineOf(project.config, row.task);
     const stage = config.stages.find((candidate) => candidate.name === row.stage);
     const gate =
@@ -1652,11 +1659,11 @@ export class Factory {
     );
     const reviews = await project.scm.listReviews(project.repo, change.id);
     const decision = decideFromReviews(reviews, {
-      commit: row.change.sha,
+      commit: published.sha,
       ...(approvers ? { approvers } : {}),
     });
     if (row.phase === "merging" && decision?.decision !== "rejected") {
-      await this.#merge(store, project, row, row.change);
+      await this.#merge(store, project, row, published);
       return;
     }
     if (decision === undefined) return;

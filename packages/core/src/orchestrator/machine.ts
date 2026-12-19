@@ -880,6 +880,8 @@ export function decide(
       }
       if (event.decision === "approved") return advance(config, state);
       if (state.phase === "manual" || stage.kind !== "agent") {
+        // Tests or a verification have nothing to rework: a human decides what now.
+        if (objects) return askHuman(config, state, "a review asks for changes");
         return ignore(state, "a stage done by a human is not sent back");
       }
       if (state.rework >= options.maxReworkRounds) {
