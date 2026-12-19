@@ -452,6 +452,27 @@ stages:
     });
   });
 
+  it("leave the merge to a human who approved an environment before", () => {
+    const config = factory(`risk: { autoMerge: true }
+stages:
+  implement: { agent: developer, gate: auto }
+  deploy:
+    environments:
+      qa: { gate: manual }
+      production: { command: ./deploy.sh, gate: auto }
+`);
+    const atQa = deployed(config).state;
+    expect(atQa).toMatchObject({ phase: "manual", environment: "qa" });
+    const atProduction = run(config, [decided("approved")], atQa).state;
+    expect(atProduction).toMatchObject({ approved: true, environment: "production" });
+    const end = run(
+      config,
+      [{ type: "run.succeeded", stage: "deploy.production", attempt: 1 }],
+      atProduction,
+    );
+    expect(end.state).toMatchObject({ status: "done" });
+  });
+
   it("merge after the last environment only if its gate is auto", () => {
     const config = factory(`risk: { autoMerge: true }
 stages:
@@ -570,6 +591,40 @@ stages:
       status: "waiting",
       reason: "a review asks for changes",
     });
+  });
+
+  it("leave the merge to a human who approved the work", () => {
+    const config = factory(`suites:
+  unit: { command: pnpm test }
+risk: { autoApprove: medium, autoMerge: true }
+stages:
+  plan: { agent: planner, gate: review }
+  implement: { agent: developer, gate: review }
+  tests: { suites: [unit], gate: auto }
+`);
+    const risk = { level: "high" as const, reasons: [] };
+    const atImplementGate = run(config, [
+      { type: "ticket.imported" },
+      { type: "run.succeeded", ...ref(1, "plan") },
+      { type: "change.published", ...ref(1, "plan"), risk },
+      { type: "gate.decided", stage: "plan", decision: "approved", feedback: [] },
+      { type: "run.succeeded", ...ref(1) },
+      // New work: the plan's approval does not count for it.
+      { type: "change.published", ...ref(1), risk },
+    ]).state;
+    expect(atImplementGate).toMatchObject({ stage: "implement", phase: "gate" });
+    expect(atImplementGate).not.toHaveProperty("approved");
+    const tested = run(
+      config,
+      [
+        { type: "gate.decided", stage: "implement", decision: "approved", feedback: [] },
+        { type: "run.succeeded", ...ref(1, "tests"), unchanged: true },
+      ],
+      atImplementGate,
+    );
+    // Done, with the pull request for the human to merge.
+    expect(tested.state).toMatchObject({ status: "done" });
+    expect(tested.commands).not.toContainEqual(expect.objectContaining({ phase: "merging" }));
   });
 
   it("stay with a human while a suite has no command", () => {

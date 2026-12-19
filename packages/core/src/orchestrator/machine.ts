@@ -101,6 +101,8 @@ export interface TicketState {
   tested?: number;
   /** In a deploy stage: the environment it deploys to, or waits at the gate of. */
   environment?: string;
+  /** A human approved the work published last: then a human merges it, too. */
+  approved?: true;
 }
 
 export const INITIAL_STATE: TicketState = { status: "open", attempt: 0, tries: 0, rework: 0 };
@@ -366,11 +368,13 @@ function round({
   attempts,
   tested,
   environment,
+  approved,
 }: TicketState): Partial<TicketState> {
   return {
     attempt,
     tries,
     rework,
+    ...(approved && { approved }),
     ...(environment === undefined ? {} : { environment }),
     ...(attempts === undefined ? {} : { attempts }),
     ...(tested === undefined ? {} : { tested }),
@@ -399,10 +403,11 @@ function enter(
   feedback: Feedback[],
 ): Transition {
   // What holds for the whole ticket goes on from stage to stage.
-  const { attempts, tested } = before;
+  const { attempts, tested, approved } = before;
   const ticketWide = {
     ...(attempts === undefined ? {} : { attempts }),
     ...(tested === undefined ? {} : { tested }),
+    ...(approved && { approved }),
   };
   switch (stage.kind) {
     case "command":
@@ -488,16 +493,17 @@ function nextEnvironment(
 ): Transition {
   const index = stage.environments.findIndex(({ name }) => name === before.environment);
   if (index + 1 < stage.environments.length) {
-    const { attempts, tested, attempt } = before;
+    const { attempts, tested, attempt, approved } = before;
     return deployTo(before, stage, index + 1, {
       ...(attempts === undefined ? {} : { attempts }),
       ...(tested === undefined ? {} : { tested }),
+      ...(approved && { approved }),
       attempt,
     });
   }
   const isLast = config.stages.at(-1)?.name === stage.name;
   const auto = stage.environments.at(-1)?.gate.mode === "auto";
-  if (isLast && auto && config.risk?.autoMerge && !before.theirs) {
+  if (isLast && auto && config.risk?.autoMerge && !before.theirs && !before.approved) {
     return to(before, { ...before, phase: "merging", status: "running" }, []);
   }
   const { environment: _, ...rest } = before;
@@ -606,7 +612,7 @@ function passed(
 ): Transition {
   if ("gate" in stage && stage.gate.mode === "auto") {
     const isLast = config.stages.at(-1)?.name === stage.name;
-    if (isLast && config.risk?.autoMerge && !before.theirs) {
+    if (isLast && config.risk?.autoMerge && !before.theirs && !before.approved) {
       return to(before, { ...before, phase: "merging", status: "running" }, []);
     }
     return advance(config, before);
@@ -846,8 +852,9 @@ export function decide(
       if (state.phase !== "publishing" || !isCurrent(state, event) || stage === undefined) {
         return ignore(state, "not the current publication");
       }
+      const { approved: _, ...unapproved } = state;
       const published: TicketState = {
-        ...state,
+        ...unapproved,
         ...(event.risk && { risk: event.risk }),
         ...(event.theirs && { theirs: true }),
       };
@@ -875,10 +882,12 @@ export function decide(
         return ignore(state, "the stage is not waiting for a decision");
       }
       if (stage === undefined) return ignore(state, "unknown stage");
+      // Whatever comes after it without a human, a human merges.
+      const approved: TicketState = { ...state, approved: true };
       if (event.decision === "approved" && stage.kind === "deploy") {
-        return nextEnvironment(config, state, stage);
+        return nextEnvironment(config, approved, stage);
       }
-      if (event.decision === "approved") return advance(config, state);
+      if (event.decision === "approved") return advance(config, approved);
       if (state.phase === "manual" || stage.kind !== "agent") {
         // Tests or a verification have nothing to rework: a human decides what now.
         if (objects) return askHuman(config, state, "a review asks for changes");
