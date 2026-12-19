@@ -1610,11 +1610,13 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
     if (definition === undefined || definition.kind === "command") {
       throw new ApiError(409, `there is no stage \`${stage}\` to decide now`);
     }
-    // A deploy stage has approvers per environment, but is decided as a whole.
+    // A deploy stage has approvers per environment: those of the one it waits at.
     const gates =
       "gate" in definition
         ? [definition.gate]
-        : definition.environments.map((environment) => environment.gate);
+        : definition.environments
+            .filter(({ name }) => state.environment === undefined || name === state.environment)
+            .map((environment) => environment.gate);
     for (const gate of gates) {
       const approvers = resolveApprovers(
         gatePrincipals(config, gate, state.risk),

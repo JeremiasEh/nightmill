@@ -398,6 +398,33 @@
                     "description": "Who may approve: `role:<name>`, `group:<name>` or `user:<name>`."
                   },
                   "description": "Who may decide the gate. Only for `review` and `manual` gates."
+                },
+                "command": {
+                  "description": "Shell script that deploys the ticket's branch to the environment, run in the project's sandbox. Without it (and without `check`), a human deploys and approves.",
+                  "type": "string",
+                  "minLength": 1
+                },
+                "check": {
+                  "description": "Shell script run after `command`, such as smoke tests against the environment; the deployment counts only if it exits with 0.",
+                  "type": "string",
+                  "minLength": 1
+                },
+                "network": {
+                  "description": "Network profiles the scripts may use, besides the stage's.",
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+                    },
+                    {
+                      "minItems": 1,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+                      }
+                    }
+                  ]
                 }
               },
               "additionalProperties": false

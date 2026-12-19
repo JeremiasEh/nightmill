@@ -94,8 +94,18 @@ export interface TestStage extends StageBase {
 /** Deploys to environments in order. The stage's own gate is unused; each environment has one. */
 export interface DeployStage extends Omit<StageBase, "gate"> {
   kind: "deploy";
-  environments: { name: string; gate: Gate }[];
+  environments: Environment[];
 }
+
+export interface Environment {
+  name: string;
+  gate: Gate;
+  /** Deploys and checks, at the ticket's branch; without it a human deploys. */
+  run?: { command: string; network: string[] };
+}
+
+/** The run that deploys to an environment of a deploy stage. */
+export const deployName = (stage: string, environment: string) => `${stage}.${environment}`;
 
 /** A human does the stage; nightmill records it. */
 export interface ManualStage extends StageBase {
@@ -195,10 +205,19 @@ function normalizeStage(input: ValidInput, name: string, stage: ValidStage): Sta
     return {
       ...base,
       kind: "deploy",
-      environments: Object.entries(stage.environments).map(([envName, env]) => ({
-        name: envName,
-        gate: gate(env.gate, env.approvers),
-      })),
+      environments: Object.entries(stage.environments).map(([envName, env]) => {
+        const steps = [
+          ...(env.command === undefined
+            ? []
+            : [{ name: `deploy to ${envName}`, command: env.command }]),
+          ...(env.check === undefined ? [] : [{ name: `check ${envName}`, command: env.check }]),
+        ];
+        const run = steps.length > 0 && {
+          command: suitesScript(steps, "step"),
+          network: [...new Set([...base.network, ...list(env.network)])],
+        };
+        return { name: envName, gate: gate(env.gate, env.approvers), ...(run && { run }) };
+      }),
     };
   }
 
@@ -394,11 +413,14 @@ function normalizeOwn(input: ValidInput, defaults: FactoryDefaults): FactoryConf
  * subshell, stopping at the first that fails. Its output says which one that was.
  * The status is checked apart: within `( … ) || …`, `set -e` would not apply.
  */
-export function suitesScript(suites: { name: string; command: string }[]): string {
+export function suitesScript(
+  suites: { name: string; command: string }[],
+  word: "suite" | "step" = "suite",
+): string {
   return suites
     .map(({ name, command }) =>
       [
-        `echo "nightmill: suite ${name}"`,
+        `echo "nightmill: ${word} ${name}"`,
         "set +e",
         "(",
         "set -e",
@@ -406,9 +428,9 @@ export function suitesScript(suites: { name: string; command: string }[]): strin
         ")",
         "status=$?",
         "set -e",
-        `if [ "$status" -ne 0 ]; then echo "nightmill: suite ${name} failed"; exit "$status"; fi`,
+        `if [ "$status" -ne 0 ]; then echo "nightmill: ${word} ${name} failed"; exit "$status"; fi`,
       ].join("\n"),
     )
-    .concat('echo "nightmill: all suites passed"')
+    .concat(`echo "nightmill: all ${word}s passed"`)
     .join("\n");
 }

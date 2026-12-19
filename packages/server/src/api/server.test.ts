@@ -626,8 +626,21 @@ describe.skipIf(!databaseUrl)("API", () => {
       const jo = cookie;
       cookie = (await login("ada@example.com", await accounts.add("ada@example.com"))).cookie;
       const next = await decide("design");
-      expect(next.json()).toMatchObject({ stage: "release", phase: "manual" });
-      const release = { body: { ...approve("release").body, attempt: next.json().attempt } };
+      expect(next.json()).toMatchObject({
+        stage: "release",
+        phase: "manual",
+        environment: "staging",
+      });
+      // Staging has no approvers; production only one.
+      const staging = { body: { ...approve("release").body, attempt: next.json().attempt } };
+      const atProduction = await call("POST", `/tickets/${id}/decision`, {
+        ...staging,
+        headers: { cookie: jo },
+      });
+      expect(atProduction.json()).toMatchObject({ phase: "manual", environment: "production" });
+      const release = {
+        body: { ...approve("release").body, attempt: atProduction.json().attempt },
+      };
       for (const who of [cookie, jo]) {
         const headers = { cookie: who };
         const response = await call("POST", `/tickets/${id}/decision`, { ...release, headers });

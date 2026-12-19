@@ -28,7 +28,14 @@
  */
 
 import type { TicketStatus } from "../domain.js";
-import { assessName, type FactoryConfig, reviewName, type Stage } from "../factory/config.js";
+import {
+  assessName,
+  type DeployStage,
+  deployName,
+  type FactoryConfig,
+  reviewName,
+  type Stage,
+} from "../factory/config.js";
 import { atMost, type Risk } from "../factory/risk.js";
 
 /** A review comment to address, as the tracker or the SCM host reports it. */
@@ -92,6 +99,8 @@ export interface TicketState {
   attempts?: Record<string, number>;
   /** Times failed tests sent the work back to an earlier stage. */
   tested?: number;
+  /** In a deploy stage: the environment it deploys to, or waits at the gate of. */
+  environment?: string;
 }
 
 export const INITIAL_STATE: TicketState = { status: "open", attempt: 0, tries: 0, rework: 0 };
@@ -317,7 +326,12 @@ function isAssessment(state: TicketState, ref: RunRef): boolean {
 }
 
 function isCurrent(state: TicketState, ref: RunRef): boolean {
-  return ref.stage === state.stage && ref.attempt === state.attempt;
+  return ref.stage === runName(state) && ref.attempt === state.attempt;
+}
+
+/** What the current stage's runs are called: in a deploy stage, after the environment too. */
+function runName({ stage = "", environment }: TicketState): string {
+  return environment === undefined ? stage : deployName(stage, environment);
 }
 
 /** Builds the transition and reports progress if status or stage changed. */
@@ -351,11 +365,13 @@ function round({
   feedback,
   attempts,
   tested,
+  environment,
 }: TicketState): Partial<TicketState> {
   return {
     attempt,
     tries,
     rework,
+    ...(environment === undefined ? {} : { environment }),
     ...(attempts === undefined ? {} : { attempts }),
     ...(tested === undefined ? {} : { tested }),
     ...(asked === undefined ? {} : { asked }),
@@ -419,11 +435,73 @@ function enter(
       return to(before, after, [startRun(after, stage.name, attempt, [], false)]);
     }
     case "deploy": {
-      // Not automated yet: a human does them and approves.
-      const reason = `${stage.kind} stages are done by a human for now`;
-      return to(before, { ...inPhase(stage.name, "manual", {}), reason }, []);
+      const attempt =
+        (before.stage === stage.name ? before.attempt : (attempts?.[stage.name] ?? 0)) + 1;
+      return deployTo(before, stage, 0, { ...ticketWide, rework, attempt: attempt - 1 });
     }
   }
+}
+
+/**
+ * Deploys to the environment at `index`: its scripts run, or a human deploys.
+ * `extra` holds what goes on, with the number of the stage's last run.
+ */
+function deployTo(
+  before: TicketState,
+  stage: DeployStage,
+  index: number,
+  extra: Partial<TicketState>,
+): Transition {
+  const environment = stage.environments[index];
+  if (environment === undefined) throw new Error(`stage ${stage.name} has no environment ${index}`);
+  const { name } = environment;
+  if (environment.run === undefined) {
+    const reason = `a human deploys to ${name}: it has no \`command\` in factory.yaml`;
+    return to(
+      before,
+      { ...inPhase(stage.name, "manual", { ...extra, environment: name }), reason },
+      [],
+    );
+  }
+  const attempt = (extra.attempt ?? 0) + 1;
+  const after = inPhase(stage.name, "running", { ...extra, attempt, tries: 1, environment: name });
+  return to(before, after, [startRun(after, deployName(stage.name, name), attempt, [], false)]);
+}
+
+/** An environment is deployed: its gate decides, and the next one follows. */
+function deployed(config: FactoryConfig, before: TicketState, stage: DeployStage): Transition {
+  const index = stage.environments.findIndex(({ name }) => name === before.environment);
+  const environment = stage.environments[index];
+  if (environment === undefined) return ignore(before, "unknown environment");
+  if (environment.gate.mode !== "auto") {
+    const reason = `deployed to ${environment.name}`;
+    return to(before, { ...before, phase: "gate", status: "waiting", reason }, []);
+  }
+  return nextEnvironment(config, before, stage);
+}
+
+/** After an environment's gate let it pass. */
+function nextEnvironment(
+  config: FactoryConfig,
+  before: TicketState,
+  stage: DeployStage,
+): Transition {
+  const index = stage.environments.findIndex(({ name }) => name === before.environment);
+  if (index + 1 < stage.environments.length) {
+    const { attempts, tested, attempt } = before;
+    return deployTo(before, stage, index + 1, {
+      ...(attempts === undefined ? {} : { attempts }),
+      ...(tested === undefined ? {} : { tested }),
+      attempt,
+    });
+  }
+  const isLast = config.stages.at(-1)?.name === stage.name;
+  const auto = stage.environments.at(-1)?.gate.mode === "auto";
+  if (isLast && auto && config.risk?.autoMerge && !before.theirs) {
+    return to(before, { ...before, phase: "merging", status: "running" }, []);
+  }
+  const { environment: _, ...rest } = before;
+  return advance(config, rest);
 }
 
 /** The stage after the current one, or the end of the pipeline. */
@@ -625,7 +703,11 @@ export function decide(
   const running = (): Command[] => {
     const { stage: name, phase, attempt } = state;
     if (name === undefined) return [];
-    const runs = { running: name, reviewing: reviewName(name), assessing: assessName(name) };
+    const runs = {
+      running: runName(state),
+      reviewing: reviewName(name),
+      assessing: assessName(name),
+    };
     if (phase === undefined || !(phase in runs)) return [];
     return [{ type: "cancel-run", stage: runs[phase as keyof typeof runs], attempt }];
   };
@@ -651,6 +733,7 @@ export function decide(
       }
       // The tests passed; they change nothing, so there is nothing to publish.
       if (stage?.kind === "tests") return passed(config, state, stage, "the tests passed");
+      if (stage?.kind === "deploy") return deployed(config, state, stage);
       if (stage?.kind === "agent" && stage.verifies) {
         if (event.review === undefined) {
           return askHuman(config, state, "the verification gave no verdict");
@@ -678,6 +761,11 @@ export function decide(
         return to(state, { ...state, status: "cancelled", reason: event.reason }, []);
       }
       if (stage?.kind === "tests") return testsFailed(config, state, event.reason, options);
+      // Whether it is the code or the environment, a human looks; a retry deploys again.
+      if (stage?.kind === "deploy") {
+        const reason = `deploying to ${state.environment} failed: ${event.reason}`;
+        return to(state, blocked(state, "running", reason), []);
+      }
       // A command that failed has given its answer; an agent may do better the next time.
       if (state.tries < options.maxAttempts && stage?.kind !== "command") {
         const attempt = state.attempt + 1;
@@ -787,6 +875,9 @@ export function decide(
         return ignore(state, "the stage is not waiting for a decision");
       }
       if (stage === undefined) return ignore(state, "unknown stage");
+      if (event.decision === "approved" && stage.kind === "deploy") {
+        return nextEnvironment(config, state, stage);
+      }
       if (event.decision === "approved") return advance(config, state);
       if (state.phase === "manual" || stage.kind !== "agent") {
         return ignore(state, "a stage done by a human is not sent back");
@@ -847,7 +938,13 @@ export function decide(
       const attempt = state.attempt + 1;
       const again = { ...round(state), attempt, tries: state.tries + 1 };
       return to(state, inPhase(stage.name, "running", again), [
-        startRun(state, stage.name, attempt, state.feedback ?? [], mayAsk(stage, state, options)),
+        startRun(
+          state,
+          runName(state),
+          attempt,
+          state.feedback ?? [],
+          mayAsk(stage, state, options),
+        ),
       ]);
     }
 

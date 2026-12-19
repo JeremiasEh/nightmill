@@ -118,7 +118,12 @@ function TicketCard({ ticket, now }: { ticket: TicketView; now: number }) {
         )}
         <p className="flex flex-wrap gap-x-2 text-muted-foreground text-xs">
           <span>{ticket.project}</span>
-          {ticket.stage && <span>· {ticket.stage}</span>}
+          {ticket.stage && (
+            <span>
+              · {ticket.stage}
+              {ticket.environment && ` → ${ticket.environment}`}
+            </span>
+          )}
           <span>· {formatCost(ticket.costMicroUsd)}</span>
           <span>· {formatAge(ticket.since, now)}</span>
         </p>

@@ -41,12 +41,12 @@ case letters, digits and single dashes, e.g. `code-review`.
 
 What a stage does is defined by exactly one of these fields:
 
-| Kind   | Field          | Example                                                 |
-| ------ | -------------- | ------------------------------------------------------- |
-| Agent  | `agent`        | `implementation: { agent: developer, gate: review }`    |
-| Tests  | `suites`       | `tests: { suites: [unit, e2e], gate: auto }`            |
-| Deploy | `environments` | `deploy: { environments: { staging: { gate: auto } } }` |
-| Manual | none           | `sign-off: { gate: manual }` — a human does it          |
+| Kind   | Field          | Example                                                                        |
+| ------ | -------------- | ------------------------------------------------------------------------------ |
+| Agent  | `agent`        | `implementation: { agent: developer, gate: review }`                           |
+| Tests  | `suites`       | `tests: { suites: [unit, e2e], gate: auto }`                                   |
+| Deploy | `environments` | `deploy: { environments: { staging: { gate: auto } } }` — see [below](#deploy) |
+| Manual | none           | `sign-off: { gate: manual }` — a human does it                                 |
 
 Further fields:
 
@@ -90,6 +90,29 @@ stages:
 - **Nothing is kept:** what the suites write or commit is thrown away. The whole output is in the run's log.
 - **They run the ticket's code,** which an agent wrote, with the suites' `network` and no model credential. Give them only what that code may reach.
 - A stage that names a suite without a `command` here waits for a human, who runs the tests and approves.
+
+## Deploy
+
+A deploy stage deploys the ticket's branch to its environments, in their order. Each environment has its own gate and approvers:
+
+```yaml
+stages:
+  implementation: { agent: developer, gate: auto }
+  deploy:
+    environments:
+      staging:
+        command: ./scripts/deploy-preview.sh
+        check: curl -fsS https://staging.example.com/health
+        network: staging
+        gate: auto
+      production: { gate: manual, approvers: [role:ops] }
+```
+
+- **`command` deploys, `check` checks**, such as smoke tests against the environment. Both are shell scripts that run in the project's [sandbox](project-images.md) at the ticket's branch, without a model, like the [tests](#tests). The deployment counts only if both exit with 0; the output is in the run's log, a run called `<stage>.<environment>`.
+- **Then the environment's gate** decides: `auto` goes on to the next environment, `review` and `manual` wait for its approvers. After the last environment, the next stage follows; as the last stage with an `auto` gate and `risk.autoMerge`, nightmill merges.
+- **An environment without `command` and `check`** is deployed by a human, who approves it when it is done.
+- **A failed deployment or check** stops the ticket for a human: it may be the code or the environment. A retry deploys to that environment again.
+- **They get no credentials.** The scripts run the ticket's code, which an agent wrote, with the stage's and the environment's `network` and nothing else. So for now nightmill deploys only where that is enough: an environment in a network that the profile opens, a preview that needs no key, and checks against what is deployed. To deploy with credentials, let the pipeline of your CI deploy what nightmill merged.
 
 ## Verification
 

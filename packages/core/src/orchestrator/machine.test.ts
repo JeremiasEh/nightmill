@@ -337,6 +337,137 @@ describe("longer pipelines", () => {
   });
 });
 
+describe("deploy stages", () => {
+  const pipeline = (autoMerge = false) =>
+    factory(`risk: { autoMerge: ${autoMerge} }
+stages:
+  implement: { agent: developer, gate: auto }
+  deploy:
+    environments:
+      staging: { command: ./deploy.sh staging, check: curl -f https://staging.example.com, gate: auto }
+      qa: { gate: manual }
+      production: { command: ./deploy.sh production, gate: review }
+`);
+  const deployed = (config: FactoryConfig) =>
+    run(config, [
+      { type: "ticket.imported" },
+      { type: "run.succeeded", ...ref(1) },
+      { type: "change.published", ...ref(1), risk: { level: "low", reasons: [] } },
+    ]);
+  const decided = (decision: "approved" | "rejected"): TicketEvent => ({
+    type: "gate.decided",
+    stage: "deploy",
+    decision,
+    feedback: [],
+  });
+
+  it("deploy to the environments in order, each through its own gate", () => {
+    const config = pipeline();
+    const start = deployed(config);
+    expect(start.state).toMatchObject({
+      stage: "deploy",
+      phase: "running",
+      environment: "staging",
+      attempt: 1,
+    });
+    expect(start.commands).toContainEqual({
+      type: "start-run",
+      stage: "deploy.staging",
+      attempt: 1,
+      feedback: [],
+    });
+
+    const atQa = run(
+      config,
+      [{ type: "run.succeeded", stage: "deploy.staging", attempt: 1 }],
+      start.state,
+    );
+    expect(atQa.state).toMatchObject({
+      phase: "manual",
+      environment: "qa",
+      reason: "a human deploys to qa: it has no `command` in factory.yaml",
+    });
+    const atProduction = run(config, [decided("rejected"), decided("approved")], atQa.state);
+    expect(atProduction.ignored).toEqual([
+      "gate.decided: a stage done by a human is not sent back",
+    ]);
+    expect(atProduction.state).toMatchObject({
+      phase: "running",
+      environment: "production",
+      attempt: 2,
+    });
+    expect(atProduction.commands).toContainEqual({
+      type: "start-run",
+      stage: "deploy.production",
+      attempt: 2,
+      feedback: [],
+    });
+
+    // An old run's news is not the current one's.
+    const stale = run(
+      config,
+      [{ type: "run.succeeded", stage: "deploy.staging", attempt: 1 }],
+      atProduction.state,
+    );
+    expect(stale.ignored).toEqual(["run.succeeded: not the current run"]);
+    const waiting = run(
+      config,
+      [{ type: "run.succeeded", stage: "deploy.production", attempt: 2 }],
+      atProduction.state,
+    );
+    expect(waiting.state).toMatchObject({
+      phase: "gate",
+      environment: "production",
+      reason: "deployed to production",
+    });
+    const done = run(config, [decided("approved")], waiting.state);
+    expect(done.state).toEqual({ status: "done", attempt: 0, tries: 0, rework: 0 });
+  });
+
+  it("stop for a human when a deployment fails, and deploy again on a retry", () => {
+    const config = pipeline();
+    const failed = run(
+      config,
+      [{ type: "run.failed", stage: "deploy.staging", attempt: 1, reason: "the check failed" }],
+      deployed(config).state,
+    );
+    expect(failed.state).toMatchObject({
+      phase: "blocked",
+      environment: "staging",
+      reason: "deploying to staging failed: the check failed",
+    });
+    const again = run(config, [{ type: "ticket.retried" }], failed.state);
+    expect(again.state).toMatchObject({ phase: "running", environment: "staging", attempt: 2 });
+    expect(again.commands).toContainEqual({
+      type: "start-run",
+      stage: "deploy.staging",
+      attempt: 2,
+      feedback: [],
+    });
+    const cancelled = run(config, [{ type: "ticket.cancelled" }], again.state);
+    expect(cancelled.commands).toContainEqual({
+      type: "cancel-run",
+      stage: "deploy.staging",
+      attempt: 2,
+    });
+  });
+
+  it("merge after the last environment only if its gate is auto", () => {
+    const config = factory(`risk: { autoMerge: true }
+stages:
+  implement: { agent: developer, gate: auto }
+  deploy: { environments: { staging: { command: ./deploy.sh, gate: auto } } }
+`);
+    const start = deployed(config);
+    const end = run(
+      config,
+      [{ type: "run.succeeded", stage: "deploy.staging", attempt: 1 }],
+      start.state,
+    );
+    expect(end.state).toMatchObject({ phase: "merging", status: "running" });
+  });
+});
+
 describe("test stages", () => {
   const tested = (gate: string) =>
     factory(`suites:

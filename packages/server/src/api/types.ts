@@ -108,6 +108,8 @@ export interface TicketView {
   title: string;
   status: TicketStatus;
   stage: string | null;
+  /** In a deploy stage: the environment it deploys to, or waits at. */
+  environment: string | null;
   phase: StagePhase | null;
   /** Number of the current run of the stage. A decision must name it. */
   attempt: number;

@@ -6,6 +6,8 @@ export {
   DEFAULT_GATE,
   type DeployStage,
   deliveredPaths,
+  deployName,
+  type Environment,
   type FactoryConfig,
   type FactoryDefaults,
   type Gate,
