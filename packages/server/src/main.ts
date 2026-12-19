@@ -10,6 +10,7 @@ import type { Pool } from "pg";
 import { Accounts } from "./api/accounts.js";
 import { Oidc } from "./api/oidc.js";
 import { readPages } from "./api/pages.js";
+import { ScimDirectory } from "./api/scim-directory.js";
 import { createApi, OIDC_CALLBACK } from "./api/server.js";
 import { Engine } from "./engine/engine.js";
 import { readChanges } from "./factory/changes.js";
@@ -145,6 +146,12 @@ async function main(): Promise<void> {
     logs,
     agent: (name) => projects.agent(name),
     approvers: config.approvers,
+    scim: {
+      directory: new ScimDirectory(pool, () => config.login?.oidc?.roles),
+      // Read for each request, so that a new token counts at once.
+      token: () =>
+        pluginSecrets(config.secretsDirectory, "scim", secrets)("token").catch(() => undefined),
+    },
     tracer,
     projectRoles: () =>
       Object.fromEntries(

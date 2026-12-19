@@ -20,6 +20,7 @@ import { SettingsError, SettingsStore } from "../instance/settings.js";
 import type { SpanRecord, Tracer } from "../telemetry.js";
 import { Accounts } from "./accounts.js";
 import { LoginError } from "./oidc.js";
+import { ScimDirectory } from "./scim-directory.js";
 import { type ApiOptions, createApi } from "./server.js";
 import type { RunLogView, TicketDetailView, TicketView } from "./types.js";
 
@@ -1689,6 +1690,195 @@ describe.skipIf(!databaseUrl)("API", () => {
       });
       expect(spans[1]?.traceId).toMatch(/^[0-9a-f]{32}$/);
       expect(spans[1]?.traceId).not.toBe(trace);
+      await api.close();
+    });
+  });
+
+  describe("SCIM", () => {
+    const scimApp = () =>
+      createApi({
+        ...options,
+        scim: {
+          directory: new ScimDirectory(db.pool, () => ({
+            admin: ["group:nm-admins"],
+            viewer: ["group:nm-users"],
+          })),
+          token: async () => new Secret("scim-secret"),
+        },
+      });
+    const scim = (
+      api: FastifyInstance,
+      method: string,
+      url: string,
+      body?: unknown,
+      token = "scim-secret",
+    ) =>
+      api.inject({
+        method: method as "GET",
+        url: `/scim/v2${url}`,
+        headers: {
+          host: HOST,
+          authorization: `Bearer ${token}`,
+          ...(body === undefined ? {} : { "content-type": "application/scim+json" }),
+        },
+        ...(body === undefined ? {} : { payload: JSON.stringify(body) }),
+      });
+    const patch = (...Operations: object[]) => ({
+      schemas: ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
+      Operations,
+    });
+    const roleOf = async (email: string) =>
+      (
+        await db.pool.query(
+          "select m.role from memberships m join users u on u.id = m.user_id where lower(u.email) = lower($1)",
+          [email],
+        )
+      ).rows.map(({ role }) => role);
+    const oidcLogin = (email: string) =>
+      accounts.loginWith({
+        issuer: "https://login.example.com",
+        subject: `sub-${email}`,
+        email,
+        name: email,
+        // The ID token says nothing about groups: SCIM does.
+        role: undefined,
+      });
+
+    it("keeps users and groups as the provider says, and gives roles through the groups", async () => {
+      const api = await scimApp();
+      expect((await scim(api, "GET", "/Users", undefined, "wrong")).statusCode).toBe(401);
+      const refused = await scim(api, "GET", "/Users", undefined, "wrong");
+      expect(refused.headers["content-type"]).toContain("application/scim+json");
+      expect(refused.json()).toMatchObject({
+        status: "401",
+        schemas: ["urn:ietf:params:scim:api:messages:2.0:Error"],
+      });
+
+      const created = await scim(api, "POST", "/Users", {
+        schemas: ["urn:ietf:params:scim:schemas:core:2.0:User"],
+        userName: "ann@example.com",
+        externalId: "e-ann",
+        name: { givenName: "Ann", familyName: "Lee" },
+        emails: [{ value: "Ann@example.com", type: "work", primary: true }],
+        active: true,
+      });
+      expect(created.statusCode).toBe(201);
+      const ann = created.json() as { id: string; displayName: string; meta: { location: string } };
+      expect(ann.displayName).toBe("Ann Lee");
+      expect(ann.meta.location).toBe(`http://localhost:7080/scim/v2/Users/${ann.id}`);
+      expect(await roleOf("ann@example.com")).toEqual([]);
+      expect(await oidcLogin("ann@example.com")).toEqual({ problem: "role" });
+      // Twice is a conflict; a filter finds it.
+      const again = await scim(api, "POST", "/Users", { userName: "ann@example.com" });
+      expect(again.statusCode).toBe(409);
+      expect(again.json().scimType).toBe("uniqueness");
+      const found = await scim(
+        api,
+        "GET",
+        `/Users?filter=${encodeURIComponent('userName eq "ANN@example.com"')}`,
+      );
+      expect(found.json()).toMatchObject({ totalResults: 1, Resources: [{ id: ann.id }] });
+      expect(
+        (await scim(api, "GET", `/Users?filter=${encodeURIComponent('title co "x"')}`)).json()
+          .scimType,
+      ).toBe("invalidFilter");
+
+      const group = await scim(api, "POST", "/Groups", {
+        displayName: "nm-users",
+        members: [{ value: ann.id }],
+      });
+      expect(group.statusCode).toBe(201);
+      const users = group.json() as { id: string };
+      expect(await roleOf("ann@example.com")).toEqual(["viewer"]);
+      const login1 = (await oidcLogin("ann@example.com")) as { token: string };
+      const annCookie = `nightmill=${login1.token}`;
+      expect(
+        (await call("GET", "/session", { headers: { cookie: annCookie } }, api)).json().role,
+      ).toBe("viewer");
+
+      // Entra ID's way to deactivate: a string for the boolean.
+      const off = await scim(
+        api,
+        "PATCH",
+        `/Users/${ann.id}`,
+        patch({ op: "Replace", path: "active", value: "False" }),
+      );
+      expect(off.json().active).toBe(false);
+      expect(await roleOf("ann@example.com")).toEqual([]);
+      expect(
+        (await call("GET", "/session", { headers: { cookie: annCookie } }, api)).statusCode,
+      ).toBe(401);
+      expect(await oidcLogin("ann@example.com")).toEqual({ problem: "role" });
+      await scim(
+        api,
+        "PATCH",
+        `/Users/${ann.id}`,
+        patch({ op: "replace", value: { active: true, "name.givenName": "Anne" } }),
+      );
+      expect(await roleOf("ann@example.com")).toEqual(["viewer"]);
+
+      // Into the administrators, out of the users.
+      const admins = (await scim(api, "POST", "/Groups", { displayName: "nm-admins" })).json() as {
+        id: string;
+      };
+      await scim(
+        api,
+        "PATCH",
+        `/Groups/${admins.id}`,
+        patch({ op: "Add", path: "members", value: [{ value: ann.id }] }),
+      );
+      expect(await roleOf("ann@example.com")).toEqual(["admin"]);
+      await scim(
+        api,
+        "PATCH",
+        `/Groups/${users.id}`,
+        patch({ op: "Remove", path: `members[value eq "${ann.id}"]` }),
+      );
+      expect((await scim(api, "GET", `/Groups/${users.id}`)).json().members).toEqual([]);
+      expect((await scim(api, "GET", `/Users/${ann.id}`)).json().groups).toEqual([
+        expect.objectContaining({ value: admins.id, display: "nm-admins" }),
+      ]);
+      await scim(api, "DELETE", `/Groups/${admins.id}`);
+      expect(await roleOf("ann@example.com")).toEqual([]);
+
+      expect((await scim(api, "DELETE", `/Users/${ann.id}`)).statusCode).toBe(204);
+      expect((await scim(api, "GET", `/Users/${ann.id}`)).statusCode).toBe(404);
+      const audit = (await call("GET", "/audit")).json().events as {
+        actor: string;
+        action: string;
+      }[];
+      expect(
+        audit.filter(({ action }) => action.startsWith("scim.")).map(({ action }) => action),
+      ).toContain("scim.user_deleted");
+      await api.close();
+    });
+
+    it("leaves accounts with a password to the command line", async () => {
+      const api = await scimApp();
+      const jo = await scim(api, "POST", "/Users", { userName: "jo@example.com" });
+      expect(jo.statusCode).toBe(201);
+      await scim(
+        api,
+        "PATCH",
+        `/Users/${jo.json().id}`,
+        patch({ op: "replace", path: "active", value: false }),
+      );
+      expect(await roleOf("jo@example.com")).toEqual(["admin"]);
+      await scim(api, "DELETE", `/Users/${jo.json().id}`);
+      expect(await roleOf("jo@example.com")).toEqual(["admin"]);
+      expect((await call("GET", "/session")).statusCode).toBe(200);
+      await api.close();
+    });
+
+    it("is closed without a token", async () => {
+      const api = await createApi({
+        ...options,
+        scim: {
+          directory: new ScimDirectory(db.pool, () => undefined),
+          token: async () => undefined,
+        },
+      });
+      expect((await scim(api, "GET", "/Users")).json().detail).toContain("SCIM is not set up");
       await api.close();
     });
   });

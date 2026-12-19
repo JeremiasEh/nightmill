@@ -96,6 +96,24 @@ nightmill works with providers that speak OpenID Connect, such as Keycloak, Entr
 - **Keep an account with a password** for the day the provider is down.
 - **Logging out** ends the session in nightmill, not at the provider.
 
+## Provisioning with SCIM
+
+With SCIM, the identity provider keeps nightmill's accounts itself: Entra ID, Okta and others create them, change them, and take them away. Someone who leaves loses access at once, not at their next login; and the ID token need not carry groups.
+
+It needs [login through OpenID Connect](#login-through-openid-connect): SCIM says who has an account and in which groups, the login who is at the keyboard.
+
+1. Make a long random token, such as `openssl rand -hex 32`, and store it as `secrets/server/scim_token` (or as the stored secret `scim_token`, under Setup → Secrets). It counts at once.
+2. At the provider, set up provisioning with the tenant URL `<publicUrl>/scim/v2`, such as `https://nightmill.example.com/scim/v2`, and the token as its secret token (bearer).
+3. Assign the people and groups. The groups are what `login.oidc.roles` names as `group:<name>`: SCIM's group names, as the provider sends them.
+
+- **Roles come from the SCIM groups** through `login.oidc.roles`, and change as soon as the provider changes a group or its members. `user:` and `everyone` rules count too. For such an account the login only says who it is; the groups in its ID token give no role.
+- **Deactivating** (`active: false`) or deleting a user takes away all access at once and ends their sessions. The user stays in the history of tickets.
+- **Accounts with a password** are left to the command line: SCIM may find them by address, but it neither changes their role nor takes them away. So the account for the day the provider is down stays.
+- The groups also count for [roles in a project](#roles-in-a-project).
+- nightmill supports `Users` and `Groups` with `GET`, `POST`, `PUT`, `PATCH` and `DELETE`, and filters with `eq` on `userName`, `externalId`, `emails` and `id` (users) or `displayName`, `externalId` and `id` (groups). It keeps a user's e-mail address, name and whether they are active; other attributes are accepted and not kept.
+- What SCIM changes is in the audit log, by `SCIM`.
+- **Whoever has the token can make administrators**, as the provider can: keep it like an administrator's password, and replace it if it may have leaked. It is compared in constant time; without it, every SCIM request is refused.
+
 ## Security
 
 - The login uses PKCE, `state` and `nonce`, and nightmill checks the ID token's signature. Tokens of the provider are not kept.

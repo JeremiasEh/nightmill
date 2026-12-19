@@ -24,6 +24,7 @@ import {
 import { sql } from "drizzle-orm";
 import {
   bigint,
+  boolean,
   check,
   foreignKey,
   index,
@@ -127,6 +128,51 @@ export const userIdentities = pgTable(
   (t) => [
     primaryKey({ columns: [t.issuer, t.subject] }),
     unique("user_identities_user_id_issuer_key").on(t.userId, t.issuer),
+  ],
+);
+
+/** Users an identity provider manages through SCIM; their id is the user's. */
+export const scimUsers = pgTable(
+  "scim_users",
+  {
+    userId: uuid("user_id")
+      .primaryKey()
+      .references(() => users.id),
+    externalId: text("external_id"),
+    userName: text("user_name").notNull(),
+    active: boolean("active").notNull().default(true),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex("scim_users_user_name_lower_key").on(sql`lower(${t.userName})`)],
+);
+
+/** Groups the identity provider sends through SCIM; they give roles as `group:<name>`. */
+export const scimGroups = pgTable(
+  "scim_groups",
+  {
+    id: id(),
+    displayName: text("display_name").notNull(),
+    externalId: text("external_id"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex("scim_groups_display_name_key").on(t.displayName)],
+);
+
+export const scimGroupMembers = pgTable(
+  "scim_group_members",
+  {
+    groupId: uuid("group_id")
+      .notNull()
+      .references(() => scimGroups.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id),
+  },
+  (t) => [
+    primaryKey({ columns: [t.groupId, t.userId] }),
+    index("scim_group_members_user_id_idx").on(t.userId),
   ],
 );
 

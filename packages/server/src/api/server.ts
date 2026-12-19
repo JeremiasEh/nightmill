@@ -62,6 +62,8 @@ import {
   readTickets,
 } from "./reads.js";
 import { includesRole, ROLES, type Role, type RoleRules, roleFor } from "./roles.js";
+import { registerScim } from "./scim.js";
+import type { ScimDirectory } from "./scim-directory.js";
 import { SetupCode, SetupCodeError } from "./setup.js";
 import { ApiTokens, MAX_TOKEN_DAYS, TOKEN_NAME, TokenProblem } from "./tokens.js";
 import type {
@@ -110,6 +112,8 @@ export interface ApiOptions {
   oidc?: Oidc | undefined;
   logs: RunLogs;
   agent: AgentOf;
+  /** Users and groups an identity provider keeps through SCIM, and its token. */
+  scim?: { directory: ScimDirectory; token: () => Promise<Secret | undefined> } | undefined;
   /** Sends a span for each API request, if traces are sent anywhere. */
   tracer?: Tracer | undefined;
   /** Each project's `roles`, by slug, as in `nightmill.yaml`. */
@@ -587,6 +591,8 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
   };
 
   app.get("/api/v1/health", { config: { public: true } }, async () => ({ status: "ok" }));
+
+  if (options.scim !== undefined) await registerScim(app, { ...options.scim, publicUrl, logger });
 
   // Counted by route, not by address: ids would make a series each.
   app.addHook("onResponse", async (request, reply) => {
