@@ -481,6 +481,11 @@
                 "type": "string",
                 "pattern": "^[^\\s\\\\]+$"
               },
+              "alert": {
+                "description": "When an error tracker or monitoring system reports a problem, such as Sentry or Alertmanager. One open ticket per problem.",
+                "type": "boolean",
+                "const": true
+              },
               "pullRequest": {
                 "description": "When something happens to a pull request. `opened`: once for each. `updated`: also for new commits. `checks-failed`: when its checks are through and one has failed. An agent works on that pull request. Never for forks.",
                 "type": "string",
@@ -518,7 +523,7 @@
               }
             },
             "additionalProperties": false,
-            "description": "What starts the task: one of `schedule`, `push`, `tag` or `pullRequest`."
+            "description": "What starts the task: one of `schedule`, `push`, `tag`, `pullRequest` or `alert`."
           },
           "command": {
             "description": "Shell script to run in the project's sandbox instead of an agent. Fails if a command in it does. Changes nothing in the repository.",

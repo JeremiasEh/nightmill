@@ -103,7 +103,7 @@ export async function readTasks(
         description: description ?? null,
         trigger: describeTrigger(on),
         next: on.type === "schedule" ? (nextTime(on, now)?.toISOString() ?? null) : null,
-        startable: on.type !== "pull-request",
+        startable: on.type !== "pull-request" && on.type !== "alert",
         problem: problems[name] ?? null,
         busy: isBusy(stage.kind, lasts[name]?.status),
         last: lasts[name] ?? null,

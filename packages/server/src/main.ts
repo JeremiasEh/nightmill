@@ -146,6 +146,12 @@ async function main(): Promise<void> {
     logs,
     agent: (name) => projects.agent(name),
     approvers: config.approvers,
+    sentrySecret: () =>
+      pluginSecrets(
+        config.secretsDirectory,
+        "sentry",
+        secrets,
+      )("client_secret").catch(() => undefined),
     scim: {
       directory: new ScimDirectory(pool, () => config.login?.oidc?.roles),
       // Read for each request, so that a new token counts at once.
