@@ -1179,6 +1179,37 @@ describe("tasks", () => {
   });
 });
 
+describe("the pipeline of a ticket", () => {
+  it("marks the stages done, the current one, and a deploy stage's environments", async () => {
+    answers["GET /tickets/t1"] = () => [
+      200,
+      detail({
+        stage: "deploy",
+        environment: "production",
+        status: "waiting",
+        phase: "gate",
+        pipeline: [
+          { name: "implement", kind: "agent", environments: [] },
+          { name: "tests", kind: "tests", environments: [] },
+          { name: "deploy", kind: "deploy", environments: ["staging", "production"] },
+          { name: "sign-off", kind: "manual", environments: [] },
+        ],
+      }),
+    ];
+    answers["GET /runs/r1/log"] = () => [200, log([])];
+    open("/tickets/t1");
+    const pipeline = await screen.findByRole("list", { name: "Pipeline" });
+    expect(pipeline.textContent).toBe(
+      "✓ done: implement→✓ done: tests→deploy(✓ staging, production)→sign-off",
+    );
+    const current = pipeline.querySelectorAll('[aria-current="step"]');
+    expect([...current].map((each) => each.textContent)).toEqual([
+      "deploy(✓ staging, production)",
+      "production",
+    ]);
+  });
+});
+
 describe("costs", () => {
   it("shows budgets and what stages and models cost in the chosen period", async () => {
     const cost = { project: "shop", model: "m-1", runs: 3, inputTokens: 1200, outputTokens: 300 };
