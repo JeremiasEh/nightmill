@@ -18,6 +18,8 @@ export type MergeMethod = (typeof MERGE_METHODS)[number];
 export interface RiskRules {
   /** Paths or globs that are always of high risk in this project. */
   critical: string[];
+  /** Labels of tickets, in lower case, and the least risk their changes have. */
+  labels: Record<string, RiskLevel>;
   /** Paths or globs that do not count, such as documentation. */
   harmless: string[];
   /** More changed lines than this are of medium risk. */
@@ -40,6 +42,7 @@ export interface RiskRules {
 /** For projects that say nothing about risk. It is shown, but changes no gate. */
 export const DEFAULT_RISK: RiskRules = {
   critical: [],
+  labels: {},
   harmless: ["docs/**", "**/*.md"],
   maxLines: 300,
   autoApprove: "none",
@@ -125,8 +128,25 @@ const isOneOf = (patterns: readonly string[], path: string) =>
 export const atMost = (level: RiskLevel, limit: RiskLevel) =>
   RISK_LEVELS.indexOf(level) <= RISK_LEVELS.indexOf(limit);
 
-export function assessRisk(files: readonly ChangedFile[], rules: RiskRules = DEFAULT_RISK): Risk {
+/** `labels` are the ticket's, as its tracker has them. */
+export function assessRisk(
+  files: readonly ChangedFile[],
+  rules: RiskRules = DEFAULT_RISK,
+  labels: readonly string[] = [],
+): Risk {
   const reasons: Risk["reasons"] = [];
+  for (const label of new Set(labels.map((each) => each.toLowerCase()))) {
+    const level = Object.hasOwn(rules.labels, label) ? rules.labels[label] : undefined;
+    if (level !== undefined) {
+      reasons.push({
+        level,
+        text: `is for a ticket labelled "${label}"`,
+        paths: [],
+        overall: true,
+        fixed: true,
+      });
+    }
+  }
   const add = (
     level: RiskLevel,
     text: string,

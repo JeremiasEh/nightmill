@@ -110,6 +110,50 @@ describe("rateRisk", () => {
   });
 });
 
+describe("labels of tickets", () => {
+  const rules = {
+    ...DEFAULT_RISK,
+    labels: { security: "high" as const, hotfix: "medium" as const },
+  };
+
+  it("make the risk at least what they say, whatever an agent rates", () => {
+    const docs = [file("docs/readme.md")];
+    expect(assessRisk(docs, rules, ["Security", "ui"])).toMatchObject({
+      level: "high",
+      reasons: [{ text: 'is for a ticket labelled "security"', paths: [], fixed: true }],
+    });
+    expect(assessRisk(docs, rules, ["hotfix"]).level).toBe("medium");
+    expect(assessRisk(docs, rules, ["ui"]).level).toBe("low");
+    expect(assessRisk(docs, rules).level).toBe("low");
+    // Not a key of every object.
+    expect(assessRisk(docs, rules, ["constructor", "__proto__"]).level).toBe("low");
+    const rated = rateRisk(assessRisk(docs, rules, ["security"]), {
+      level: "low",
+      summary: "Fine.",
+    });
+    expect(rated.level).toBe("high");
+  });
+
+  it("never lower it", () => {
+    expect(assessRisk([file("migrations/1.sql")], rules, ["hotfix"]).level).toBe("high");
+  });
+
+  it("add up from the company and the project, the stricter first", () => {
+    const company = RiskInput.parse({ labels: { Security: "high", hotfix: "medium" } });
+    const result = parseFactoryYaml(
+      "version: 1\nrisk: { labels: { security: medium, hotfix: high, ux: medium } }\nstages: { x: { gate: manual } }\n",
+      { risk: company },
+    );
+    if (!result.ok) throw new Error(JSON.stringify(result.errors));
+    expect(result.config.risk?.labels).toEqual({ security: "high", hotfix: "high", ux: "medium" });
+    expect(
+      parseFactoryYaml(
+        "version: 1\nrisk: { labels: { x: low } }\nstages: { x: { gate: manual } }\n",
+      ).ok,
+    ).toBe(false);
+  });
+});
+
 describe("risk in factory.yaml", () => {
   const parse = (risk: string) =>
     parseFactoryYaml(`version: 1\nrisk: ${risk}\nstages: { check: { gate: manual } }\n`);

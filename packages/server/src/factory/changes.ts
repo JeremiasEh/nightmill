@@ -111,10 +111,12 @@ export async function readChanges(
   ticketId: string,
   since?: string,
 ): Promise<Changes> {
-  const { rows } = await pool.query<Omit<Published, "at"> & { at: Date; replay: Replay | null }>(
+  const { rows } = await pool.query<
+    Omit<Published, "at"> & { at: Date; replay: Replay | null; labels: string[] }
+  >(
     `select coalesce(e.payload->'event'->'change'->>'sha', r.result_commit) as sha,
        e.payload->'event'->'change'->>'url' as url, e.payload->'event'->'change'->>'base' as base,
-       e.stage, (e.payload->'event'->>'attempt')::int as attempt, e.created_at as at, t.replay
+       e.stage, (e.payload->'event'->>'attempt')::int as attempt, e.created_at as at, t.replay, t.labels
      from ticket_events e
      join tickets t on t.id = e.ticket_id
      left join runs r on r.ticket_id = t.id and r.stage = e.stage
@@ -148,7 +150,7 @@ export async function readChanges(
 
   // Risk is that of the whole change, also where only a part of it is shown.
   const all = await mirror.changedFiles(repo, base, sha);
-  const { reasons } = assessRisk(all, riskRules(config));
+  const { reasons } = assessRisk(all, riskRules(config), current.labels);
   const from = since ?? base;
   const listed = since === undefined ? all : await mirror.changedFiles(repo, since, sha);
   const text = await mirror.patch(repo, from, sha, MAX_PATCH_BYTES);

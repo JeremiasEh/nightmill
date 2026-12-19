@@ -1,0 +1,1 @@
+ALTER TABLE "tickets" ADD COLUMN "labels" text[] DEFAULT '{}'::text[] NOT NULL;

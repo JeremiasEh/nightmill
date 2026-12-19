@@ -26,11 +26,16 @@ export function RiskReasons({ risk }: { risk: Risk }) {
       )}
       {risk.reasons.map(({ text, paths }) => (
         <li key={text} className="break-words">
-          This {text}:{" "}
-          <span className="text-muted-foreground" title={paths.join("\n")}>
-            {paths.slice(0, MAX_PATHS).join(", ")}
-            {paths.length > MAX_PATHS && ` and ${paths.length - MAX_PATHS} more`}
-          </span>
+          This {text}
+          {paths.length > 0 && (
+            <>
+              :{" "}
+              <span className="text-muted-foreground" title={paths.join("\n")}>
+                {paths.slice(0, MAX_PATHS).join(", ")}
+                {paths.length > MAX_PATHS && ` and ${paths.length - MAX_PATHS} more`}
+              </span>
+            </>
+          )}
         </li>
       ))}
     </ul>

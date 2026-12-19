@@ -239,6 +239,7 @@ risk:
 | `requireChecks` | `true`                 | `false`: merge also where a pull request has no checks at all. Failed checks always stop it                      |
 | `mergeMethod`   | `merge`                | Or `squash` or `rebase`. The repository has to allow it                                                          |
 | `critical`      | none                   | Paths or globs that are always high risk                                                                         |
+| `labels`        | none                   | Labels of tickets that make their changes at least `medium` or `high` risk; see [below](#stricter-tickets)       |
 | `harmless`      | `docs/**`, `**/*.md`   | Paths or globs that do not count for the rules. `critical` and the instructions of agents count all the same     |
 | `maxLines`      | `300`                  | More changed lines than this are medium risk for the rules. Tests and lock files are not counted                 |
 | `approvers`     | the gate's `approvers` | Who decides about high risk, **instead of** the gate's approvers. Fewer people, not a second vote                |
@@ -247,9 +248,26 @@ risk:
 - **If the risk is not known**, for example because the agent gave no rating, a human decides.
 - **A stage that somebody always has to look at**, such as requirements, gets `autoApprove: false`. Documents are mostly of low risk by the rules.
 
-### For all projects
+### Stricter tickets
 
-The same section in [`nightmill.yaml`](deployment.md#nightmillyaml) applies to all projects of the instance. A project's `factory.yaml` can set each setting differently, for example `autoApprove: none`. Only the `critical` paths of both add up. What a project must not loosen goes into the [minimum gates](deployment.md#minimum-gates).
+Some tickets need more care than the project's usual way, such as a security fix in a project that merges most changes by itself. A label on the ticket in its tracker makes its changes at least as risky as `labels` says:
+
+```yaml
+risk:
+  autoApprove: medium
+  autoMerge: true
+  labels:
+    security: high # a human always decides, the risk's approvers if there are any
+    data-migration: high
+    customer-facing: medium # nothing is approved by itself unless autoApprove is medium
+```
+
+- **A label only raises the risk**, never lowers it, and an agent's rating cannot lower it either. The reason shows in the pull request and the inbox: "is for a ticket labelled "security"".
+- **Upper and lower case do not matter.** nightmill reads the labels each time the tracker reports the ticket.
+- **High risk goes to the risk's `approvers`**, if there are any, so a label can also choose who decides.
+- **Whoever can take the label away** in the tracker can make the ticket ordinary again. For what must never pass without a human, also name its paths under `critical`.
+
+The same section in [`nightmill.yaml`](deployment.md#nightmillyaml) applies to all projects of the instance. A project's `factory.yaml` can set each setting differently, for example `autoApprove: none`. Only the `critical` paths and the `labels` of both add up; where both name a label, the higher risk counts. What a project must not loosen goes into the [minimum gates](deployment.md#minimum-gates).
 
 ### Rated by an agent
 

@@ -688,6 +688,36 @@ stages:
       return commitFile(name, `${task.runId}\n`)(work, task);
     };
 
+  it("leaves a ticket with a strict label to a human, whatever the agent rates", async () => {
+    const strict = factoryConfig(`
+risk: { assess: { model: a/small }, autoApprove: medium, autoMerge: true, labels: { security: high } }
+stages:
+  implement: { agent: developer, gate: review }
+`);
+    const t = await setUp(write("notes.md"), strict);
+    t.agent.answers = [rating("low")];
+    t.tracker.tickets.push({
+      externalId: "SEC-1",
+      title: "Text",
+      body: "New text.",
+      labels: ["Security"],
+    });
+    await t.poll();
+    const waiting = await until(
+      () => t.state("SEC-1"),
+      (s) => s.phase === "gate",
+    );
+    expect(waiting).toMatchObject({
+      reason: "this change is of high risk",
+      risk: {
+        level: "high",
+        rated: { level: "low" },
+        reasons: [{ text: 'is for a ticket labelled "security"', fixed: true }],
+      },
+    });
+    expect(t.scm.changes.find((change) => change.id === "1")?.state).not.toBe("merged");
+  });
+
   it("has an agent rate the change, and merges it once its checks have passed", async () => {
     const t = await setUp(write(RISKY), automatic);
     t.agent.answers = [rating("low")];

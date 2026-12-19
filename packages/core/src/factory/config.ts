@@ -6,7 +6,7 @@
 import type { z } from "zod";
 import type { GateMode } from "../domain.js";
 import { applyMinimum, type Minimum } from "./minimum.js";
-import { DEFAULT_RISK, type Risk, type RiskRules } from "./risk.js";
+import { atMost, DEFAULT_RISK, type Risk, type RiskLevel, type RiskRules } from "./risk.js";
 import type { FactoryInput, RiskInput } from "./schema.js";
 import type { Trigger } from "./trigger.js";
 
@@ -323,10 +323,24 @@ function normalizeRisk(
     requireChecks: input.requireChecks ?? DEFAULT_RISK.requireChecks,
     mergeMethod: input.mergeMethod ?? DEFAULT_RISK.mergeMethod,
     critical: [...new Set([...(company.critical ?? []), ...(project.critical ?? [])])],
+    // As the critical paths: a project cannot take away the company's labels.
+    labels: strictestLabels(company.labels, project.labels),
     harmless: input.harmless ?? DEFAULT_RISK.harmless,
     maxLines: input.maxLines ?? DEFAULT_RISK.maxLines,
     approvers: input.approvers ?? DEFAULT_RISK.approvers,
   };
+}
+
+function strictestLabels(
+  ...all: (Record<string, "medium" | "high"> | undefined)[]
+): Record<string, RiskLevel> {
+  const labels: Record<string, RiskLevel> = {};
+  for (const [label, level] of all.flatMap((each) => Object.entries(each ?? {}))) {
+    const key = label.toLowerCase();
+    const before = labels[key];
+    if (before === undefined || atMost(before, level)) labels[key] = level;
+  }
+  return labels;
 }
 
 /** What a company sets for all its projects. A project's own settings come first. */
