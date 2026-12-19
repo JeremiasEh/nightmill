@@ -25,6 +25,7 @@ import { ConfiguredProjects } from "./instance/projects.js";
 import { S3Bucket } from "./instance/s3.js";
 import { pluginSecrets, readSecretsKey, SecretStore } from "./instance/secrets.js";
 import { SettingsStore, withoutSettings } from "./instance/settings.js";
+import { UpdateCheck } from "./instance/updates.js";
 /**
  * The control plane: `nightmill-server [nightmill.yaml]`, or the config file
  * in NIGHTMILL_CONFIG. Holds the SCM credentials; has no Docker socket and no
@@ -122,6 +123,10 @@ async function main(): Promise<void> {
   const copies = await startCopies(config, secrets, logger);
   // Built by the package next to this one.
   const pages = await readPages(fileURLToPath(new URL("../../web/dist", import.meta.url)));
+  const updates = new UpdateCheck({
+    enabled: config.updates.check,
+    current: process.env.NIGHTMILL_VERSION ?? "dev",
+  });
   if (pages === undefined) logger.warn("the web interface is not built; there is only the API");
   const api = await createApi({
     webhook: async (name, delivery) => {
@@ -204,11 +209,13 @@ async function main(): Promise<void> {
     },
     copies,
     pages,
+    updates,
     backups: () => listBackups(config.backupDirectory),
     kubernetes: kubernetesOf(process.env),
     logger,
   });
   await api.listen({ host: config.http.host, port: config.http.port });
+  updates.start();
   logger.info("nightmill is running", {
     version: process.env.NIGHTMILL_VERSION ?? "dev",
     projects: [...projects.slugs().keys()],

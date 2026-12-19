@@ -38,6 +38,7 @@ import { NewProject, type ProjectSetup, ProjectSetupError } from "../instance/pr
 import { S3Bucket, type S3Credentials, S3Error } from "../instance/s3.js";
 import { type SecretStore, SecretStoreError } from "../instance/secrets.js";
 import { SettingsError, type SettingsStore } from "../instance/settings.js";
+import type { UpdateCheck } from "../instance/updates.js";
 import {
   newSpanId,
   newTraceId,
@@ -78,6 +79,7 @@ import type {
   SessionView,
   SettingsVersionView,
   TicketDetailView,
+  UpdatesView,
   UserView,
 } from "./types.js";
 
@@ -159,6 +161,8 @@ export interface ApiOptions {
   pages?: Pages | undefined;
   /** The backups of the deployment; `undefined` where it makes none. */
   backups?: (() => Promise<BackupView[] | undefined>) | undefined;
+  /** What it knows of newer releases. */
+  updates?: Pick<UpdateCheck, "status"> | undefined;
   /** Where nightmill runs, if on Kubernetes. */
   kubernetes?: BackupsView["kubernetes"];
   /** Copies of the backups elsewhere, if set up. */
@@ -875,6 +879,22 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
           !current.locked &&
           current.sources.backups !== "file",
       };
+    },
+  );
+
+  app.get(
+    "/api/v1/setup/updates",
+    { config: { role: "admin" } },
+    async (): Promise<UpdatesView> => {
+      const status = options.updates?.status() ?? {
+        enabled: false,
+        current: process.env.NIGHTMILL_VERSION ?? "dev",
+        latest: null,
+        available: false,
+        checkedAt: null,
+        error: null,
+      };
+      return { ...status, kubernetes: options.kubernetes !== undefined };
     },
   );
 

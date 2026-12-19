@@ -95,7 +95,9 @@ main() {
   esac
   for tool in curl tar; do command -v "$tool" >/dev/null || fail "$tool is required"; done
 
+  fresh=yes
   if [ -e "$home/deploy/.env" ]; then
+    fresh=
     step "Updating nightmill in $home to $version"
   else
     step "Installing nightmill $version in $home"
@@ -137,7 +139,12 @@ main() {
   fi
   say ""
   say "It lives in $home. To stop it: cd $home/deploy && $compose down"
-  say "To update it later, run the same command again."
+  if [ -n "$fresh" ] && confirm "Update nightmill by itself every night, when a new release is out (it backs up first)?"; then
+    "$home/deploy/update.sh" --nightly || say "Cannot schedule it; to update later, run $home/deploy/update.sh"
+  else
+    say "To update it later: $home/deploy/update.sh (or run the same command again)."
+    say "To update by itself every night: $home/deploy/update.sh --nightly"
+  fi
 }
 
 main "$@"

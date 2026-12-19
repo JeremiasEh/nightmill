@@ -193,6 +193,8 @@ export const InstanceConfig = z
           .optional(),
       })
       .prefault({}),
+    /** Whether to ask GitHub for new releases, to tell administrators. It sends nothing about the instance. */
+    updates: z.strictObject({ check: z.boolean().default(true) }).prefault({}),
     /** The output of runs. */
     logs: z
       .strictObject({
@@ -412,6 +414,7 @@ export const SETTINGS_KEYS = [
   "projects",
   "backups",
   "library",
+  "updates",
 ] as const;
 export type SettingsKey = (typeof SETTINGS_KEYS)[number];
 

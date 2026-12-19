@@ -2041,6 +2041,41 @@ describe.skipIf(!databaseUrl)("API", () => {
     });
   });
 
+  describe("updates", () => {
+    it("tells administrators of a newer release, and how they update", async () => {
+      const status = {
+        enabled: true,
+        current: "0.3.0",
+        latest: {
+          version: "0.4.0",
+          url: "https://github.com/JeremiasEh/nightmill/releases/tag/v0.4.0",
+          publishedAt: null,
+        },
+        available: true,
+        checkedAt: "2026-12-19T12:00:00.000Z",
+        error: null,
+      };
+      const api = await createApi({ ...options, updates: { status: () => status } });
+      expect((await call("GET", "/setup/updates", {}, api)).json()).toEqual({
+        ...status,
+        kubernetes: false,
+      });
+      await api.close();
+
+      expect((await call("GET", "/setup/updates")).json()).toMatchObject({
+        enabled: false,
+        available: false,
+      });
+      const secret = await accounts.add("viewer@example.com");
+      await accounts.setRole("viewer@example.com", "viewer");
+      const viewer = (await login("viewer@example.com", secret)).cookie;
+      expect(
+        (await call("GET", "/setup/updates", { headers: { cookie: viewer } })).statusCode,
+      ).toBe(403);
+      await accounts.remove("viewer@example.com");
+    });
+  });
+
   describe("copies of the backups", () => {
     let api: FastifyInstance;
     let secretStore: SecretStore;

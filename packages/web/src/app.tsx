@@ -27,6 +27,7 @@ import {
   inboxQuery,
   logout,
   sessionQuery,
+  updatesQuery,
 } from "./lib/api.js";
 import { cn } from "./lib/utils.js";
 import { AccountPage } from "./pages/account.js";
@@ -261,6 +262,7 @@ function useAdminPage() {
 
 function AdminLink() {
   const active = useAdminPage();
+  const update = useQuery(updatesQuery).data?.available === true;
   return (
     <Link
       to="/setup"
@@ -270,6 +272,12 @@ function AdminLink() {
       )}
     >
       Admin
+      {update && (
+        <span title="A new version of nightmill is out" className="ml-1 text-primary">
+          <span aria-hidden="true">●</span>
+          <span className="sr-only"> (update available)</span>
+        </span>
+      )}
     </Link>
   );
 }

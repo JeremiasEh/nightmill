@@ -279,6 +279,22 @@ export interface CopiesView {
   copies: { name: string; at: string }[];
 }
 
+/** What nightmill knows of newer releases, for administrators. */
+export interface UpdatesView {
+  /** `false`: `updates.check` is off. */
+  enabled: boolean;
+  /** This server's version; `dev` for a build that is not a release. */
+  current: string;
+  latest: { version: string; url: string; publishedAt: string | null } | null;
+  /** A newer release than this server. */
+  available: boolean;
+  checkedAt: string | null;
+  /** Why the last check failed, if it did. */
+  error: string | null;
+  /** Installed with the Helm chart, so updated with `helm upgrade`. */
+  kubernetes: boolean;
+}
+
 export interface BackupsView {
   tracked: boolean;
   backups: BackupView[];

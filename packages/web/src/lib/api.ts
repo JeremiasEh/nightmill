@@ -22,6 +22,7 @@ import type {
   TaskView,
   TicketDetailView,
   TicketView,
+  UpdatesView,
   UserView,
 } from "@nightmill/server/api";
 
@@ -77,6 +78,11 @@ export const auditPage = (before?: number) =>
 export const backupsQuery = queryOptions({
   queryKey: ["backups"],
   queryFn: ({ signal }) => request<BackupsView>("GET", "/setup/backups", { signal }),
+});
+export const updatesQuery = queryOptions({
+  queryKey: ["updates"],
+  queryFn: ({ signal }) => request<UpdatesView>("GET", "/setup/updates", { signal }),
+  staleTime: 60 * 60_000,
 });
 export const libraryQuery = queryOptions({
   queryKey: ["library"],
