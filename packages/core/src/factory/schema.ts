@@ -254,6 +254,14 @@ const Trigger = z
     tag: Pattern.optional().meta({
       description: "When there is a new tag with this name or pattern, e.g. `v*`.",
     }),
+    alert: z
+      .literal(true)
+      .optional()
+      .meta({
+        description:
+          "When an error tracker or monitoring system reports a problem, such as Sentry or " +
+          "Alertmanager. One open ticket per problem.",
+      }),
     pullRequest: z
       .enum(PULL_REQUEST_EVENTS)
       .optional()
@@ -279,7 +287,8 @@ const Trigger = z
   })
   .strict()
   .meta({
-    description: "What starts the task: one of `schedule`, `push`, `tag` or `pullRequest`.",
+    description:
+      "What starts the task: one of `schedule`, `push`, `tag`, `pullRequest` or `alert`.",
   });
 
 export const TaskInput = z
@@ -506,7 +515,14 @@ export const FactoryInput = z
             issue(["learn"], "needs `principles` in the repository to improve");
           }
         }
+        if (on.alert !== undefined && stage.gate === "auto") {
+          // Anyone who can make the software fail can write what an alert says.
+          issue(["gate"], "a person has to review work on an alert; use `review`");
+        }
         checkStage(config, ["tasks", name], stage, ctx);
+      }
+      if (on.alert !== undefined && command !== undefined) {
+        issue(["command"], "an alert needs an `agent` to work on it");
       }
       checkTrigger(["tasks", name, "on"], on, ctx);
     }
@@ -519,11 +535,11 @@ export type StageInput = z.input<typeof StageInput>;
 function checkTrigger(path: string[], on: z.output<typeof Trigger>, ctx: z.RefinementCtx): void {
   const issue = (field: string, message: string) =>
     ctx.addIssue({ code: "custom", path: [...path, field], message });
-  const kinds = (["schedule", "push", "tag", "pullRequest"] as const).filter(
+  const kinds = (["schedule", "push", "tag", "pullRequest", "alert"] as const).filter(
     (kind) => on[kind] !== undefined,
   );
   if (kinds.length !== 1) {
-    const message = "needs exactly one of `schedule`, `push`, `tag` or `pullRequest`";
+    const message = "needs exactly one of `schedule`, `push`, `tag`, `pullRequest` or `alert`";
     ctx.addIssue({ code: "custom", path, message });
     return;
   }

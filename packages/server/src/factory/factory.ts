@@ -1264,11 +1264,12 @@ export class Factory {
   ): Promise<void> {
     try {
       const ticket = await this.#ticket(context.ticketId);
-      if (ticket.cause === null) return;
+      if (ticket.cause?.sha === undefined) return;
+      const { sha } = ticket.cause;
       const project = await this.#options.projects.get(context.projectId);
       if (this.#stage(project, ticket, ref.stage).kind !== "command") return;
       const { publicUrl } = this.#options;
-      await project.scm.reportCheck(project.repo, ticket.cause.sha, {
+      await project.scm.reportCheck(project.repo, sha, {
         name: `nightmill/${ref.stage}`,
         ...report,
         ...(publicUrl && { url: new URL(`/tickets/${context.ticketId}`, publicUrl).href }),

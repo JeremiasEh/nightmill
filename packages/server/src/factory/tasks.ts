@@ -165,6 +165,9 @@ export class TaskWatcher {
     const { scm, repo } = project;
     const { on } = task;
     switch (on.type) {
+      // They come to the API; there is nothing to look at.
+      case "alert":
+        return seen;
       case "schedule": {
         const due = nextTime(on, checkedAt);
         // If its last ticket is still open, this time is left out.

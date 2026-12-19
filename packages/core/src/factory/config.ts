@@ -273,6 +273,7 @@ function normalizeTrigger(on: NonNullable<ValidInput["tasks"]>[string]["on"]): T
     return { type: "schedule", schedule: on.schedule, timeZone: on.timeZone ?? "UTC" };
   }
   if (on.tag !== undefined) return { type: "tag", pattern: on.tag };
+  if (on.alert !== undefined) return { type: "alert" };
   if (on.pullRequest !== undefined) {
     const { authors = [], branches } = on;
     return { type: "pull-request", event: on.pullRequest, authors, branches: list(branches) };
@@ -294,8 +295,9 @@ function normalizeTask(
       command === undefined
         ? ({
             ...normalizeStage(input, name, stage),
-            // What agents are told is for a person to approve.
-            ...(learn && { autoApprove: false as const }),
+            // What agents are told is for a person to approve, and so is work on an alert:
+            // anyone who can make the software fail can write what it says.
+            ...((learn || on.alert !== undefined) && { autoApprove: false as const }),
           } as AgentStage)
         : { kind: "command", name, command, network: list(stage.network) },
   };

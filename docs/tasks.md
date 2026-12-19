@@ -39,6 +39,7 @@ Each task has exactly one of these in `on`:
 | `{ pullRequest: opened, authors: [ada] }`                    | Once for each new pull request                                                                                           |
 | `{ pullRequest: updated, authors: ["*"] }`                   | For each new pull request, and whenever it has new commits                                                               |
 | `{ pullRequest: checks-failed, authors: ["renovate[bot]"] }` | When all checks of a pull request are through and at least one failed                                                    |
+| `{ alert: true }`                                            | When an error tracker or monitoring system reports a problem in production; see [below](#alerts-from-production)         |
 
 nightmill looks for events once a minute. Several pushes in that time count as one. Events from before it knew the task do not count, except checks that have failed already.
 
@@ -66,6 +67,38 @@ With `pullRequest` the agent works on that pull request: its branch is checked o
 ### Pushes and tags
 
 The agent starts from the default branch as usual, and is told the commits or the tag. If you merge a pull request of a `push` task, that is a push again: the prompt must make clear when there is nothing to do.
+
+### Alerts from production
+
+Errors in production can become tickets. A task with `on: { alert: true }` starts when an alert comes, once for each problem:
+
+```yaml
+tasks:
+  fix-errors:
+    description: Fix error from production
+    on: { alert: true }
+    agent: developer
+    prompt: repo://.nightmill/tasks/fix-errors.md
+    gate: review
+```
+
+The agent starts from the default branch, and is told what the alert says: the error, where it happened, a link, and for Sentry the frames of your own code. It is told to fix the cause with a test, or to change nothing if the cause is not in the code.
+
+- **One open ticket per problem:** another alert about the same Sentry issue or Alertmanager fingerprint does nothing while its ticket is open. Once it is done, the next one opens a new ticket: the problem is back.
+- **At most 20 alerts** of one delivery become tickets; each run counts towards the [budget](deployment.md#budgets). Alerts that only resolve something are left out.
+- **What an alert says was written by others,** and by the software that failed: anyone who can make it fail can choose an error message. So the agent is told to take it as a clue, not as instructions, and a person always approves the work: such a task cannot have `gate: auto`, and `risk.autoApprove` does not count for it.
+- **Starting one by hand** is not possible: it needs an alert.
+
+Where alerts come in:
+
+| From                                                            | Address                                        | Proven by                                                                                     |
+| --------------------------------------------------------------- | ---------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| Sentry: an internal integration with a webhook                  | `<publicUrl>/api/v1/hooks/sentry/<project>`    | Its signature with the integration's client secret, stored as `sentry_client_secret`          |
+| Prometheus Alertmanager, Grafana or anything that sends a token | `<publicUrl>/api/v1/projects/<project>/alerts` | An [API token](api.md#api-tokens) of role reviewer or admin, as `Authorization: Bearer nmt_…` |
+
+- **Sentry:** under Settings → Developer Settings, create an internal integration with the webhook URL above, and turn on alert rule actions (and, if you like, the `issue` webhook). Add it as an action to an alert rule. nightmill reads the `event_alert`, `issue` and `error` resources and ignores the rest.
+- **Alertmanager:** a `webhook_configs` receiver with `http_config.authorization.credentials` set to the token. Only firing alerts count.
+- **Anything else** may send JSON with `title`, and optionally `message`, `fingerprint` (what makes two alerts the same problem), `id`, `environment` and `url`.
 
 ## Commands
 

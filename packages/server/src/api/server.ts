@@ -47,6 +47,7 @@ import {
   type Tracer,
 } from "../telemetry.js";
 import { type Account, AccountError, type Accounts, BusyError } from "./accounts.js";
+import { type Alert, alertCause, MAX_ALERTS, readAlerts, sentrySigned } from "./alerts.js";
 import { type Actor, audit, readAudit } from "./audit.js";
 import { HttpMetrics, readMetrics } from "./metrics.js";
 import { LoginError, Oidc, type OidcSettings } from "./oidc.js";
@@ -114,6 +115,8 @@ export interface ApiOptions {
   agent: AgentOf;
   /** Users and groups an identity provider keeps through SCIM, and its token. */
   scim?: { directory: ScimDirectory; token: () => Promise<Secret | undefined> } | undefined;
+  /** The client secret of the Sentry integration that sends alerts, if there is one. */
+  sentrySecret?: (() => Promise<Secret | undefined>) | undefined;
   /** Sends a span for each API request, if traces are sent anywhere. */
   tracer?: Tracer | undefined;
   /** Each project's `roles`, by slug, as in `nightmill.yaml`. */
@@ -283,6 +286,7 @@ const TokenParams = z.object({ name: z.string().regex(TOKEN_NAME) });
 const TOKEN_ROUTES = new Set([
   "GET /api/v1/session",
   "GET /api/v1/metrics",
+  "POST /api/v1/projects/:slug/alerts",
   "GET /api/v1/projects",
   "GET /api/v1/costs",
   "GET /api/v1/tasks",
@@ -609,6 +613,100 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       }),
     ),
   );
+
+  /** Starts the project's alert tasks, a ticket for each problem that has none open. */
+  const startAlerts = async (slug: string, orgIds: string[] | undefined, alerts: Alert[]) => {
+    const { rows } = await pool.query<{ id: string; orgId: string }>(
+      `select id, org_id as "orgId" from projects
+       where slug = $1 and ($2::uuid[] is null or org_id = any($2)) order by created_at limit 1`,
+      [slug, orgIds ?? null],
+    );
+    const project = rows[0];
+    if (project === undefined) throw new ApiError(404, "no such project");
+    const tasks = (await options.tasks()).filter(
+      ({ projectId, task }) => projectId === project.id && task.on.type === "alert",
+    );
+    if (tasks.length === 0) {
+      throw new ApiError(409, "no task of this project starts on alerts: `on: { alert: true }`");
+    }
+    const results: { task: string; ticket: string | null; started: boolean; reason?: string }[] =
+      [];
+    for (const alert of alerts.slice(0, MAX_ALERTS)) {
+      for (const { task } of tasks) {
+        const result = await store.startTask(
+          { orgId: project.orgId, projectId: project.id, task, cause: alertCause(alert) },
+          { type: "system", id: "alerts" },
+        );
+        results.push({
+          task: task.name,
+          ticket: result.externalId ?? null,
+          started: result.started,
+          ...(result.started ? {} : { reason: result.reason }),
+        });
+      }
+    }
+    if (results.some(({ started }) => started)) {
+      logger.info("alerts started tasks", { projectId: project.id, alerts: alerts.length });
+    }
+    return { tickets: results };
+  };
+
+  app.post(
+    "/api/v1/projects/:slug/alerts",
+    { config: { role: "reviewer", inProject: true }, bodyLimit: MAX_WEBHOOK },
+    async (request, reply) => {
+      const { slug } = parse(Slug, request.params);
+      const alerts = readAlerts(request.body);
+      if (alerts.length === 0) return reply.code(202).send({ tickets: [] });
+      return reply.code(202).send(await startAlerts(slug, accountOf(request).orgIds, alerts));
+    },
+  );
+
+  // Sentry cannot send a token, but signs each delivery: over these bytes.
+  await app.register(async (scope) => {
+    scope.removeAllContentTypeParsers();
+    scope.addContentTypeParser("*", { parseAs: "buffer" }, (_request, body, done) =>
+      done(null, body),
+    );
+    scope.post(
+      "/api/v1/hooks/sentry/:slug",
+      { config: { public: true }, bodyLimit: MAX_WEBHOOK },
+      async (request, reply) => {
+        const { slug } = parse(Slug, request.params);
+        const body = Buffer.isBuffer(request.body) ? request.body : Buffer.alloc(0);
+        const secret = await options.sentrySecret?.().catch(() => undefined);
+        const signature = request.headers["sentry-hook-signature"];
+        if (
+          secret === undefined ||
+          !sentrySigned(
+            body,
+            typeof signature === "string" ? signature : undefined,
+            secret.reveal(),
+          )
+        ) {
+          logger.warn("a Sentry delivery was refused", { slug });
+          throw new ApiError(401, "the delivery is not signed with the Sentry client secret");
+        }
+        // Installations and other resources are no problems in production.
+        const resource = request.headers["sentry-hook-resource"];
+        if (
+          resource !== undefined &&
+          !["event_alert", "issue", "error"].includes(String(resource))
+        ) {
+          return reply.code(202).send({ tickets: [] });
+        }
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(body.toString("utf8"));
+        } catch {
+          throw new ApiError(400, "the body is not JSON");
+        }
+        const alerts = readAlerts(parsed);
+        if (alerts.length === 0) return reply.code(202).send({ tickets: [] });
+        return reply.code(202).send(await startAlerts(slug, undefined, alerts));
+      },
+    );
+  });
 
   const webhook = options.webhook;
   if (webhook !== undefined) {
@@ -1122,6 +1220,9 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       if (project === undefined || found === undefined) throw new ApiError(404, "no such task");
       if (found.task.on.type === "pull-request") {
         throw new ApiError(409, "this task needs a pull request to work on; it starts by itself");
+      }
+      if (found.task.on.type === "alert") {
+        throw new ApiError(409, "this task needs an alert to work on; it starts when one comes");
       }
       const result = await store.startTask(
         { orgId: project.orgId, projectId: project.id, task: found.task },

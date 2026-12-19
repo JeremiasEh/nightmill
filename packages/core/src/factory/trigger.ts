@@ -15,6 +15,8 @@ export type Trigger =
   | { type: "push" }
   /** There is a new tag that matches `pattern`. */
   | { type: "tag"; pattern: string }
+  /** An error tracker or monitoring system reports a problem in production. */
+  | { type: "alert" }
   | {
       type: "pull-request";
       event: PullRequestEvent;
@@ -32,6 +34,8 @@ export function describeTrigger(on: Trigger): string {
       return "new commits on the default branch";
     case "tag":
       return `a new tag ${on.pattern}`;
+    case "alert":
+      return "an alert from production";
     case "pull-request": {
       const what = {
         opened: "a new pull request",
@@ -58,8 +62,8 @@ export interface Cause {
   label: string;
   /** For the agent, in Markdown. */
   about: string;
-  /** The commit it is about. */
-  sha: string;
+  /** The commit it is about; without one, the work starts from the default branch. */
+  sha?: string;
   /** The pull request to work on, instead of opening a new one. */
   change?: { id: string; url: string; branch: string };
 }

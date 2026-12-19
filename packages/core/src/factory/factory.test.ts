@@ -341,6 +341,25 @@ tasks:
     ]);
   });
 
+  it("reads tasks for alerts, whose work a person always approves", () => {
+    const read = (fields: string) => {
+      const result = parseFactoryYaml(
+        withStages(
+          `  build: { agent: developer }\ntasks:\n  fix: { on: { alert: true }, ${fields} }\n`,
+        ),
+      );
+      return result.ok ? result.config.tasks[0] : result.errors.map((e) => e.message);
+    };
+    expect(read('agent: developer, prompt: "repo://fix.md"')).toMatchObject({
+      on: { type: "alert" },
+      stage: { kind: "agent", gate: { mode: "review" }, autoApprove: false },
+    });
+    expect(read('agent: developer, prompt: "repo://fix.md", gate: auto')).toEqual([
+      "a person has to review work on an alert; use `review`",
+    ]);
+    expect(read("command: ./fix.sh")).toEqual(["an alert needs an `agent` to work on it"]);
+  });
+
   it("reads the events that start a task", () => {
     const on = (trigger: string) => {
       const result = parseFactoryYaml(

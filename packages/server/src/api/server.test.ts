@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -1703,6 +1703,94 @@ describe.skipIf(!databaseUrl)("API", () => {
       });
       expect(spans[1]?.traceId).toMatch(/^[0-9a-f]{32}$/);
       expect(spans[1]?.traceId).not.toBe(trace);
+      await api.close();
+    });
+  });
+
+  describe("alerts", () => {
+    const parsedAlerts = parseFactoryYaml(
+      "version: 1\nmodels: { default: a/b }\ntasks:\n  fix-errors: { on: { alert: true }, agent: developer, prompt: repo://fix.md }\nstages: { x: { gate: manual } }\n",
+    );
+    if (!parsedAlerts.ok) throw new Error(JSON.stringify(parsedAlerts.errors));
+    const [fixErrors] = parsedAlerts.config.tasks;
+    const alertApp = () =>
+      createApi({
+        ...options,
+        tasks: async () => [{ projectId: ids.project, task: fixErrors as never }],
+        sentrySecret: async () => new Secret("s3cret"),
+      });
+    const sentryBody = (eventId: string) =>
+      JSON.stringify({
+        action: "triggered",
+        data: { event: { event_id: eventId, issue_id: "42", title: "TypeError" } },
+      });
+
+    it("start a ticket per problem from a token's delivery, and from Sentry's signed one", async () => {
+      const api = await alertApp();
+      const generic = await call(
+        "POST",
+        "/projects/shop/alerts",
+        { body: { title: "Disk full", id: "1" } },
+        api,
+      );
+      expect(generic.statusCode).toBe(202);
+      expect(generic.json().tickets).toMatchObject([{ task: "fix-errors", started: true }]);
+      // The same problem again, while its ticket is open: nothing new.
+      const again = await call(
+        "POST",
+        "/projects/shop/alerts",
+        { body: { title: "Disk full", id: "2" } },
+        api,
+      );
+      expect(again.json().tickets).toMatchObject([{ started: false }]);
+      expect(
+        (await call("POST", "/projects/shop/alerts", { body: { nothing: 1 } }, api)).json(),
+      ).toEqual({
+        tickets: [],
+      });
+
+      const sentry = (body: string, signature: string, resource = "event_alert") =>
+        api.inject({
+          method: "POST",
+          url: "/api/v1/hooks/sentry/shop",
+          headers: {
+            host: HOST,
+            "content-type": "application/json",
+            "sentry-hook-resource": resource,
+            "sentry-hook-signature": signature,
+          },
+          payload: body,
+        });
+      const body = sentryBody("e1");
+      const sign = (text: string, secret = "s3cret") =>
+        createHmac("sha256", secret).update(text).digest("hex");
+      expect((await sentry(body, sign(body, "wrong"))).statusCode).toBe(401);
+      expect((await sentry(body, sign(body), "installation")).json()).toEqual({ tickets: [] });
+      const started = await sentry(body, sign(body));
+      expect(started.statusCode).toBe(202);
+      expect(started.json().tickets).toMatchObject([{ started: true }]);
+      const { rows } = await db.pool.query(
+        "select title, cause->>'group' as \"group\" from tickets where task = 'fix-errors' order by created_at",
+      );
+      expect(rows.map(({ group }) => group)).toEqual([
+        "alert:generic:Disk full",
+        "alert:sentry:42",
+      ]);
+      await api.close();
+    });
+
+    it("are refused without a task for them, or without a role", async () => {
+      expect(
+        (await call("POST", "/projects/shop/alerts", { body: { title: "X" } })).statusCode,
+      ).toBe(409);
+      const api = await createApi({ ...options, sentrySecret: async () => undefined });
+      const refused = await api.inject({
+        method: "POST",
+        url: "/api/v1/hooks/sentry/shop",
+        headers: { host: HOST, "content-type": "application/json", "sentry-hook-signature": "00" },
+        payload: "{}",
+      });
+      expect(refused.statusCode).toBe(401);
       await api.close();
     });
   });
