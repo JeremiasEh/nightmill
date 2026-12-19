@@ -163,6 +163,15 @@ export interface TicketEventView {
 export interface TicketDetailView extends TicketView {
   runs: RunView[];
   history: TicketEventView[];
+  /** Its stages in order, with the environments of deploy stages; null if the project is gone. */
+  pipeline?: PipelineStepView[] | null;
+}
+
+export interface PipelineStepView {
+  name: string;
+  kind: "agent" | "tests" | "deploy" | "manual" | "command";
+  /** For a deploy stage, in rollout order. */
+  environments: string[];
 }
 
 export type LogEntry = { at: string } & (

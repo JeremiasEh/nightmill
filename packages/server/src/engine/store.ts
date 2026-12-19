@@ -373,6 +373,19 @@ export class TicketStore {
     return rows[0]?.state ?? INITIAL_STATE;
   }
 
+  /** The stages the ticket goes through, as its project's configuration says now. */
+  async pipeline(ticketId: string): Promise<FactoryConfig["stages"]> {
+    const { rows } = await this.#pool.query<{
+      project_id: string;
+      task: string | null;
+      replay: Replay | null;
+    }>("select project_id, task, replay from tickets where id = $1", [ticketId]);
+    const row = rows[0];
+    if (row === undefined) throw new Error(`unknown ticket ${ticketId}`);
+    const whole = await this.#configFor(row.project_id);
+    return (row.replay ? replayPipeline(whole, row.replay) : pipelineOf(whole, row.task)).stages;
+  }
+
   async state(ticketId: string): Promise<TicketState> {
     return this.#currentState(this.#pool, ticketId);
   }

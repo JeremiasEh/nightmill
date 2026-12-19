@@ -630,6 +630,11 @@ describe.skipIf(!databaseUrl)("API", () => {
         stage: "release",
         phase: "manual",
         environment: "staging",
+        pipeline: [
+          { name: "implement", kind: "agent", environments: [] },
+          { name: "design", kind: "agent", environments: [] },
+          { name: "release", kind: "deploy", environments: ["staging", "production"] },
+        ],
       });
       // Staging has no approvers; production only one.
       const staging = { body: { ...approve("release").body, attempt: next.json().attempt } };

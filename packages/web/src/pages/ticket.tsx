@@ -5,6 +5,7 @@ import { useCallback } from "react";
 import { ExternalLink } from "../components/external-link.js";
 import { History } from "../components/history.js";
 import { Message } from "../components/message.js";
+import { Pipeline } from "../components/pipeline.js";
 import { RiskBadge, RiskReasons } from "../components/risk.js";
 import { RunLog } from "../components/run-log.js";
 import { RunStatus, TicketStatus } from "../components/status.js";
@@ -86,6 +87,7 @@ function Ticket({ ticket, error }: { ticket: TicketDetailView; error: Error | nu
           </Link>
         )}
       </p>
+      <Pipeline ticket={ticket} />
       {error && <Message error>Not up to date: {error.message}</Message>}
       {ticket.reason && (
         <Card className="mt-4 whitespace-pre-wrap break-words p-3 text-sm">{ticket.reason}</Card>

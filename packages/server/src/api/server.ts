@@ -77,6 +77,7 @@ import type {
   NewPasswordView,
   SessionView,
   SettingsVersionView,
+  TicketDetailView,
   UserView,
 } from "./types.js";
 
@@ -1656,7 +1657,22 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
     if (ticket === undefined) throw new ApiError(404, "no such ticket");
     return ticket;
   };
-  app.get("/api/v1/tickets/:id", ticketOf);
+  /** With its pipeline, for the ticket's page. */
+  const ticketView = async (request: FastifyRequest): Promise<TicketDetailView> => {
+    const ticket = await ticketOf(request);
+    if (!options.isConfigured(ticket.project)) return { ...ticket, pipeline: null };
+    const stages = await store.pipeline(ticket.id).catch(() => undefined);
+    return {
+      ...ticket,
+      pipeline:
+        stages?.map((stage) => ({
+          name: stage.name,
+          kind: stage.kind,
+          environments: stage.kind === "deploy" ? stage.environments.map(({ name }) => name) : [],
+        })) ?? null,
+    };
+  };
+  app.get("/api/v1/tickets/:id", ticketView);
   app.get("/api/v1/tickets/:id/changes", async (request) => {
     const { since } = parse(ChangesQuery, request.query);
     const { id, project } = await ticketOf(request);
@@ -1696,7 +1712,7 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
     const actor = { type: "user", id: accountOf(request).id } as const;
     const { ignored } = await store.submit(ticket.id, event, actor, check);
     if (ignored !== undefined) throw new ApiError(409, ignored);
-    return ticketOf(request);
+    return ticketView(request);
   };
 
   /** Only the approvers of a stage's gate decide about it, and answer its agent. */
