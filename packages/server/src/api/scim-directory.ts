@@ -108,7 +108,8 @@ export class ScimDirectory {
           [input.email, input.displayName],
         );
         userId = added.rows[0]?.id as string;
-      } else {
+      } else if (!(await this.#hasPassword(client, userId))) {
+        // An account with a password keeps its name and address: the command line has it.
         await client.query("update users set display_name = $2, updated_at = now() where id = $1", [
           userId,
           input.displayName,
@@ -135,10 +136,13 @@ export class ScimDirectory {
     await this.getUser(id);
     await this.#transaction(async (client) => {
       try {
-        await client.query(
-          "update users set email = $2, display_name = $3, updated_at = now() where id = $1",
-          [id, input.email, input.displayName],
-        );
+        // Not the address someone logs in with by password: whoever has the SCIM token could take it.
+        if (!(await this.#hasPassword(client, id))) {
+          await client.query(
+            "update users set email = $2, display_name = $3, updated_at = now() where id = $1",
+            [id, input.email, input.displayName],
+          );
+        }
         await client.query(
           `update scim_users set external_id = $2, user_name = $3, active = $4, updated_at = now()
            where user_id = $1`,

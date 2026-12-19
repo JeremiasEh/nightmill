@@ -17,6 +17,7 @@ const PATCH = "urn:ietf:params:scim:api:messages:2.0:PatchOp";
 const ERROR = "urn:ietf:params:scim:api:messages:2.0:Error";
 const BASE = "/scim/v2";
 const MAX_COUNT = 200;
+const MIN_TOKEN = 32;
 
 export interface ScimOptions {
   directory: ScimDirectory;
@@ -264,6 +265,13 @@ export async function registerScim(app: FastifyInstance, options: ScimOptions): 
       const given = /^Bearer\s+(\S+)$/i.exec(request.headers.authorization ?? "")?.[1];
       if (expected === undefined)
         throw new ScimProblem(401, "SCIM is not set up: there is no scim_token");
+      // It can make administrators: a guessable one would be a way in.
+      if (expected.reveal().length < MIN_TOKEN) {
+        throw new ScimProblem(
+          401,
+          `SCIM is not set up: scim_token needs ${MIN_TOKEN} characters or more`,
+        );
+      }
       if (given === undefined || !timingSafeEqual(digest(given), digest(expected.reveal()))) {
         throw new ScimProblem(401, "the SCIM token is not valid");
       }

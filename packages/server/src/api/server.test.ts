@@ -1804,7 +1804,7 @@ describe.skipIf(!databaseUrl)("API", () => {
             admin: ["group:nm-admins"],
             viewer: ["group:nm-users"],
           })),
-          token: async () => new Secret("scim-secret"),
+          token: async () => new Secret("scim-secret-that-is-long-enough-to-count"),
         },
       });
     const scim = (
@@ -1812,7 +1812,7 @@ describe.skipIf(!databaseUrl)("API", () => {
       method: string,
       url: string,
       body?: unknown,
-      token = "scim-secret",
+      token = "scim-secret-that-is-long-enough-to-count",
     ) =>
       api.inject({
         method: method as "GET",
@@ -1956,8 +1956,18 @@ describe.skipIf(!databaseUrl)("API", () => {
 
     it("leaves accounts with a password to the command line", async () => {
       const api = await scimApp();
-      const jo = await scim(api, "POST", "/Users", { userName: "jo@example.com" });
+      const jo = await scim(api, "POST", "/Users", {
+        userName: "jo@example.com",
+        displayName: "Joe",
+      });
       expect(jo.statusCode).toBe(201);
+      expect(jo.json().displayName).toBe("Jo");
+      // Its address stays: whoever has the token must not take over a password's account.
+      const moved = await scim(api, "PUT", `/Users/${jo.json().id}`, {
+        userName: "jo@example.com",
+        emails: [{ value: "mallory@example.com", primary: true }],
+      });
+      expect(moved.json().emails).toEqual([expect.objectContaining({ value: "Jo@example.com" })]);
       await scim(
         api,
         "PATCH",
@@ -1981,6 +1991,17 @@ describe.skipIf(!databaseUrl)("API", () => {
       });
       expect((await scim(api, "GET", "/Users")).json().detail).toContain("SCIM is not set up");
       await api.close();
+      const short = await createApi({
+        ...options,
+        scim: {
+          directory: new ScimDirectory(db.pool, () => undefined),
+          token: async () => new Secret("short"),
+        },
+      });
+      expect((await scim(short, "GET", "/Users", undefined, "short")).json().detail).toContain(
+        "32 characters",
+      );
+      await short.close();
     });
   });
 
