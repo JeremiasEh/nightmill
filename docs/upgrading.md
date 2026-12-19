@@ -1,0 +1,36 @@
+# Upgrading
+
+How to update is in [Deployment](deployment.md#operating-it) (Docker Compose) and [Kubernetes](kubernetes.md). This page says, per release, what changes for an instance that already runs: what you have to do, what behaves differently, and what you can now turn on.
+
+Before any update, back up: `docker compose run --rm backup now` (see [Backups](deployment.md#backups)). Updates skip no release: going from 0.1 to 0.3 means reading both sections below.
+
+## From 0.2 to 0.3
+
+**What you have to do:** nothing beyond the update itself. The database is migrated when the server starts (migrations `0011` to `0014`: API tokens, groups kept on sessions, SCIM, ticket labels); they only add tables and columns. Every setting of 0.2 keeps its meaning.
+
+**What behaves differently:**
+
+- **Work a person approved is merged by a person.** If a person approved a stage's work and only automatic gates follow, nightmill no longer merges it by itself: the last step stays with a person, as for work rated risky. A new commit on the branch ends this, as it ends the approval.
+- **A last stage that publishes nothing, such as tests, no longer stops the merge** (fixed in 0.3; in 0.2 such tickets waited for good).
+- **SCIM tokens need 32 characters or more**, and SCIM never changes the address or name of an account that logs in with a password. SCIM is new in 0.3, so this only matters if you tried it from `main`.
+- **Webhooks** from GitHub and GitLab make nightmill look at a project at once; while they arrive, it looks at the whole project only every 10 minutes instead of every minute. Without webhooks nothing changes.
+
+**What you can now turn on**, each described where it links to:
+
+| What                                                                                                                      | Where                                                                                         |
+| ------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| The organization's library: principles, skills, MCP servers, project groups, minimum gates                                | [Deployment](deployment.md#the-library)                                                       |
+| Copies of backups in S3-compatible storage, encrypted before they leave; backups on Kubernetes                            | [Deployment](deployment.md#copies-elsewhere)                                                  |
+| Acceptance criteria carried through the ticket, test stages, a verification stage, and which tests check each criterion   | [factory.yaml](factory-yaml.md)                                                               |
+| The LikeC4 architecture model: its change on the review page, a stage that proposes it, a check that code and model agree | [factory.yaml](factory-yaml.md)                                                               |
+| Models of other providers: OpenAI-compatible APIs, OpenCode, Claude on Amazon Bedrock and Vertex AI                       | [Egress proxy](egress.md), [OpenCode](agent-opencode.md), [Claude Code](agent-claude-code.md) |
+| Jira and GitLab; webhooks instead of polling                                                                              | [Jira](tracker-jira.md), [GitLab](scm-gitlab.md), [GitHub](scm-github.md)                     |
+| API tokens for scripts and CI                                                                                             | [API](api.md#api-tokens)                                                                      |
+| Roles per project, several groups per role                                                                                | [Accounts and login](login.md)                                                                |
+| Accounts kept by your identity provider through SCIM                                                                      | [Accounts and login](login.md#provisioning-with-scim)                                         |
+| Prometheus metrics, OpenTelemetry traces, a Grafana dashboard                                                             | [Metrics and traces](observability.md)                                                        |
+| Stricter gates for tickets with a label (`risk.labels`)                                                                   | [factory.yaml](factory-yaml.md#stricter-tickets)                                              |
+| Deploy stages that run each environment's script and check, with approvers per environment                                | [factory.yaml](factory-yaml.md#deploy)                                                        |
+| Errors from production as tickets, from Sentry or any alerting                                                            | [Tasks](tasks.md#alerts-from-production)                                                      |
+
+New secrets, each only for what it turns on: `github_webhook_secret`, `gitlab_webhook_secret`, `scim_token`, `sentry_client_secret`, and those of the trackers, model providers and backup storage named on their pages.
