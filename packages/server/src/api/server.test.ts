@@ -17,6 +17,7 @@ import { ProjectSetupError } from "../instance/project-setup.js";
 import { S3Error } from "../instance/s3.js";
 import { SecretStore } from "../instance/secrets.js";
 import { SettingsError, SettingsStore } from "../instance/settings.js";
+import type { SpanRecord, Tracer } from "../telemetry.js";
 import { Accounts } from "./accounts.js";
 import { LoginError } from "./oidc.js";
 import { type ApiOptions, createApi } from "./server.js";
@@ -1616,6 +1617,78 @@ describe.skipIf(!databaseUrl)("API", () => {
       const id = await ticket();
       expect((await call("POST", `/tickets/${id}/cancel`, { headers }, api)).statusCode).toBe(403);
       expect((await call("GET", "/session", { headers }, api)).json().projectRoles).toEqual({});
+      await api.close();
+    });
+  });
+
+  describe("metrics", () => {
+    it("tell Prometheus about tickets, runs, cost and requests, with a token", async () => {
+      const id = await ticket();
+      await db.pool.query(
+        `insert into runs (org_id, ticket_id, stage, attempt, status, model, input_tokens, output_tokens,
+           cost_microusd, started_at, finished_at)
+         values ($1, $2, 'implement', 1, 'succeeded', 'anthropic/claude-opus-5-5', 1000, 200, 1500000,
+           now() - interval '90 seconds', now())`,
+        [ids.org, id],
+      );
+      await call("GET", "/tickets");
+      const made = await call("POST", "/tokens", {
+        body: { name: "prometheus", role: "viewer", days: 30 },
+      });
+      const response = await call("GET", "/metrics", {
+        headers: { authorization: `Bearer ${made.json().token}`, cookie: "" },
+      });
+      expect(response.statusCode).toBe(200);
+      expect(response.headers["content-type"]).toContain("text/plain; version=0.0.4");
+      const text = response.body;
+      expect(text).toContain("# TYPE nightmill_tickets gauge");
+      expect(text).toMatch(/nightmill_tickets\{project="shop",status="running"\} \d+/);
+      expect(text).toContain(
+        'nightmill_runs_total{project="shop",stage="implement",model="anthropic/claude-opus-5-5",status="succeeded"} 1',
+      );
+      expect(text).toContain(
+        'nightmill_model_tokens_total{project="shop",model="anthropic/claude-opus-5-5",direction="input"} 1000',
+      );
+      expect(text).toContain(
+        'nightmill_model_cost_usd_total{project="shop",model="anthropic/claude-opus-5-5"} 1.5',
+      );
+      expect(text).toMatch(
+        /nightmill_run_duration_seconds_sum\{project="shop",stage="implement"\} 9\d/,
+      );
+      expect(text).toMatch(
+        /nightmill_http_requests_total\{method="GET",route="\/api\/v1\/tickets",status="200"\} \d+/,
+      );
+      expect(text).toContain(
+        'nightmill_http_request_duration_seconds_bucket{method="GET",route="/api/v1/tickets",le="+Inf"}',
+      );
+      // Only the caller's organizations.
+      expect(text).not.toContain('project="secret"');
+      expect((await call("GET", "/metrics", { headers: { cookie: "" } })).statusCode).toBe(401);
+    });
+
+    it("send a span for each request, in the trace the caller is in", async () => {
+      const spans: SpanRecord[] = [];
+      const api = await createApi({
+        ...options,
+        tracer: { record: (span: SpanRecord) => spans.push(span) } as unknown as Tracer,
+      });
+      const trace = "4bf92f3577b34da6a3ce929d0e0e4736";
+      await call(
+        "GET",
+        "/tickets",
+        { headers: { traceparent: `00-${trace}-00f067aa0ba902b7-01` } },
+        api,
+      );
+      await call("GET", "/projects", {}, api);
+      expect(spans[0]).toMatchObject({
+        traceId: trace,
+        parentSpanId: "00f067aa0ba902b7",
+        name: "GET /api/v1/tickets",
+        kind: 2,
+        attributes: { "http.route": "/api/v1/tickets", "http.response.status_code": 200 },
+      });
+      expect(spans[1]?.traceId).toMatch(/^[0-9a-f]{32}$/);
+      expect(spans[1]?.traceId).not.toBe(trace);
       await api.close();
     });
   });

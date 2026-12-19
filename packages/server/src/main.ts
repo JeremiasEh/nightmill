@@ -1,9 +1,4 @@
 #!/usr/bin/env node
-/**
- * The control plane: `nightmill-server [nightmill.yaml]`, or the config file
- * in NIGHTMILL_CONFIG. Holds the SCM credentials; has no Docker socket and no
- * model credentials. Serves the web interface and its API.
- */
 import { access } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -29,6 +24,12 @@ import { ConfiguredProjects } from "./instance/projects.js";
 import { S3Bucket } from "./instance/s3.js";
 import { pluginSecrets, readSecretsKey, SecretStore } from "./instance/secrets.js";
 import { SettingsStore, withoutSettings } from "./instance/settings.js";
+/**
+ * The control plane: `nightmill-server [nightmill.yaml]`, or the config file
+ * in NIGHTMILL_CONFIG. Holds the SCM credentials; has no Docker socket and no
+ * model credentials. Serves the web interface and its API.
+ */
+import { tracerFromEnv } from "./telemetry.js";
 
 const logger = jsonLogger();
 
@@ -76,7 +77,12 @@ async function main(): Promise<void> {
   const projects = new ConfiguredProjects({ config, pool, mirror, logger, secrets });
   await projects.prepare();
   const logs = openRunLogs(config, logger);
+  const tracer = tracerFromEnv(process.env, {
+    logger,
+    version: process.env.NIGHTMILL_VERSION ?? "dev",
+  });
   const factory = new Factory({
+    tracer,
     pool,
     projects,
     runner,
@@ -139,6 +145,7 @@ async function main(): Promise<void> {
     logs,
     agent: (name) => projects.agent(name),
     approvers: config.approvers,
+    tracer,
     projectRoles: () =>
       Object.fromEntries(
         config.projects.flatMap((project) =>
@@ -214,7 +221,10 @@ async function main(): Promise<void> {
     });
     // Jobs that follow a run may take an hour: do not wait for them.
     const patience = new Promise((resolve) => setTimeout(resolve, 5000));
-    Promise.race([Promise.all([api.close(), engine.stop()]), patience]).then(
+    Promise.race([
+      Promise.all([api.close(), engine.stop()]).then(() => tracer?.flush()),
+      patience,
+    ]).then(
       () => process.exit(0),
       () => process.exit(1),
     );

@@ -38,8 +38,17 @@ import { NewProject, type ProjectSetup, ProjectSetupError } from "../instance/pr
 import { S3Bucket, type S3Credentials, S3Error } from "../instance/s3.js";
 import { type SecretStore, SecretStoreError } from "../instance/secrets.js";
 import { SettingsError, type SettingsStore } from "../instance/settings.js";
+import {
+  newSpanId,
+  newTraceId,
+  now,
+  parseTraceparent,
+  SPAN_KIND,
+  type Tracer,
+} from "../telemetry.js";
 import { type Account, AccountError, type Accounts, BusyError } from "./accounts.js";
 import { type Actor, audit, readAudit } from "./audit.js";
+import { HttpMetrics, readMetrics } from "./metrics.js";
 import { LoginError, Oidc, type OidcSettings } from "./oidc.js";
 import { type Pages, servePages } from "./pages.js";
 import {
@@ -82,6 +91,8 @@ declare module "fastify" {
   }
   interface FastifyRequest {
     account: Account | null;
+    /** When the request came, and the trace it continues. */
+    trace: { start: bigint; traceId: string; parentSpanId?: string } | null;
   }
 }
 
@@ -99,6 +110,8 @@ export interface ApiOptions {
   oidc?: Oidc | undefined;
   logs: RunLogs;
   agent: AgentOf;
+  /** Sends a span for each API request, if traces are sent anywhere. */
+  tracer?: Tracer | undefined;
   /** Each project's `roles`, by slug, as in `nightmill.yaml`. */
   projectRoles?: (() => Readonly<Record<string, RoleRules>>) | undefined;
   /** The logins behind `role:` and `group:`, as in `nightmill.yaml`. */
@@ -265,6 +278,7 @@ const TokenParams = z.object({ name: z.string().regex(TOKEN_NAME) });
  */
 const TOKEN_ROUTES = new Set([
   "GET /api/v1/session",
+  "GET /api/v1/metrics",
   "GET /api/v1/projects",
   "GET /api/v1/costs",
   "GET /api/v1/tasks",
@@ -416,6 +430,7 @@ function parseUrl(text: string): URL | undefined {
 export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
   const { pool, store, accounts, logs, agent, logger } = options;
   const tokens = new ApiTokens(pool);
+  const http = new HttpMetrics();
 
   /** The account's role in a project: never less than its own. Tokens have only their own. */
   const roleIn = (account: Account, slug: string): Role => {
@@ -447,6 +462,35 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
   await app.register(cookie);
   app.removeContentTypeParser("text/plain"); // JSON only
   app.decorateRequest("account", null);
+  app.decorateRequest("trace", null);
+  const { tracer } = options;
+  if (tracer !== undefined) {
+    app.addHook("onRequest", async (request) => {
+      const parent = parseTraceparent(request.headers.traceparent as string | undefined);
+      request.trace = {
+        start: now(),
+        traceId: parent?.traceId ?? newTraceId(),
+        ...(parent && { parentSpanId: parent.parentSpanId }),
+      };
+    });
+    app.addHook("onResponse", async (request, reply) => {
+      const route = request.routeOptions.url;
+      if (request.trace === null || route === undefined || !route.startsWith("/api/")) return;
+      tracer.record({
+        ...request.trace,
+        spanId: newSpanId(),
+        name: `${request.method} ${route}`,
+        kind: SPAN_KIND.server,
+        end: now(),
+        attributes: {
+          "http.request.method": request.method,
+          "http.route": route,
+          "http.response.status_code": reply.statusCode,
+        },
+        ...(reply.statusCode >= 500 ? { error: `answered ${reply.statusCode}` } : {}),
+      });
+    });
+  }
   app.addHook("onRoute", ({ method, url, config }) => {
     const changes = [method].flat().some((each) => each !== "GET" && each !== "HEAD");
     if (changes && !config?.public && config?.role === undefined) {
@@ -543,6 +587,22 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
   };
 
   app.get("/api/v1/health", { config: { public: true } }, async () => ({ status: "ok" }));
+
+  // Counted by route, not by address: ids would make a series each.
+  app.addHook("onResponse", async (request, reply) => {
+    const route = request.routeOptions.url;
+    if (route === undefined || !route.startsWith("/api/")) return;
+    http.observe(request.method, route, reply.statusCode, reply.elapsedTime / 1000);
+  });
+  /** For Prometheus, with an API token as its bearer credential. */
+  app.get("/api/v1/metrics", async (request, reply) =>
+    reply.type("text/plain; version=0.0.4; charset=utf-8").send(
+      await readMetrics(pool, accountOf(request).orgIds, {
+        http,
+        version: process.env.NIGHTMILL_VERSION ?? "dev",
+      }),
+    ),
+  );
 
   const webhook = options.webhook;
   if (webhook !== undefined) {

@@ -75,6 +75,9 @@ spec:
             - { name: NIGHTMILL_KUBERNETES_NAMESPACE, value: {{ .Release.Namespace | quote }} }
             - { name: NIGHTMILL_HELM_RELEASE, value: {{ .Release.Name | quote }} }
             - { name: NIGHTMILL_SERVER_DEPLOYMENT, value: {{ printf "%s-server" $fullname | quote }} }
+            {{- with .Values.server.env }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
           ports:
             - { name: http, containerPort: 8080 }
           # nightmill answers only to its own names (DNS rebinding).

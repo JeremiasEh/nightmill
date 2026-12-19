@@ -35,6 +35,7 @@ import type {
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { Engine } from "../engine/engine.js";
 import { readLessons } from "../engine/lessons.js";
+import type { SpanRecord, Tracer } from "../telemetry.js";
 import type { Budget } from "./budget.js";
 import { readChanges } from "./changes.js";
 import { readEvals, readQuality, startEval } from "./evals.js";
@@ -432,7 +433,9 @@ describe.skipIf(!databaseUrl)("Factory", () => {
     };
     const logs = new RunLogs({ directory: path.join(dir, "logs"), logger: silent });
     const mirror = new GitMirror({ root: path.join(dir, "mirrors"), protocols: ["file"] });
+    const spans: SpanRecord[] = [];
     const factory = new Factory({
+      tracer: { record: (span: SpanRecord) => spans.push(span) } as unknown as Tracer,
       logs,
       pool: db.pool,
       projects: { get: async () => project, list: async () => [project] },
@@ -470,6 +473,7 @@ describe.skipIf(!databaseUrl)("Factory", () => {
     const submit = (id: string, event: TicketEvent) =>
       e.store.submit(id, event, { type: "user", id: "test" });
     return {
+      spans,
       factory,
       mirror,
       submit,
@@ -524,8 +528,20 @@ describe.skipIf(!databaseUrl)("Factory", () => {
     await t.poll();
     await until(
       () => t.state("SHOP-1"),
-      (s) => s.phase === "gate",
+      (s) => s.phase === "gate" && t.spans.length > 0,
     );
+    // The run is a span of the ticket's trace.
+    expect(t.spans[0]).toMatchObject({
+      traceId: (await t.ticketId("SHOP-1")).replaceAll("-", ""),
+      name: "run implement",
+      attributes: {
+        "nightmill.project": "shop",
+        "nightmill.ticket": "SHOP-1",
+        "nightmill.stage": "implement",
+        "nightmill.run.status": "succeeded",
+      },
+    });
+    expect(t.spans[0]?.error).toBeUndefined();
 
     // The branch is on the host, the pull request is open.
     const branch = "nightmill/shop-1";

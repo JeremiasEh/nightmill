@@ -46,6 +46,9 @@ config:
 serverSecret: ""
 
 server:
+  # More environment variables, such as OpenTelemetry's for traces (docs/observability.md).
+  env: []
+  #  - { name: OTEL_EXPORTER_OTLP_ENDPOINT, value: "http://otel-collector.monitoring:4318" }
   resources:
     requests: { cpu: 250m, memory: 512Mi }
     limits: { cpu: "2", memory: 2Gi }
