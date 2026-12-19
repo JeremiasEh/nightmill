@@ -326,7 +326,7 @@ The rules go by names. A security-relevant file with an ordinary name looks ordi
 
 ### Merging
 
-With `autoMerge`, nightmill merges its own pull request once the last gate let it pass without a human. What a human approves, a human merges.
+With `autoMerge`, nightmill merges its own pull request once the last gate let it pass without a human. What a human approves, a human merges: also if tests, a verification or deployments pass by themselves after that approval. Work published after it, such as the next agent stage's, counts anew.
 
 - **It waits for the checks** of the pull request, up to three hours. If one fails, or there are none, a human decides. `requireChecks: false` is for repositories without CI.
 - **It merges only the commit that was rated.** If there are new commits, a human decides.
