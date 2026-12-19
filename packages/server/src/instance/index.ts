@@ -6,3 +6,4 @@ export * from "./project-setup.js";
 export * from "./projects.js";
 export * from "./secrets.js";
 export * from "./settings.js";
+export * from "./updates.js";

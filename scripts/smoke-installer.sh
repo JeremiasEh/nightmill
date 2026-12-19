@@ -58,6 +58,22 @@ grep -q "^# kept$" "$home/deploy/config/nightmill.yaml" || fail "the update chan
 [ "$(cat "$home/deploy/secrets/server/secrets_key")" = "$key" ] || fail "the update changed the secrets"
 curl -fsS -o /dev/null http://localhost:7080/api/v1/health || fail "the server does not answer after the update"
 
+echo "updating it with update.sh"
+printf '{"tag_name": "v0.0.0"}' > "$work/same.json" # the numbers of $version
+printf '{"tag_name": "v0.0.1"}' > "$work/newer.json"
+update() { # <latest.json>
+  NIGHTMILL_LATEST_URL=file://$work/$1 NIGHTMILL_INSTALLER_URL=file://$work/install.sh \
+    NIGHTMILL_RELEASE_URL=file://$work/nightmill.tar.gz "$home/deploy/update.sh" </dev/null
+}
+output=$(update same.json) || fail "update.sh failed without an update"
+grep -q "is the latest release" <<<"$output" || fail "update.sh updated to the same version"
+output=$(update newer.json) || fail "update.sh failed"
+echo "$output" | tail -3
+grep -q "nightmill 0.0.1 is running" <<<"$output" || fail "update.sh did not update"
+ls "$home/deploy/backups/" | grep -q '^nightmill-.*\.dump$' || fail "update.sh did not back up first"
+grep -q "^# kept$" "$home/deploy/config/nightmill.yaml" || fail "update.sh changed the configuration"
+curl -fsS -o /dev/null http://localhost:7080/api/v1/health || fail "the server does not answer after update.sh"
+
 echo "checking the checksum"
 printf 'tampered' >> "$work/nightmill.tar.gz"
 if install >/dev/null 2>&1; then fail "the installer took an archive that does not match"; fi

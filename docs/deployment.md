@@ -19,7 +19,7 @@ On Linux with Docker, or on a Mac with [Homebrew](https://brew.sh):
 curl -fsSL https://github.com/JeremiasEh/nightmill/releases/latest/download/install.sh | sh
 ```
 
-The installer checks Docker, the Compose plugin and gVisor (it offers to install gVisor from its signed repository on Debian and Ubuntu; on a Mac, Colima with Homebrew, see [macOS](macos.md)), downloads the release, checks it against the checksum in the installer, and runs the steps below in `~/nightmill` (`NIGHTMILL_HOME` changes that). It starts nightmill and prints a link that works once and sets it up in the browser. To update, run it again: the configuration and the secrets stay. The installer is short; read it first if you like, it is in [`deploy/install.sh`](../deploy/install.sh). Release 0.1.0 has none yet.
+The installer checks Docker, the Compose plugin and gVisor (it offers to install gVisor from its signed repository on Debian and Ubuntu; on a Mac, Colima with Homebrew, see [macOS](macos.md)), downloads the release, checks it against the checksum in the installer, and runs the steps below in `~/nightmill` (`NIGHTMILL_HOME` changes that). It starts nightmill and prints a link that works once and sets it up in the browser. To update, run it again, or `deploy/update.sh`: the configuration and the secrets stay. The first time, it offers to update nightmill by itself every night; see [Updates](#updates). The installer is short; read it first if you like, it is in [`deploy/install.sh`](../deploy/install.sh). Release 0.1.0 has none yet.
 
 ## Setting it up by hand
 
@@ -121,6 +121,7 @@ Whoever may use Docker on the host may use all of them.
 | `library.mcp`                               | none                    | [MCP servers](mcp.md) every project may name, besides its own `mcp`                                                                                                       |
 | `library.skills.<name>`                     | none                    | A skill of the organization, `description`, `text` and `required`; see [The library](#the-library)                                                                        |
 | `backups.copies`                            | none                    | Copies of the backups in S3-compatible storage; see [Copies elsewhere](#copies-elsewhere)                                                                                 |
+| `updates.check`                             | `true`                  | Look for new releases twice a day and tell administrators; see [Updates](#updates)                                                                                        |
 | `login.oidc`                                | none                    | Login through your own provider; see [Accounts and login](login.md#login-through-openid-connect)                                                                          |
 | `http.publicUrl`                            | `http://localhost:7080` | The address people open in their browser; see [API](api.md#reaching-it)                                                                                                   |
 | `logs.maxMegabytesPerRun`                   | `20`                    | A longer run log loses its middle; the beginning and the last lines are kept                                                                                              |
@@ -135,7 +136,7 @@ Not supported yet, and refused rather than ignored: libraries other than `org://
 
 ## Settings stored in nightmill
 
-Most settings can also be stored in nightmill's database instead of `nightmill.yaml`: `login`, `run`, `orchestrator`, `scm`, `agents`, `prices`, `networks`, `approvers`, `risk`, `projects`, `backups` and `library`. This is how nightmill's own setup will change them. The rest (`database`, the directories, `http`, `logs`, `runner`) is only in the file, because the server needs it before it reaches the database. So is `run.isolation`: how runs are isolated is part of the host's security.
+Most settings can also be stored in nightmill's database instead of `nightmill.yaml`: `login`, `run`, `orchestrator`, `scm`, `agents`, `prices`, `networks`, `approvers`, `risk`, `projects`, `backups`, `library` and `updates`. This is how nightmill's own setup will change them. The rest (`database`, the directories, `http`, `logs`, `runner`) is only in the file, because the server needs it before it reaches the database. So is `run.isolation`: how runs are isolated is part of the host's security.
 
 - **The file wins**, key by key: what `nightmill.yaml` sets, such as `projects`, cannot be stored; the stored one counts only for keys the file leaves out.
 - **Every change is a new version**, with who made it, when and why: `nightmill config history`, or Settings in the web interface, which also goes back to an earlier version. Nothing is overwritten.
@@ -293,10 +294,21 @@ prices: # US dollars per million tokens
 - **Run logs:** the full output of every run is kept in the `logs` volume; read it with `nightmill logs`. It holds whatever the agent read and printed, so parts of your code too, but never nightmill's credentials: a run does not have them.
 - **Project images:** a project can bring [its own tools](project-images.md). Its image takes one to several GB in Docker, and a build needs about four times that for a while.
 - **Restarts:** a run goes on while `server` restarts and is followed again afterwards. Stopping `runner` cancels active runs; their tickets get another try.
-- **Updating:** unpack the new release over the old one, in the directory that contains `nightmill/`; in a checkout, `git pull`. Then, in `deploy/`, `./setup.sh && docker compose up -d`. `config/` and `secrets/` stay as they are. The database is migrated at start; [Upgrading](upgrading.md) says what a release changes for you. Then `docker image prune -f` and `docker builder prune -f` free what the old version and the build leave behind, several GB each time. Both affect all of the host's Docker, not only nightmill.
+- **Updating by hand:** unpack the new release over the old one, in the directory that contains `nightmill/`; in a checkout, `git pull`. Then, in `deploy/`, `./setup.sh && docker compose up -d`. `config/` and `secrets/` stay as they are. The database is migrated at start; [Upgrading](upgrading.md) says what a release changes for you. Then `docker image prune -f` and `docker builder prune -f` free what the old version and the build leave behind, several GB each time. Both affect all of the host's Docker, not only nightmill.
+- **Updates:** see [Updates](#updates).
 - **Where a release comes from:** `gh attestation verify nightmill.tar.gz --repo JeremiasEh/nightmill` proves that the archive was built by this repository's release workflow. It names the images by digest, so they cannot be exchanged later.
 - **Disk space:** keep 10 GB free on Docker's disk. The database is there too, and stops when it is full.
 - **One instance:** a second `server` on the same database refuses to start.
+
+## Updates
+
+**Told in the web interface:** nightmill asks GitHub for its latest release a minute after it starts and then twice a day. When there is a newer one, administrators see a dot at Admin, and Setup says what is new and how to update. The request carries no data about the instance, only what any visitor to GitHub sends; nightmill reads only the version number from the answer and links to its release notes itself. `updates.check: false` turns it off. A checkout, which has no release version, is never told.
+
+**Updating:** on the host, as the user who installed nightmill, `deploy/update.sh` in the directory nightmill is installed in (`~/nightmill` by default). If a newer release is out, it backs up the database, then downloads that release's installer, which checks its download against its checksum and keeps the configuration and the secrets. Read [Upgrading](upgrading.md) first: it says what a release changes for you.
+
+**By itself every night:** `deploy/update.sh --nightly` adds a line to your crontab that runs the update at 04:30, after the night's backup; `deploy/update.sh --off` removes it. Each run is logged in `update.log` next to `deploy/`. The installer offers this once, on the first install.
+
+Why updates do not run from the web interface: nightmill would need control of Docker on the host to replace itself, which is control of the host. The server never has it; the update runs on the host, with the rights of the user who installed nightmill. On Kubernetes, update with `helm upgrade` as usual, or let your GitOps tooling do it.
 
 ## Backups
 

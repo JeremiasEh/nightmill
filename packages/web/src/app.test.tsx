@@ -252,6 +252,46 @@ describe("login", () => {
     expect(screen.queryByRole("button", { name: "Create GitHub App" })).toBeNull();
   });
 
+  it("tells of a new release on Setup and at the Admin link, with the command to update", async () => {
+    answers["GET /settings"] = () => [
+      200,
+      { version: 0, locked: false, sources: {}, settings: {}, stored: {} },
+    ];
+    const latest = {
+      version: "0.4.0",
+      url: "https://github.com/JeremiasEh/nightmill/releases/tag/v0.4.0",
+      publishedAt: null,
+    };
+    const updates = {
+      enabled: true,
+      current: "0.3.0",
+      latest,
+      available: true,
+      checkedAt: null,
+      error: null,
+      kubernetes: false,
+    };
+    answers["GET /setup/updates"] = () => [200, updates];
+    open("/setup");
+    const notice = await screen.findByText("nightmill 0.4.0 is out; this is 0.3.0.");
+    const card = notice.closest('[role="status"]') as HTMLElement;
+    expect(
+      within(card)
+        .getByRole("link", { name: /What is new/ })
+        .getAttribute("href"),
+    ).toBe(latest.url);
+    expect(card.textContent).toContain("releases/latest/download/install.sh | sh");
+    expect(screen.getByRole("link", { name: /^Admin ?\(update available\)$/ })).toBeTruthy();
+    cleanup();
+
+    answers["GET /setup/updates"] = () => [200, { ...updates, current: "0.4.0", available: false }];
+    open("/setup");
+    expect(
+      await screen.findByText(/Version 0\.4\.0\. The latest release is 0\.4\.0\./),
+    ).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Admin" })).toBeTruthy();
+  });
+
   it("shows how the backups go, where nightmill makes them", async () => {
     answers["GET /settings"] = () => [
       200,

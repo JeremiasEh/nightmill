@@ -6,6 +6,7 @@ import { Badge } from "../components/ui/badge.js";
 import { Button } from "../components/ui/button.js";
 import { Card } from "../components/ui/card.js";
 import { Input } from "../components/ui/input.js";
+import { UpdateNotice } from "../components/update-notice.js";
 import { projectsQuery, sessionQuery, settingsQuery, startGitHubApp } from "../lib/api.js";
 import { Backups, useBackups } from "./backups.js";
 import { ModelAccess, useModelAccessDone } from "./model-access.js";
@@ -67,6 +68,7 @@ function Steps() {
       <p className="mt-1 mb-5 max-w-2xl text-muted-foreground text-sm">
         What nightmill needs to work on your tickets. Everything here can be changed later.
       </p>
+      <UpdateNotice />
       {returned && (
         <p
           role={returned.error ? "alert" : "status"}
