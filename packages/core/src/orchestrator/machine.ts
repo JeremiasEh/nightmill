@@ -115,6 +115,8 @@ export interface Criterion {
   evidence: string;
   path?: string;
   line?: number;
+  /** The tests that check it, as `<file>: <name>`; none if no test does. */
+  tests?: string[];
 }
 
 /** What an agent asks before it does the work, with the answers it suggests. */

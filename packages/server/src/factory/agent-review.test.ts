@@ -43,6 +43,42 @@ describe("parseVerdict", () => {
   });
 });
 
+describe("the tests of each criterion", () => {
+  it("are read, and shown in the verification's comment, also where there are none", () => {
+    const verdict = parseVerdict(
+      block({
+        verdict: "approve",
+        criteria: [
+          {
+            text: "Shows the time",
+            met: "yes",
+            evidence: "Tried it.",
+            tests: ["src/app.test.js: GET /time"],
+          },
+          { text: "In UTC", met: "yes", evidence: "Read the code.", tests: [] },
+          { text: "Odd", met: "yes", evidence: "", tests: "not a list" },
+        ],
+      }),
+    );
+    expect(verdict?.criteria).toEqual([
+      {
+        text: "Shows the time",
+        met: "yes",
+        evidence: "Tried it.",
+        tests: ["src/app.test.js: GET /time"],
+      },
+      { text: "In UTC", met: "yes", evidence: "Read the code." },
+      { text: "Odd", met: "yes", evidence: "" },
+    ]);
+    if (verdict === undefined) throw new Error("no verdict");
+    const comment = reviewComment("b".repeat(40), { ...verdict, verification: true });
+    expect(comment).toContain(
+      "- met: Shows the time (Tried it.); tested by `src/app.test.js: GET /time`",
+    );
+    expect(comment).toContain("- met: In UTC (Read the code.); no test checks it");
+  });
+});
+
 describe("the review prompt", () => {
   it("has the reviewer check exactly the acceptance criteria, and send back what is not met", () => {
     const prompt = reviewPrompt({
