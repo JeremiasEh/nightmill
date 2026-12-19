@@ -43,6 +43,7 @@ const ticket = (fields: Partial<TicketView> = {}): TicketView => ({
   externalId: "0001-cart",
   url: null,
   title: "Add a cart",
+  environment: null,
   status: "running",
   stage: "implementation",
   phase: "running",

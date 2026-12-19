@@ -8,6 +8,7 @@ import {
   type CommandStage,
   conflictTag,
   deliveredPaths,
+  deployName,
   type FactoryConfig,
   type Feedback,
   gatePrincipals,
@@ -163,6 +164,8 @@ interface Reviewable {
   /** What its stage published last. */
   change: PublishedChange | null;
   risk: Risk | null;
+  /** In a deploy stage, the environment it waits at. */
+  environment: string | null;
   /** The id of the pull request it was made for. */
   given: string | null;
   /** Since when it is in its phase. */
@@ -297,6 +300,16 @@ export class Factory {
     // Its suites run as one command, at the ticket's branch.
     if (stage?.kind === "tests" && stage.run !== undefined) {
       return { kind: "command", name, ...stage.run, atBranch: true };
+    }
+    // So do an environment's deploy and check.
+    for (const deploy of stages) {
+      if (deploy.kind !== "deploy") continue;
+      const environment = deploy.environments.find(
+        (candidate) => deployName(deploy.name, candidate.name) === name,
+      );
+      if (environment?.run !== undefined) {
+        return { kind: "command", name, ...environment.run, atBranch: true };
+      }
     }
     if (stage?.kind !== "agent" && stage?.kind !== "command") {
       throw new Error(`stage ${name} has nothing to run`);
@@ -1590,7 +1603,7 @@ export class Factory {
     // Tickets at a gate or to be merged, with the change their stage published last. And blocked ones
     // that work on someone's pull request: they end with it.
     const { rows } = await this.#options.pool.query<Reviewable>(
-      `select t.id as "ticketId", t.current_stage as stage, t.task, s.phase, s.risk, s.since,
+      `select t.id as "ticketId", t.current_stage as stage, t.task, s.phase, s.risk, s.environment, s.since,
          t.cause->'change'->>'id' as given,
          (select e.payload->'event'->'change' from ticket_events e
           where e.ticket_id = t.id and e.type = 'change.published' and e.stage = t.current_stage
@@ -1598,7 +1611,7 @@ export class Factory {
        from tickets t
        cross join lateral (
          select e.payload->'state'->>'phase' as phase, e.payload->'state'->'risk' as risk,
-           e.created_at as since
+           e.payload->'state'->>'environment' as environment, e.created_at as since
          from ticket_events e
          where e.ticket_id = t.id and e.payload ? 'state' and not e.payload ? 'ignored'
          order by e.id desc limit 1) s
@@ -1624,10 +1637,16 @@ export class Factory {
     if (row.phase === "blocked" || row.change === null) return;
     const config = pipelineOf(project.config, row.task);
     const stage = config.stages.find((candidate) => candidate.name === row.stage);
+    const gate =
+      stage === undefined
+        ? undefined
+        : "gate" in stage
+          ? stage.gate
+          : stage.kind === "deploy"
+            ? stage.environments.find(({ name }) => name === row.environment)?.gate
+            : undefined;
     const approvers = resolveApprovers(
-      stage !== undefined && "gate" in stage
-        ? gatePrincipals(config, stage.gate, row.risk ?? undefined)
-        : [],
+      gate === undefined ? [] : gatePrincipals(config, gate, row.risk ?? undefined),
       project.approvers,
     );
     const reviews = await project.scm.listReviews(project.repo, change.id);

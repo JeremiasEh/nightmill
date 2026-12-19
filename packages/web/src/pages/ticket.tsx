@@ -68,7 +68,12 @@ function Ticket({ ticket, error }: { ticket: TicketDetailView; error: Error | nu
             Review the changes
           </Link>
         )}
-        {ticket.stage && <span>Stage: {ticket.stage}</span>}
+        {ticket.stage && (
+          <span>
+            Stage: {ticket.stage}
+            {ticket.environment && ` → ${ticket.environment}`}
+          </span>
+        )}
         <span>{formatCost(ticket.costMicroUsd)}</span>
         {ticket.replay && (
           <Link

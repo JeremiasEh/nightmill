@@ -140,7 +140,7 @@ const TICKETS = `
   select t.id, p.slug as project, t.external_id as "externalId", t.external_url as url, t.title,
     t.status, t.current_stage as stage, s.state->>'phase' as phase,
     coalesce((s.state->>'attempt')::int, 0) as attempt, s.state->>'reason' as reason,
-    s.state->'risk' as risk,
+    s.state->'risk' as risk, s.state->>'environment' as environment,
     case when s.state->>'phase' = 'question' then s.state->'questions' end as questions,
     case when t.replay is not null then jsonb_build_object('run', t.replay->'run',
       'ticket', t.replay->'ticket', 'promptRef', t.replay->'promptRef') end as replay,

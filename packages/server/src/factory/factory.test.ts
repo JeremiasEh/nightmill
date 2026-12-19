@@ -1916,6 +1916,40 @@ stages:
     });
   });
 
+  it("deploys to each environment at the ticket's branch and checks it", async () => {
+    const t = await setUp(
+      commitFile("feature.txt", "good\n"),
+      factoryConfig(`stages:
+  implement: { agent: developer, gate: auto }
+  deploy:
+    network: registry
+    environments:
+      staging:
+        command: echo "deploying $(cat feature.txt)"
+        check: test "$(cat feature.txt)" = bad
+        gate: auto
+      production: { command: echo production, gate: review }
+`),
+    );
+    t.tracker.tickets.push({ externalId: "DP-1", title: "D", body: "Ship it.", labels: [] });
+    await t.poll();
+    const blocked = await until(
+      () => t.state("DP-1"),
+      (s) => s.phase === "blocked",
+    );
+    expect(blocked).toMatchObject({ stage: "deploy", environment: "staging" });
+    expect(blocked.reason).toContain("deploying to staging failed");
+    const runs = t.runner.specs.filter((spec) => spec.about.stage === "deploy.staging");
+    expect(runs).toHaveLength(1);
+    expect(runs[0]).toMatchObject({
+      models: [],
+      egress: ["registry.npmjs.org"],
+      workspace: { branch: "nightmill/dp-1" },
+    });
+    expect(blocked.reason).toContain("deploying good");
+    expect(blocked.reason).toContain("nightmill: step check staging failed");
+  });
+
   it("runs a command at the commit that started it, and reports the result there", async () => {
     const config = factoryConfig(
       "stages:\n  implement: { agent: developer }\ntasks:\n  e2e:\n" +

@@ -79,7 +79,12 @@ function Item({
         </div>
         <p className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-muted-foreground text-sm">
           <span>{ticket.project}</span>
-          {ticket.stage && <span>Stage: {ticket.stage}</span>}
+          {ticket.stage && (
+            <span>
+              Stage: {ticket.stage}
+              {ticket.environment && ` → ${ticket.environment}`}
+            </span>
+          )}
           {change && <ExternalLink href={change.url}>Pull request #{change.id}</ExternalLink>}
           {change && (
             <Link

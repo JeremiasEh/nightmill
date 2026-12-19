@@ -167,6 +167,14 @@ export function checkOffer(config: FactoryConfig, offer: Offer): string[] {
     if ("gate" in stage) {
       attempt(`${where}.approvers`, () => resolveApprovers(stage.gate.approvers, offer.approvers));
     }
+    if (stage.kind === "deploy") {
+      for (const { name, gate, run } of stage.environments) {
+        const at = `${where}.environments.${name}`;
+        attempt(`${at}.approvers`, () => resolveApprovers(gate.approvers, offer.approvers));
+        if (run !== undefined)
+          attempt(`${at}.network`, () => resolveHosts(run.network, offer.networks));
+      }
+    }
     if (stage.kind !== "agent") continue;
     if (!offer.agents.includes(stage.agent)) {
       problems.push(`${where}.agent: no agent \`${stage.agent}\` is configured`);

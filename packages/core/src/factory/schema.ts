@@ -83,6 +83,29 @@ const Environment = z
   .object({
     gate: GateModeSchema.optional(),
     approvers: Approvers.optional(),
+    command: z
+      .string()
+      .trim()
+      .min(1)
+      .optional()
+      .meta({
+        description:
+          "Shell script that deploys the ticket's branch to the environment, run in the project's " +
+          "sandbox. Without it (and without `check`), a human deploys and approves.",
+      }),
+    check: z
+      .string()
+      .trim()
+      .min(1)
+      .optional()
+      .meta({
+        description:
+          "Shell script run after `command`, such as smoke tests against the environment; " +
+          "the deployment counts only if it exits with 0.",
+      }),
+    network: NetworkProfiles.optional().meta({
+      description: "Network profiles the scripts may use, besides the stage's.",
+    }),
   })
   .strict();
 
