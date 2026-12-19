@@ -76,6 +76,7 @@ pnpm lint && pnpm typecheck && pnpm build && pnpm test
 - [Web interface](docs/web.md) — the board, inbox, review, tasks, quality, costs and ticket pages, and how to open them
 - [Quality](docs/quality.md) — compare models and prompts by repeating earlier runs
 - [Accounts and login](docs/login.md) — roles, passwords, and login through your own provider
+- [Metrics and traces](docs/observability.md) — Prometheus metrics and OpenTelemetry traces
 - [API](docs/api.md) — the HTTP API, and how to reach it safely
 - [Factory](docs/factory.md) — from ticket to pull request: runs, publishing and reviews
 - [Plugins](docs/plugins.md) — the plugin contracts and the security rules every run must meet

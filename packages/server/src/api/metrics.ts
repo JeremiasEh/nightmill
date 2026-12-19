@@ -1,0 +1,207 @@
+import type { Pool } from "pg";
+
+/** Labels as Prometheus writes them: backslash, quote and newline escaped. */
+const label = (value: string) =>
+  value.replaceAll("\\", "\\\\").replaceAll('"', '\\"').replaceAll("\n", "\\n");
+
+type Labels = Readonly<Record<string, string>>;
+
+/** Prometheus' text format, version 0.0.4. */
+export class Exposition {
+  readonly #lines: string[] = [];
+
+  family(name: string, type: "counter" | "gauge" | "histogram" | "summary", help: string): this {
+    this.#lines.push(`# HELP ${name} ${help}`, `# TYPE ${name} ${type}`);
+    return this;
+  }
+
+  sample(name: string, labels: Labels, value: number): this {
+    const pairs = Object.entries(labels).map(([key, text]) => `${key}="${label(text)}"`);
+    const shown = Number.isFinite(value) ? String(value) : value > 0 ? "+Inf" : "NaN";
+    this.#lines.push(`${name}${pairs.length > 0 ? `{${pairs.join(",")}}` : ""} ${shown}`);
+    return this;
+  }
+
+  toString(): string {
+    return `${this.#lines.join("\n")}\n`;
+  }
+}
+
+/** Upper bounds of the request duration histogram, in seconds. */
+const BUCKETS = [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10];
+
+/** What the API answered, counted in the process. */
+export class HttpMetrics {
+  readonly #requests = new Map<string, { labels: Labels; count: number }>();
+  readonly #durations = new Map<
+    string,
+    { labels: Labels; buckets: number[]; sum: number; count: number }
+  >();
+
+  observe(method: string, route: string, status: number, seconds: number): void {
+    const labels = { method, route, status: String(status) };
+    const key = JSON.stringify(labels);
+    const counted = this.#requests.get(key) ?? { labels, count: 0 };
+    counted.count++;
+    this.#requests.set(key, counted);
+    const timed = { method, route };
+    const timedKey = JSON.stringify(timed);
+    const duration = this.#durations.get(timedKey) ?? {
+      labels: timed,
+      buckets: BUCKETS.map(() => 0),
+      sum: 0,
+      count: 0,
+    };
+    BUCKETS.forEach((bound, index) => {
+      if (seconds <= bound) duration.buckets[index] = (duration.buckets[index] ?? 0) + 1;
+    });
+    duration.sum += seconds;
+    duration.count++;
+    this.#durations.set(timedKey, duration);
+  }
+
+  write(out: Exposition): void {
+    out.family(
+      "nightmill_http_requests_total",
+      "counter",
+      "API requests answered, by route and status.",
+    );
+    for (const { labels, count } of this.#requests.values()) {
+      out.sample("nightmill_http_requests_total", labels, count);
+    }
+    out.family(
+      "nightmill_http_request_duration_seconds",
+      "histogram",
+      "How long API requests took.",
+    );
+    for (const { labels, buckets, sum, count } of this.#durations.values()) {
+      BUCKETS.forEach((bound, index) => {
+        out.sample(
+          "nightmill_http_request_duration_seconds_bucket",
+          { ...labels, le: String(bound) },
+          buckets[index] ?? 0,
+        );
+      });
+      out.sample(
+        "nightmill_http_request_duration_seconds_bucket",
+        { ...labels, le: "+Inf" },
+        count,
+      );
+      out.sample("nightmill_http_request_duration_seconds_sum", labels, sum);
+      out.sample("nightmill_http_request_duration_seconds_count", labels, count);
+    }
+  }
+}
+
+/**
+ * Everything a Prometheus scrape gets: tickets, runs, cost and tokens from
+ * the database, as of now and for the organizations the caller sees, and
+ * the process' own numbers.
+ */
+export async function readMetrics(
+  pool: Pool,
+  orgIds: readonly string[],
+  { http, version }: { http: HttpMetrics; version: string },
+): Promise<string> {
+  const out = new Exposition();
+  out.family("nightmill_build_info", "gauge", "Always 1; the version is a label.");
+  out.sample("nightmill_build_info", { version }, 1);
+
+  const tickets = await pool.query<{ project: string; status: string; count: string }>(
+    `select p.slug as project, t.status, count(*) as count
+     from tickets t join projects p on p.id = t.project_id
+     where t.org_id = any($1) group by p.slug, t.status order by 1, 2`,
+    [orgIds],
+  );
+  out.family("nightmill_tickets", "gauge", "Tickets by project and status.");
+  for (const { project, status, count } of tickets.rows) {
+    out.sample("nightmill_tickets", { project, status }, Number(count));
+  }
+
+  const runs = await pool.query<{
+    project: string;
+    stage: string;
+    model: string | null;
+    status: string;
+    count: string;
+    inputTokens: string;
+    outputTokens: string;
+    costMicroUsd: string;
+    seconds: number | null;
+    timed: string;
+  }>(
+    `select p.slug as project, r.stage, r.model, r.status, count(*) as count,
+       sum(r.input_tokens) as "inputTokens", sum(r.output_tokens) as "outputTokens",
+       sum(r.cost_microusd) as "costMicroUsd",
+       sum(extract(epoch from r.finished_at - r.started_at))::float8 as seconds,
+       count(r.finished_at - r.started_at) as timed
+     from runs r join tickets t on t.id = r.ticket_id join projects p on p.id = t.project_id
+     where r.org_id = any($1) group by p.slug, r.stage, r.model, r.status order by 1, 2, 3, 4`,
+    [orgIds],
+  );
+  const finished = new Set(["succeeded", "failed", "cancelled"]);
+  out.family("nightmill_runs_total", "counter", "Finished runs of agents and commands.");
+  for (const row of runs.rows) {
+    if (!finished.has(row.status)) continue;
+    const labels = {
+      project: row.project,
+      stage: row.stage,
+      model: row.model ?? "",
+      status: row.status,
+    };
+    out.sample("nightmill_runs_total", labels, Number(row.count));
+  }
+  out.family("nightmill_runs_active", "gauge", "Runs waiting for a slot or going on.");
+  for (const row of runs.rows) {
+    if (finished.has(row.status)) continue;
+    out.sample(
+      "nightmill_runs_active",
+      { project: row.project, stage: row.stage, status: row.status },
+      Number(row.count),
+    );
+  }
+  const byModel = new Map<
+    string,
+    { labels: Labels; input: number; output: number; cost: number }
+  >();
+  const byStage = new Map<string, { labels: Labels; seconds: number; count: number }>();
+  for (const row of runs.rows) {
+    const modelLabels = { project: row.project, model: row.model ?? "" };
+    const modelKey = JSON.stringify(modelLabels);
+    const usage = byModel.get(modelKey) ?? { labels: modelLabels, input: 0, output: 0, cost: 0 };
+    usage.input += Number(row.inputTokens);
+    usage.output += Number(row.outputTokens);
+    usage.cost += Number(row.costMicroUsd);
+    byModel.set(modelKey, usage);
+    if (finished.has(row.status) && Number(row.timed) > 0) {
+      const stageLabels = { project: row.project, stage: row.stage };
+      const stageKey = JSON.stringify(stageLabels);
+      const time = byStage.get(stageKey) ?? { labels: stageLabels, seconds: 0, count: 0 };
+      time.seconds += row.seconds ?? 0;
+      time.count += Number(row.timed);
+      byStage.set(stageKey, time);
+    }
+  }
+  out.family("nightmill_model_tokens_total", "counter", "Tokens the models read and wrote.");
+  for (const { labels, input, output } of byModel.values()) {
+    out.sample("nightmill_model_tokens_total", { ...labels, direction: "input" }, input);
+    out.sample("nightmill_model_tokens_total", { ...labels, direction: "output" }, output);
+  }
+  out.family("nightmill_model_cost_usd_total", "counter", "What the models cost, in US dollars.");
+  for (const { labels, cost } of byModel.values()) {
+    out.sample("nightmill_model_cost_usd_total", labels, cost / 1_000_000);
+  }
+  out.family("nightmill_run_duration_seconds", "summary", "How long finished runs took.");
+  for (const { labels, seconds, count } of byStage.values()) {
+    out.sample("nightmill_run_duration_seconds_sum", labels, seconds);
+    out.sample("nightmill_run_duration_seconds_count", labels, count);
+  }
+
+  http.write(out);
+  const memory = process.memoryUsage();
+  out.family("nightmill_process_resident_memory_bytes", "gauge", "Memory the server holds.");
+  out.sample("nightmill_process_resident_memory_bytes", {}, memory.rss);
+  out.family("nightmill_process_uptime_seconds", "gauge", "Since the server started.");
+  out.sample("nightmill_process_uptime_seconds", {}, Math.round(process.uptime()));
+  return out.toString();
+}

@@ -52,6 +52,7 @@ import { isModelFile } from "../architecture/model.js";
 import type { CommandContext, CommandHandlers } from "../engine/engine.js";
 import { readLessons } from "../engine/lessons.js";
 import type { Actor, TicketStore } from "../engine/store.js";
+import { SPAN_KIND, type Tracer } from "../telemetry.js";
 import {
   type AgentVerdict,
   DEFAULT_REVIEW_PROMPT,
@@ -99,6 +100,8 @@ export interface FactoryOptions {
   prices?: Prices;
   /** Where people open the web interface; checks link to it. */
   publicUrl?: string;
+  /** Sends a span for each finished run, if traces are sent anywhere. */
+  tracer?: Tracer | undefined;
 }
 
 const WORKSPACE = "/workspace";
@@ -114,6 +117,30 @@ const HOOKED_POLL_MS = 10 * 60 * 1000;
 /** How long errors are taken for passing ones when a change is to be merged. */
 const GIVE_UP_MERGING_MS = 15 * 60_000;
 const AGENT: Actor = { type: "agent" };
+
+/** What a span of a finished run tells, as `update … returning` gives it. */
+interface FinishedRun {
+  id: string;
+  ticketId: string;
+  stage: string;
+  attempt: number;
+  status: string;
+  model: string | null;
+  inputTokens: string;
+  outputTokens: string;
+  costMicroUsd: string;
+  error: string | null;
+  startedAt: Date;
+  finishedAt: Date;
+  project: string | null;
+  externalId: string | null;
+}
+const FINISHED_RUN = `id, ticket_id as "ticketId", stage, attempt, status, model,
+  input_tokens as "inputTokens", output_tokens as "outputTokens", cost_microusd as "costMicroUsd",
+  error, started_at as "startedAt", finished_at as "finishedAt",
+  (select p.slug from tickets t join projects p on p.id = t.project_id where t.id = runs.ticket_id)
+    as project,
+  (select t.external_id from tickets t where t.id = runs.ticket_id) as "externalId"`;
 const SYSTEM: Actor = { type: "system", id: "factory" };
 
 const DEFAULT_PROMPT = [
@@ -1134,6 +1161,32 @@ export class Factory {
     }
   }
 
+  /** One span per run; all runs of a ticket are one trace, whose id is the ticket's. */
+  #trace(run: FinishedRun | undefined): void {
+    const { tracer } = this.#options;
+    if (tracer === undefined || run === undefined) return;
+    tracer.record({
+      traceId: run.ticketId.replaceAll("-", ""),
+      name: `run ${run.stage}`,
+      kind: SPAN_KIND.internal,
+      start: run.startedAt,
+      end: run.finishedAt,
+      attributes: {
+        "nightmill.project": run.project ?? undefined,
+        "nightmill.ticket": run.externalId ?? undefined,
+        "nightmill.stage": run.stage,
+        "nightmill.attempt": run.attempt,
+        "nightmill.run.id": run.id,
+        "nightmill.run.status": run.status,
+        "nightmill.cost_usd": Number(run.costMicroUsd) / 1_000_000,
+        "gen_ai.request.model": run.model ?? undefined,
+        "gen_ai.usage.input_tokens": Number(run.inputTokens),
+        "gen_ai.usage.output_tokens": Number(run.outputTokens),
+      },
+      ...(run.status === "failed" ? { error: run.error ?? "failed" } : {}),
+    });
+  }
+
   async #finish(
     context: CommandContext,
     runId: string,
@@ -1145,10 +1198,11 @@ export class Factory {
       | { ok: false; reason: string; cancelled?: boolean },
   ): Promise<void> {
     const status = outcome.ok ? "succeeded" : outcome.cancelled ? "cancelled" : "failed";
-    await this.#options.pool.query(
+    const finished = await this.#options.pool.query<FinishedRun>(
       `update runs set status = $2, finished_at = now(), error = $3, result_commit = $4,
          started_at = coalesce(started_at, now())
-       where id = $1`,
+       where id = $1
+       returning ${FINISHED_RUN}`,
       [
         runId,
         status,
@@ -1156,6 +1210,7 @@ export class Factory {
         outcome.ok && "sha" in outcome ? (outcome.sha ?? null) : null,
       ],
     );
+    this.#trace(finished.rows[0]);
     await this.#options.bundles.remove?.(runId).catch(() => {});
     await this.#reportCheck(context, ref, {
       state: outcome.ok ? "passed" : "failed",
