@@ -35,6 +35,10 @@ Tickets, runs, tokens and cost are counted from the database at each scrape, so 
 
 For example, what the models cost per project in the last day: `sum by (project) (increase(nightmill_model_cost_usd_total[1d]))`.
 
+### Grafana
+
+[`examples/grafana/nightmill.json`](../examples/grafana/nightmill.json) is a dashboard for these metrics: cost per day, tokens, finished and active runs, tickets, the average run by stage, the API's slowest requests and errors, memory, version and uptime, filtered by project. Import it under Dashboards → New → Import and choose your Prometheus data source.
+
 ## OpenTelemetry traces
 
 nightmill sends traces to an OpenTelemetry collector when OpenTelemetry's usual variables are set for the server:
