@@ -241,7 +241,7 @@ The project starts working once the pull request is merged: the pipeline always 
 
 ## Secrets stored in nightmill
 
-Secrets of plugins, such as the GitHub App's key (`github_private_key`) or the OpenID Connect client secret (`oidc_client_secret`), can also be stored in nightmill instead of a file in `secrets/server/`. This is how nightmill's own setup will store them.
+Secrets of plugins, such as the GitHub App's key (`github_private_key`) the OpenID Connect client secret (`oidc_client_secret`) or the [SCIM](login.md#provisioning-with-scim) token (`scim_token`), can also be stored in nightmill instead of a file in `secrets/server/`. This is how nightmill's own setup will store them.
 
 - **Encrypted** with AES-256-GCM, under the key in `secrets/server/secrets_key`, which `setup.sh` makes and which is not in the database. Each value is bound to its name. Without the key, secrets cannot be stored, and stored ones cannot be read: keep it, and back it up apart from the database.
 - **A file wins:** if `secrets/server/<name>` exists, the stored secret of that name is not used.

@@ -417,7 +417,16 @@ export class Accounts {
       const local = await client.query("select from user_passwords where user_id = $1 for share", [
         userId,
       ]);
-      if (local.rowCount === 0) {
+      // An account SCIM keeps gets its role from SCIM; the login only says who it is.
+      const scim = await client.query<{ active: boolean; roles: string }>(
+        `select s.active, (select count(*) from memberships m where m.user_id = s.user_id) as roles
+         from scim_users s where s.user_id = $1`,
+        [userId],
+      );
+      const managed = scim.rows[0];
+      if (local.rowCount === 0 && managed !== undefined) {
+        if (!managed.active || Number(managed.roles) === 0) return { problem: "role" };
+      } else if (local.rowCount === 0) {
         const before = await this.#setRole(client, orgId, userId, role);
         if (before !== role) {
           await audit(client, IDENTITY_PROVIDER, {
@@ -496,7 +505,9 @@ export class Accounts {
          array_agg(m.role) as roles,
          exists (select from user_passwords p where p.user_id = u.id) as "hasPassword",
          s.last_seen_at < now() - interval '5 minutes' as stale,
-         s.groups
+         -- The provider's groups at login, and those SCIM keeps.
+         s.groups || coalesce(array(select g.display_name from scim_group_members sm
+           join scim_groups g on g.id = sm.group_id where sm.user_id = u.id), '{}') as groups
        from sessions s
        join users u on u.id = s.user_id
        join memberships m on m.user_id = u.id
