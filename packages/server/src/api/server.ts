@@ -54,6 +54,7 @@ import {
 } from "./reads.js";
 import { includesRole, ROLES, type Role } from "./roles.js";
 import { SetupCode, SetupCodeError } from "./setup.js";
+import { ApiTokens, MAX_TOKEN_DAYS, TOKEN_NAME, TokenProblem } from "./tokens.js";
 import type {
   BackupsView,
   BackupView,
@@ -243,6 +244,35 @@ const NewUser = z.strictObject({
   role: z.enum(ROLES),
 });
 const RoleChange = z.strictObject({ role: z.enum(ROLES) });
+const TokenInput = z.strictObject({
+  name: z.string().regex(TOKEN_NAME),
+  role: z.enum(ROLES),
+  days: z.number().int().min(1).max(MAX_TOKEN_DAYS),
+});
+const TokenParams = z.object({ name: z.string().regex(TOKEN_NAME) });
+
+/**
+ * What an API token may reach, besides what its role allows: reading tickets,
+ * runs, projects, costs and quality, and acting on tickets and tasks. Never
+ * accounts, tokens, secrets, settings, the library, setup or the audit log.
+ */
+const TOKEN_ROUTES = new Set([
+  "GET /api/v1/session",
+  "GET /api/v1/projects",
+  "GET /api/v1/costs",
+  "GET /api/v1/tasks",
+  "POST /api/v1/projects/:slug/tasks/:name/start",
+  "GET /api/v1/quality",
+  "POST /api/v1/projects/:slug/evals",
+  "GET /api/v1/tickets",
+  "GET /api/v1/tickets/:id",
+  "GET /api/v1/tickets/:id/changes",
+  "GET /api/v1/runs/:id/log",
+  "POST /api/v1/tickets/:id/decision",
+  "POST /api/v1/tickets/:id/answers",
+  "POST /api/v1/tickets/:id/retry",
+  "POST /api/v1/tickets/:id/cancel",
+]);
 const FirstAdmin = z.strictObject({
   code: z.string().max(100),
   name: z.string().trim().min(1).max(100),
@@ -378,6 +408,7 @@ function parseUrl(text: string): URL | undefined {
  */
 export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
   const { pool, store, accounts, logs, agent, logger } = options;
+  const tokens = new ApiTokens(pool);
   const publicUrl = new URL(options.publicUrl);
   const secure = publicUrl.protocol === "https:";
   // Browsers accept `__Host-` cookies only over HTTPS and from this very host.
@@ -423,8 +454,19 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
     });
     checkOrigin(request);
     if (request.routeOptions.config.public) return;
-    const token = request.cookies[cookieName];
-    request.account = token ? ((await accounts.authenticate(token)) ?? null) : null;
+    // Only nightmill's own tokens: a proxy in front may send its own `Authorization`.
+    const bearer = /^Bearer\s+(nmt_\S*)$/i.exec(request.headers.authorization ?? "")?.[1];
+    if (bearer !== undefined) {
+      // An API token, and nothing else: no cookie is looked at then.
+      request.account = (await tokens.authenticate(bearer)) ?? null;
+      if (request.account === null) throw new ApiError(401, "the API token is not valid");
+      if (!TOKEN_ROUTES.has(`${request.method} ${request.routeOptions.url}`)) {
+        throw new ApiError(403, "API tokens cannot do this; log in to the web interface");
+      }
+    } else {
+      const token = request.cookies[cookieName];
+      request.account = token ? ((await accounts.authenticate(token)) ?? null) : null;
+    }
     if (request.account === null) throw new ApiError(401, "log in first");
     const { role } = request.routeOptions.config;
     if (role !== undefined && !includesRole(request.account.role, role)) {
@@ -456,8 +498,8 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
   };
   /** For the audit log. */
   const actorOf = (request: FastifyRequest): Actor => {
-    const { id, email } = accountOf(request);
-    return { id, name: email };
+    const { id, email, name, token } = accountOf(request);
+    return token === undefined ? { id, name: email } : { name: `API token ${name}` };
   };
   const session = ({ id, email, name, role, hasPassword }: Account): SessionView => ({
     user: { id, email, name },
@@ -835,6 +877,35 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
   }
 
   app.get("/api/v1/session", async (request) => session(accountOf(request)));
+
+  // API tokens: only administrators make them, and only while logged in, as
+  // no token may make tokens (it is not among TOKEN_ROUTES).
+  app.get("/api/v1/tokens", { config: { role: "admin" } }, async (request) => ({
+    tokens: await tokens.list(accountOf(request).orgIds),
+  }));
+  app.post("/api/v1/tokens", { config: { role: "admin" } }, async (request, reply) => {
+    const input = parse(TokenInput, request.body);
+    try {
+      const { token, view } = await tokens.create(input, accountOf(request));
+      logger.info("API token created", {
+        name: input.name,
+        role: input.role,
+        by: accountOf(request).id,
+      });
+      return reply.code(201).send({ ...view, token });
+    } catch (error) {
+      if (error instanceof TokenProblem) throw new ApiError(400, error.message);
+      throw error;
+    }
+  });
+  app.delete("/api/v1/tokens/:name", { config: { role: "admin" } }, async (request, reply) => {
+    const { name } = parse(TokenParams, request.params);
+    if (!(await tokens.revoke(name, accountOf(request).orgIds, actorOf(request)))) {
+      throw new ApiError(404, `no token named ${name}`);
+    }
+    logger.info("API token revoked", { name, by: accountOf(request).id });
+    return reply.code(204).send();
+  });
 
   // People: what `nightmill user` does on the command line, for administrators.
   // Nobody changes their own role or removes themselves here, and the last

@@ -14,6 +14,8 @@ export interface Account {
   /** The weakest it has in any of them. An instance has only one organization so far. */
   role: Role;
   hasPassword: boolean;
+  /** Set when an API token stands for the account, not a person. */
+  token?: { id: string };
 }
 
 /** Who someone is, according to the OpenID Connect provider. */

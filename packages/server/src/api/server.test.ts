@@ -1421,6 +1421,127 @@ describe.skipIf(!databaseUrl)("API", () => {
     });
   });
 
+  describe("API tokens", () => {
+    const bearer = (token: string) => ({ authorization: `Bearer ${token}`, cookie: "" });
+
+    it("are made by administrators, shown once, and reach only what scripts need", async () => {
+      const made = await call("POST", "/tokens", {
+        body: { name: "ci", role: "reviewer", days: 30 },
+      });
+      expect(made.statusCode).toBe(201);
+      const { token, ...view } = made.json() as { token: string; name: string; role: string };
+      expect(token).toMatch(/^nmt_[A-Za-z0-9_-]{43}$/);
+      expect(view).toMatchObject({ name: "ci", role: "reviewer", lastUsedAt: null });
+      const listed = (await call("GET", "/tokens")).json().tokens as object[];
+      expect(listed).toEqual([expect.objectContaining({ name: "ci", role: "reviewer" })]);
+      expect(JSON.stringify(listed)).not.toContain(token);
+      // One name at a time.
+      expect(
+        (await call("POST", "/tokens", { body: { name: "ci", role: "viewer", days: 30 } }))
+          .statusCode,
+      ).toBe(400);
+
+      expect((await call("GET", "/tickets", { headers: bearer(token) })).statusCode).toBe(200);
+      expect((await call("GET", "/session", { headers: bearer(token) })).json()).toMatchObject({
+        role: "reviewer",
+      });
+      // As a reviewer it decides gates, in its own name.
+      const id = await ticket();
+      await toGate(id);
+      const decided = await call("POST", `/tickets/${id}/decision`, {
+        body: approve("implement").body,
+        headers: bearer(token),
+      });
+      expect(decided.statusCode).toBe(200);
+      expect((decided.json() as TicketDetailView).history.at(-1)?.actor).toEqual({
+        type: "user",
+        name: "token:ci",
+      });
+      // Not what its role does not allow, and never what manages nightmill.
+      expect(
+        (await call("POST", `/tickets/${id}/cancel`, { headers: bearer(token) })).statusCode,
+      ).toBe(403);
+      for (const [method, url] of [
+        ["GET", "/users"],
+        ["GET", "/tokens"],
+        ["POST", "/tokens"],
+        ["GET", "/secrets"],
+        ["GET", "/settings"],
+        ["GET", "/audit"],
+        ["DELETE", "/session"],
+      ] as const) {
+        expect((await call(method, url, { headers: bearer(token) })).statusCode, url).toBe(403);
+      }
+      expect((await call("GET", "/tokens", { headers: bearer(token) })).json().error).toContain(
+        "API tokens cannot do this",
+      );
+    });
+
+    it("are refused when wrong, revoked or expired, and never fall back to the cookie", async () => {
+      const make = async (name: string) =>
+        (await call("POST", "/tokens", { body: { name, role: "admin", days: 1 } })).json()
+          .token as string;
+      const token = await make("deploy");
+      const asAdminToo = { authorization: "Bearer nmt_wrong", cookie };
+      expect((await call("GET", "/tickets", { headers: asAdminToo })).statusCode).toBe(401);
+      // Another `Authorization`, such as a proxy's, leaves the cookie to decide.
+      expect(
+        (await call("GET", "/tickets", { headers: { authorization: "Basic eDp5", cookie } }))
+          .statusCode,
+      ).toBe(200);
+      expect(
+        (
+          await call("GET", "/tickets", {
+            headers: { authorization: "Bearer eyJ.x.y", cookie: "" },
+          })
+        ).statusCode,
+      ).toBe(401);
+      expect((await call("DELETE", "/tokens/deploy")).statusCode).toBe(204);
+      expect((await call("DELETE", "/tokens/deploy")).statusCode).toBe(404);
+      expect((await call("GET", "/tickets", { headers: bearer(token) })).statusCode).toBe(401);
+      // Its name is free again.
+      const old = await make("deploy");
+      await db.pool.query(
+        "update api_tokens set expires_at = now() - interval '1 second' where name = 'deploy' and revoked_at is null",
+      );
+      expect((await call("GET", "/tickets", { headers: bearer(old) })).statusCode).toBe(401);
+      expect((await call("GET", "/tokens")).json().tokens).not.toContainEqual(
+        expect.objectContaining({ name: "deploy" }),
+      );
+      for (const body of [
+        { name: "Deploy", role: "admin", days: 1 },
+        { name: "x", role: "admin", days: 0 },
+        { name: "x", role: "admin", days: 367 },
+        { name: "x", role: "owner", days: 1 },
+      ]) {
+        expect((await call("POST", "/tokens", { body })).statusCode).toBe(400);
+      }
+      const audit = (await call("GET", "/audit")).json().events as {
+        action: string;
+        subject: string;
+      }[];
+      expect(
+        audit.filter(({ subject }) => subject === "deploy").map(({ action }) => action),
+      ).toEqual(["api_token.created", "api_token.revoked", "api_token.created"]);
+    });
+
+    it("are for administrators only", async () => {
+      const added = await call("POST", "/users", {
+        body: { email: "rev@example.com", role: "reviewer" },
+      });
+      const as = (await login("rev@example.com", added.json().password as string)).cookie;
+      expect((await call("GET", "/tokens", { headers: { cookie: as } })).statusCode).toBe(403);
+      expect(
+        (
+          await call("POST", "/tokens", {
+            body: { name: "mine", role: "viewer", days: 1 },
+            headers: { cookie: as },
+          })
+        ).statusCode,
+      ).toBe(403);
+    });
+  });
+
   describe("backups", () => {
     it("lists them for administrators, and says where nightmill makes none", async () => {
       const backup = {

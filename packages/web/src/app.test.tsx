@@ -715,6 +715,46 @@ describe("people", () => {
     await waitFor(() => expect(sent).toContain("remove"));
   });
 
+  it("makes API tokens, shows each once, and revokes them", async () => {
+    const tokens: object[] = [];
+    const sent: string[] = [];
+    answers["GET /users"] = () => [200, { users: [] }];
+    answers["GET /tokens"] = () => [200, { tokens }];
+    answers["POST /tokens"] = ({ body }) => {
+      sent.push(`make ${JSON.stringify(body)}`);
+      const view = {
+        id: "1",
+        name: "ci",
+        role: "reviewer",
+        createdBy: "jo@example.com",
+        createdAt: AT,
+        expiresAt: "2027-03-19T00:00:00.000Z",
+        lastUsedAt: null,
+      };
+      tokens.push(view);
+      return [201, { ...view, token: "nmt_shown-once" }];
+    };
+    answers["DELETE /tokens/ci"] = () => {
+      sent.push("revoke");
+      tokens.pop();
+      return [204];
+    };
+    open("/people");
+    const user = userEvent.setup();
+    await user.type(await screen.findByLabelText("Name"), "ci");
+    await user.selectOptions(screen.getByLabelText("Its role"), "reviewer");
+    await user.click(screen.getByRole("button", { name: "Make token" }));
+    expect((await screen.findByRole("status")).textContent).toContain("nmt_shown-once");
+    expect(sent).toEqual(['make {"name":"ci","role":"reviewer","days":90}']);
+    const row = (await screen.findByText("by jo@example.com")).closest("tr") as HTMLElement;
+    expect(row.textContent).toContain("2027-03-19");
+    await user.click(screen.getByRole("button", { name: "Done" }));
+    expect(screen.queryByText("nmt_shown-once")).toBeNull();
+    await user.click(within(row).getByRole("button", { name: "Revoke" }));
+    await waitFor(() => expect(sent).toContain("revoke"));
+    await waitFor(() => expect(screen.queryByText("by jo@example.com")).toBeNull());
+  });
+
   it("is only for administrators", async () => {
     answers["GET /session"] = () => [200, { ...USER, role: "reviewer" }];
     open("/people");

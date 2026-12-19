@@ -315,3 +315,20 @@ export interface LibraryView extends LibraryContentView {
 export interface NewPasswordView {
   password: string;
 }
+
+/** An API token that can still be used; never the token itself. */
+export interface ApiTokenView {
+  id: string;
+  name: string;
+  role: Role;
+  /** E-mail address of the administrator who made it. */
+  createdBy: string;
+  createdAt: string;
+  expiresAt: string;
+  lastUsedAt: string | null;
+}
+
+/** A token just made: the only time it is shown. */
+export interface NewApiTokenView extends ApiTokenView {
+  token: string;
+}
