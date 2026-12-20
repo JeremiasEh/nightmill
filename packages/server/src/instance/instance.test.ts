@@ -7,7 +7,7 @@ import { createTestDatabase, databaseUrl, type TestDatabase } from "@nightmill/d
 import { GitMirror } from "@nightmill/git";
 import { definePlugin, type ScmHost, SDK_VERSION } from "@nightmill/sdk";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { InstanceConfig, libraryFor, readInstanceConfig } from "./config.js";
+import { InstanceConfig, libraryFor, modelsFor, readInstanceConfig } from "./config.js";
 import { openPool } from "./instance.js";
 import { builtinPlugins, ConfiguredProjects } from "./projects.js";
 
@@ -70,6 +70,51 @@ describe("InstanceConfig", () => {
     const blog = libraryFor(config.library, "blog");
     expect(blog).toMatchObject({ groups: [], mcp: ["docs"] });
     expect(blog.minimum).toEqual({ gate: "auto", autoApprove: "low", autoMerge: true });
+  });
+
+  it("gives each project the company's models, its groups' and its own", () => {
+    const config = InstanceConfig.parse({
+      scm: { github: {} },
+      projects: [
+        project,
+        { slug: "blog", repository: "example.com/acme/blog" },
+        {
+          slug: "lab",
+          repository: "example.com/acme/lab",
+          models: { aliases: { default: "ollama/qwen3" }, allowed: ["ollama/*"] },
+        },
+      ],
+      library: {
+        models: {
+          aliases: { default: "openai/gpt-a", fast: "openai/gpt-mini" },
+          allowed: ["openai/*", "anthropic/*"],
+        },
+        groups: {
+          web: {
+            projects: ["shop"],
+            models: { aliases: { fast: "anthropic/claude-haiku-5-5" }, allowed: ["anthropic/*"] },
+          },
+          cheap: { projects: ["shop"], models: { allowed: ["anthropic/claude-haiku-*"] } },
+        },
+      },
+    });
+    expect(modelsFor(config, "blog")).toEqual({
+      aliases: { default: "openai/gpt-a", fast: "openai/gpt-mini" },
+      allowed: [["openai/*", "anthropic/*"]],
+    });
+    // The groups replace the company's list, and each of them limits.
+    expect(modelsFor(config, "shop")).toEqual({
+      aliases: { default: "openai/gpt-a", fast: "anthropic/claude-haiku-5-5" },
+      allowed: [["anthropic/claude-haiku-*"], ["anthropic/*"]],
+    });
+    // A project's own list replaces all others.
+    expect(modelsFor(config, "lab")).toEqual({
+      aliases: { default: "ollama/qwen3", fast: "openai/gpt-mini" },
+      allowed: [["ollama/*"]],
+    });
+    expect(() =>
+      InstanceConfig.parse({ library: { models: { allowed: ["openai/gpt-*-mini"] } } }),
+    ).toThrow(/only at the end/);
   });
 
   it("refuses names used twice in the library, and groups of unknown projects", () => {

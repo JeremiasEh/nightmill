@@ -1,0 +1,85 @@
+/**
+ * The models a company lets a project use. A `factory.yaml` chooses its own,
+ * within these; a model outside them is replaced by the project's default, if
+ * that is allowed, and the project says so.
+ */
+import type { FactoryConfig, Stage } from "./config.js";
+
+export interface ModelLimits {
+  /**
+   * Lists of `<provider>/<model>`, or of patterns ending in `*` for all that
+   * begin so, such as `openai/*`. A model has to be in each list; with none,
+   * any model goes.
+   */
+  allowed: readonly (readonly string[])[];
+}
+
+/** Whether `model` is in each of the lists. */
+export function modelWithin(model: string, lists: ModelLimits["allowed"]): boolean {
+  return lists.every((list) => modelAllowed(model, list));
+}
+
+/** Whether `model` is in `allowed`; an empty list allows all. */
+export function modelAllowed(model: string, allowed: readonly string[]): boolean {
+  if (allowed.length === 0) return true;
+  return allowed.some((pattern) =>
+    pattern.endsWith("*") ? model.startsWith(pattern.slice(0, -1)) : model === pattern,
+  );
+}
+
+export type LimitedModels =
+  { ok: true; config: FactoryConfig } | { ok: false; errors: { path: string; message: string }[] };
+
+/** The configuration with only allowed models, and a note for each it replaced. */
+export function applyModelLimits(config: FactoryConfig, limits: ModelLimits): LimitedModels {
+  const lists = limits.allowed.filter((list) => list.length > 0);
+  if (lists.length === 0) return { ok: true, config };
+  const said = lists.map((list) => list.join(", ")).join("; and of these: ");
+  const fallback = config.models.default;
+  const usable = fallback !== undefined && modelWithin(fallback, lists) ? fallback : undefined;
+  const notes: string[] = [];
+  const errors: { path: string; message: string }[] = [];
+  const check = (where: string, model: string): string => {
+    if (modelWithin(model, lists)) return model;
+    if (usable === undefined) {
+      errors.push({
+        path: where,
+        message: `${model} is not allowed for this project; allowed: ${said}`,
+      });
+      return model;
+    }
+    notes.push(`${where}: ${model} is not allowed here; uses ${usable}`);
+    return usable;
+  };
+  const stage = <S extends Stage>(where: string, s: S): S => {
+    if (s.kind !== "agent") return s;
+    const model = check(`${where}.model`, s.model);
+    const review = s.agentReview && {
+      ...s.agentReview,
+      model: check(`${where}.agentReview.model`, s.agentReview.model),
+    };
+    return { ...s, model, ...(review && { agentReview: review }) };
+  };
+  const stages = config.stages.map((s) => stage(`stages.${s.name}`, s));
+  const tasks = config.tasks.map((task) => ({
+    ...task,
+    stage: stage(`tasks.${task.name}`, task.stage),
+  }));
+  let { risk } = config;
+  const assessModel = risk?.assess?.model;
+  if (risk?.assess !== undefined && assessModel !== undefined) {
+    risk = { ...risk, assess: { ...risk.assess, model: check("risk.assess.model", assessModel) } };
+  }
+  if (errors.length > 0) return { ok: false, errors };
+  const limited = [...(config.limited ?? []), ...notes];
+  return {
+    ok: true,
+    config: {
+      ...config,
+      stages,
+      tasks,
+      ...(risk && { risk }),
+      ...(limited.length > 0 && { limited }),
+    },
+  };
+}

@@ -30,6 +30,7 @@ import {
   type InstanceConfig,
   type LibraryContent,
   libraryFor,
+  modelsFor,
   type ProjectConfig,
 } from "./config.js";
 import { pluginSecrets, type SecretStore } from "./secrets.js";
@@ -312,9 +313,12 @@ export class ConfiguredProjects implements Projects {
     const text = await mirror.readFile(repo, commit, project.factory);
     if (text === undefined) throw new Error(`${project.factory} does not exist on ${branch}`);
     const library = libraryFor(config.library, project.slug);
+    const models = modelsFor(config, project.slug);
     const factory = parseFactoryYaml(text, {
       ...(config.risk && { risk: config.risk }),
       minimum: minimumOf(library.minimum),
+      models: models.aliases,
+      modelLimits: { allowed: models.allowed },
     });
     if (!factory.ok) {
       throw new Error(factory.errors.map((e) => formatFactoryError(e, project.factory)).join("; "));
@@ -377,6 +381,7 @@ export class ConfiguredProjects implements Projects {
       approvers,
       ...(project.budget === undefined ? {} : { budget: project.budget }),
       groups: library.groups,
+      modelLimits: models.allowed,
       organizationPrinciples: organizationPrinciples(factory.config, library.principles).map(
         (name) => ({ name, text: library.principles[name]?.text ?? "" }),
       ),

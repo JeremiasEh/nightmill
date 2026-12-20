@@ -6,6 +6,7 @@
 import type { z } from "zod";
 import type { GateMode } from "../domain.js";
 import { applyMinimum, type Minimum } from "./minimum.js";
+import type { ModelLimits } from "./model-limits.js";
 import { atMost, DEFAULT_RISK, type Risk, type RiskLevel, type RiskRules } from "./risk.js";
 import type { FactoryInput, RiskInput } from "./schema.js";
 import type { Trigger } from "./trigger.js";
@@ -369,6 +370,13 @@ export interface FactoryDefaults {
   risk?: ValidRisk;
   /** What no project can go below, whatever it says. */
   minimum?: Minimum;
+  /**
+   * The company's model aliases, such as `default`; the project's own of the
+   * same name come first.
+   */
+  models?: Readonly<Record<string, string>>;
+  /** The models the project may use; outside them, it uses its default. */
+  modelLimits?: ModelLimits;
 }
 
 /** Turns input that passed `FactoryInput` validation into a `FactoryConfig`. */

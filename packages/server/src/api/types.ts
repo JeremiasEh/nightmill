@@ -345,6 +345,13 @@ export interface LibraryContentView {
   mcp: string[];
   /** What none of its projects can go below. */
   minimum: { gate: "auto" | "review"; autoApprove: "none" | "low" | "medium"; autoMerge: boolean };
+  /** Model aliases its projects get, and which models they may use (empty: any). */
+  models: ModelRulesView;
+}
+
+export interface ModelRulesView {
+  aliases: Record<string, string>;
+  allowed: string[];
 }
 
 /** What all projects get, at the top, and what each project group gives. */
@@ -352,6 +359,8 @@ export interface LibraryView extends LibraryContentView {
   groups: (LibraryContentView & { name: string; description: string | null; projects: string[] })[];
   /** The slugs of all projects, to put into groups. */
   projects: string[];
+  /** Projects with models of their own, by slug. */
+  projectModels: Record<string, ModelRulesView>;
   /** What the minimum gates change, in the projects of the reader's organizations that they change. */
   limited: { project: string; notes: string[] }[];
   /** Whether it can be changed here; not where nightmill.yaml sets it, or locks the settings. */

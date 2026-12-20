@@ -110,6 +110,14 @@ export const setLibraryEntry = (
   });
 export const setLibraryMinimum = (minimum: LibraryView["minimum"], group?: string) =>
   request<{ version: number }>("PUT", `${libraryPath(group)}/minimum`, { body: minimum });
+export const setLibraryModels = (models: ModelRules, group?: string) =>
+  request<{ version: number }>("PUT", `${libraryPath(group)}/models`, { body: models });
+/** A project's own models; empty ones make it follow the library again. */
+export const setProjectModels = (slug: string, models: ModelRules) =>
+  request<{ version: number }>("PUT", `/projects/${encodeURIComponent(slug)}/models`, {
+    body: models,
+  });
+export type ModelRules = LibraryView["models"];
 export const setLibraryMcp = (servers: string[], group?: string) =>
   request<{ version: number }>("PUT", `${libraryPath(group)}/mcp`, { body: { servers } });
 export const removeLibraryEntry = (kind: LibraryKind, name: string, group?: string) =>

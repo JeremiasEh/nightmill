@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { type AgentStage, pipelineOf, type Replay } from "@nightmill/core";
+import { type AgentStage, modelWithin, pipelineOf, type Replay } from "@nightmill/core";
 import type { RunInput } from "@nightmill/db";
 import type { GitMirror } from "@nightmill/git";
 import type { Pool } from "pg";
@@ -80,6 +80,9 @@ export async function startEval(
       : input.model;
   if (model !== undefined && !MODEL.test(model)) {
     throw new EvalRefusedError(`\`${model}\` is neither \`<provider>/<model>\` nor an alias`);
+  }
+  if (model !== undefined && !modelWithin(model, project.modelLimits ?? [])) {
+    throw new EvalRefusedError(`\`${model}\` is not among the models this project may use`);
   }
 
   await mirror.sync(repo, await scm.remote(repo));

@@ -36,6 +36,12 @@ export {
 export { factoryJsonSchema } from "./json-schema.js";
 export { applyMinimum, type Minimum } from "./minimum.js";
 export {
+  applyModelLimits,
+  type ModelLimits,
+  modelAllowed,
+  modelWithin,
+} from "./model-limits.js";
+export {
   type FactoryError,
   type FactoryResult,
   formatFactoryError,

@@ -38,6 +38,8 @@ export interface Project {
   organizationPrinciples: OrganizationPrinciple[];
   /** The organization's skills its agents may use. */
   organizationSkills: OrganizationSkill[];
+  /** The lists of models it may use, each of which a model has to be in; none: any. */
+  modelLimits?: readonly (readonly string[])[];
   /** The runtime of the agent a stage names, for the stage's model. */
   agent(name: string, model: string): AgentRuntime;
 }

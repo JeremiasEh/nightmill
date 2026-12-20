@@ -70,22 +70,30 @@ export function projectFiles(options: {
   autonomy: Autonomy;
   /** The agent under `agents` that does the work. */
   agent: string;
-  model: string;
-  /** Rates each change, if anything may go in without a human. */
-  rater: string;
+  /** Without it, the company's `default`, which then follows the company's models. */
+  model?: string;
+  /** Rates each change, if anything may go in without a human; without it, the stage's model. */
+  rater?: string;
 }): Record<string, string> {
   const { preset, autonomy, agent, model, rater } = options;
   const lines = [
     SCHEMA,
     "# How nightmill works on this repository. Changes take effect once merged.",
     "version: 1",
-    "models:",
-    `  default: ${model}`,
   ];
+  if (model === undefined) {
+    lines.push(
+      "# The company's models (Library → Models). Your own: models: { default: <provider>/<model> }",
+    );
+  } else {
+    lines.push("models:", `  default: ${model}`);
+  }
   if (autonomy !== "none") {
     lines.push(
       "risk:",
-      `  assess: { model: ${rater} } # rates each change: low, medium or high`,
+      rater === undefined
+        ? "  assess: agent # rates each change: low, medium or high"
+        : `  assess: { model: ${rater} } # rates each change: low, medium or high`,
       `  autoApprove: ${autonomy} # high risk always waits for a human`,
       "  autoMerge: true # once the checks of the pull request have passed",
     );

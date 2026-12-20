@@ -1115,6 +1115,72 @@ describe("audit log", () => {
     expect(screen.queryByRole("button", { name: "Show older" })).toBeNull();
   });
 
+  it("sets the models of all projects, suggested from the providers, and of one project", async () => {
+    let models = { aliases: {}, allowed: [] as string[] };
+    let projectModels: Record<string, unknown> = {};
+    answers["GET /library"] = () => [
+      200,
+      {
+        principles: [],
+        skills: [],
+        mcp: [],
+        minimum: { gate: "auto", autoApprove: "medium", autoMerge: true },
+        models,
+        limited: [],
+        groups: [],
+        projects: ["shop"],
+        projectModels,
+        changeable: true,
+      },
+    ];
+    answers["GET /setup/model"] = () => [
+      200,
+      {
+        credentials: {
+          anthropic: { name: "anthropic_api_key", source: "file" },
+          openai: { name: "openai_api_key", source: "sealed", seal: "x" },
+        },
+        managed: { openai: { kind: "openai" } },
+      },
+    ];
+    const sent: unknown[] = [];
+    answers["PUT /library/models"] = ({ body }) => {
+      sent.push(body);
+      models = body as typeof models;
+      return [200, { version: 2 }];
+    };
+    answers["PUT /projects/shop/models"] = ({ body }) => {
+      sent.push(body);
+      projectModels = { shop: body };
+      return [200, { version: 3 }];
+    };
+    open("/library");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: /Use Claude's/ }));
+    await user.type(screen.getByLabelText("Allowed models"), "anthropic/*, openai/*");
+    await user.click(screen.getByRole("button", { name: "Save the models" }));
+    await waitFor(() =>
+      expect(sent.at(-1)).toEqual({
+        aliases: { default: "anthropic/claude-opus-5-5", fast: "anthropic/claude-haiku-5-5" },
+        allowed: ["anthropic/*", "openai/*"],
+      }),
+    );
+
+    // One project with OpenAI's model: OpenCode will run it.
+    await user.selectOptions(screen.getByLabelText("Project"), "shop");
+    const own = screen.getByRole("button", { name: "Save the models of shop" }).closest("form");
+    if (own === null) throw new Error("no form");
+    await user.type(within(own).getByLabelText("Model for default"), "openai/gpt-x");
+    await user.type(within(own).getByLabelText("Allowed models"), "openai/gpt-*-wrong");
+    await user.click(within(own).getByRole("button", { name: "Save the models of shop" }));
+    expect(within(own).getByRole("alert").textContent).toContain("openai/gpt-*-wrong");
+    await user.clear(within(own).getByLabelText("Allowed models"));
+    await user.click(within(own).getByRole("button", { name: "Save the models of shop" }));
+    await waitFor(() =>
+      expect(sent.at(-1)).toEqual({ aliases: { default: "openai/gpt-x" }, allowed: [] }),
+    );
+  });
+
   it("keeps the organization's principles in the library", async () => {
     let principles = [{ name: "security", text: "Never log secrets.", required: true }];
     let skills: unknown[] = [];
@@ -1129,9 +1195,11 @@ describe("audit log", () => {
         skills,
         mcp,
         minimum,
+        models: { aliases: {}, allowed: [] },
         limited,
         groups,
         projects: ["shop", "blog"],
+        projectModels: {},
         changeable: true,
       },
     ];
@@ -1211,7 +1279,13 @@ describe("audit log", () => {
     expect(sent.at(-1)).toEqual({ gate: "review", autoApprove: "low", autoMerge: false });
 
     // A project group, with its own part of the library.
-    const empty = { principles: [], skills: [], mcp: [], minimum };
+    const empty = {
+      principles: [],
+      skills: [],
+      mcp: [],
+      minimum,
+      models: { aliases: {}, allowed: [] },
+    };
     answers["PUT /library/groups/regulated"] = ({ body }) => {
       sent.push(body);
       groups = [

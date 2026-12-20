@@ -120,6 +120,7 @@ Whoever may use Docker on the host may use all of them.
 | `library.groups.<name>`                     | none                    | A [project group](#project-groups): `description`, `projects`, and its own principles, skills, `mcp` and `minimum`                                                        |
 | `library.minimum`                           | allows all              | What no project goes below: `gate`, `autoApprove`, `autoMerge`; see [Minimum gates](#minimum-gates)                                                                       |
 | `library.mcp`                               | none                    | [MCP servers](mcp.md) every project may name, besides its own `mcp`                                                                                                       |
+| `library.models`                            | any model               | Model `aliases` (such as `default`) and `allowed` models of all projects; also in groups and under `projects`; see [Models](#models)                                      |
 | `library.skills.<name>`                     | none                    | A skill of the organization, `description`, `text` and `required`; see [The library](#the-library)                                                                        |
 | `backups.copies`                            | none                    | Copies of the backups in S3-compatible storage; see [Copies elsewhere](#copies-elsewhere)                                                                                 |
 | `updates.check`                             | `true`                  | Look for new releases twice a day and tell administrators; see [Updates](#updates)                                                                                        |
@@ -219,6 +220,32 @@ library:
 - `nightmill check` and Admin → Library list what the minimum changes in each project, for example `implementation: the gate auto counts as review`.
 - In a [task](tasks.md) that nobody watches, what would now wait for a human ends its ticket instead.
 - Paths that must always count as high risk go under `risk.critical` here; a project's own `critical` paths add to them, and cannot take them away.
+
+### Models
+
+The models projects use, and which they may use at all, kept under Admin → Library → Models, or here. The guided setup fills them in from the providers you add.
+
+```yaml
+library:
+  models:
+    aliases: # what a factory.yaml means by `default`, `fast` or a name of yours
+      default: anthropic/claude-opus-5-5 # stages without a model of their own
+      fast: anthropic/claude-haiku-5-5 # rates changes, in projects set up here
+    allowed: [anthropic/*, openai/*] # empty: any model of the egress proxy
+  groups:
+    internal-tools:
+      projects: [wiki]
+      models: { aliases: { default: openai/gpt-x }, allowed: [openai/*] }
+projects:
+  - slug: lab
+    repository: github.com/acme/lab
+    models: { aliases: { default: ollama/qwen3-coder }, allowed: [ollama/*] }
+```
+
+- **Aliases:** a project's `factory.yaml` uses them as its own; where it sets an alias of the same name, its own counts. A project's entry comes before its groups', and those before the company's. Projects added in the web interface name no models of their own, so they follow these.
+- **Allowed:** the most specific list counts: the project's; else those of its groups, each of which a model has to be in; else the company's. A `*` at the end stands for the rest.
+- **Outside them,** a stage uses the project's `default` instead, and the project says so, as with the minimum gates. If its `default` is not allowed either, the project does not load, and says which models are.
+- **Agents:** a model Claude Code cannot run, such as OpenAI's or your own, runs with OpenCode under the same agent name, with `otherModels` (see [`agents`](#nightmillyaml)).
 
 ## Adding projects in the web interface
 
