@@ -102,6 +102,8 @@ export interface ModelCredentialStatus {
   /** Such as `anthropic_api_key`. */
   name: string;
   source: "file" | "sealed" | "missing";
+  /** What to seal it under, if not its name: for a provider set up in the web interface, name and address. */
+  seal?: string | undefined;
 }
 
 /**
@@ -114,8 +116,17 @@ export interface ModelAccess {
     sealingKey?: string;
     /** By model provider. */
     credentials: Record<string, ModelCredentialStatus>;
+    /** Providers set up in the web interface, by name; absent where the proxy has none to offer. */
+    managed?: Record<string, Record<string, unknown>>;
+    /** Whether the operator allows a Claude subscription. */
+    allowSubscription?: boolean;
+    /** Whether the operator allows a model of your own, at an address an admin chooses. */
+    allowCustom?: boolean;
   }>;
   set(name: string, sealed: unknown): Promise<void>;
+  /** Sets up a model provider, such as `{ kind: "openai" }`; the proxy checks it. */
+  setProvider?(name: string, provider: unknown): Promise<void>;
+  removeProvider?(name: string): Promise<void>;
 }
 
 /** The egress proxy refused a credential: 400, 404 or 409, with its reason. */

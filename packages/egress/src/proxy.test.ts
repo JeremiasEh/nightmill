@@ -154,7 +154,7 @@ describe("EgressProxy", () => {
       runId: "run-1",
       address: RUN,
       hosts: ["allowed.test", "*.wild.test", "private.test", "missing.test"],
-      models: ["fake", "signed", "astray"],
+      models: ["fake", "signed", "astray", "guarded", "named", "trusted", "byname"],
       mcp: [],
       about: ABOUT,
     });
@@ -198,6 +198,27 @@ describe("EgressProxy", () => {
               secretAccessKey: new Secret(REAL_KEY),
             }),
           }),
+        ],
+        // Set up in the web interface: where it may connect is checked.
+        ["guarded", { ...provider, provider: "guarded", allowAddress: () => false }],
+        [
+          "named",
+          {
+            ...provider,
+            provider: "named",
+            upstream: `http://localhost:${upstreamPort}/base/`,
+            allowAddress: (address: string) => address !== "127.0.0.1" && address !== "::1",
+          },
+        ],
+        ["trusted", { ...provider, provider: "trusted", allowAddress: () => true }],
+        [
+          "byname",
+          {
+            ...provider,
+            provider: "byname",
+            upstream: `http://localhost:${upstreamPort}/base/`,
+            allowAddress: () => true,
+          },
         ],
         [
           "astray",
@@ -402,6 +423,21 @@ describe("EgressProxy", () => {
       const astray = await call(RUN, proxyPort, "/model/astray/v1/x", {}, "{}");
       expect(astray.status).toBe(502);
       expect(seen).toEqual([]);
+    });
+
+    it("checks where a provider set up in the web interface connects, also after a lookup", async () => {
+      const guarded = await call(RUN, proxyPort, "/model/guarded/v1/x", {}, "{}");
+      expect(guarded.status).toBe(403);
+      expect(guarded.body).toContain("may not reach");
+      const named = await call(RUN, proxyPort, "/model/named/v1/x", {}, "{}");
+      expect(named.status).toBe(502);
+      expect(seen).toEqual([]);
+      const trusted = await call(RUN, proxyPort, "/model/trusted/v1/x", {}, "{}");
+      expect(trusted.status).toBe(200);
+      // The same name, allowed: it was the check that refused.
+      const byName = await call(RUN, proxyPort, "/model/byname/v1/x", {}, "{}");
+      expect(byName.status).toBe(200);
+      expect(seen).toHaveLength(2);
     });
 
     it("refuses requests from addresses of no run", async () => {

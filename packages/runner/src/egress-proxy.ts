@@ -81,20 +81,30 @@ export class ProxyEgressGateway implements EgressGateway {
 
 /** The proxy's model credentials, through its admin API. */
 export function adminModelAccess(admin: EgressAdminClient): ModelAccess {
+  const refused = async (action: () => Promise<void>) => {
+    try {
+      await action();
+    } catch (error) {
+      if (error instanceof EgressAdminError && error.status >= 400 && error.status < 500) {
+        throw new ModelAccessError(error.status, error.reason);
+      }
+      throw error;
+    }
+  };
   return {
     status: async () => {
-      const { sealingKey, credentials } = await admin.health();
-      return { ...(sealingKey ? { sealingKey } : {}), credentials: credentials ?? {} };
+      const { sealingKey, credentials, managed, allowSubscription, allowCustom } =
+        await admin.health();
+      return {
+        ...(sealingKey ? { sealingKey } : {}),
+        credentials: credentials ?? {},
+        ...(managed ? { managed } : {}),
+        ...(allowSubscription !== undefined ? { allowSubscription } : {}),
+        ...(allowCustom !== undefined ? { allowCustom } : {}),
+      };
     },
-    set: async (name, sealed) => {
-      try {
-        await admin.setCredential(name, sealed);
-      } catch (error) {
-        if (error instanceof EgressAdminError && error.status >= 400 && error.status < 500) {
-          throw new ModelAccessError(error.status, error.reason);
-        }
-        throw error;
-      }
-    },
+    set: (name, sealed) => refused(() => admin.setCredential(name, sealed)),
+    setProvider: (name, provider) => refused(() => admin.setProvider(name, provider)),
+    removeProvider: (name) => refused(() => admin.removeProvider(name)),
   };
 }

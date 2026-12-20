@@ -218,8 +218,30 @@ export const startGitHubApp = (input: {
 export interface ModelAccessView {
   /** What the browser seals for; absent without a sealing key. */
   sealingKey?: string;
-  credentials: Record<string, { name: string; source: "file" | "sealed" | "missing" }>;
+  credentials: Record<
+    string,
+    {
+      name: string;
+      source: "file" | "sealed" | "missing";
+      /** What to seal it under, if not its name: name and address, for a provider set up here. */
+      seal?: string;
+    }
+  >;
+  /** Providers set up here, by name; absent where the proxy takes them from its config file only. */
+  managed?: Record<string, ModelProviderInput>;
+  /** Whether the operator allows a Claude subscription. */
+  allowSubscription?: boolean;
+  /** Whether the operator allows a model of your own. */
+  allowCustom?: boolean;
 }
+
+/** A model provider, as the egress proxy takes it; addresses of known kinds come from the proxy. */
+export type ModelProviderInput =
+  | { kind: "anthropic"; credential?: "api-key" | "oauth" }
+  | { kind: "openai" }
+  | { kind: "bedrock"; region: string }
+  | { kind: "vertex"; project: string; region: string }
+  | { kind: "custom"; upstream: string; credential?: "api-key" | "none" };
 export const modelAccessQuery = queryOptions({
   queryKey: ["setup", "model"],
   queryFn: ({ signal }) => request<ModelAccessView>("GET", "/setup/model", { signal }),
@@ -227,6 +249,11 @@ export const modelAccessQuery = queryOptions({
 /** `sealed` is what only the egress proxy can open (`@nightmill/sdk/sealed`). */
 export const setModelCredential = (name: string, sealed: unknown) =>
   request<void>("PUT", `/setup/model/${encodeURIComponent(name)}`, { body: { sealed } });
+
+export const setModelProvider = (name: string, provider: ModelProviderInput) =>
+  request<void>("PUT", `/setup/model/providers/${encodeURIComponent(name)}`, { body: provider });
+export const removeModelProvider = (name: string) =>
+  request<void>("DELETE", `/setup/model/providers/${encodeURIComponent(name)}`);
 
 /** Sign-in through OpenID Connect: `oidc` as under `login.oidc` in nightmill.yaml. */
 export const setUpLogin = (input: { oidc: Record<string, unknown>; clientSecret?: string }) =>

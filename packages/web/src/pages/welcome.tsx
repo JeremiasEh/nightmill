@@ -385,8 +385,8 @@ function Models() {
   return (
     <>
       <p>
-        The agent uses a language model to write the code. nightmill needs access to one: a key of
-        your own, or a Claude subscription.
+        The agent uses a language model to write the code. Add the providers you use, and enter
+        their keys: one is enough to start.
       </p>
       <ModelAccess />
       <More>
@@ -396,9 +396,14 @@ function Models() {
           in its sandbox never sees it.
         </p>
         <p>
-          Other providers, such as OpenAI, Amazon Bedrock, Google Vertex AI or a model you run
-          yourself, are set up on the server for now:{" "}
-          <ExternalLink href={`${DOCS}/egress.md#model-credentials`}>model providers</ExternalLink>.
+          Not sure which to take? The Anthropic API is the simplest start: projects begin with
+          Claude models. A model you run yourself, such as with Ollama, costs nothing per use but
+          needs a strong machine, and writes weaker code than the large models.
+        </p>
+        <p>
+          The key of your own model works only with the address you give: if someone changes the
+          address, the key is not sent there. More in{" "}
+          <ExternalLink href={`${DOCS}/egress.md#model-providers`}>model providers</ExternalLink>.
         </p>
       </More>
     </>

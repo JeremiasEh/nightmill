@@ -684,6 +684,63 @@ describe("login", () => {
     expect(screen.getByLabelText("Replace the Anthropic API key")).toBeTruthy();
   });
 
+  it("adds a model of your own, and seals its key together with its address", async () => {
+    const proxy = await SealingKey.fromPem((await newSealingKey()).privateKey);
+    const managed: Record<string, unknown> = {};
+    let stored = false;
+    const seal = "ollama_api_key for http://ollama:11434/v1";
+    answers["GET /setup/model"] = () => [
+      200,
+      {
+        sealingKey: proxy.publicKey,
+        allowSubscription: false,
+        managed,
+        credentials: {
+          anthropic: { name: "anthropic_api_key", source: "file" },
+          ...("ollama" in managed
+            ? { ollama: { name: "ollama_api_key", source: stored ? "sealed" : "missing", seal } }
+            : {}),
+        },
+      },
+    ];
+    const sent: unknown[] = [];
+    answers["PUT /setup/model/providers/ollama"] = ({ body }) => {
+      managed.ollama = body;
+      return [204, undefined];
+    };
+    answers["PUT /setup/model/ollama_api_key"] = ({ body }) => {
+      sent.push(body);
+      stored = true;
+      return [204, undefined];
+    };
+    open("/setup");
+    const user = userEvent.setup();
+    // Anthropic is in the config file; a subscription the operator has not allowed.
+    expect(await screen.findByText("config file")).toBeTruthy();
+    expect(screen.queryByRole("radio", { name: /Anthropic API/ })).toBeNull();
+    expect(
+      (screen.getByRole("radio", { name: /Claude subscription/ }) as HTMLInputElement).disabled,
+    ).toBe(true);
+
+    await user.click(screen.getByRole("radio", { name: /Your own model/ }));
+    await user.type(screen.getByLabelText("Name"), "ollama");
+    await user.type(screen.getByLabelText("Address"), "http://ollama:11434/v1");
+    await user.click(screen.getByLabelText("It asks for an API key"));
+    await user.click(screen.getByRole("button", { name: "Add Your own model" }));
+    expect(managed.ollama).toEqual({
+      kind: "custom",
+      upstream: "http://ollama:11434/v1",
+      credential: "api-key",
+    });
+
+    await user.type(await screen.findByLabelText("API key"), "ollama-secret");
+    await user.click(screen.getByRole("button", { name: "Store" }));
+    await screen.findByText("Stored. Only the egress proxy can read it.");
+    const { sealed } = sent[0] as { sealed: unknown };
+    expect(await proxy.open(seal, sealed)).toBe("ollama-secret");
+    await expect(proxy.open("ollama_api_key", sealed)).rejects.toThrow();
+  });
+
   it("shows the setup only to administrators", async () => {
     answers["GET /session"] = () => [200, { ...USER, role: "reviewer" }];
     open("/setup");

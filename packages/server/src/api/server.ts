@@ -178,6 +178,13 @@ export interface ApiOptions {
 /** Where the provider sends the browser back to. */
 export const OIDC_CALLBACK = "/api/v1/login/oidc/callback";
 const CredentialName = z.strictObject({ name: z.string().regex(/^[a-z0-9]+(_[a-z0-9]+)+$/) });
+const ProviderName = z.strictObject({
+  name: z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/),
+});
+/** A model provider for the egress proxy, which checks it in full; no secret is in it. */
+const ProviderInput = z
+  .object({ kind: z.string().max(40) })
+  .catchall(z.union([z.string().max(500), z.boolean()]));
 /** Only the shape: what is inside, only the egress proxy can read. */
 const SealedCredential = z.strictObject({
   sealed: z.strictObject({
@@ -1681,6 +1688,45 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       logger.info("model credential set", { name, userId: accountOf(request).id });
       return reply.code(204).send();
     });
+    const { setProvider, removeProvider } = modelAccess;
+    if (setProvider !== undefined && removeProvider !== undefined) {
+      app.put(
+        "/api/v1/setup/model/providers/:name",
+        { config: { role: "admin" } },
+        async (request, reply) => {
+          const { name } = parse(ProviderName, request.params);
+          const provider = parse(ProviderInput, request.body);
+          try {
+            await setProvider.call(modelAccess, name, provider);
+          } catch (error) {
+            return unreachable(error);
+          }
+          // Where it goes is part of the record: a key follows its address.
+          await audit(pool, actorOf(request), {
+            action: "model_provider.set",
+            subject: name,
+            details: provider,
+          });
+          logger.info("model provider set up", { name, kind: provider.kind });
+          return reply.code(204).send();
+        },
+      );
+      app.delete(
+        "/api/v1/setup/model/providers/:name",
+        { config: { role: "admin" } },
+        async (request, reply) => {
+          const { name } = parse(ProviderName, request.params);
+          try {
+            await removeProvider.call(modelAccess, name);
+          } catch (error) {
+            return unreachable(error);
+          }
+          await audit(pool, actorOf(request), { action: "model_provider.remove", subject: name });
+          logger.info("model provider removed", { name });
+          return reply.code(204).send();
+        },
+      );
+    }
   }
 
   app.get("/api/v1/tickets", async (request) =>

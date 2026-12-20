@@ -104,8 +104,15 @@ export const ModelAccessStatusSchema = z.strictObject({
   sealingKey: z.string().optional(),
   credentials: z.record(
     z.string(),
-    z.strictObject({ name: z.string(), source: z.enum(["file", "sealed", "missing"]) }),
+    z.strictObject({
+      name: z.string(),
+      source: z.enum(["file", "sealed", "missing"]),
+      seal: z.string().optional(),
+    }),
   ),
+  managed: z.record(z.string(), z.record(z.string(), z.unknown())).optional(),
+  allowSubscription: z.boolean().optional(),
+  allowCustom: z.boolean().optional(),
 });
 
 /** `PUT /v1/models/credentials/<name>`: a credential sealed for the egress proxy. */

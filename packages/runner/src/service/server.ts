@@ -193,6 +193,30 @@ export class RunnerService {
         response.writeHead(204).end();
         return;
       }
+      if (runId === "providers" && action !== undefined && parts.length === 3) {
+        const name = decodeURIComponent(action);
+        if (access.setProvider === undefined || access.removeProvider === undefined) {
+          throw new HttpError(404, {
+            error: "this egress proxy takes its providers from its config file",
+          });
+        }
+        try {
+          if (method === "PUT") {
+            await access.setProvider(name, await readJson(request, this.#settings.maxRequestBytes));
+          } else if (method === "DELETE") {
+            await access.removeProvider(name);
+          } else {
+            throw new HttpError(405, { error: "use PUT or DELETE" });
+          }
+        } catch (error) {
+          if (error instanceof ModelAccessError) {
+            throw new HttpError(error.status, { error: error.message });
+          }
+          throw error;
+        }
+        response.writeHead(204).end();
+        return;
+      }
     }
     if (resource === "runs" && parts.length === 1) {
       allow(method, "POST");

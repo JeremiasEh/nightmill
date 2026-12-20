@@ -19,6 +19,16 @@ export interface Credentials {
   set(name: string, sealed: unknown): Promise<void>;
 }
 
+/** Model providers set up in the web interface; errors carry `code` `invalid` or `conflict`. */
+export interface Managed {
+  all(): Readonly<Record<string, Record<string, unknown>>>;
+  set(name: string, input: unknown): Promise<void>;
+  remove(name: string): Promise<void>;
+  readonly allowSubscription: boolean;
+  /** Whether a model of your own, at an address an admin chooses, may be set up. */
+  readonly allowCustom: boolean;
+}
+
 const RUN_ID = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
 const MAX_BODY = 64 * 1024;
 
@@ -36,7 +46,8 @@ const silent: Logger = { debug() {}, info() {}, warn() {}, error() {} };
 /** Lets the runner register and unregister runs. See `protocol.ts`. */
 export class AdminServer {
   readonly #registry: Registry;
-  readonly #providers: readonly string[];
+  readonly #providers: () => readonly string[];
+  readonly #managed: Managed | undefined;
   readonly #mcp: readonly string[];
   readonly #credentials: Credentials | undefined;
   readonly #token: Buffer;
@@ -45,7 +56,9 @@ export class AdminServer {
 
   constructor(options: {
     registry: Registry;
-    providers: readonly string[];
+    /** The model providers' names; a function where they can change. */
+    providers: readonly string[] | (() => readonly string[]);
+    managed?: Managed;
     /** Names of the MCP servers. */
     mcp?: readonly string[];
     credentials?: Credentials;
@@ -55,7 +68,9 @@ export class AdminServer {
     const token = options.token.reveal();
     if (token.length < 32) throw new Error("the admin token must have at least 32 characters");
     this.#registry = options.registry;
-    this.#providers = options.providers;
+    const { providers } = options;
+    this.#providers = typeof providers === "function" ? providers : () => providers;
+    this.#managed = options.managed;
     this.#mcp = options.mcp ?? [];
     this.#credentials = options.credentials;
     this.#token = digest(token);
@@ -136,12 +151,40 @@ export class AdminServer {
       if (method !== "GET") throw new HttpError(405, "use GET");
       const credentials = this.#credentials;
       const health: AdminHealth = {
-        providers: [...this.#providers],
+        providers: [...this.#providers()],
         mcp: [...this.#mcp],
         ...(credentials?.publicKey ? { sealingKey: credentials.publicKey } : {}),
         ...(credentials ? { credentials: await credentials.status() } : {}),
+        ...(this.#managed
+          ? {
+              managed: { ...this.#managed.all() },
+              allowSubscription: this.#managed.allowSubscription,
+              allowCustom: this.#managed.allowCustom,
+            }
+          : {}),
       };
       return send(response, 200, health);
+    }
+    const provider = new RegExp(`^${ADMIN_PREFIX}/providers/([a-z0-9-]+)$`).exec(path);
+    if (provider) {
+      const name = provider[1] as string;
+      if (this.#managed === undefined)
+        throw new HttpError(404, "providers are set in the config file");
+      try {
+        if (method === "PUT") await this.#managed.set(name, await readJson(request));
+        else if (method === "DELETE") await this.#managed.remove(name);
+        else throw new HttpError(405, "use PUT or DELETE");
+      } catch (error) {
+        const code = (error as { code?: unknown }).code;
+        if (code === "invalid") throw new HttpError(400, (error as Error).message);
+        if (code === "conflict") throw new HttpError(409, (error as Error).message);
+        throw error;
+      }
+      this.#logger.info(method === "PUT" ? "model provider set up" : "model provider removed", {
+        name,
+      });
+      response.writeHead(204).end();
+      return;
     }
     const credential = new RegExp(`^${ADMIN_PREFIX}/credentials/([a-z0-9_]+)$`).exec(path);
     if (credential) {
@@ -178,7 +221,8 @@ export class AdminServer {
         const problems = parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`);
         throw new HttpError(400, `invalid registration: ${problems.join("; ")}`);
       }
-      const unknown = parsed.data.models.filter((name) => !this.#providers.includes(name));
+      const known = this.#providers();
+      const unknown = parsed.data.models.filter((name) => !known.includes(name));
       if (unknown.length > 0) {
         throw new HttpError(400, `no credentials for the model provider(s) ${unknown.join(", ")}`);
       }

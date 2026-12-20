@@ -55,6 +55,12 @@ export const EgressConfig = z
      */
     allowSubscription: z.boolean().default(false),
     /**
+     * Which model providers an administrator may set up in nightmill's web
+     * interface: `all`, `known` (no model of your own, so no address an admin
+     * chooses), or `none` (only those of this file).
+     */
+    webProviders: z.enum(["all", "known", "none"]).default("all"),
+    /**
      * Model providers by the name models have in `factory.yaml`, and their
      * settings. `plugin` says which plugin serves one, if not that of its name:
      * built in are `anthropic`, `openai`, for any OpenAI-compatible API,

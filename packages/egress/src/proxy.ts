@@ -1,3 +1,4 @@
+import { type LookupAddress, lookup as lookupCallback } from "node:dns";
 import { lookup as dnsLookup } from "node:dns/promises";
 import {
   createServer,
@@ -11,7 +12,7 @@ import {
   STATUS_CODES,
 } from "node:http";
 import { Agent as HttpsAgent, request as httpsRequest } from "node:https";
-import { connect as netConnect, type Socket } from "node:net";
+import { isIP, type LookupFunction, connect as netConnect, type Socket } from "node:net";
 import type { Duplex } from "node:stream";
 import {
   EGRESS_HOSTNAME,
@@ -127,6 +128,9 @@ export class EgressProxy {
   readonly #agents = {
     http: new HttpAgent({ keepAlive: true }),
     https: new HttpsAgent({ keepAlive: true }),
+    /** For providers that check addresses: no connection is kept, so each is looked up anew. */
+    checkedHttp: new HttpAgent({ keepAlive: false }),
+    checkedHttps: new HttpsAgent({ keepAlive: false }),
   };
 
   constructor(options: EgressProxyOptions) {
@@ -172,8 +176,7 @@ export class EgressProxy {
   async close(): Promise<void> {
     const closed = new Promise<void>((resolve) => this.#server.close(() => resolve()));
     this.#server.closeAllConnections();
-    this.#agents.http.destroy();
-    this.#agents.https.destroy();
+    for (const agent of Object.values(this.#agents)) agent.destroy();
     await closed;
   }
 
@@ -385,6 +388,14 @@ export class EgressProxy {
       headers = { ...prepared.headers, "content-length": String(body.length) };
     }
 
+    // A provider set up in the web interface says where it may not go; checked as it connects.
+    const allow = provider.allowAddress?.bind(provider);
+    if (allow !== undefined) {
+      const host = target.hostname.replace(/^\[|\]$/g, "");
+      if (isIP(host) !== 0 && !allow(host)) {
+        return refuse(403, `the model provider ${name} points at an address it may not reach`);
+      }
+    }
     const secure = target.protocol === "https:";
     const send = secure ? httpsRequest : httpRequest;
     let bytesSent = 0;
@@ -394,7 +405,15 @@ export class EgressProxy {
     const outgoing = send(target, {
       method: request.method,
       headers,
-      agent: secure ? this.#agents.https : this.#agents.http,
+      // With a check, a connection of its own: one kept open for another provider is not checked.
+      agent: allow
+        ? secure
+          ? this.#agents.checkedHttps
+          : this.#agents.checkedHttp
+        : secure
+          ? this.#agents.https
+          : this.#agents.http,
+      ...(allow ? { lookup: checkedLookup(allow) } : {}),
     });
     outgoing.on("response", (answer) => {
       status = answer.statusCode ?? 502;
@@ -657,4 +676,24 @@ function responseHeaders(headers: IncomingHttpHeaders): OutgoingHttpHeaders {
     result[name] = value;
   }
   return result;
+}
+
+/** A DNS lookup that fails if any address of the name is not allowed. */
+function checkedLookup(allow: (address: string) => boolean): LookupFunction {
+  return (hostname, options, callback) => {
+    lookupCallback(hostname, { ...options, all: true }, (error, addresses: LookupAddress[]) => {
+      if (error) return callback(error, "", 0);
+      const refused = addresses.find(({ address }) => !allow(address));
+      if (refused !== undefined || addresses.length === 0) {
+        const problem = Object.assign(new Error(`${hostname} resolves to an address not allowed`), {
+          code: "EREFUSED",
+        });
+        return callback(problem, "", 0);
+      }
+      if (options.all)
+        return (callback as unknown as (e: null, a: LookupAddress[]) => void)(null, addresses);
+      const first = addresses[0] as LookupAddress;
+      callback(null, first.address, first.family);
+    });
+  };
 }
