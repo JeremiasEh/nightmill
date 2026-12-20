@@ -87,7 +87,10 @@ egress:
 runs:
   # The namespace for run pods, created by the chart, for them alone.
   namespace: ""
-  # The RuntimeClass that isolates runs; the cluster must have it.
+  # How runs are isolated: gvisor, or microvm for a VM per run (Kata Containers,
+  # such as AKS Pod Sandboxing). Either gives each run its own kernel.
+  isolation: gvisor
+  # The RuntimeClass that gives that isolation; the cluster must have it.
   runtimeClass: gvisor
   # Where run pods may go, such as the nodes with gVisor.
   nodeSelector: {}

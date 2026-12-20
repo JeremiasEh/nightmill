@@ -139,7 +139,13 @@
     <div class="pane p-k8s">
       <div class="cmd"><pre class="multi">git clone https://github.com/JeremiasEh/nightmill
 helm install nightmill nightmill/deploy/helm/nightmill -f values.yaml</pre><button class="copy" type="button">copy</button></div>
-      <p>Runs every run as a pod with gVisor, behind network policies. <a href="https://github.com/JeremiasEh/nightmill/blob/main/docs/kubernetes.md">What goes into values.yaml</a>.</p>
+      <p>Runs every run as a pod with its own kernel (gVisor, or a small VM with Kata), behind network policies. <a href="https://github.com/JeremiasEh/nightmill/blob/main/docs/kubernetes.md">What goes into values.yaml</a>.</p>
+      <p>What your cluster needs, step by step:
+        <a href="https://github.com/JeremiasEh/nightmill/blob/main/docs/kubernetes.md#google-kubernetes-engine-gke">GKE</a> (gVisor built in) ·
+        <a href="https://github.com/JeremiasEh/nightmill/blob/main/docs/kubernetes.md#amazon-eks">EKS</a> ·
+        <a href="https://github.com/JeremiasEh/nightmill/blob/main/docs/kubernetes.md#azure-kubernetes-service-aks">AKS</a> (Pod Sandboxing) ·
+        <a href="https://github.com/JeremiasEh/nightmill/blob/main/docs/kubernetes.md#your-own-infrastructure">your own: k3s, RKE2, kubeadm</a>.
+        To try it first: <a href="https://github.com/JeremiasEh/nightmill/blob/main/docs/kubernetes.md#trying-it-on-your-machine">a cluster on your machine</a>.</p>
     </div>
   </div>
 

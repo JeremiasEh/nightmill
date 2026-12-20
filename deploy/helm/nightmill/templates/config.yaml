@@ -5,10 +5,15 @@
 {{- else -}}
 {{- $_ := set $database "host" (required "database.host: the database for nightmill" .Values.database.host) -}}
 {{- end -}}
+{{- $isolation := .Values.runs.isolation | default "gvisor" -}}
+{{- if not (has $isolation (list "gvisor" "microvm")) -}}
+{{- fail "runs.isolation: gvisor or microvm" -}}
+{{- end -}}
 {{- $server := dict
   "database" $database
   "http" (dict "host" "0.0.0.0" "port" 8080 "publicUrl" .Values.publicUrl)
   "runner" (dict "maxConcurrentRuns" (int .Values.runner.maxConcurrentRuns))
+  "run" (dict "isolation" $isolation)
 -}}
 {{- $pullSecrets := list -}}
 {{- range .Values.imagePullSecrets -}}
@@ -21,7 +26,7 @@
     "tokenFile" "/run/kubernetes/token"
     "namespace" (include "nightmill.runsNamespace" .)
     "instance" $fullname
-    "runtimeClasses" (dict "gvisor" .Values.runs.runtimeClass)
+    "runtimeClasses" (dict $isolation .Values.runs.runtimeClass)
     "helperImage" (include "nightmill.image" (dict "root" . "name" "gitHelper"))
     "imagePullSecrets" $pullSecrets
     "nodeSelector" .Values.runs.nodeSelector
