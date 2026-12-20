@@ -129,6 +129,16 @@ export class ClaudeCodeRuntime implements AgentRuntime {
     return this.#settings.image;
   }
 
+  /** Models of Anthropic's API, Bedrock or Vertex, or a provider named as one under `apis`. */
+  supports(model: string): boolean {
+    try {
+      modelOf(model, this.#settings.apis);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   invocation(task: AgentTask): AgentInvocation {
     const { home, credential, gitAuthor, maxBudgetUsd, image, apis, smallModel } = this.#settings;
     const model = modelOf(task.model, apis);

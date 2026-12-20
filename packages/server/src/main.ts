@@ -149,7 +149,7 @@ async function main(): Promise<void> {
     accounts,
     oidc,
     logs,
-    agent: (name) => projects.agent(name),
+    agent: (name, model) => projects.agent(name, model),
     approvers: config.approvers,
     sentrySecret: () =>
       pluginSecrets(

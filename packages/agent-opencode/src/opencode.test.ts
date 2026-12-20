@@ -27,6 +27,12 @@ const file = (invocation: { files: { path: string; content: string }[] }, path: 
 describe("OpenCode's invocation", () => {
   const runtime = new OpenCodeRuntime({ image });
 
+  it("runs any model with a provider", () => {
+    expect(runtime.supports("openai/gpt-x")).toBe(true);
+    expect(runtime.supports("ollama/qwen3:8b")).toBe(true);
+    expect(runtime.supports("gpt-x")).toBe(false);
+  });
+
   it("runs headless, with the prompt on standard input and nothing from outside", () => {
     const invocation = runtime.invocation(task);
     expect(invocation.image).toBe(image);

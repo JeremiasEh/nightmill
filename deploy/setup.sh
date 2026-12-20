@@ -72,8 +72,14 @@ docker tag "$agent" nightmill/agent-claude-code:local
 # OpenCode's only where an agent uses it: the image is large.
 opencode=
 if grep -Eq '^[[:space:]]*plugin:[[:space:]]*opencode([[:space:]]|$)' config/nightmill.yaml; then
-  echo "building OpenCode's image"
-  opencode=$(docker build --quiet ../images/agent-opencode)
+  if [ -n "${NIGHTMILL_OPENCODE_RELEASE_IMAGE:-}" ]; then
+    echo "fetching OpenCode's image"
+    docker pull --quiet "$NIGHTMILL_OPENCODE_RELEASE_IMAGE" >/dev/null
+    opencode=$(docker image inspect --format '{{.Id}}' "$NIGHTMILL_OPENCODE_RELEASE_IMAGE")
+  else
+    echo "building OpenCode's image"
+    opencode=$(docker build --quiet ../images/agent-opencode)
+  fi
   docker tag "$opencode" nightmill/agent-opencode:local
 fi
 

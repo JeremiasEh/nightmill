@@ -14,6 +14,10 @@ agents:
     with:
       credential: api-key # or `oauth`, together with config/egress.json
       maxBudgetUsd: 5 # per run
+    # Models Claude Code cannot run, such as OpenAI's or your own: OpenCode runs
+    # them, under the same name. Without a model of such a provider, it is not used.
+    otherModels:
+      plugin: opencode
 
 # What models cost, in US dollars per million tokens (December 2026). Counts for runs
 # that end before the agent has reported its cost.

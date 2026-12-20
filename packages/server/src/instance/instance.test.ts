@@ -219,6 +219,49 @@ describe.skipIf(!databaseUrl)("ConfiguredProjects", () => {
     const again = open();
     await again.prepare();
     expect(again.slugs()).toEqual(projects.slugs());
+
+    // A model Claude Code cannot run goes to the agent's other runtime.
+    const withOpenAi = (otherModels?: Record<string, unknown>) =>
+      new ConfiguredProjects({
+        config: InstanceConfig.parse({
+          ...config,
+          agents: {
+            developer: {
+              plugin: "claude-code",
+              with: { image: `sha256:${"a".repeat(64)}` },
+              ...(otherModels && { otherModels }),
+            },
+          },
+        }),
+        pool: db.pool,
+        mirror: new GitMirror({ root: path.join(dir, "git"), protocols: ["file"] }),
+        logger: { debug() {}, info() {}, warn() {}, error: (_, fields) => errors.push(fields) },
+        plugins,
+      });
+    await commit({
+      "factory.yaml": factory("developer").replace("anthropic/claude-opus-5-5", "openai/gpt-x"),
+    });
+    const both = withOpenAi({ plugin: "opencode", with: { image: `sha256:${"b".repeat(64)}` } });
+    await both.prepare();
+    const [openAi] = await both.list();
+    expect(openAi?.agent("developer", "openai/gpt-x").image).toBe(`sha256:${"b".repeat(64)}`);
+    expect(openAi?.agent("developer", "anthropic/claude-opus-5-5").image).toBe(
+      `sha256:${"a".repeat(64)}`,
+    );
+    // Commands run with the tools of the agent that works on the project.
+    expect(openAi?.image).toBe(`sha256:${"b".repeat(64)}`);
+
+    // Without its image, the project says what to do; Claude's projects would keep working.
+    delete process.env.NIGHTMILL_OPENCODE_IMAGE;
+    const missing = withOpenAi({ plugin: "opencode" });
+    await missing.prepare();
+    errors.length = 0;
+    expect(await missing.list()).toEqual([]);
+    expect(errors.pop()).toMatchObject({
+      reason: expect.stringContaining(
+        "stages.implement.model: the agent `developer` runs openai/gpt-x with opencode, which is not available: its image is missing: run ./setup.sh again, or set images.agentOpenCode in Kubernetes",
+      ),
+    });
   });
 });
 

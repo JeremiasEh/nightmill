@@ -107,6 +107,12 @@ export class OpenCodeRuntime implements AgentRuntime {
     return this.#settings.image;
   }
 
+  /** Any model with a provider. */
+  supports(model: string): boolean {
+    const [provider, ...rest] = model.split("/");
+    return Boolean(provider) && rest.join("/") !== "";
+  }
+
   invocation(task: AgentTask): AgentInvocation {
     const { home, gitAuthor, image, apis, limits } = this.#settings;
     const { provider, name } = splitModel(task.model);

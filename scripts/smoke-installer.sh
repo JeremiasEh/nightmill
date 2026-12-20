@@ -31,11 +31,12 @@ push() { # <name> <docker build arguments...>: prints the image by digest
 nightmill=$(push nightmill --file images/nightmill/Dockerfile .)
 helper=$(push nightmill-git-helper images/git-helper)
 builder=$(push nightmill-image-builder images/image-builder)
-scripts/package-release.sh "$version" "$work/nightmill.tar.gz" "$nightmill" "$helper" "$builder"
+opencode=$(push nightmill-agent-opencode images/agent-opencode)
+scripts/package-release.sh "$version" "$work/nightmill.tar.gz" "$nightmill" "$helper" "$builder" "$opencode"
 scripts/package-installer.sh "$version" "$work/nightmill.tar.gz" "$work/install.sh"
 # Only what the release names may be used: not the images built above.
 docker rmi "$registry/nightmill:$version" "$registry/nightmill-git-helper:$version" \
-  "$registry/nightmill-image-builder:$version" >/dev/null
+  "$registry/nightmill-image-builder:$version" "$registry/nightmill-agent-opencode:$version" >/dev/null
 
 install() {
   NIGHTMILL_HOME=$home NIGHTMILL_RELEASE_URL=file://$work/nightmill.tar.gz sh "$work/install.sh" </dev/null

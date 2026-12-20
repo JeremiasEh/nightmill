@@ -251,10 +251,11 @@ export async function readRunLog(
   // Before the log: if the run was over by now, the log is complete.
   const { rows } = await pool.query<{
     agent: string | null;
+    model: string | null;
     location: string | null;
     ended: boolean;
   }>(
-    `select agent_runtime as agent, log_uri as location, finished_at is not null as ended
+    `select agent_runtime as agent, model, log_uri as location, finished_at is not null as ended
      from runs where id = $1 and org_id = any($2)`,
     [runId, orgIds],
   );
@@ -265,7 +266,7 @@ export async function readRunLog(
   if (run.location === null) return { ...empty, deleted: false };
   const part = await logs.readFrom(run.location, after);
   if (part === undefined) return { ...empty, deleted: true };
-  const runtime = run.agent === null ? undefined : await agent(run.agent);
+  const runtime = run.agent === null ? undefined : await agent(run.agent, run.model);
   const entries = part.lines.flatMap(({ time, stream, line }): LogEntry[] =>
     stream === "stdout" && runtime !== undefined
       ? runtime.parseLine(line).flatMap((event) => describe(time, event))
@@ -275,4 +276,4 @@ export async function readRunLog(
 }
 
 /** The agent that made a run, if it is still configured. */
-export type AgentOf = (name: string) => Promise<AgentRuntime | undefined>;
+export type AgentOf = (name: string, model: string | null) => Promise<AgentRuntime | undefined>;

@@ -38,8 +38,8 @@ export interface Project {
   organizationPrinciples: OrganizationPrinciple[];
   /** The organization's skills its agents may use. */
   organizationSkills: OrganizationSkill[];
-  /** The agent runtime a stage names. */
-  agent(name: string): AgentRuntime;
+  /** The runtime of the agent a stage names, for the stage's model. */
+  agent(name: string, model: string): AgentRuntime;
 }
 
 export interface Projects {

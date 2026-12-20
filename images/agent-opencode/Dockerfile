@@ -28,4 +28,7 @@ RUN apt-get update \
  # Projects install packages on top of this image, through a proxy that allows HTTPS only.
  && sed -i 's|http://|https://|' /etc/apt/sources.list.d/*.sources
 
+# OpenCode's licence, which goes with every copy of it (from the package opencode-ai).
+COPY LICENSE.opencode /usr/share/doc/opencode/LICENSE
+
 USER 1000:1000
