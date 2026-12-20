@@ -587,3 +587,19 @@ export const auditEvents = pgTable(
     ),
   ],
 );
+
+/**
+ * The guided setup of the instance: what the administrators answered, and
+ * whether they finished it. One row: settings are the instance's too.
+ */
+export const onboarding = pgTable(
+  "onboarding",
+  {
+    id: integer("id").primaryKey().default(1),
+    answers: jsonb("answers").$type<Record<string, unknown>>().notNull().default({}),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
+    updatedAt: updatedAt(),
+  },
+  (t) => [check("onboarding_one_row", sql`${t.id} = 1`)],
+);

@@ -2041,6 +2041,45 @@ describe.skipIf(!databaseUrl)("API", () => {
     });
   });
 
+  describe("the guided setup", () => {
+    it("keeps the answers for administrators, and whether it was finished", async () => {
+      expect((await call("GET", "/onboarding")).json()).toEqual({
+        answers: { skipped: [] },
+        finishedAt: null,
+      });
+      const answers = { scale: "team", autonomy: "low", skipped: ["backups"], step: "project" };
+      expect((await call("PUT", "/onboarding", { body: { answers } })).json()).toEqual({
+        answers,
+        finishedAt: null,
+      });
+      const finished = (
+        await call("PUT", "/onboarding", { body: { answers, finished: true } })
+      ).json();
+      expect(finished.finishedAt).toEqual(expect.any(String));
+      // Later answers keep when it was finished; `false` opens it again.
+      const later = await call("PUT", "/onboarding", {
+        body: { answers: { ...answers, step: "ready" } },
+      });
+      expect(later.json().finishedAt).toBe(finished.finishedAt);
+      const reopened = await call("PUT", "/onboarding", { body: { answers, finished: false } });
+      expect(reopened.json().finishedAt).toBeNull();
+
+      expect(
+        (await call("PUT", "/onboarding", { body: { answers: { scale: "galaxy" } } })).statusCode,
+      ).toBe(400);
+      expect(
+        (await call("PUT", "/onboarding", { body: { answers: { password: "x" } } })).statusCode,
+      ).toBe(400);
+      const secret = await accounts.add("viewer@example.com");
+      await accounts.setRole("viewer@example.com", "viewer");
+      const viewer = (await login("viewer@example.com", secret)).cookie;
+      expect((await call("GET", "/onboarding", { headers: { cookie: viewer } })).statusCode).toBe(
+        403,
+      );
+      await accounts.remove("viewer@example.com");
+    });
+  });
+
   describe("updates", () => {
     it("tells administrators of a newer release, and how they update", async () => {
       const status = {

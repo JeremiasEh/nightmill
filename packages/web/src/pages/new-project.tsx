@@ -52,18 +52,39 @@ function slugOf(repository: string): string {
 }
 
 /** Adds a project: what it works on, how, and how much without a human. */
-export function NewProjectForm() {
+/** What the form starts with, such as the answers of the guided setup. */
+export interface NewProjectDefaults {
+  preset?: NewProjectInput["preset"] | undefined;
+  autonomy?: NewProjectInput["autonomy"] | undefined;
+  monthUsd?: number | undefined;
+}
+
+export function NewProjectForm({
+  defaults = {},
+  onAdded,
+}: {
+  defaults?: NewProjectDefaults;
+  onAdded?: (project: { slug: string; tracker: NewProjectInput["tracker"] }) => void;
+} = {}) {
   const client = useQueryClient();
   const repositories = useQuery(repositoriesQuery);
   const [repository, setRepository] = useState("");
   const [slug, setSlug] = useState("");
   const [search, setSearch] = useState("");
   const [tracker, setTracker] = useState<NewProjectInput["tracker"]>("github");
-  const [preset, setPreset] = useState<NewProjectInput["preset"]>("direct");
-  const [autonomy, setAutonomy] = useState<NewProjectInput["autonomy"]>("none");
+  const [preset, setPreset] = useState<NewProjectInput["preset"]>(defaults.preset ?? "direct");
+  const [autonomy, setAutonomy] = useState<NewProjectInput["autonomy"]>(
+    defaults.autonomy ?? "none",
+  );
   const add = useMutation({
     mutationFn: addProject,
-    onSuccess: () => client.invalidateQueries({ queryKey: ["setup"] }),
+    onSuccess: (added) => {
+      onAdded?.({ slug: added.slug, tracker });
+      return Promise.all([
+        client.invalidateQueries({ queryKey: ["setup"] }),
+        client.invalidateQueries({ queryKey: ["projects"] }),
+      ]);
+    },
   });
 
   const free = repositories.data?.repositories.filter(({ project }) => project === null) ?? [];
@@ -235,7 +256,15 @@ export function NewProjectForm() {
               Budget per month in US dollars{" "}
               <span className="text-muted-foreground">(empty: no limit)</span>
             </label>
-            <Input id="budget" name="budget" type="number" min={1} step={1} className="w-32" />
+            <Input
+              id="budget"
+              name="budget"
+              type="number"
+              min={1}
+              step={1}
+              className="w-32"
+              defaultValue={defaults.monthUsd}
+            />
           </div>
 
           <p className="text-muted-foreground">

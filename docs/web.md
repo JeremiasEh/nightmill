@@ -14,6 +14,12 @@ Shows what nightmill is working on and what waits for you. `server` serves it at
 
 Administrators find Setup, People, Settings, the Library and the Audit log under **Admin**.
 
+## Getting started
+
+After the first administrator is created, nightmill opens a guided setup, one step at a time: who will use nightmill (just you, a team or a company), where your code lives, the model key, how much nightmill may merge alone and how a ticket becomes code, your team and sign-in through your company (only if your answers need them), backups, and the first project, which starts with the choices made before. Each step says what it is for, and has a longer explanation for whoever wants it.
+
+Every step can be skipped and done later; the guide keeps the answers, also for another administrator, and opens on the board until there is a project or someone finishes it. **Continue later** leaves it closed in that browser tab. Admin → Setup opens it again at any time.
+
 ## Setup
 
 For administrators: what nightmill still needs, step by step, and what is done. **Create GitHub App** connects GitHub with one click; see [GitHub](scm-github.md#with-one-click). **Add a project** picks a repository the app is installed on, where tickets come from, how nightmill works and how much goes in without a human; nightmill proposes its `factory.yaml` as a pull request. See [Adding projects](deployment.md#adding-projects-in-the-web-interface). **Model access** takes the Anthropic API key (or subscription token): the browser encrypts it for the egress proxy, so nightmill's server never sees it; see [Egress](egress.md#entered-in-the-web-interface-sealed-for-the-proxy). **Backups** shows whether the daily backup ran and restored, and how to restore one, and sets up copies in S3-compatible storage; it appears where the deployment makes backups, see [Backups](deployment.md#backups). **Sign-in** lets the team log in through the company's identity provider; see [Login](login.md#login-through-openid-connect).

@@ -14,7 +14,7 @@ import { NewProjectForm } from "./new-project.js";
 import { SignInForm } from "./sign-in-setup.js";
 
 /** Why GitHub sent the browser back here, as `?github=`. */
-const GITHUB_RETURNS: Record<string, { text: string; error?: boolean }> = {
+export const GITHUB_RETURNS: Record<string, { text: string; error?: boolean }> = {
   installed: { text: "The GitHub App is installed. nightmill restarts to use it." },
   failed: {
     text: "GitHub did not create the app. Try again; the server's log says why.",
@@ -66,7 +66,12 @@ function Steps() {
       <title>Setup · nightmill</title>
       <h1 className="font-semibold text-xl">Setup</h1>
       <p className="mt-1 mb-5 max-w-2xl text-muted-foreground text-sm">
-        What nightmill needs to work on your tickets. Everything here can be changed later.
+        What nightmill needs to work on your tickets. Everything here can be changed later. New
+        here?{" "}
+        <Link to="/welcome" className="text-primary underline underline-offset-4">
+          Open the guided setup
+        </Link>
+        : one step at a time, with what each is for.
       </p>
       <UpdateNotice />
       {returned && (
@@ -163,7 +168,7 @@ function Step({
   );
 }
 
-function GitHubApp() {
+export function GitHubApp({ returnTo = "/setup" }: { returnTo?: "/setup" | "/welcome" }) {
   const [enterprise, setEnterprise] = useState(false);
   const start = useMutation({
     mutationFn: startGitHubApp,
@@ -175,6 +180,7 @@ function GitHubApp() {
     start.mutate({
       organization: String(data.get("organization") ?? ""),
       host: enterprise ? String(data.get("host") ?? "") : "github.com",
+      returnTo,
     });
   };
   return (

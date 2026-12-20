@@ -212,6 +212,83 @@ describe("login", () => {
     expect(screen.getByText(/docker compose logs server/)).toBeTruthy();
   });
 
+  it("guides a new administrator step by step, with only the steps their answers need", async () => {
+    sessionStorage.clear();
+    answers["GET /session"] = () => [200, { ...USER, role: "admin" }];
+    answers["GET /projects"] = () => [200, { projects: [] }];
+    answers["GET /settings"] = () => [
+      200,
+      {
+        version: 1,
+        locked: false,
+        sources: { scm: "store" },
+        settings: { scm: { github: { appId: "42" } } },
+        stored: {},
+      },
+    ];
+    answers["GET /setup/repositories"] = () => [
+      200,
+      {
+        repositories: [
+          { scm: "github", repository: "github.com/acme/shop", private: true, project: null },
+        ],
+      },
+    ];
+    let saved = { answers: { skipped: [] }, finishedAt: null as string | null };
+    const puts: { answers: Record<string, unknown>; finished?: boolean }[] = [];
+    answers["GET /onboarding"] = () => [200, saved];
+    answers["PUT /onboarding"] = ({ body }) => {
+      const update = body as (typeof puts)[number];
+      puts.push(update);
+      saved = {
+        answers: update.answers as typeof saved.answers,
+        finishedAt: update.finished ? "2026-12-20T10:00:00.000Z" : saved.finishedAt,
+      };
+      return [200, saved];
+    };
+    const { router } = open("/");
+    await waitFor(() => expect(router.state.location.pathname).toBe("/welcome"));
+    const user = userEvent.setup();
+    const steps = () =>
+      within(screen.getByRole("navigation", { name: "Steps of the guided setup" }))
+        .getAllByRole("button")
+        .map((each) => each.textContent);
+
+    await user.click(await screen.findByRole("radio", { name: /Just me/ }));
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    expect(steps().some((text) => text?.includes("Your team"))).toBe(false);
+    await user.click(screen.getByRole("button", { name: /Welcome/ }));
+    await user.click(screen.getByRole("radio", { name: /A company/ }));
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    expect(steps().filter((text) => /team|Sign-in/.test(text ?? "")).length).toBe(2);
+    expect(puts.at(-1)?.answers).toMatchObject({ scale: "company", step: "code" });
+
+    // Connected already: the step says so, and can be left.
+    expect(await screen.findByText(/through the GitHub App/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    await user.click(screen.getByRole("button", { name: "Continue" })); // models: a file has the key
+    await user.click(screen.getByRole("radio", { name: /Merge small, safe changes/ }));
+    await user.type(screen.getByLabelText(/Most the models may cost/), "300");
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    expect(puts.at(-1)?.answers).toMatchObject({ autonomy: "low", preset: "story", monthUsd: 300 });
+
+    // The first project starts with those answers.
+    await user.click(screen.getByRole("button", { name: /Your first project/ }));
+    expect(await screen.findByRole("option", { name: "acme/shop (private)" })).toBeTruthy();
+    await user.selectOptions(screen.getByLabelText("Repository"), "github.com/acme/shop");
+    expect(
+      (screen.getByRole("radio", { name: /Small changes merge by themselves/ }) as HTMLInputElement)
+        .checked,
+    ).toBe(true);
+    expect((screen.getByLabelText(/Budget per month/) as HTMLInputElement).value).toBe("300");
+
+    await user.click(screen.getByRole("button", { name: /Ready/ }));
+    expect(screen.getByText(/These steps are still open/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Go to the board" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/"));
+    expect(puts.at(-1)?.finished).toBe(true);
+  });
+
   it("lets an administrator create the GitHub App, and shows what is done", async () => {
     answers["GET /session"] = () => [200, { ...USER, role: "admin" }];
     const settings = {
@@ -240,7 +317,7 @@ describe("login", () => {
     await vi.waitFor(() =>
       expect(submitted).toEqual(["post https://github.com/settings/apps/new?state=s {}"]),
     );
-    expect(sent).toEqual([{ organization: "acme", host: "github.com" }]);
+    expect(sent).toEqual([{ organization: "acme", host: "github.com", returnTo: "/setup" }]);
     cleanup();
 
     answers["GET /settings"] = () => [
