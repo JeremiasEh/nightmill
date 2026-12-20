@@ -279,6 +279,23 @@ export interface CopiesView {
   copies: { name: string; at: string }[];
 }
 
+/** The guided setup: the answers so far, and whether it is done. */
+export interface OnboardingView {
+  answers: {
+    scale?: "solo" | "team" | "company" | undefined;
+    codeHost?: "github" | "gitlab" | undefined;
+    autonomy?: "none" | "low" | "medium" | undefined;
+    preset?: "direct" | "story" | "architecture" | undefined;
+    monthUsd?: number | undefined;
+    skipped: OnboardingStep[];
+    step?: OnboardingStep | undefined;
+  };
+  finishedAt: string | null;
+}
+
+export type OnboardingStep =
+  "welcome" | "code" | "models" | "autonomy" | "team" | "sign-in" | "backups" | "project" | "ready";
+
 /** What nightmill knows of newer releases, for administrators. */
 export interface UpdatesView {
   /** `false`: `updates.check` is off. */

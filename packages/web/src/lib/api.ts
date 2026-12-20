@@ -11,6 +11,7 @@ import type {
   LoginView,
   NewApiTokenView,
   NewPasswordView,
+  OnboardingView,
   ProjectView,
   Quality,
   RepositoryChoiceView,
@@ -79,6 +80,12 @@ export const backupsQuery = queryOptions({
   queryKey: ["backups"],
   queryFn: ({ signal }) => request<BackupsView>("GET", "/setup/backups", { signal }),
 });
+export const onboardingQuery = queryOptions({
+  queryKey: ["onboarding"],
+  queryFn: ({ signal }) => request<OnboardingView>("GET", "/onboarding", { signal }),
+});
+export const saveOnboarding = (input: { answers: OnboardingView["answers"]; finished?: boolean }) =>
+  request<OnboardingView>("PUT", "/onboarding", { body: input });
 export const updatesQuery = queryOptions({
   queryKey: ["updates"],
   queryFn: ({ signal }) => request<UpdatesView>("GET", "/setup/updates", { signal }),
@@ -201,8 +208,11 @@ export interface NewProjectInput {
 }
 export const addProject = (input: NewProjectInput) =>
   request<{ slug: string; pullRequest: string | null }>("POST", "/projects", { body: input });
-export const startGitHubApp = (input: { organization: string; host: string }) =>
-  request<GitHubAppForm>("POST", "/setup/github", { body: input });
+export const startGitHubApp = (input: {
+  organization: string;
+  host: string;
+  returnTo?: "/setup" | "/welcome";
+}) => request<GitHubAppForm>("POST", "/setup/github", { body: input });
 
 /** The egress proxy's model credentials, by provider. */
 export interface ModelAccessView {

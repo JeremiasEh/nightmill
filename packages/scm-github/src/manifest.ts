@@ -19,6 +19,8 @@ export interface ManifestOptions {
   publicUrl: string;
   /** Suggested; the person can change it on GitHub. */
   name: string;
+  /** The page GitHub sends the person back to once the app is installed. */
+  returnTo?: "/setup" | "/welcome";
 }
 
 /** What nightmill looks at again when GitHub tells it about one: tickets, reviews, checks. */
@@ -48,7 +50,11 @@ export function reachableFromGitHub(publicUrl: string): boolean {
 }
 
 /** The manifest, as GitHub expects it in the form field `manifest`. */
-export function appManifest({ publicUrl, name }: ManifestOptions): Record<string, unknown> {
+export function appManifest({
+  publicUrl,
+  name,
+  returnTo = "/setup",
+}: ManifestOptions): Record<string, unknown> {
   const at = (path: string) => new URL(path, publicUrl).href;
   const hooks = reachableFromGitHub(publicUrl);
   return {
@@ -57,7 +63,7 @@ export function appManifest({ publicUrl, name }: ManifestOptions): Record<string
     description: "nightmill turns tickets into reviewed pull requests.",
     public: false,
     redirect_url: at("/api/v1/setup/github/callback"),
-    setup_url: at("/setup?github=installed"),
+    setup_url: at(`${returnTo}?github=installed`),
     // Where GitHub cannot reach nightmill, it asks GitHub every minute instead.
     hook_attributes: { url: at("/api/v1/hooks/github"), active: hooks },
     default_permissions: APP_PERMISSIONS,

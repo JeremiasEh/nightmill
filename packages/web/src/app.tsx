@@ -14,9 +14,10 @@ import {
   Outlet,
   type RouterHistory,
   RouterProvider,
+  useNavigate,
   useRouterState,
 } from "@tanstack/react-router";
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect } from "react";
 import { Message } from "./components/message.js";
 import { Badge } from "./components/ui/badge.js";
 import { Button } from "./components/ui/button.js";
@@ -26,6 +27,8 @@ import {
   type CostPeriod,
   inboxQuery,
   logout,
+  onboardingQuery,
+  projectsQuery,
   sessionQuery,
   updatesQuery,
 } from "./lib/api.js";
@@ -44,6 +47,7 @@ import { SettingsPage } from "./pages/settings.js";
 import { SetupStepsPage } from "./pages/setup-steps.js";
 import { TasksPage } from "./pages/tasks.js";
 import { TicketPage } from "./pages/ticket.js";
+import { GUIDE_LATER, WelcomePage } from "./pages/welcome.js";
 
 const text = (value: unknown) => (typeof value === "string" && value !== "" ? value : undefined);
 
@@ -130,6 +134,11 @@ const setup = createRoute({
   path: "/setup",
   component: SetupStepsPage,
 });
+const welcome = createRoute({
+  getParentRoute: () => root,
+  path: "/welcome",
+  component: WelcomePage,
+});
 
 const routeTree = root.addChildren([
   board,
@@ -143,6 +152,7 @@ const routeTree = root.addChildren([
   audit,
   library,
   setup,
+  welcome,
   ticket,
   review,
 ]);
@@ -240,10 +250,32 @@ function Layout() {
       <main className="mx-auto max-w-[100rem] p-4">
         {leave.isError && <Message error>Cannot log out: {leave.error.message}</Message>}
         {session.data.role === "admin" && <AdminNav />}
+        {session.data.role === "admin" && <GuideOpener />}
         <Outlet />
       </main>
     </>
   );
+}
+
+/**
+ * Opens the guided setup on the board of an instance that has no project yet,
+ * until it is finished; "Continue later" leaves it closed in this tab.
+ */
+function GuideOpener() {
+  const path = useRouterState({ select: (state) => state.location.pathname });
+  const onboarding = useQuery({ ...onboardingQuery, enabled: path === "/" }).data;
+  const projects = useQuery({ ...projectsQuery, enabled: path === "/" }).data?.projects;
+  const navigate = useNavigate();
+  const open =
+    path === "/" &&
+    onboarding !== undefined &&
+    onboarding.finishedAt === null &&
+    projects?.length === 0 &&
+    sessionStorage.getItem(GUIDE_LATER) === null;
+  useEffect(() => {
+    if (open) void navigate({ to: "/welcome", replace: true });
+  }, [open, navigate]);
+  return null;
 }
 
 /** The administrators' pages: one entry in the header, and these tabs on each. */

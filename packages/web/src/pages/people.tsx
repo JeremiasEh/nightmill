@@ -362,6 +362,17 @@ function Row({
   );
 }
 
+/** Adding people, with the password shown once: for the guided setup. */
+export function InvitePeople() {
+  const [handover, setHandover] = useState<Handover>();
+  return (
+    <>
+      {handover && <PasswordHandover {...handover} onDone={() => setHandover(undefined)} />}
+      <AddForm onAdded={setHandover} />
+    </>
+  );
+}
+
 function AddForm({ onAdded }: { onAdded: (handover: Handover) => void }) {
   const client = useQueryClient();
   const add = useMutation({

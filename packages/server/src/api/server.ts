@@ -52,6 +52,7 @@ import { type Alert, alertCause, MAX_ALERTS, readAlerts, sentrySigned } from "./
 import { type Actor, audit, readAudit } from "./audit.js";
 import { HttpMetrics, readMetrics } from "./metrics.js";
 import { LoginError, Oidc, type OidcSettings } from "./oidc.js";
+import { Onboarding, OnboardingUpdate } from "./onboarding.js";
 import { type Pages, servePages } from "./pages.js";
 import {
   type AgentOf,
@@ -341,6 +342,8 @@ const GitHubAppStart = z.strictObject({
     .toLowerCase()
     .regex(/^[a-z0-9.-]+\.[a-z]{2,}$/, "not a host name")
     .default("github.com"),
+  /** The page to come back to: Setup, or the guided setup. */
+  returnTo: z.enum(["/setup", "/welcome"]).default("/setup"),
 });
 const GitHubAppReturn = z.object({ code: z.string().max(100), state: z.string().max(100) });
 /** A private key is a few kilobytes. */
@@ -882,6 +885,12 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
     },
   );
 
+  const onboarding = new Onboarding(pool);
+  app.get("/api/v1/onboarding", { config: { role: "admin" } }, () => onboarding.read());
+  app.put("/api/v1/onboarding", { config: { role: "admin" } }, async (request) =>
+    onboarding.write(parse(OnboardingUpdate, request.body), accountOf(request).id),
+  );
+
   app.get(
     "/api/v1/setup/updates",
     { config: { role: "admin" } },
@@ -1372,10 +1381,17 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
     // where the strict session cookie is not sent: the `state` says who started it.
     const started = new Map<
       string,
-      { userId: string; email: string; host: string; apiUrl: string; until: number }
+      {
+        userId: string;
+        email: string;
+        host: string;
+        apiUrl: string;
+        until: number;
+        returnTo: "/setup" | "/welcome";
+      }
     >();
     app.post("/api/v1/setup/github", { config: { role: "admin" } }, async (request) => {
-      const { organization, host } = parse(GitHubAppStart, request.body);
+      const { organization, host, returnTo } = parse(GitHubAppStart, request.body);
       const current = await settings.load();
       if (current.locked || current.sources.scm === "file") {
         throw new ApiError(
@@ -1398,11 +1414,11 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       const { id, email } = accountOf(request);
       const apiUrl = host === "github.com" ? "https://api.github.com" : `https://${host}/api/v3`;
       // GitHub takes the code back after an hour.
-      started.set(state, { userId: id, email, host, apiUrl, until: now + 3600 * 1000 });
+      started.set(state, { userId: id, email, host, apiUrl, until: now + 3600 * 1000, returnTo });
       const name = `nightmill-${randomBytes(3).toString("hex")}`;
       return {
         action: newAppUrl({ host, ...(organization ? { organization } : {}), state }),
-        manifest: JSON.stringify(appManifest({ publicUrl: options.publicUrl, name })),
+        manifest: JSON.stringify(appManifest({ publicUrl: options.publicUrl, name, returnTo })),
       };
     });
     // Sign-in through OpenID Connect. Password login stays, for the day the provider is down.
@@ -1597,7 +1613,7 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
           return reply.redirect(`${created.htmlUrl}/installations/new`, 303);
         } catch (error) {
           logger.warn("GitHub App not set up", { reason: (error as Error).message });
-          return reply.redirect("/setup?github=failed", 303);
+          return reply.redirect(`${flow.returnTo}?github=failed`, 303);
         }
       },
     );
