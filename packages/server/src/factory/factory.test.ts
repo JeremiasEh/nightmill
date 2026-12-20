@@ -1342,6 +1342,16 @@ stages:
     await expect(start({ stage: "nope" })).rejects.toThrow("no agent stage");
     await expect(start({ promptRef: "nope" })).rejects.toThrow("no branch");
     await expect(start({ model: "nope" })).rejects.toThrow("neither");
+    // The company's limits count for replays too.
+    const limited = { ...t.project, modelLimits: [["anthropic/*"]] };
+    await expect(
+      startEval(
+        { pool: db.pool, store: t.store, mirror: t.mirror },
+        limited,
+        { stage: "implement", runs: { last: 5 }, judge: true, model: "openai/gpt-x" },
+        { type: "user", id: "test" },
+      ),
+    ).rejects.toThrow("not among the models this project may use");
     const ticketId = await t.ticketId("E-1");
     await t.submit(ticketId, {
       type: "gate.decided",

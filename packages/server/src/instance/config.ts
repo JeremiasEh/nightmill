@@ -77,6 +77,36 @@ export const S3Copies = z.strictObject({
 
 const Price = z.number().nonnegative();
 
+const ModelId = z
+  .string()
+  .max(200)
+  .regex(/^[a-z0-9][a-z0-9-]*\/\S+$/, "use `<provider>/<model>`, such as `openai/gpt-x`");
+
+/**
+ * The models projects use: aliases such as `default`, which a `factory.yaml`
+ * can set differently, and which models it may use at all.
+ */
+export const ModelRules = z.strictObject({
+  /** Such as `default: anthropic/claude-opus-5-5`; a project's own alias of the name wins. */
+  aliases: z.record(Name, ModelId).default({}),
+  /**
+   * `<provider>/<model>`, or ending in `*` for all that begin so, such as
+   * `openai/*`. Empty: any model the egress proxy offers.
+   */
+  allowed: z
+    .array(
+      z
+        .string()
+        .max(200)
+        .regex(
+          /^[a-z0-9][a-z0-9-]*\/(?:[^\s*]+\*?|\*)$/,
+          "use `<provider>/<model>`, or `<provider>/*`; `*` only at the end",
+        ),
+    )
+    .default([]),
+});
+export type ModelRules = z.infer<typeof ModelRules>;
+
 const ProjectConfig = z.strictObject({
   slug: Name,
   name: z.string().min(1).optional(),
@@ -99,6 +129,11 @@ const ProjectConfig = z.strictObject({
    * give more, never less.
    */
   roles: RoleRules.optional(),
+  /**
+   * Models for this project only: its aliases come before those of the
+   * library, and its `allowed`, if it has one, replaces theirs.
+   */
+  models: ModelRules.optional(),
   /** In US dollars, per calendar day and month in UTC. No new run starts once one is used up. */
   budget: z
     .strictObject({
@@ -114,6 +149,8 @@ export type ProjectConfig = z.infer<typeof ProjectConfig>;
 
 /** What the library gives projects: all of them, or those of one project group. */
 const LIBRARY = {
+  /** The models its projects use and may use. */
+  models: ModelRules.prefault({}),
   /**
    * Guidelines for the agents. A required one goes to every project it is for;
    * the others to those whose `factory.yaml` names `org://<name>` in
@@ -390,13 +427,20 @@ export function libraryFor(
   library: InstanceConfig["library"],
   slug: string,
 ): LibraryContent & { groups: string[] } {
-  const groups = Object.entries(library.groups).filter(([, group]) =>
-    group.projects.includes(slug),
-  );
+  const groups = Object.entries(library.groups)
+    .filter(([, group]) => group.projects.includes(slug))
+    .sort(([a], [b]) => a.localeCompare(b));
   const parts: LibraryContent[] = [library, ...groups.map(([, group]) => group)];
   const approve = ["none", "low", "medium"] as const;
+  const limiting = groups.filter(([, group]) => group.models.allowed.length > 0);
   return {
     groups: groups.map(([name]) => name),
+    models: {
+      // Of two groups with the same alias, the one later by name.
+      aliases: Object.assign({}, ...parts.map((part) => part.models.aliases)),
+      // The groups' lists replace the company's; the merged result keeps one, see `modelLimitsFor`.
+      allowed: limiting.length > 0 ? [] : library.models.allowed,
+    },
     principles: Object.assign({}, ...parts.map((part) => part.principles)),
     skills: Object.assign({}, ...parts.map((part) => part.skills)),
     mcp: [...new Set(parts.flatMap((part) => part.mcp))],
@@ -408,6 +452,31 @@ export function libraryFor(
       autoMerge: parts.every((part) => part.minimum.autoMerge),
     },
   };
+}
+
+/**
+ * The models of one project: its own aliases before those of its groups and
+ * the company. Of the lists of allowed models, the most specific counts: the
+ * project's; else each of its groups'; else the company's.
+ */
+export function modelsFor(
+  config: Pick<InstanceConfig, "library" | "projects">,
+  slug: string,
+): { aliases: Record<string, string>; allowed: string[][] } {
+  const library = libraryFor(config.library, slug);
+  const own = config.projects.find((project) => project.slug === slug)?.models;
+  const groups = library.groups
+    .map((name) => config.library.groups[name]?.models.allowed ?? [])
+    .filter((list) => list.length > 0);
+  const allowed =
+    own !== undefined && own.allowed.length > 0
+      ? [own.allowed]
+      : groups.length > 0
+        ? groups
+        : config.library.models.allowed.length > 0
+          ? [config.library.models.allowed]
+          : [];
+  return { aliases: { ...library.models.aliases, ...own?.aliases }, allowed };
 }
 
 /**

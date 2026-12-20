@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import type { GitMirror } from "@nightmill/git";
 import type { Logger, RepoRef, ScmHost } from "@nightmill/sdk";
 import { z } from "zod";
-import type { InstanceConfig, RawConfig } from "./config.js";
+import { type InstanceConfig, modelsFor, type RawConfig } from "./config.js";
 import { AUTONOMY, type Autonomy, PRESETS, type Preset, projectFiles } from "./presets.js";
 import type { SettingsStore } from "./settings.js";
 
@@ -42,9 +42,11 @@ export const NewProject = z.strictObject({
 });
 export type NewProject = z.infer<typeof NewProject>;
 
-/** The models the files start with; a project can change them in its `factory.yaml`. */
+/** The models the files start with where the company has none; a project can change them. */
 const MODEL = "anthropic/claude-opus-5-5";
 const RATER = "anthropic/claude-haiku-5-5";
+/** The company's alias for the model that rates changes, if it has one. */
+const FAST = "fast";
 const AUTHOR = { name: "nightmill", email: "nightmill@users.noreply.github.com" };
 
 /**
@@ -138,12 +140,15 @@ export class ProjectSetup {
       if (open !== undefined && open.state === "open") {
         pullRequest = open.url;
       } else {
+        // With the company's models, the project follows them: none of its own.
+        const { aliases } = modelsFor(config, input.slug);
+        const company = aliases.default !== undefined;
         const files = projectFiles({
           preset: input.preset,
           autonomy: input.autonomy,
           agent,
-          model: MODEL,
-          rater: RATER,
+          ...(company ? {} : { model: MODEL }),
+          ...(company ? (aliases[FAST] !== undefined ? { rater: FAST } : {}) : { rater: RATER }),
         });
         const sha = await mirror.commitFiles(repo, {
           parent: base,

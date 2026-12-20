@@ -44,6 +44,28 @@ describe("project presets", () => {
     }
   }
 
+  it("follows the company's models where it has them", () => {
+    const company = { default: "openai/gpt-a", fast: "openai/gpt-mini" };
+    const withFast = projectFiles({
+      preset: "direct",
+      autonomy: "low",
+      agent: "developer",
+      rater: "fast",
+    });
+    const text = withFast["factory.yaml"] as string;
+    expect(text).not.toMatch(/^models:/m);
+    const parsed = parseFactoryYaml(text, { models: company });
+    if (!parsed.ok) throw new Error(JSON.stringify(parsed.errors));
+    expect(parsed.config.stages[0]).toMatchObject({ model: "openai/gpt-a" });
+    expect(parsed.config.risk?.assess).toEqual({ model: "openai/gpt-mini" });
+    // Without a fast one, the stage's model rates.
+    const plain = projectFiles({ preset: "direct", autonomy: "low", agent: "developer" });
+    const rated = parseFactoryYaml(plain["factory.yaml"] as string, {
+      models: { default: "openai/gpt-a" },
+    });
+    expect(rated.ok && rated.config.risk?.assess).toEqual({});
+  });
+
   it("lets a human read the story before anything is built", () => {
     const text = projectFiles({ preset: "story", autonomy: "medium", ...models })["factory.yaml"];
     const parsed = parseFactoryYaml(text as string);

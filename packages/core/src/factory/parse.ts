@@ -1,6 +1,7 @@
 import { isMap, isNode, isScalar, isSeq, LineCounter, type Node, parseDocument } from "yaml";
 import type { z } from "zod";
 import { type FactoryConfig, type FactoryDefaults, normalizeFactory } from "./config.js";
+import { applyModelLimits } from "./model-limits.js";
 import { FactoryInput } from "./schema.js";
 
 export interface FactoryError {
@@ -51,11 +52,29 @@ export function parseFactoryYaml(text: string, defaults?: FactoryDefaults): Fact
     };
   }
 
-  const result = FactoryInput.safeParse(doc.toJS() ?? {});
-  if (result.success) return { ok: true, config: normalizeFactory(result.data, defaults) };
+  const input = withCompanyModels(doc.toJS() ?? {}, defaults?.models);
+  const result = FactoryInput.safeParse(input);
+  if (result.success) {
+    const config = normalizeFactory(result.data, defaults);
+    if (defaults?.modelLimits === undefined) return { ok: true, config };
+    const limited = applyModelLimits(config, defaults.modelLimits);
+    if (limited.ok) return limited;
+    return { ok: false, errors: limited.errors };
+  }
 
   const errors = result.error.issues.flatMap((issue) => toErrors(issue, doc.contents, at));
   return { ok: false, errors: errors.sort((a, b) => (a.line ?? 0) - (b.line ?? 0)) };
+}
+
+/** The company's aliases under the project's own: those of the project come first. */
+function withCompanyModels(input: unknown, models: Readonly<Record<string, string>> | undefined) {
+  if (models === undefined || Object.keys(models).length === 0) return input;
+  if (typeof input !== "object" || input === null || Array.isArray(input)) return input;
+  const own = (input as { models?: unknown }).models;
+  if (own !== undefined && (typeof own !== "object" || own === null || Array.isArray(own))) {
+    return input; // the schema says what is wrong with it
+  }
+  return { ...input, models: { ...models, ...(own as object | undefined) } };
 }
 
 type Position = (offset: number | undefined) => { line?: number; column?: number };

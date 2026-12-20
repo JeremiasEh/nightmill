@@ -4,15 +4,20 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import { ExternalLink } from "../components/external-link.js";
 import { Message } from "../components/message.js";
+import { ModelRulesForm, suggestModels } from "../components/model-rules.js";
 import { Badge } from "../components/ui/badge.js";
 import { Button } from "../components/ui/button.js";
 import { Card } from "../components/ui/card.js";
 import { Input } from "../components/ui/input.js";
 import {
+  libraryQuery,
+  type ModelRules,
+  modelAccessQuery,
   onboardingQuery,
   projectsQuery,
   saveOnboarding,
   sessionQuery,
+  setLibraryModels,
   settingsQuery,
   usersQuery,
 } from "../lib/api.js";
@@ -389,6 +394,7 @@ function Models() {
         their keys: one is enough to start.
       </p>
       <ModelAccess />
+      <CompanyModels />
       <More>
         <p>
           Your browser encrypts the key for the egress proxy, the one part of nightmill that calls
@@ -396,9 +402,11 @@ function Models() {
           in its sandbox never sees it.
         </p>
         <p>
-          Not sure which to take? The Anthropic API is the simplest start: projects begin with
-          Claude models. A model you run yourself, such as with Ollama, costs nothing per use but
-          needs a strong machine, and writes weaker code than the large models.
+          Not sure which to take? The Anthropic API is the simplest start, with Claude's models
+          suggested. With other providers, such as OpenAI, name the model; nightmill runs it with
+          OpenCode instead of Claude Code, by itself. A model you run yourself, such as with Ollama,
+          costs nothing per use but needs a strong machine, and writes weaker code than the large
+          models.
         </p>
         <p>
           The key of your own model works only with the address you give: if someone changes the
@@ -407,6 +415,49 @@ function Models() {
         </p>
       </More>
     </>
+  );
+}
+
+/**
+ * The models all projects use, filled in from the providers that are ready.
+ * Later in the Library, with limits, and per project group or project.
+ */
+function CompanyModels() {
+  const client = useQueryClient();
+  const library = useQuery(libraryQuery);
+  const access = useQuery(modelAccessQuery);
+  const save = useMutation({
+    mutationFn: (models: ModelRules) => setLibraryModels(models),
+    onSuccess: () => client.invalidateQueries({ queryKey: ["library"] }),
+  });
+  if (library.data === undefined || access.data === undefined || !library.data.changeable) {
+    return null;
+  }
+  const current = library.data.models;
+  const suggested = suggestModels(access.data);
+  const value =
+    Object.keys(current.aliases).length > 0 ? current : { ...current, aliases: suggested.aliases };
+  if (suggested.providers.length === 0 && Object.keys(current.aliases).length === 0) return null;
+  return (
+    <section className="space-y-2" aria-labelledby="company-models-title">
+      <h3 id="company-models-title" className="font-medium">
+        The models your projects use
+      </h3>
+      <p className="text-muted-foreground text-sm">
+        Every project uses these unless it names others. You can limit which models projects may
+        use, and set others for a project group or one project, in the Library.
+      </p>
+      <ModelRulesForm
+        id="guide-models"
+        key={JSON.stringify(value)}
+        value={value}
+        changeable
+        onSave={(models) => save.mutate(models)}
+        saving={save.isPending}
+        error={save.error?.message}
+      />
+      {save.isSuccess && <p role="status">Saved. nightmill restarts to apply it.</p>}
+    </section>
   );
 }
 

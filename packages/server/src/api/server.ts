@@ -216,6 +216,17 @@ const LibraryMcp = z.strictObject({
     )
     .max(100),
 });
+/** As under `models` in nightmill.yaml; the settings check each model's form. */
+const ModelRulesInput = z.strictObject({
+  aliases: z.record(z.string().max(64), z.string().max(200)).default({}),
+  allowed: z.array(z.string().max(200)).max(100).default([]),
+});
+const ProjectParams = z.object({
+  slug: z
+    .string()
+    .max(64)
+    .regex(/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/),
+});
 const LibraryMinimum = z.strictObject({
   gate: z.enum(["auto", "review"]),
   autoApprove: z.enum(["none", "low", "medium"]),
@@ -932,6 +943,7 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
         .sort(byName),
       mcp: part.mcp,
       minimum: part.minimum,
+      models: part.models,
     });
     app.get("/api/v1/library", async (request): Promise<LibraryView> => {
       const current = await library.load();
@@ -952,6 +964,11 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
           }))
           .sort(byName),
         projects: current.config.projects.map(({ slug }) => slug).sort(),
+        projectModels: Object.fromEntries(
+          current.config.projects.flatMap(({ slug, models }) =>
+            models === undefined ? [] : [[slug, models]],
+          ),
+        ),
         limited,
         changeable: !current.locked && current.sources.library !== "file",
       };
@@ -969,7 +986,7 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
     const changeLibrary = async <T>(
       request: FastifyRequest,
       group: string | undefined,
-      part: LibraryKind | "mcp" | "minimum",
+      part: LibraryKind | "mcp" | "minimum" | "models",
       /** The part as stored now, or undefined. */
       read: (stored: unknown) => T,
       /** The part as it is to be, and what that is for the history. */
@@ -1058,6 +1075,16 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
           () => [minimum, `minimum gates: ${said.join(", ")}`],
         );
       });
+      app.put(`${prefix}/models`, admin, async (request) => {
+        const models = parse(ModelRulesInput, request.body);
+        return changeLibrary(
+          request,
+          groupOf(request),
+          "models",
+          () => undefined,
+          () => [models, `models: ${describeModels(models)}`],
+        );
+      });
       app.put(`${prefix}/mcp`, admin, async (request) => {
         const { servers } = parse(LibraryMcp, request.body);
         const wanted = [...new Set(servers)].sort();
@@ -1078,6 +1105,36 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
         );
       });
     }
+
+    // A project's own models: before those of the library.
+    app.put("/api/v1/projects/:slug/models", { config: { role: "admin" } }, async (request) => {
+      const { slug } = parse(ProjectParams, request.params);
+      const models = parse(ModelRulesInput, request.body);
+      const current = await library.load();
+      if (current.locked || current.sources.projects === "file") {
+        throw new ApiError(409, "nightmill.yaml sets the projects: change it there");
+      }
+      const latest = await library.latest();
+      const document = latest?.document ?? {};
+      const stored = Array.isArray(document.projects) ? [...(document.projects as Stored[])] : [];
+      const at = stored.findIndex((each) => objectOf(each).slug === slug);
+      if (at < 0) throw new ApiError(404, `there is no project ${slug} stored in nightmill`);
+      const { models: _, ...rest } = objectOf(stored[at]);
+      const empty = Object.keys(models.aliases).length === 0 && models.allowed.length === 0;
+      stored[at] = empty ? rest : { ...rest, models };
+      try {
+        const version = await library.write({
+          base: latest?.version ?? 0,
+          document: { ...document, projects: stored },
+          author: { id: accountOf(request).id, name: accountOf(request).email },
+          comment: `project ${slug}: models ${empty ? "as the library's" : describeModels(models)}`,
+        });
+        return { version };
+      } catch (error) {
+        if (!(error instanceof SettingsError)) throw error;
+        throw new ApiError(error.code === "invalid" ? 400 : 409, error.message);
+      }
+    });
 
     // Project groups themselves: what they are for, and their projects.
     app.put("/api/v1/library/groups/:group", { config: { role: "admin" } }, async (request) => {
@@ -1895,4 +1952,13 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
   if (options.pages) servePages(app, options.pages);
 
   return app;
+}
+
+/** For the settings' history: `default openai/gpt-x; allowed openai/*`. */
+function describeModels(models: { aliases: Record<string, string>; allowed: string[] }): string {
+  const aliases = Object.entries(models.aliases).map(([name, model]) => `${name} ${model}`);
+  return [
+    aliases.length > 0 ? aliases.join(", ") : "no aliases",
+    models.allowed.length > 0 ? `allowed ${models.allowed.join(", ")}` : "any model allowed",
+  ].join("; ");
 }

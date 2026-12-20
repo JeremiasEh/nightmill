@@ -2346,8 +2346,10 @@ describe.skipIf(!databaseUrl)("API", () => {
         skills: [],
         mcp: [],
         minimum: { gate: "auto", autoApprove: "medium", autoMerge: true },
+        models: { aliases: {}, allowed: [] },
         groups: [],
         projects: [],
+        projectModels: {},
         limited: [],
         changeable: true,
       });
@@ -2385,8 +2387,10 @@ describe.skipIf(!databaseUrl)("API", () => {
         skills: [],
         mcp: [],
         minimum: { gate: "auto", autoApprove: "medium", autoMerge: true },
+        models: { aliases: {}, allowed: [] },
         groups: [],
         projects: [],
+        projectModels: {},
         limited: [],
         changeable: false,
       });
@@ -2432,6 +2436,7 @@ describe.skipIf(!databaseUrl)("API", () => {
           skills: [],
           mcp: [],
           minimum,
+          models: { aliases: {}, allowed: [] },
         },
       ]);
       expect((await call("DELETE", "/library/groups/regulated", {}, api)).statusCode).toBe(200);
@@ -2453,6 +2458,47 @@ describe.skipIf(!databaseUrl)("API", () => {
       expect((await call("PUT", "/library/minimum", { body: loose }, api)).statusCode).toBe(400);
       expect((await settingsStore.history())[0]?.comment).toBe(
         "minimum gates: auto gates count as review, approve up to low risk by itself, no merging by itself",
+      );
+    });
+
+    it("keeps the models of all projects, of a group and of one project", async () => {
+      await start({
+        scm: { github: {} },
+        projects: [{ slug: "shop", repository: "github.com/acme/shop" }],
+      });
+      const company = { aliases: { default: "openai/gpt-a" }, allowed: ["openai/*"] };
+      expect((await call("PUT", "/library/models", { body: company }, api)).statusCode).toBe(200);
+      expect((await call("GET", "/library", {}, api)).json().models).toEqual(company);
+      const bad = { aliases: { default: "gpt-a" }, allowed: [] };
+      expect((await call("PUT", "/library/models", { body: bad }, api)).statusCode).toBe(400);
+      expect(
+        (await call("PUT", "/library/models", { body: { allowed: ["openai/gpt-*-mini"] } }, api))
+          .statusCode,
+      ).toBe(400);
+
+      // nightmill.yaml sets the projects here: they cannot be changed.
+      const own = { aliases: { default: "ollama/qwen3" }, allowed: ["ollama/*"] };
+      expect((await call("PUT", "/projects/shop/models", { body: own }, api)).statusCode).toBe(409);
+      await start({ scm: { github: {} } });
+      const latest = await settingsStore.latest();
+      await settingsStore.write({
+        base: latest?.version ?? 0,
+        document: { projects: [{ slug: "shop", repository: "github.com/acme/shop" }] },
+        author: { name: "t" },
+        comment: "project shop added",
+      });
+      expect((await call("PUT", "/projects/shop/models", { body: own }, api)).statusCode).toBe(200);
+      expect((await call("GET", "/library", {}, api)).json().projectModels).toEqual({ shop: own });
+      expect((await call("PUT", "/projects/ghost/models", { body: own }, api)).statusCode).toBe(
+        404,
+      );
+      expect((await call("PUT", "/projects/shop/models", { body: {} }, api)).statusCode).toBe(200);
+      expect((await call("GET", "/library", {}, api)).json().projectModels).toEqual({});
+      expect((await settingsStore.history()).map((version) => version.comment).slice(0, 2)).toEqual(
+        [
+          "project shop: models as the library's",
+          "project shop: models default ollama/qwen3; allowed ollama/*",
+        ],
       );
     });
 
