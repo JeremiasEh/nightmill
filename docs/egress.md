@@ -131,13 +131,43 @@ Setup page (see below); a file wins. Both are read again for every request,
 so a new credential takes effect without a restart. Without one, the proxy
 still starts, and refuses runs that need the provider.
 
+## Model providers
+
+An administrator can add providers on the Setup page, or in the guided setup:
+the Anthropic API, a Claude subscription (only with `allowSubscription`),
+OpenAI, Amazon Bedrock, Google Vertex AI, and a model of your own with an API
+in OpenAI's form, such as Ollama, vLLM or LiteLLM. The proxy keeps them in
+`stateDirectory/providers.json` and serves them at once, without a restart.
+The config file's `models` win: a name set there cannot be set up in the web
+interface.
+
+- For the known providers, the web interface gives only a region or a project;
+  the address comes from the proxy's code.
+- A model of your own names its address. The proxy refuses link-local
+  addresses, where cloud metadata services hand out the machine's
+  credentials, and its own host; it checks every address the name resolves
+  to, at each request. Private networks are allowed: that is usually where
+  your own model runs. Plain `http://` is allowed for it too, but only to
+  addresses in a private network: a key never crosses the internet unencrypted.
+- Its key is sealed together with that address (below). If the address is
+  changed, the key is deleted and has to be entered again: a server that is
+  taken over cannot send a key it never could read to an address of its own.
+- Bedrock takes an API key here; for AWS access keys, use files.
+
+Every change is in the audit log, with the provider's address. An operator
+who wants providers in the config file only sets `webProviders: none`, or
+`known` to allow the known providers but no address an admin chooses. In a
+shared network or cluster, `known` keeps runs away from internal services.
+
 ### Entered in the web interface, sealed for the proxy
 
 The proxy has a key pair of its own: `secrets/egress/sealing_key`, made by
 `setup.sh`, and it tells its public key through the admin API. The Setup page
 encrypts the credential in the browser for that key, with ECDH on P-256,
 HKDF-SHA-256 and AES-256-GCM (`@nightmill/sdk/sealed`); the credential's name
-is part of what is authenticated. The server and the runner only pass the
+is part of what is authenticated, and for a provider set up in the web
+interface its address too (`<name> for <address>`; `/v1/health` tells it as
+`seal`). The server and the runner only pass the
 sealed blob on. The proxy opens it once to check it, keeps it sealed under
 `stateDirectory`, and opens it again for each request.
 
@@ -157,12 +187,14 @@ The runner registers runs over a unix socket that only it shares with the
 proxy, or, in Kubernetes, over `adminPort`. Every request needs
 `Authorization: Bearer <token>`.
 
-| Method | Path                    | Does                                                                                                                                                |
-| ------ | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| GET    | `/v1/health`            | Model providers and MCP servers it knows; the public key to seal for, and where each provider's credential comes from (`file`, `sealed`, `missing`) |
-| PUT    | `/v1/credentials/:name` | Keeps `{ sealed }` as a provider's credential, such as `anthropic_api_key`. 409 if a file of the name exists                                        |
-| PUT    | `/v1/runs/:id`          | Registers a run: address, hosts, models, MCP servers, what it is for                                                                                |
-| DELETE | `/v1/runs/:id`          | Unregisters it and returns its traffic and tokens                                                                                                   |
+| Method | Path                    | Does                                                                                                                                                 |
+| ------ | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GET    | `/v1/health`            | Model providers and MCP servers it knows; the public key to seal for, and where each provider's credential comes from (`file`, `sealed`, `missing`)  |
+| PUT    | `/v1/credentials/:name` | Keeps `{ sealed }` as a provider's credential, such as `anthropic_api_key`. 409 if a file of the name exists                                         |
+| PUT    | `/v1/providers/:name`   | Sets up a provider, such as `{ "kind": "custom", "upstream": "http://ollama:11434/v1", "credential": "none" }`. 409 if the config file sets the name |
+| DELETE | `/v1/providers/:name`   | Removes a provider set up that way, and its sealed credential                                                                                        |
+| PUT    | `/v1/runs/:id`          | Registers a run: address, hosts, models, MCP servers, what it is for                                                                                 |
+| DELETE | `/v1/runs/:id`          | Unregisters it and returns its traffic and tokens                                                                                                    |
 
 Registrations are kept in memory. If the proxy restarts, active runs lose their
 way out, which fails closed.
@@ -189,11 +221,12 @@ way out, which fails closed.
 | `tokenFile`            | `/run/secrets/egress_token`        | Admin token, shared with the runner                                                                                                                                  |
 | `secretsDirectory`     | `/run/secrets`                     | Model credentials as `<provider>_<name>` files                                                                                                                       |
 | `sealingKeyFile`       | `/run/secrets/sealing_key`         | The key credentials from the web interface are sealed for. Without it, only files work                                                                               |
-| `stateDirectory`       | `/var/lib/nightmill-egress`        | Where sealed credentials are kept                                                                                                                                    |
+| `stateDirectory`       | `/var/lib/nightmill-egress`        | Where sealed credentials and the providers of the web interface are kept                                                                                             |
 | `ports`                | `[443]`                            | Ports runs may open tunnels to                                                                                                                                       |
 | `idleTimeoutSeconds`   | `600`                              | Idle tunnels are closed                                                                                                                                              |
 | `maxConnectionsPerRun` | `64`                               | Open connections per run                                                                                                                                             |
 | `allowSubscription`    | `false`                            | Allows `credential: oauth`                                                                                                                                           |
+| `webProviders`         | `all`                              | What the web interface may set up: `all`, `known` (no model of your own), `none`                                                                                     |
 | `models`               | `{}`                               | Providers by name and their settings (`credential`, `upstream`; `plugin`, if not that of the name)                                                                   |
 | `mcp`                  | `{}`                               | [MCP servers](mcp.md) by name                                                                                                                                        |
 | `policies`             | `/etc/nightmill/policies.cedar`    | File with [policies](mcp.md#policies). Only the default one may be missing                                                                                           |

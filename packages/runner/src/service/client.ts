@@ -79,6 +79,20 @@ export class RemoteRunner implements Runner, ImageBuilder {
         throw accessError(error);
       }
     },
+    setProvider: async (name, provider) => {
+      try {
+        await this.#call("PUT", `/models/providers/${encodeURIComponent(name)}`, provider);
+      } catch (error) {
+        throw accessError(error);
+      }
+    },
+    removeProvider: async (name) => {
+      try {
+        await this.#call("DELETE", `/models/providers/${encodeURIComponent(name)}`);
+      } catch (error) {
+        throw accessError(error);
+      }
+    },
   };
 
   /** Connects and asks the service which isolations it offers. */

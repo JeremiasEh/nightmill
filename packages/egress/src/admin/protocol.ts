@@ -4,6 +4,8 @@
  * | Method | Path             | Does                                         |
  * |--------|------------------|----------------------------------------------|
  * | GET    | /v1/health       | Model providers and MCP servers it knows     |
+ * | PUT    | /v1/providers/:n | Sets up a model provider (web interface)     |
+ * | DELETE | /v1/providers/:n | Removes one set up that way                  |
  * | PUT    | /v1/runs/:runId  | Registers a run (body: `RunRegistration`)    |
  * | DELETE | /v1/runs/:runId  | Unregisters it, closes its connections       |
  *
@@ -57,6 +59,8 @@ export const CredentialStatusSchema = z.strictObject({
   /** The full name, such as `anthropic_api_key`. */
   name: z.string(),
   source: z.enum(["file", "sealed", "missing"]),
+  /** What to seal it under, if not its name: its name and address, for a provider set up in the web interface. */
+  seal: z.string().optional(),
 });
 export type CredentialStatus = z.infer<typeof CredentialStatusSchema>;
 
@@ -70,6 +74,12 @@ export const AdminHealthSchema = z.strictObject({
   sealingKey: z.string().optional(),
   /** By model provider. */
   credentials: z.record(z.string(), CredentialStatusSchema).optional(),
+  /** Providers set up in the web interface, as they were given; the others are in the config file. */
+  managed: z.record(z.string(), z.record(z.string(), z.unknown())).optional(),
+  /** Whether a Claude subscription may be used: the operator's choice, in the config file. */
+  allowSubscription: z.boolean().optional(),
+  /** Whether a model of your own may be set up in the web interface (`webProviders`). */
+  allowCustom: z.boolean().optional(),
 });
 export type AdminHealth = z.infer<typeof AdminHealthSchema>;
 

@@ -1003,6 +1003,13 @@ describe.skipIf(!databaseUrl)("API", () => {
             }
             passed.push({ name, value });
           },
+          setProvider: async (name, provider) => {
+            if (name === "anthropic") throw new ModelAccessError(409, "the config file sets it");
+            passed.push({ provider: name, value: provider });
+          },
+          removeProvider: async (name) => {
+            passed.push({ removed: name });
+          },
         },
       });
     });
@@ -1058,9 +1065,44 @@ describe.skipIf(!databaseUrl)("API", () => {
       );
     });
 
+    it("sets up model providers, and keeps a record of where they go", async () => {
+      passed.length = 0;
+      const ollama = { kind: "custom", upstream: "http://ollama:11434/v1", credential: "none" };
+      const set = await call("PUT", "/setup/model/providers/ollama", { body: ollama }, api);
+      expect(set.statusCode).toBe(204);
+      expect(passed).toEqual([{ provider: "ollama", value: ollama }]);
+      const { rows } = await db.pool.query(
+        "select action, details from audit_events where subject = 'ollama' order by id",
+      );
+      expect(rows).toEqual([{ action: "model_provider.set", details: ollama }]);
+
+      const taken = await call(
+        "PUT",
+        "/setup/model/providers/anthropic",
+        { body: { kind: "anthropic" } },
+        api,
+      );
+      expect(taken.statusCode).toBe(409);
+      expect(taken.json().error).toBe("the config file sets it");
+      for (const [path, body] of [
+        ["/setup/model/providers/Ollama", ollama],
+        ["/setup/model/providers/ollama", { upstream: "http://x" }],
+        ["/setup/model/providers/ollama", { kind: "custom", nested: { a: 1 } }],
+      ] as const) {
+        expect((await call("PUT", path, { body }, api)).statusCode).toBe(400);
+      }
+
+      expect((await call("DELETE", "/setup/model/providers/ollama", {}, api)).statusCode).toBe(204);
+      expect(passed.at(-1)).toEqual({ removed: "ollama" });
+    });
+
     it("is only for admins", async () => {
       const as = await login("m@example.com", await accounts.add("m@example.com", "M", "reviewer"));
       const headers = { cookie: as.cookie };
+      expect(
+        (await call("PUT", "/setup/model/providers/x", { body: { kind: "openai" }, headers }, api))
+          .statusCode,
+      ).toBe(403);
       expect((await call("GET", "/setup/model", { headers }, api)).statusCode).toBe(403);
       expect(
         (await call("PUT", "/setup/model/anthropic_api_key", { body: { sealed }, headers }, api))

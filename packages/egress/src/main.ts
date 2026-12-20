@@ -4,22 +4,17 @@
  * NIGHTMILL_EGRESS_CONFIG. Holds the model credentials; has no Docker socket.
  */
 import { readFile } from "node:fs/promises";
-import {
-  fileSecrets,
-  type Logger,
-  type ModelProvider,
-  PluginRegistry,
-  Secret,
-} from "@nightmill/sdk";
+import { fileSecrets, type Logger, PluginRegistry, Secret } from "@nightmill/sdk";
 import { newSealingKey, SealingKey } from "@nightmill/sdk/sealed";
-import type { CredentialStatus } from "./admin/protocol.js";
 import { AdminServer } from "./admin/server.js";
 import anthropic from "./anthropic.js";
 import bedrock from "./bedrock.js";
 import { EgressConfig } from "./config.js";
+import { ManagedProviders } from "./managed-providers.js";
 import type { McpServer } from "./mcp.js";
 import openai from "./openai.js";
 import { readPolicies } from "./policies.js";
+import { ProviderSet } from "./provider-set.js";
 import { EgressProxy } from "./proxy.js";
 import { Registry } from "./registry.js";
 import { SealedCredentials } from "./sealed-credentials.js";
@@ -67,16 +62,18 @@ async function main(): Promise<void> {
   plugins.register(openai);
   plugins.register(bedrock);
   plugins.register(vertex);
-  const providers = new Map<string, ModelProvider>();
-  for (const [name, { plugin: pluginName, ...settings }] of Object.entries(config.models)) {
-    // `plugin` lets several providers use one plugin, such as `ollama` and `vllm` with `openai`.
-    const plugin = plugins.get("model", typeof pluginName === "string" ? pluginName : name);
-    const provider = await plugin.create(settings, {
-      logger,
-      secret: credentials.secrets(name),
-    });
-    providers.set(name, { ...provider, provider: name });
-  }
+  // The config file's providers, and those set up in nightmill's web interface.
+  const set = new ProviderSet({
+    plugins,
+    credentials,
+    managed: new ManagedProviders(config.stateDirectory),
+    file: config.models,
+    allowSubscription: config.allowSubscription,
+    webProviders: config.webProviders,
+    logger,
+  });
+  await set.init();
+  const { providers } = set;
   const mcp = new Map<string, McpServer>();
   for (const [name, { url, tools, credential }] of Object.entries(config.mcp)) {
     // Read for each request, so a rotated secret takes effect without a restart.
@@ -112,20 +109,14 @@ async function main(): Promise<void> {
   });
   const admin = new AdminServer({
     registry,
-    providers: [...providers.keys()],
+    providers: () => set.names(),
+    // With `webProviders: none`, the admin API offers no providers to set up.
+    ...(config.webProviders === "none" ? {} : { managed: set.managed() }),
     mcp: [...mcp.keys()],
     credentials: {
       publicKey: credentials.publicKey,
-      status: async () => {
-        const status: Record<string, CredentialStatus> = {};
-        for (const [name, provider] of providers) {
-          if (provider.credentialName === undefined) continue;
-          const full = `${name}_${provider.credentialName}`;
-          status[name] = { name: full, source: await credentials.source(full) };
-        }
-        return status;
-      },
-      set: (name, sealed) => credentials.set(name, sealed),
+      status: () => set.status(),
+      set: (name, sealed) => set.setCredential(name, sealed),
     },
     token,
     logger,

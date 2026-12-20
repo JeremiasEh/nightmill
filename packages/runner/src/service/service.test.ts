@@ -60,7 +60,15 @@ class FakeRunner implements Runner {
       }
       this.credentials.set(name, sealed);
     },
+    setProvider: async (name, provider) => {
+      if (name === "anthropic") throw new ModelAccessError(409, "the config file sets anthropic");
+      this.providers.set(name, provider);
+    },
+    removeProvider: async (name) => {
+      this.providers.delete(name);
+    },
   };
+  readonly providers = new Map<string, unknown>();
   readonly runs = new Map<string, { events: Channel<RunnerEvent>; cancelled: boolean }>();
 
   async start(run: RunSpec): Promise<RunHandle> {
@@ -238,6 +246,19 @@ describe("RunnerService with RemoteRunner", () => {
       status: 404,
       message: "no model provider reads the credential other_key",
     });
+  });
+
+  it("passes model providers set up in the web interface on to the egress proxy", async () => {
+    await client.modelAccess.setProvider?.("ollama", { kind: "custom", upstream: "http://o/v1" });
+    expect(fake.providers.get("ollama")).toEqual({ kind: "custom", upstream: "http://o/v1" });
+    await expect(
+      client.modelAccess.setProvider?.("anthropic", { kind: "anthropic" }),
+    ).rejects.toMatchObject({
+      status: 409,
+      message: "the config file sets anthropic",
+    });
+    await client.modelAccess.removeProvider?.("ollama");
+    expect(fake.providers.has("ollama")).toBe(false);
   });
 
   it("streams the events of a run to its end", async () => {

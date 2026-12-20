@@ -69,6 +69,11 @@ export interface ModelProvider {
    * Without it, only the agent itself says what a run has cost.
    */
   meter?(contentType: string, request: { path: string }): UsageMeter;
+  /**
+   * Which addresses the upstream may have, checked for every connection, also
+   * after a name resolves anew. Without it, any: the operator chose the address.
+   */
+  allowAddress?(address: string): boolean;
 }
 
 /** A request on its way to a model provider. */

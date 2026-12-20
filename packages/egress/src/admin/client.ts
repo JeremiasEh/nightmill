@@ -37,6 +37,15 @@ export class EgressAdminClient {
     await this.#call("PUT", `/credentials/${encodeURIComponent(name)}`, { sealed });
   }
 
+  /** Sets up a model provider, as the web interface does. */
+  async setProvider(name: string, provider: unknown): Promise<void> {
+    await this.#call("PUT", `/providers/${encodeURIComponent(name)}`, provider);
+  }
+
+  async removeProvider(name: string): Promise<void> {
+    await this.#call("DELETE", `/providers/${encodeURIComponent(name)}`);
+  }
+
   async register(runId: string, registration: RunRegistration): Promise<void> {
     await this.#call("PUT", `/runs/${encodeURIComponent(runId)}`, registration);
   }

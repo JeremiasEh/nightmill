@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Secret } from "@nightmill/sdk";
 import { type SealedSecret, SealedSecretError, type SealingKey } from "@nightmill/sdk/sealed";
@@ -54,8 +54,12 @@ export class SealedCredentials {
     return "missing";
   }
 
-  /** Keeps `sealed` as the credential `name`, once it has opened it. */
-  async set(name: string, sealed: unknown): Promise<void> {
+  /**
+   * Keeps `sealed` as the credential `name`, once it has opened it. `label` is
+   * what it was sealed under, if not its name: for a provider set up in the
+   * web interface, the name and the address (`bindingOf`).
+   */
+  async set(name: string, sealed: unknown, label = name): Promise<void> {
     checkName(name);
     if (this.#key === undefined) {
       throw new CredentialError("the egress proxy has no sealing_key: run ./setup.sh", "conflict");
@@ -65,7 +69,7 @@ export class SealedCredentials {
     }
     let value: string;
     try {
-      value = (await this.#key.open(name, sealed)).trim();
+      value = (await this.#key.open(label, sealed)).trim();
     } catch (error) {
       if (error instanceof SealedSecretError) throw new CredentialError(error.message, "invalid");
       throw error;
@@ -84,11 +88,17 @@ export class SealedCredentials {
     await rename(temporary, file);
   }
 
+  /** Forgets the sealed credential `name`; a file of the name stays. */
+  async remove(name: string): Promise<void> {
+    checkName(name);
+    await rm(join(this.#directory, name), { force: true });
+  }
+
   /**
    * Reads `<prefix>_<name>`: the file, else the sealed one. Like `fileSecrets`,
    * for each request, so that a new credential takes effect at once.
    */
-  secrets(prefix: string) {
+  secrets(prefix: string, labelOf: (full: string) => string = (full) => full) {
     return async (name: string): Promise<Secret> => {
       const full = `${prefix}_${name}`;
       checkName(full);
@@ -96,7 +106,7 @@ export class SealedCredentials {
       if (file) return new Secret(file);
       const sealed = this.#key ? await readText(join(this.#directory, full)) : undefined;
       if (sealed && this.#key) {
-        return new Secret((await this.#key.open(full, JSON.parse(sealed))).trim());
+        return new Secret((await this.#key.open(labelOf(full), JSON.parse(sealed))).trim());
       }
       throw new Error(
         `the credential ${full} is missing: enter it on nightmill's Setup page, or put it into ${join(this.#files, full)}`,

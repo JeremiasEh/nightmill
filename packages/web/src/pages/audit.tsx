@@ -38,6 +38,10 @@ export function describeEvent({ action, subject, details }: AuditEventView): str
       return `removed the secret ${who}`;
     case "model_credential.set":
       return `set the model credential ${who}`;
+    case "model_provider.set":
+      return `set up the model provider ${who}${typeof details.upstream === "string" ? ` at ${details.upstream}` : typeof details.kind === "string" ? ` (${details.kind})` : ""}`;
+    case "model_provider.remove":
+      return `removed the model provider ${who}`;
     default:
       return `${action} ${who}`.trim();
   }

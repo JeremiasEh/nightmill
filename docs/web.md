@@ -16,7 +16,7 @@ Administrators find Setup, People, Settings, the Library and the Audit log under
 
 ## Getting started
 
-After the first administrator is created, nightmill opens a guided setup, one step at a time: who will use nightmill (just you, a team or a company), where your code lives, the model key, how much nightmill may merge alone and how a ticket becomes code, your team and sign-in through your company (only if your answers need them), backups, and the first project, which starts with the choices made before. Each step says what it is for, and has a longer explanation for whoever wants it.
+After the first administrator is created, nightmill opens a guided setup, one step at a time: who will use nightmill (just you, a team or a company), where your code lives, the model providers and their keys (the Anthropic API, a Claude subscription, OpenAI, Amazon Bedrock, Google Vertex AI or a model of your own, such as Ollama; see [model providers](egress.md#model-providers)), how much nightmill may merge alone and how a ticket becomes code, your team and sign-in through your company (only if your answers need them), backups, and the first project, which starts with the choices made before. Each step says what it is for, and has a longer explanation for whoever wants it.
 
 Every step can be skipped and done later; the guide keeps the answers, also for another administrator, and opens on the board until there is a project or someone finishes it. **Continue later** leaves it closed in that browser tab. Admin → Setup opens it again at any time.
 
@@ -38,7 +38,7 @@ What the organization gives all of its projects: principles for their agents, an
 
 ## Audit log
 
-For administrators: who added, changed or removed an account, stored settings, or set a secret or the model credential, and when, newest first. Changes made on the command line say so; so do those of the setup code and the identity provider. nightmill never changes or removes anything in it (the database refuses), and it never holds a password or a secret's value. What happens to a ticket is on the ticket's page.
+For administrators: who added, changed or removed an account, stored settings, set a secret or a model credential, or added or removed a model provider, and when, newest first. Changes made on the command line say so; so do those of the setup code and the identity provider. nightmill never changes or removes anything in it (the database refuses), and it never holds a password or a secret's value. What happens to a ticket is on the ticket's page.
 
 ## Board
 
