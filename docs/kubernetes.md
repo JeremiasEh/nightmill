@@ -25,7 +25,10 @@ the server pod, and the database away from all but the server.
   `runsc` and `containerd-shim-runsc-v1`, add the runtime to containerd
   (`runtime_type = "io.containerd.runsc.v1"`), and create a RuntimeClass with
   the handler `runsc`. See [gVisor's guide](https://gvisor.dev/docs/user_guide/containerd/quick_start/).
-  Managed clusters often offer it: GKE Sandbox, for one.
+  Managed clusters often offer it: GKE Sandbox, for one. Instead of gVisor, a
+  RuntimeClass that runs each pod in a small VM (Kata Containers, such as AKS
+  Pod Sandboxing) works too: set `runs.isolation: microvm`. See
+  [On your cloud](#on-your-cloud).
 - **A network plugin that enforces network policies**, such as Calico or
   Cilium. Many accept policies and ignore them, so the runner checks: at
   start, a pod like a run's tries to reach the Kubernetes API, and if it can,
@@ -81,7 +84,8 @@ The rest of `values.yaml` explains itself; the most important:
 | `egress.config`            | Anthropic, API key | More of the proxy's [config](egress.md)                                                |
 | `egress.policies`          | none               | [Cedar policies](egress.md): what no run may do                                        |
 | `runs.namespace`           | `<namespace>-runs` | The namespace of run pods, created by the chart                                        |
-| `runs.runtimeClass`        | `gvisor`           | The RuntimeClass of runs                                                               |
+| `runs.isolation`           | `gvisor`           | `gvisor`, or `microvm` for a VM per run                                                |
+| `runs.runtimeClass`        | `gvisor`           | The RuntimeClass that gives it                                                         |
 | `runs.nodeSelector`        | none               | Where run pods may go                                                                  |
 | `runs.quota`               | 16 pods, 32 CPUs   | Limits of all runs together                                                            |
 | `runner.maxConcurrentRuns` | `4`                | Runs at the same time                                                                  |
@@ -89,6 +93,45 @@ The rest of `values.yaml` explains itself; the most important:
 | `backup.at`, `backup.keep` | `03:00`, `7`       | When the database is backed up, and how many backups are kept; see [Backups](#backups) |
 | `networkPolicies`          | `true`             | Turn off only if you enforce the same otherwise                                        |
 | `checkNetworkPolicies`     | `true`             | Turn off only to try nightmill where policies are ignored: runs then reach the cluster |
+
+## On your cloud
+
+What differs between clusters is how runs get their own kernel and who enforces network policies. The rest of this page is the same everywhere. Whatever you choose, the runner checks at start that a run cannot reach the Kubernetes API, and refuses to start if it can: a cluster that ignores network policies is found out before the first run.
+
+### Google Kubernetes Engine (GKE)
+
+GKE has gVisor built in: [GKE Sandbox](https://cloud.google.com/kubernetes-engine/docs/how-to/sandbox-pods).
+
+- **Autopilot:** nothing to prepare. Sandboxed pods are supported, the RuntimeClass `gvisor` is there, and Dataplane V2 enforces network policies.
+- **Standard:** add a node pool with `--sandbox type=gvisor` next to a normal one (GKE's own pods need it), and create the cluster with `--enable-dataplane-v2` so that network policies are enforced. GKE creates the RuntimeClass `gvisor`, and steers sandboxed pods to the sandbox nodes itself.
+
+The chart's defaults fit: `runs.isolation: gvisor`, `runs.runtimeClass: gvisor`.
+
+### Amazon EKS
+
+EKS has no gVisor of its own, so the nodes for runs need it:
+
+- **Nodes:** a managed or self-managed node group whose launch template installs `runsc` and `containerd-shim-runsc-v1` and adds the runtime to containerd, as in [gVisor's containerd guide](https://gvisor.dev/docs/user_guide/containerd/quick_start/). Label the nodes, such as `sandbox: gvisor`, and set `runs.nodeSelector` to that label. Fargate cannot run gVisor.
+- **RuntimeClass:** `gvisor` with the handler `runsc`, as above.
+- **Network policies:** turn them on in the Amazon VPC CNI add-on ([network policies for EKS](https://docs.aws.amazon.com/eks/latest/userguide/cni-network-policy.html)), or install Calico or Cilium.
+
+### Azure Kubernetes Service (AKS)
+
+AKS isolates pods in small VMs with [Pod Sandboxing](https://learn.microsoft.com/azure/aks/use-pod-sandboxing) (Kata Containers), not with gVisor. Each run still gets a kernel of its own.
+
+- **Nodes:** a node pool with Pod Sandboxing, as Microsoft's guide describes: Azure Linux, and a VM size that allows nested virtualization.
+- **Values:** `runs.isolation: microvm` and `runs.runtimeClass` set to the RuntimeClass AKS created, such as `kata-vm-isolation`; `kubectl get runtimeclass` shows its name.
+- **Network policies:** create the cluster with Azure CNI powered by Cilium, or with Calico.
+
+### Your own infrastructure
+
+On clusters you run yourself (kubeadm, k3s, RKE2, Talos and others):
+
+- **gVisor** on the nodes for runs, from [gVisor's containerd guide](https://gvisor.dev/docs/user_guide/containerd/quick_start/). k3s and RKE2 keep containerd's settings in a template of their own (`config.toml.tmpl`): add the runtime there, or it is lost at the next restart. Or Kata Containers, with `runs.isolation: microvm`.
+- **Network policies:** Calico or Cilium. k3s enforces them with its embedded controller, as long as it is not turned off.
+- **A registry** your nodes can pull from, and a default StorageClass, or your own PostgreSQL (`database.builtin: false`).
+
+To try all of it on one machine first, see below.
 
 ## Trying it on your machine
 
