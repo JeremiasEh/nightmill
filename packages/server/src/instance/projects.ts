@@ -25,6 +25,7 @@ import {
   organizationPrinciples,
   repoPath,
 } from "../factory/resolve.js";
+import { type ConfiguredAgent, runtimeFor } from "./agents.js";
 import {
   type InstanceConfig,
   type LibraryContent,
@@ -77,7 +78,7 @@ export class ConfiguredProjects implements Projects {
   readonly #options: ConfiguredProjectsOptions;
   readonly #plugins: PluginRegistry;
   readonly #scm = new Map<string, Promise<ScmHost>>();
-  #agents: Promise<Map<string, AgentRuntime>> | undefined;
+  #agents: Promise<Map<string, ConfiguredAgent>> | undefined;
   /** Project id → its configuration. */
   readonly #entries = new Map<string, { orgId: string; project: ProjectConfig }>();
   readonly #trackers = new Map<string, { key: string; tracker: Tracker }>();
@@ -111,23 +112,56 @@ export class ConfiguredProjects implements Projects {
     return host;
   }
 
-  async #createAgents(): Promise<Map<string, AgentRuntime>> {
-    const agents = new Map<string, AgentRuntime>();
+  #createRuntime(pluginName: string, settings: Record<string, unknown>): Promise<AgentRuntime> {
+    const plugin = this.#plugins.get("agent-runtime", pluginName);
+    // The deployment builds the agents' images and passes their ids.
+    const variable = AGENT_IMAGES[pluginName];
+    const image = variable === undefined ? undefined : process.env[variable];
+    return plugin.create(image ? { image, ...settings } : settings, this.#context(pluginName));
+  }
+
+  async #createAgents(): Promise<Map<string, ConfiguredAgent>> {
+    const agents = new Map<string, ConfiguredAgent>();
     for (const [name, agent] of Object.entries(this.#options.config.agents)) {
-      const plugin = this.#plugins.get("agent-runtime", agent.plugin);
-      // The deployment builds the agents' images and passes their ids.
-      const variable = AGENT_IMAGES[agent.plugin];
-      const image = variable === undefined ? undefined : process.env[variable];
-      const settings = image ? { image, ...agent.with } : agent.with;
-      agents.set(name, await plugin.create(settings, this.#context(agent.plugin)));
+      const runtime = await this.#createRuntime(agent.plugin, agent.with);
+      const configured: ConfiguredAgent = { name, plugin: agent.plugin, runtime };
+      const other = agent.otherModels;
+      if (other !== undefined) {
+        // Without it, only its models fail: the agent's own keep working.
+        try {
+          configured.other = {
+            plugin: other.plugin,
+            runtime: await this.#createRuntime(other.plugin, other.with),
+          };
+        } catch (error) {
+          const problem =
+            AGENT_IMAGES[other.plugin] !== undefined &&
+            !process.env[AGENT_IMAGES[other.plugin] as string]
+              ? "its image is missing: run ./setup.sh again, or set images.agentOpenCode in Kubernetes"
+              : (error as Error).message;
+          this.#options.logger.warn("an agent for other models is not available", {
+            agent: name,
+            plugin: other.plugin,
+            problem,
+          });
+          configured.other = { plugin: other.plugin, problem };
+        }
+      }
+      agents.set(name, configured);
     }
     return agents;
   }
 
-  /** The agent with this name, if it is (still) configured. */
-  async agent(name: string): Promise<AgentRuntime | undefined> {
+  /** The runtime of the agent with this name for `model`, if it is (still) configured. */
+  async agent(name: string, model?: string | null): Promise<AgentRuntime | undefined> {
     this.#agents ??= this.#createAgents();
-    return (await this.#agents).get(name);
+    const agent = (await this.#agents).get(name);
+    if (agent === undefined) return undefined;
+    try {
+      return runtimeFor(agent, model ?? undefined);
+    } catch {
+      return undefined;
+    }
   }
 
   /** Records the configured projects in the database, and checks the plugins' settings. */
@@ -294,6 +328,16 @@ export class ConfiguredProjects implements Projects {
     }
     const problems = checkOffer(factory.config, {
       agents: [...agents.keys()],
+      cannotRun: (name, model) => {
+        const agent = agents.get(name);
+        if (agent === undefined) return undefined;
+        try {
+          runtimeFor(agent, model);
+          return undefined;
+        } catch (error) {
+          return (error as Error).message;
+        }
+      },
       networks,
       approvers,
       mcp: [...new Set([...project.mcp, ...library.mcp])],
@@ -314,8 +358,9 @@ export class ConfiguredProjects implements Projects {
     // Commands get the same tools as the project's agents.
     const stages = [...factory.config.stages, ...factory.config.tasks.map(({ stage }) => stage)];
     const agentStage = stages.find((stage) => stage.kind === "agent");
-    const runtime = agentStage ? agents.get(agentStage.agent) : [...agents.values()][0];
-    if (runtime === undefined) throw new Error("no agent is configured");
+    const chosen = agentStage ? agents.get(agentStage.agent) : [...agents.values()][0];
+    if (chosen === undefined) throw new Error("no agent is configured");
+    const runtime = runtimeFor(chosen, agentStage?.model);
 
     const loaded: Project = {
       image: runtime.image,
@@ -343,10 +388,10 @@ export class ConfiguredProjects implements Projects {
         const { description = "", text = "" } = library.skills[name] ?? {};
         return { name, description, text };
       }),
-      agent: (name) => {
+      agent: (name, model) => {
         const agent = agents.get(name);
         if (agent === undefined) throw new Error(`no agent \`${name}\` is configured`);
-        return agent;
+        return runtimeFor(agent, model);
       },
     };
     this.#loaded.set(projectId, loaded);

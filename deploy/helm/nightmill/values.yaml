@@ -9,8 +9,9 @@ images:
   # images/agent-claude-code, built and pushed by you: it contains Claude
   # Code, which only Anthropic may distribute.
   agentClaudeCode: ""
-  # images/agent-opencode, built and pushed by you; only for agents with
-  # `plugin: opencode`.
+  # images/agent-opencode, as a release publishes it
+  # (ghcr.io/jeremiaseh/nightmill-agent-opencode); for models Claude Code
+  # cannot run, such as OpenAI's or your own.
   agentOpenCode: ""
 # Secrets for private registries. For runs, create them in the runs namespace too.
 imagePullSecrets: []
@@ -28,6 +29,8 @@ config:
       with:
         credential: api-key
         maxBudgetUsd: 5
+      # Models Claude Code cannot run go to OpenCode (images.agentOpenCode).
+      otherModels: { plugin: opencode }
   prices:
     anthropic/claude-fable-5-2:
       { input: 8, output: 40, cacheRead: 0.2, cacheWrite: 10, cacheWriteLong: 16 }

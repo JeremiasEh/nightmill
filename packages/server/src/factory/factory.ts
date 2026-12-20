@@ -623,7 +623,7 @@ export class Factory {
       await context.submit({ type: "run.failed", ...ref, reason: run.error ?? run.status }, AGENT);
       return;
     }
-    const agent = stage.kind === "agent" ? project.agent(stage.agent) : undefined;
+    const agent = stage.kind === "agent" ? project.agent(stage.agent, stage.model) : undefined;
     if (run.status === "running") {
       const handle = await this.#options.runner.attach?.(run.id).catch(() => undefined);
       if (handle === undefined || run.baseCommit === null) {
@@ -753,7 +753,7 @@ export class Factory {
       }
       const [provider] = stage.model.split("/") as [string];
       models.push(provider);
-      invocation = project.agent(stage.agent).invocation({
+      invocation = project.agent(stage.agent, stage.model).invocation({
         runId: run.id,
         stage: stage.name,
         model: stage.model,

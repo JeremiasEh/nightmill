@@ -50,6 +50,15 @@ function runSpec(runtime: ClaudeCodeRuntime, changes: Partial<AgentTask> = {}): 
 describe("ClaudeCodeRuntime.invocation", () => {
   const runtime = new ClaudeCodeRuntime({ image });
 
+  it("says which models it can run, so that others go to another runtime", () => {
+    expect(runtime.supports("anthropic/claude-opus-5-5")).toBe(true);
+    expect(runtime.supports("bedrock/arn:aws:bedrock:eu-central-1::x/y")).toBe(true);
+    expect(runtime.supports("openai/gpt-x")).toBe(false);
+    expect(
+      new ClaudeCodeRuntime({ image, apis: { gateway: "anthropic" } }).supports("gateway/m"),
+    ).toBe(true);
+  });
+
   it("passes the run checks: no credentials, pinned image", () => {
     expect(checkRunSpec(runSpec(runtime))).toEqual([]);
     expect(checkRunSpec(runSpec(new ClaudeCodeRuntime({ image, credential: "oauth" })))).toEqual(

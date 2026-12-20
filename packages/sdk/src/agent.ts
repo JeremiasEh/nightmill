@@ -102,6 +102,11 @@ export interface AgentRuntime {
   readonly image: string;
   invocation(task: AgentTask): AgentInvocation;
   /**
+   * Whether it can run this `<provider>/<model>`. Without it, any: nightmill
+   * then gives every model to it.
+   */
+  supports?(model: string): boolean;
+  /**
    * Reads one line of the CLI's standard output. A line may carry several
    * events, or none.
    */

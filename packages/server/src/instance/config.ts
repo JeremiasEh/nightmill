@@ -262,7 +262,21 @@ export const InstanceConfig = z
     scm: z.record(z.string(), PluginSettings).default({}),
     /** The agents a `factory.yaml` can name, such as `developer`. */
     agents: z
-      .record(Name, z.strictObject({ plugin: z.string(), with: PluginSettings.default({}) }))
+      .record(
+        Name,
+        z.strictObject({
+          plugin: z.string(),
+          with: PluginSettings.default({}),
+          /**
+           * Runs the models `plugin` cannot, such as OpenAI's or your own where
+           * `plugin` is Claude Code: the agent keeps its name, nightmill picks
+           * by the stage's model.
+           */
+          otherModels: z
+            .strictObject({ plugin: z.string(), with: PluginSettings.default({}) })
+            .optional(),
+        }),
+      )
       .default({}),
     /** US dollars per million tokens, by `<provider>/<model>`. For runs that end early. */
     prices: z

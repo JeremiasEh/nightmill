@@ -7,12 +7,13 @@ vLLM or llama.cpp. It works with Anthropic's models too.
 
 ## The run
 
-- **Image:** built from [`images/agent-opencode`](../images/agent-opencode/Dockerfile):
+- **Image:** from [`images/agent-opencode`](../images/agent-opencode/Dockerfile):
   Node, the OpenCode binary at a pinned version, checked against npm's
-  integrity, git, ripgrep. `setup.sh` builds it only if `nightmill.yaml` has an
-  agent with `plugin: opencode`; it is large (about 250 MB more). On
-  Kubernetes, build and push it like Claude Code's, and set
-  `images.agentOpenCode`.
+  integrity, git, ripgrep, and OpenCode's MIT licence. A release publishes it
+  as `ghcr.io/jeremiaseh/nightmill-agent-opencode`, and its `release.env`
+  names it by digest; `setup.sh` fetches it (in a git checkout: builds it) if
+  `nightmill.yaml` has `plugin: opencode`, which the example does. On
+  Kubernetes, set `images.agentOpenCode` to it.
 - **Command:** `opencode run --pure --format json --auto --model <model>`,
   with the prompt on standard input from a file. `--auto` lets it do anything
   inside the sandbox, which is the boundary.
@@ -72,20 +73,25 @@ A model on Ollama next to nightmill. In `config/egress.json`:
 }
 ```
 
-In `config/nightmill.yaml`, an agent next to Claude Code:
+Or add it in the web interface: Setup → model providers → Your own model.
+
+In `config/nightmill.yaml`, the agent has OpenCode for the models Claude Code
+cannot run, as the example has:
 
 ```yaml
 agents:
-  developer: { plugin: claude-code }
-  local: { plugin: opencode }
+  developer:
+    plugin: claude-code
+    otherModels: { plugin: opencode }
 ```
 
-Then run `./setup.sh` again: it builds OpenCode's image. In a project's
-`factory.yaml`, a stage with that agent and a model of that provider:
+In a project's `factory.yaml`, a model of that provider is enough: the stage
+keeps its agent, and OpenCode runs it.
 
 ```yaml
+models: { default: ollama/qwen3-coder }
 stages:
-  implementation: { agent: local, model: ollama/qwen3-coder, gate: review }
+  implementation: { agent: developer, gate: review }
 ```
 
 Small models do the work less well than large ones, and a slow machine makes

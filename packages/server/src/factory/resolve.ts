@@ -15,6 +15,8 @@ export interface Offer {
   principles: readonly string[];
   /** The skills of the organization's library, by name. */
   skills: readonly string[];
+  /** Why the agent cannot run the model, if it cannot. */
+  cannotRun?: (agent: string, model: string) => string | undefined;
   /** Entries of project groups the project is not in: their group, by kind and name. */
   elsewhere?: { principle: Record<string, string>; skill: Record<string, string> };
 }
@@ -178,6 +180,9 @@ export function checkOffer(config: FactoryConfig, offer: Offer): string[] {
     if (stage.kind !== "agent") continue;
     if (!offer.agents.includes(stage.agent)) {
       problems.push(`${where}.agent: no agent \`${stage.agent}\` is configured`);
+    } else {
+      const problem = offer.cannotRun?.(stage.agent, stage.model);
+      if (problem !== undefined) problems.push(`${where}.model: ${problem}`);
     }
     for (const server of stage.mcp.filter((name) => !offer.mcp.includes(name))) {
       problems.push(`${where}.mcp: this project may not use an MCP server \`${server}\``);
@@ -188,6 +193,9 @@ export function checkOffer(config: FactoryConfig, offer: Offer): string[] {
     if (review === undefined) continue;
     if (!offer.agents.includes(review.agent)) {
       problems.push(`${where}.agentReview.agent: no agent \`${review.agent}\` is configured`);
+    } else {
+      const problem = offer.cannotRun?.(review.agent, review.model);
+      if (problem !== undefined) problems.push(`${where}.agentReview.model: ${problem}`);
     }
     attempt(`${where}.agentReview.network`, () => resolveHosts(review.network, offer.networks));
     const instructions = review.prompt;
