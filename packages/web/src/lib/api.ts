@@ -206,6 +206,55 @@ export const storeSettings = (change: {
   settings: Record<string, unknown>;
   comment: string;
 }) => request<{ version: number }>("PUT", "/settings", { body: change });
+/** A JSON Schema, as far as the API reference shows it. */
+export interface JsonSchema {
+  type?: string | string[];
+  properties?: Record<string, JsonSchema>;
+  required?: string[];
+  items?: JsonSchema;
+  anyOf?: JsonSchema[];
+  oneOf?: JsonSchema[];
+  enum?: unknown[];
+  const?: unknown;
+  default?: unknown;
+  description?: string;
+  format?: string;
+  pattern?: string;
+  minimum?: number;
+  maximum?: number;
+  minLength?: number;
+  maxLength?: number;
+}
+export interface ApiOperation {
+  operationId: string;
+  tags: string[];
+  summary: string;
+  description: string;
+  /** null: needs no login. */
+  "x-nightmill-role": string | null;
+  "x-nightmill-token": boolean;
+  parameters?: {
+    name: string;
+    in: "path" | "query";
+    required: boolean;
+    schema: JsonSchema;
+    description?: string;
+  }[];
+  requestBody?: {
+    description?: string;
+    content: Record<string, { schema: JsonSchema }>;
+  };
+}
+export interface OpenApiView {
+  openapi: string;
+  info: { title: string; version: string };
+  paths: Record<string, Record<string, ApiOperation>>;
+}
+export const openApiQuery = queryOptions({
+  queryKey: ["openapi"],
+  queryFn: ({ signal }) => request<OpenApiView>("GET", "/openapi.json", { signal }),
+  staleTime: Number.POSITIVE_INFINITY,
+});
 export const settingsQuery = queryOptions({
   queryKey: ["settings"],
   queryFn: ({ signal }) => request<SettingsView>("GET", "/settings", { signal }),

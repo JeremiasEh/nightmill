@@ -1,5 +1,6 @@
 import type { ApiTokenView, NewApiTokenView, Role, UserView } from "@nightmill/server/api";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { type FormEvent, useState } from "react";
 import { Message } from "../components/message.js";
 import { Button } from "../components/ui/button.js";
@@ -125,7 +126,11 @@ function Tokens() {
         For scripts and CI: send one as <code>Authorization: Bearer …</code>. A token reads tickets,
         runs, projects and costs, and acts on tickets and tasks as far as its role allows; it never
         manages people, tokens, secrets or settings. It belongs to nightmill, not to whoever made
-        it, and always expires.
+        it, and always expires. What a token can reach is in the{" "}
+        <Link to="/api-reference" className="text-primary underline underline-offset-4">
+          API reference
+        </Link>
+        .
       </p>
       {made && <TokenHandover token={made} onDone={() => setMade(undefined)} />}
       {tokens.isError && <Message error>Cannot load the tokens: {tokens.error.message}</Message>}

@@ -1,5 +1,6 @@
 import type { Role } from "@nightmill/server/api";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { type FormEvent, useState } from "react";
 import { Button } from "../components/ui/button.js";
 import { Card } from "../components/ui/card.js";
@@ -51,6 +52,13 @@ export function AccountPage() {
       <h1 className="font-semibold text-xl">Your account</h1>
       <p className="mt-1 mb-4 break-words text-muted-foreground text-sm">{email}</p>
       {session && <p className="mb-4 max-w-xl text-sm">{ROLES[session.role]}</p>}
+      <p className="mb-4 max-w-xl text-muted-foreground text-sm">
+        Scripts and other tools can work with nightmill too: see the{" "}
+        <Link to="/api-reference" className="text-primary underline underline-offset-4">
+          API reference
+        </Link>
+        .
+      </p>
       {session?.hasPassword === false ? (
         <p className="max-w-xl text-muted-foreground text-sm">
           You log in through your organization's login service. Your password and your role are

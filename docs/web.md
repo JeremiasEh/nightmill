@@ -102,6 +102,10 @@ What finished runs cost today, this month or in total, by project, stage and mod
 
 Click your name to see your role and change your password. It needs at least 15 characters; a sentence or a password manager works well. Everywhere else you are logged in, the session ends.
 
+## API
+
+`/api-reference`, linked from **Your account** and **People**: every route of the [API](api.md) this instance has, by topic, with what it takes, the role it needs and whether an API token reaches it. A search finds routes by path, method or words; **Download openapi.json** gets the [OpenAPI](api.md#reference) description for other tools.
+
 ## Ticket page
 
 Links to the pull request, every run with its time, tokens and cost, the ticket's history, and the log of the selected run: what the agent said and did. While a run goes on, the log follows it. Scroll up to stop following, and back to the end to go on.

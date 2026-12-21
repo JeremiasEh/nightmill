@@ -801,6 +801,63 @@ describe("login", () => {
     await expect(proxy.open("ollama_api_key", sealed)).rejects.toThrow();
   });
 
+  it("shows the API as the instance describes it, and finds routes", async () => {
+    const operation = (fields: Record<string, unknown>) => ({
+      operationId: "x",
+      description: "",
+      "x-nightmill-role": "viewer",
+      "x-nightmill-token": false,
+      ...fields,
+    });
+    answers["GET /openapi.json"] = () => [
+      200,
+      {
+        openapi: "3.1.0",
+        info: { title: "nightmill", version: "0.4.0" },
+        paths: {
+          "/api/v1/tickets": {
+            get: operation({ tags: ["Tickets"], summary: "Tickets", "x-nightmill-token": true }),
+          },
+          "/api/v1/tokens": {
+            post: operation({
+              tags: ["People"],
+              summary: "Makes an API token",
+              "x-nightmill-role": "admin",
+              requestBody: {
+                content: {
+                  "application/json": {
+                    schema: {
+                      type: "object",
+                      properties: {
+                        name: { type: "string", pattern: "^[a-z]+$" },
+                        days: { type: "integer", minimum: 1, maximum: 366 },
+                        note: { type: "string" },
+                      },
+                      required: ["name", "days"],
+                    },
+                  },
+                },
+              },
+            }),
+          },
+        },
+      },
+    ];
+    open("/api-reference");
+    const user = userEvent.setup();
+    const tokens = await screen.findByRole("region", { name: "People" });
+    expect(tokens.textContent).toContain("admin");
+    expect(screen.getByRole("region", { name: "Tickets" }).textContent).toContain("token");
+    await user.click(screen.getByText("Makes an API token"));
+    expect(tokens.textContent).toContain("integer, 1 to 366");
+    expect(tokens.textContent).toContain("note (optional)");
+    await user.type(screen.getByLabelText("Find a route"), "post tokens");
+    expect(screen.queryByRole("region", { name: "Tickets" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Download openapi.json" }).getAttribute("href")).toBe(
+      "/api/v1/openapi.json",
+    );
+  });
+
   it("shows the setup only to administrators", async () => {
     answers["GET /session"] = () => [200, { ...USER, role: "reviewer" }];
     open("/setup");
