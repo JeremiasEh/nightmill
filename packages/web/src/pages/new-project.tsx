@@ -330,20 +330,27 @@ function Choice({
  * them into nightmill instead.
  */
 export function ProjectsInFile() {
+  return (
+    <SettingInFile setting="projects">
+      Your <code>nightmill.yaml</code> lists the projects, so they are changed there: add the new
+      one to the file. To add projects here instead, move them into nightmill once:
+    </SettingInFile>
+  );
+}
+
+/** How to move a setting of nightmill.yaml into nightmill, to change it in the web interface. */
+export function SettingInFile({ setting, children }: { setting: string; children: ReactNode }) {
   const docs = useDocs();
   return (
     <div className="space-y-2">
-      <p>
-        Your <code>nightmill.yaml</code> lists the projects, so they are changed there: add the new
-        one to the file. To add projects here instead, move them into nightmill once:
-      </p>
+      <p>{children}</p>
       <pre className="overflow-x-auto rounded bg-muted p-2 text-xs">
-        docker compose exec server nightmill config move projects
+        docker compose exec server nightmill config move {setting}
       </pre>
       <p>
-        Then remove <code>projects:</code> from <code>config/nightmill.yaml</code> and run{" "}
+        Then remove <code>{setting}:</code> from <code>config/nightmill.yaml</code> and run{" "}
         <code>docker compose restart server</code>. On Kubernetes, run the command in the server
-        container and remove <code>config.projects</code> from the values;{" "}
+        container and remove <code>config.{setting}</code> from the values;{" "}
         <a
           href={docs("deployment.md#settings-stored-in-nightmill")}
           className="underline"

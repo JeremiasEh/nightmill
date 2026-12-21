@@ -38,6 +38,7 @@ export { deliversDocuments } from "./documents.js";
 export { factoryJsonSchema } from "./json-schema.js";
 export { applyMinimum, type Minimum } from "./minimum.js";
 export {
+  agentsOf,
   applyModelLimits,
   type ModelLimits,
   modelAllowed,

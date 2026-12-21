@@ -1,0 +1,158 @@
+import { ClaudeCodeSettings } from "@nightmill/agent-claude-code";
+import { OpenCodeSettings } from "@nightmill/agent-opencode";
+import { z } from "zod";
+import type { InstanceConfig } from "./config.js";
+
+/** The agent runtimes nightmill brings. */
+export const AGENT_PLUGINS = ["claude-code", "opencode"] as const;
+export type AgentPlugin = (typeof AGENT_PLUGINS)[number];
+
+/**
+ * What the web interface sets of a company's agent. Its other settings, such
+ * as the APIs of Bedrock or a model's limits, stay as they are.
+ */
+export const AgentChange = z.strictObject({
+  plugin: z.enum(AGENT_PLUGINS),
+  /** Claude Code: an API key or a subscription; as the egress proxy has it. */
+  credential: z.enum(["api-key", "oauth"]).optional(),
+  /** Claude Code: a run stops when it has spent this much; null for no limit. */
+  maxBudgetUsd: z.number().positive().max(10_000).nullable().optional(),
+  /** Claude Code: OpenCode runs the models it cannot, such as OpenAI's. */
+  otherModels: z.boolean().optional(),
+});
+export type AgentChange = z.infer<typeof AgentChange>;
+
+export interface AgentView {
+  name: string;
+  plugin: string;
+  credential: "api-key" | "oauth" | null;
+  maxBudgetUsd: number | null;
+  /** The plugin for the models its own cannot run. */
+  otherModels: string | null;
+  /** Its other settings, by name only: they are changed in the settings. */
+  settings: string[];
+  /** The projects whose factory.yaml names it. */
+  projects: string[];
+}
+
+export class AgentSettingsError extends Error {
+  constructor(
+    message: string,
+    readonly code: "invalid" | "conflict",
+  ) {
+    super(message);
+  }
+}
+
+type Stored = Record<string, unknown>;
+const SHOWN = new Set(["credential", "maxBudgetUsd"]);
+/** What both runtimes take, and so stays when an agent changes its runtime. */
+const SHARED = ["home", "gitAuthor"];
+/** Only to check the settings: the deployment passes the real image. */
+const IMAGE = `sha256:${"0".repeat(64)}`;
+
+const record = (value: unknown): Stored =>
+  typeof value === "object" && value !== null && !Array.isArray(value)
+    ? { ...(value as Stored) }
+    : {};
+
+export function agentsView(
+  config: InstanceConfig,
+  used: { slug: string; agents: string[] }[],
+): AgentView[] {
+  const sorted = Object.entries(config.agents).sort(([a], [b]) => a.localeCompare(b));
+  return sorted.map(([name, agent]) => {
+    const settings = record(agent.with);
+    const credential = settings.credential;
+    const budget = settings.maxBudgetUsd;
+    return {
+      name,
+      plugin: agent.plugin,
+      credential:
+        agent.plugin === "claude-code" ? (credential === "oauth" ? "oauth" : "api-key") : null,
+      maxBudgetUsd: typeof budget === "number" ? budget : null,
+      otherModels: agent.otherModels?.plugin ?? null,
+      settings: Object.keys(settings).filter((key) => !SHOWN.has(key)),
+      projects: used
+        .filter((project) => project.agents.includes(name))
+        .map((project) => project.slug)
+        .sort(),
+    };
+  });
+}
+
+/** The stored agents with `name` set as `change` says; checked as its runtime will. */
+export function changeAgent(stored: unknown, name: string, change: AgentChange): Stored {
+  const agents = record(stored);
+  const before = record(agents[name]);
+  const same = before.plugin === change.plugin;
+  const settings = same
+    ? record(before.with)
+    : Object.fromEntries(
+        Object.entries(record(before.with)).filter(([key]) => SHARED.includes(key)),
+      );
+  const agent: Stored = { plugin: change.plugin };
+  if (change.plugin === "claude-code") {
+    if (change.credential !== undefined) settings.credential = change.credential;
+    if (change.maxBudgetUsd === null) delete settings.maxBudgetUsd;
+    else if (change.maxBudgetUsd !== undefined) settings.maxBudgetUsd = change.maxBudgetUsd;
+  } else if (change.credential !== undefined || typeof change.maxBudgetUsd === "number") {
+    throw new AgentSettingsError(
+      "OpenCode has no credential or budget of its own: the egress proxy holds the credentials, and the project's budget counts",
+      "invalid",
+    );
+  }
+  const schema = change.plugin === "claude-code" ? ClaudeCodeSettings : OpenCodeSettings;
+  const checked = schema.safeParse({ ...settings, image: IMAGE });
+  if (!checked.success) {
+    const problem = checked.error.issues[0];
+    throw new AgentSettingsError(
+      `${name}: ${problem?.path.join(".") || "settings"} ${problem?.message ?? "are not valid"}`,
+      "invalid",
+    );
+  }
+  if (Object.keys(settings).length > 0) agent.with = settings;
+  const other =
+    change.otherModels === undefined
+      ? same
+        ? before.otherModels
+        : undefined
+      : change.otherModels && change.plugin === "claude-code"
+        ? (same && before.otherModels) || { plugin: "opencode" }
+        : undefined;
+  if (change.otherModels && change.plugin !== "claude-code") {
+    throw new AgentSettingsError("OpenCode runs all models itself", "invalid");
+  }
+  if (other !== undefined) agent.otherModels = other;
+  agents[name] = agent;
+  return agents;
+}
+
+/** The stored agents without `name`; refused while a project or the company uses it. */
+export function removeAgent(
+  stored: unknown,
+  name: string,
+  inUse: { projects: string[]; companyRisk: boolean },
+): Stored {
+  const agents = record(stored);
+  if (!Object.hasOwn(agents, name)) {
+    throw new AgentSettingsError(`there is no agent ${name}`, "invalid");
+  }
+  if (inUse.projects.length > 0) {
+    throw new AgentSettingsError(
+      `${inUse.projects.join(", ")} ${inUse.projects.length === 1 ? "works" : "work"} with ${name}: change their factory.yaml first`,
+      "conflict",
+    );
+  }
+  if (inUse.companyRisk) {
+    throw new AgentSettingsError(
+      `the company's risk rating uses ${name}: change risk.assess first`,
+      "conflict",
+    );
+  }
+  if (Object.keys(agents).length === 1) {
+    throw new AgentSettingsError("nightmill needs at least one agent", "conflict");
+  }
+  delete agents[name];
+  return agents;
+}

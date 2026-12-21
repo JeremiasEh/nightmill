@@ -2666,6 +2666,51 @@ describe.skipIf(!databaseUrl)("API", () => {
       expect((await put({ model: "a/b", price: null })).statusCode).toBe(409);
     });
 
+    it("shows and changes the company's agents", async () => {
+      await start();
+      await api.close();
+      api = await createApi({
+        ...options,
+        settings: settingsStore,
+        agentsInUse: async () => [{ slug: "shop", agents: ["developer"] }],
+      });
+      const view = async () => (await call("GET", "/agents", {}, api)).json();
+      expect(await view()).toMatchObject({ agents: [], plugins: ["claude-code", "opencode"] });
+      const put = (name: string, body: unknown) => call("PUT", `/agents/${name}`, { body }, api);
+      expect(
+        (await put("developer", { plugin: "claude-code", maxBudgetUsd: 5 })).json(),
+      ).toMatchObject({ restart: true });
+      expect((await put("local", { plugin: "opencode" })).statusCode).toBe(200);
+      expect((await put("Bad Name", { plugin: "opencode" })).statusCode).toBe(400);
+      expect((await put("local", { plugin: "opencode", maxBudgetUsd: 1 })).statusCode).toBe(400);
+      expect((await view()).agents).toMatchObject([
+        { name: "developer", maxBudgetUsd: 5, projects: ["shop"] },
+        { name: "local", plugin: "opencode", projects: [] },
+      ]);
+      expect((await call("DELETE", "/agents/developer", {}, api)).json().error).toMatch(
+        /shop works with developer/,
+      );
+      expect((await call("DELETE", "/agents/local", {}, api)).statusCode).toBe(200);
+      expect((await settingsStore.history()).map((version) => version.comment).slice(0, 3)).toEqual(
+        ["agents: local removed", "agents: local added", "agents: developer added"],
+      );
+
+      // Set in nightmill.yaml: only there.
+      // Only administrators.
+      const as = await login("q@example.com", await accounts.add("q@example.com", "Q", "reviewer"));
+      const headers = { cookie: as.cookie };
+      expect((await call("GET", "/agents", { headers }, api)).statusCode).toBe(403);
+      expect(
+        (await call("PUT", "/agents/x", { body: { plugin: "opencode" }, headers }, api)).statusCode,
+      ).toBe(403);
+      expect((await call("DELETE", "/agents/x", { headers }, api)).statusCode).toBe(403);
+      await accounts.remove("q@example.com");
+
+      await start({ agents: { developer: { plugin: "claude-code" } } });
+      expect((await view()).changeable).toBe(false);
+      expect((await put("developer", { plugin: "opencode" })).statusCode).toBe(409);
+    });
+
     it("names the MCP servers every project may use", async () => {
       await start();
       const put = (servers: unknown) => call("PUT", "/library/mcp", { body: { servers } }, api);

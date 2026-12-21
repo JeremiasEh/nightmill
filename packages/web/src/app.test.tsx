@@ -182,6 +182,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 describe("login", () => {
@@ -1099,6 +1100,90 @@ describe("account", () => {
 });
 
 describe("people", () => {
+  it("shows the company's agents, and adds, changes and removes them", async () => {
+    const agents = [
+      {
+        name: "developer",
+        plugin: "claude-code",
+        credential: "oauth",
+        maxBudgetUsd: 5,
+        otherModels: null,
+        settings: ["smallModel"],
+        projects: ["shop"],
+      },
+      {
+        name: "local",
+        plugin: "opencode",
+        credential: null,
+        maxBudgetUsd: null,
+        otherModels: null,
+        settings: [],
+        projects: [],
+      },
+    ];
+    answers["GET /agents"] = () => [
+      200,
+      { agents, plugins: ["claude-code", "opencode"], changeable: true, source: "store" },
+    ];
+    const sent: unknown[] = [];
+    for (const name of ["developer", "reviewer"]) {
+      answers[`PUT /agents/${name}`] = ({ body }) => {
+        sent.push({ name, body });
+        return [200, { version: 3, restart: true }];
+      };
+    }
+    let removed = false;
+    answers["DELETE /agents/local"] = () => {
+      removed = true;
+      return [200, { version: 4, restart: true }];
+    };
+    open("/agents");
+    const user = userEvent.setup();
+    const developer = await screen.findByRole("region", { name: "developer" });
+    expect(developer.textContent).toContain("a Claude subscription");
+    expect(developer.textContent).toContain("stops at $5");
+    expect(developer.textContent).toContain("shop");
+    // Used by a project: it stays.
+    expect(within(developer).getByRole("button", { name: "Remove" })).toHaveProperty(
+      "disabled",
+      true,
+    );
+
+    await user.click(within(developer).getByRole("button", { name: "Change" }));
+    const budget = within(developer).getByLabelText("Stops a run at (USD)");
+    await user.clear(budget);
+    await user.click(within(developer).getByLabelText(/with OpenCode/));
+    await user.click(within(developer).getByRole("button", { name: "Save" }));
+    expect((await screen.findByRole("status")).textContent).toMatch(/developer changed.*restarts/);
+
+    await user.click(screen.getByRole("button", { name: "Add an agent" }));
+    await user.type(screen.getByLabelText("Name"), "developer");
+    await user.click(screen.getByRole("button", { name: "Add" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("already");
+    await user.clear(screen.getByLabelText("Name"));
+    await user.type(screen.getByLabelText("Name"), "reviewer");
+    await user.type(screen.getByLabelText("Stops a run at (USD)"), "2");
+    await user.click(screen.getByRole("button", { name: "Add" }));
+    await screen.findByText(/reviewer added/);
+    expect(sent).toEqual([
+      {
+        name: "developer",
+        body: { plugin: "claude-code", credential: "oauth", maxBudgetUsd: null, otherModels: true },
+      },
+      {
+        name: "reviewer",
+        body: { plugin: "claude-code", credential: "api-key", maxBudgetUsd: 2, otherModels: false },
+      },
+    ]);
+
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const local = screen.getByRole("region", { name: "local" });
+    expect(local.textContent).toContain("OpenCode");
+    await user.click(within(local).getByRole("button", { name: "Remove" }));
+    await screen.findByText(/local removed/);
+    expect(removed).toBe(true);
+  });
+
   it("lists the projects with how they work, and changes what nightmill keeps", async () => {
     answers["GET /roles"] = () => [200, ROLES_VIEW];
     answers["GET /projects"] = () => [

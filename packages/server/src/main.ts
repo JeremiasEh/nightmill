@@ -178,6 +178,7 @@ async function main(): Promise<void> {
     tasks: () => projects.tasks(),
     limited: () => projects.limited(),
     models: () => projects.models(),
+    agentsInUse: () => projects.agentsInUse(),
     startEval: async (projectId, input, userId) =>
       startEval({ pool, store: engine.store, mirror }, await projects.get(projectId), input, {
         type: "user",

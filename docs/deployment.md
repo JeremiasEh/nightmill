@@ -248,7 +248,7 @@ projects:
 - **Allowed:** the most specific list counts: the project's; else those of its groups, each of which a model has to be in; else the company's. A `*` at the end stands for the rest.
 - **Outside them,** a stage uses the project's `default` instead, and the project says so, as with the minimum gates. If its `default` is not allowed either, the project does not load, and says which models are.
 - **Also while it runs:** the [egress proxy](egress.md#what-it-allows) lets each run of the project call only these models, whatever its agent asks for. Replays on the Quality page keep to them too. Claude Code also calls a small model on the side, a Claude Haiku unless its [`smallModel`](agent-claude-code.md#settings) says otherwise: allow that one too, such as `anthropic/claude-haiku-*`, or those calls fail.
-- **Agents:** a model Claude Code cannot run, such as OpenAI's or your own, runs with OpenCode under the same agent name, with `otherModels` (see [`agents`](#nightmillyaml)).
+- **Agents:** a model Claude Code cannot run, such as OpenAI's or your own, runs with OpenCode under the same agent name, with `otherModels` (see [`agents`](#nightmillyaml)). Administrators add, change and remove agents under [Admin → Agents](web.md#agents).
 
 ## Adding projects in the web interface
 

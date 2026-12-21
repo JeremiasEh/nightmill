@@ -85,6 +85,19 @@ export function applyModelLimits(config: FactoryConfig, limits: ModelLimits): Li
 }
 
 /** The models a configuration uses: its stages', their agent reviews' and the risk rater's. */
+/** The agents a project's stages, tasks and risk rating name. */
+export function agentsOf(config: FactoryConfig): string[] {
+  const agents = new Set<string>();
+  for (const s of [...config.stages, ...config.tasks.map((task) => task.stage)]) {
+    if (s.kind !== "agent") continue;
+    agents.add(s.agent);
+    if (s.agentReview !== undefined) agents.add(s.agentReview.agent);
+  }
+  const assess = config.risk?.assess?.agent;
+  if (assess !== undefined) agents.add(assess);
+  return [...agents].sort();
+}
+
 export function modelsOf(config: FactoryConfig): string[] {
   const models = new Set<string>();
   for (const s of [...config.stages, ...config.tasks.map((task) => task.stage)]) {
