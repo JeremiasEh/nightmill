@@ -59,7 +59,6 @@ function Steps() {
     | undefined;
   const github = scm?.github;
   const gitlab = scm?.gitlab;
-  const _githubFromFile = settings.data?.sources.scm === "file";
   const modelDone = useModelAccessDone();
   const backups = useBackups();
   const oidc = (settings.data?.settings.login as { oidc?: Record<string, unknown> } | undefined)
