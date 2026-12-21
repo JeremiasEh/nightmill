@@ -12,7 +12,7 @@
  * Every request carries `Authorization: Bearer <token>`.
  */
 import { isIP } from "node:net";
-import { isEgressHost, PROVIDER_NAME } from "@nightmill/sdk";
+import { isEgressHost, MODEL_PATTERN, PROVIDER_NAME } from "@nightmill/sdk";
 import { z } from "zod";
 
 export const ADMIN_PREFIX = "/v1";
@@ -25,6 +25,11 @@ export const RunRegistrationSchema = z.strictObject({
   hosts: z.array(z.string().refine(isEgressHost, "must be a hostname or `*.` and a hostname")),
   models: z.array(z.string().regex(PROVIDER_NAME)),
   mcp: z.array(z.string().regex(PROVIDER_NAME)),
+  /** The models it may call: a model has to be in each list. None: any of `models`. */
+  allowedModels: z
+    .array(z.array(z.string().max(300).regex(MODEL_PATTERN)).max(1000))
+    .max(20)
+    .optional(),
   /** What the run is for; policies refer to it. */
   about: z.strictObject({
     project: label,

@@ -27,3 +27,17 @@ export function mcpEndpoint(server: string): string {
 
 /** A provider name as used in `factory.yaml` model ids and in `RunSpec.models`. MCP servers are named alike. */
 export const PROVIDER_NAME = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+
+/** A model, `<provider>/<model>`, or all that begin so, ending in `*`, as in `RunSpec.allowedModels`. */
+export const MODEL_PATTERN = /^[a-z0-9][a-z0-9-]*\/(?:[^\s*]+\*?|\*)$/;
+
+/** Whether `model` (`<provider>/<model>`) is in each of the lists; with none, any is. */
+export function modelInLists(model: string, lists: readonly (readonly string[])[]): boolean {
+  return lists.every(
+    (list) =>
+      list.length === 0 ||
+      list.some((pattern) =>
+        pattern.endsWith("*") ? model.startsWith(pattern.slice(0, -1)) : model === pattern,
+      ),
+  );
+}

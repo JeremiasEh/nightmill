@@ -104,14 +104,24 @@ export function vertexProvider(options: {
         `/publishers/anthropic/models/${call[1]}:${call[2]}`;
       return { ...request, url };
     },
+    modelOf({ path }) {
+      return modelInPath(path);
+    },
     meter(contentType, { path }) {
-      let model = /\/models\/([^/:]+):/.exec(path)?.[1] ?? "";
-      try {
-        model = decodeURIComponent(model);
-      } catch {}
-      return new VertexMeter(contentType, model);
+      return new VertexMeter(contentType, modelInPath(path) ?? "");
     },
   };
+}
+
+/** The model of a path such as `.../models/claude-opus-5-5:rawPredict`. */
+function modelInPath(path: string): string | undefined {
+  const model = /\/models\/([^/:]+):[^/]*$/.exec(path)?.[1];
+  if (model === undefined) return undefined;
+  try {
+    return decodeURIComponent(model);
+  } catch {
+    return undefined;
+  }
 }
 
 /** The `vertex` model plugin. */

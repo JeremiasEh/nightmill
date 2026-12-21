@@ -287,6 +287,7 @@ export class KubernetesRunner implements Runner {
             hosts: spec.egress,
             models: spec.models,
             mcp: spec.mcp,
+            allowedModels: spec.allowedModels,
             about: spec.about,
           },
           podAddress(started),

@@ -19,6 +19,8 @@ import {
   type Logger,
   type ModelProvider,
   type ModelRequest,
+  modelInBody,
+  modelInLists,
   RefusedRequest,
   type UsageMeter,
 } from "@nightmill/sdk";
@@ -357,8 +359,26 @@ export class EgressProxy {
     if (provider.meter !== undefined) headers["accept-encoding"] = "identity";
 
     let body: Buffer | undefined;
-    if (provider.prepare !== undefined) {
+    // Where the run may call only some models: the one the request names has to be among them.
+    const limits = run.registration.allowedModels;
+    if (limits !== undefined && limits.length > 0) {
       body = await readBytes(request, MAX_PREPARED_REQUEST);
+      if (body === undefined) return refuse(413, "the request is too large");
+      const method = request.method ?? "GET";
+      const asked = provider.modelOf
+        ? provider.modelOf({ method, path: rest, body })
+        : modelInBody(body);
+      if (asked === undefined) {
+        if (method !== "GET" && method !== "HEAD") {
+          return refuse(403, "the run may only call the models it is allowed, and this names none");
+        }
+      } else if (!modelInLists(`${name}/${asked}`, limits)) {
+        return refuse(403, `the run may not use the model ${name}/${asked}`);
+      }
+      entry.target = `${entry.target} ${asked ?? ""}`.trim();
+    }
+    if (provider.prepare !== undefined) {
+      body ??= await readBytes(request, MAX_PREPARED_REQUEST);
       if (body === undefined) return refuse(413, "the request is too large");
       const plain: Record<string, string> = {};
       for (const [header, value] of Object.entries(headers)) {
@@ -434,6 +454,9 @@ export class EgressProxy {
     });
     if (body !== undefined) {
       bytesSent = body.length;
+      // Read whole: its length is known.
+      outgoing.removeHeader("transfer-encoding");
+      outgoing.setHeader("content-length", String(body.length));
       outgoing.end(body);
     } else {
       request.on("data", (chunk: Buffer) => {

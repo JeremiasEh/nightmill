@@ -245,6 +245,7 @@ projects:
 - **Aliases:** a project's `factory.yaml` uses them as its own; where it sets an alias of the same name, its own counts. A project's entry comes before its groups', and those before the company's. Projects added in the web interface name no models of their own, so they follow these.
 - **Allowed:** the most specific list counts: the project's; else those of its groups, each of which a model has to be in; else the company's. A `*` at the end stands for the rest.
 - **Outside them,** a stage uses the project's `default` instead, and the project says so, as with the minimum gates. If its `default` is not allowed either, the project does not load, and says which models are.
+- **Also while it runs:** the [egress proxy](egress.md#what-it-allows) lets each run of the project call only these models, whatever its agent asks for. Replays on the Quality page keep to them too. Claude Code also calls a small model on the side, a Claude Haiku unless its [`smallModel`](agent-claude-code.md#settings) says otherwise: allow that one too, such as `anthropic/claude-haiku-*`, or those calls fail.
 - **Agents:** a model Claude Code cannot run, such as OpenAI's or your own, runs with OpenCode under the same agent name, with `otherModels` (see [`agents`](#nightmillyaml)).
 
 ## Adding projects in the web interface

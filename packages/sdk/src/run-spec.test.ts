@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { modelEndpoint } from "./egress.js";
+import { modelEndpoint, modelInLists } from "./egress.js";
 import { checkRunSpec, SECRET_PLACEHOLDER } from "./run-spec.js";
 import type { RunSpec } from "./runner.js";
 
@@ -58,6 +58,20 @@ describe("checkRunSpec", () => {
       "limits.pids",
       "limits.timeoutSeconds",
     ]);
+  });
+
+  it("checks the models a run may call", () => {
+    expect(
+      fields(with_({ allowedModels: [["anthropic/claude-*", "openai/gpt-x"], ["anthropic/*"]] })),
+    ).toEqual([]);
+    expect(fields(with_({ allowedModels: [["anthropic/*/x", "claude-opus", "a/b c"]] }))).toEqual([
+      "allowedModels[0][0]",
+      "allowedModels[0][1]",
+      "allowedModels[0][2]",
+    ]);
+    expect(modelInLists("a/claude-opus", [["a/claude-*"], ["a/claude-opus"]])).toBe(true);
+    expect(modelInLists("a/claude-haiku", [["a/claude-*"], ["a/claude-opus"]])).toBe(false);
+    expect(modelInLists("a/anything", [[]])).toBe(true);
   });
 
   it("checks ids, commands and paths", () => {

@@ -1046,6 +1046,8 @@ principles: ["repo://docs/*.md"]
         "docs/a.md": "a\n",
       },
     );
+    // The models the project may use go to the egress proxy with the run.
+    Object.assign(t.project, { modelLimits: [["anthropic/*", "test/*"], ["test/*"]] });
     t.tracker.tickets.push({ externalId: "R-1", title: "Resolve", body: "", labels: [] });
     await t.poll();
     await until(
@@ -1061,6 +1063,7 @@ principles: ["repo://docs/*.md"]
       { name: "notes", description: "Release notes", text: "Write them." },
     ]);
     expect(t.runner.specs[0]?.egress).toEqual(["registry.npmjs.org"]);
+    expect(t.runner.specs[0]?.allowedModels).toEqual([["anthropic/*", "test/*"], ["test/*"]]);
 
     const commitSha = git(t.origin, "rev-parse", "refs/heads/nightmill/r-1");
     t.scm.review("1", { author: "bob", verdict: "approved", body: "", commitSha });

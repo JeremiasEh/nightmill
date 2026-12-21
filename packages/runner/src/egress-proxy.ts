@@ -63,6 +63,9 @@ export class ProxyEgressGateway implements EgressGateway {
       hosts: [...request.hosts],
       models: [...request.models],
       mcp: [...request.mcp],
+      ...(request.allowedModels && {
+        allowedModels: request.allowedModels.map((list) => [...list]),
+      }),
       about: request.about,
     });
     return { env: proxyEnv(), hosts: { [EGRESS_HOSTNAME]: address } };

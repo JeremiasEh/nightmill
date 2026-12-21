@@ -76,6 +76,9 @@ export class ProxyPodEgress implements PodEgress {
       hosts: [...request.hosts],
       models: [...request.models],
       mcp: [...request.mcp],
+      ...(request.allowedModels && {
+        allowedModels: request.allowedModels.map((list) => [...list]),
+      }),
       about: request.about,
     });
   }

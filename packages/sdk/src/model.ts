@@ -65,6 +65,13 @@ export interface ModelProvider {
     credential: ModelCredential,
   ): Promise<ModelRequest> | ModelRequest;
   /**
+   * The model a request asks for, as after the provider in `factory.yaml`
+   * (`claude-opus-5-5`), or undefined if it names none. Without it, the
+   * `model` of a JSON body. Where a run may call only some models, the proxy
+   * refuses a POST that names none, or another.
+   */
+  modelOf?(request: { method: string; path: string; body: Buffer }): string | undefined;
+  /**
    * Counts the tokens of a successful answer, which arrives uncompressed.
    * Without it, only the agent itself says what a run has cost.
    */
@@ -74,6 +81,51 @@ export interface ModelProvider {
    * after a name resolves anew. Without it, any: the operator chose the address.
    */
   allowAddress?(address: string): boolean;
+}
+
+/**
+ * The `model` of a JSON body, as Anthropic's and OpenAI's APIs name it;
+ * undefined if none, or if it is named twice: another parser might take the
+ * other one.
+ */
+export function modelInBody(body: Buffer): string | undefined {
+  const text = body.toString("utf8");
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return undefined;
+  const model = (parsed as { model?: unknown }).model;
+  if (typeof model !== "string" || model === "") return undefined;
+  return topLevelKeys(text).filter((key) => key === "model").length === 1 ? model : undefined;
+}
+
+/** The keys of a JSON object's own level, as written, duplicates included; `text` is valid JSON. */
+function topLevelKeys(text: string): string[] {
+  const keys: string[] = [];
+  let depth = 0;
+  let at = 0;
+  while (at < text.length) {
+    const char = text[at];
+    if (char === '"') {
+      const start = at;
+      at++;
+      while (at < text.length && text[at] !== '"') at += text[at] === "\\" ? 2 : 1;
+      at++;
+      if (depth === 1) {
+        let next = at;
+        while (/\s/.test(text[next] ?? "")) next++;
+        if (text[next] === ":") keys.push(JSON.parse(text.slice(start, at)) as string);
+      }
+      continue;
+    }
+    if (char === "{" || char === "[") depth++;
+    else if (char === "}" || char === "]") depth--;
+    at++;
+  }
+  return keys;
 }
 
 /** A request on its way to a model provider. */

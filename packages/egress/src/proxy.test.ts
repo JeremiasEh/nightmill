@@ -416,6 +416,51 @@ describe("EgressProxy", () => {
       );
     });
 
+    it("lets a run call only the models it is allowed", async () => {
+      registry.unregister("run-1");
+      registry.register({
+        runId: "run-1",
+        address: RUN,
+        hosts: [],
+        models: ["fake", "signed"],
+        mcp: [],
+        allowedModels: [
+          ["fake/claude-*", "signed/eu.anthropic.claude-sonnet-5-5-v1:0"],
+          ["fake/claude-opus-*", "signed/*"],
+        ],
+        about: ABOUT,
+      });
+      const json = { "content-type": "application/json" };
+      const post = (path: string, body: string) => call(RUN, proxyPort, path, json, body);
+      const allowed = await post(
+        "/model/fake/v1/messages",
+        '{"model":"claude-opus-5-5","stream":true}',
+      );
+      expect(allowed.status).toBe(200);
+      expect(seen[0]?.body).toBe('{"model":"claude-opus-5-5","stream":true}');
+      expect(seen[0]?.headers["content-length"]).toBe(String(seen[0]?.body.length));
+      // In the first list, not in the second: each list counts.
+      const haiku = await post("/model/fake/v1/messages", '{"model":"claude-haiku-5-5"}');
+      expect(haiku.status).toBe(403);
+      expect(haiku.body).toContain("may not use the model fake/claude-haiku-5-5");
+      expect((await post("/model/fake/v1/messages", '{"model":"gpt-x"}')).status).toBe(403);
+      // A request that names no model, such as a batch, cannot get around it.
+      const batch = await post("/model/fake/v1/messages/batches", '{"requests":[]}');
+      expect(batch.status).toBe(403);
+      expect(batch.body).toContain("names none");
+      expect((await post("/model/fake/v1/messages", "not json")).status).toBe(403);
+      // Reading costs nothing: a GET goes through.
+      expect((await call(RUN, proxyPort, "/model/fake/v1/models")).status).toBe(200);
+      // Bedrock names the model in the path.
+      const bedrock = (model: string) => post(`/model/signed/model/${model}/invoke`, "{}");
+      expect((await bedrock("eu.anthropic.claude-sonnet-5-5-v1%3A0")).status).toBe(200);
+      expect((await bedrock("eu.anthropic.claude-opus-5-5-v1%3A0")).status).toBe(403);
+      expect(seen).toHaveLength(3);
+      expect(logs.filter((log) => log.decision === "denied").map((log) => log.target)).toContain(
+        "POST /model/fake/v1/messages",
+      );
+    });
+
     it("refuses what a provider refuses, and never sends elsewhere", async () => {
       const other = await call(RUN, proxyPort, "/model/signed/foundation-models", {}, "{}");
       expect(other.status).toBe(403);

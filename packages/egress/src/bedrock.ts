@@ -82,6 +82,15 @@ export function bedrockProvider(options: {
       );
       return { ...request, headers };
     },
+    modelOf({ path }) {
+      const model = /\/model\/([^/]+)\/[^/]+$/.exec(path)?.[1];
+      if (model === undefined) return undefined;
+      try {
+        return decodeURIComponent(model);
+      } catch {
+        return undefined;
+      }
+    },
     meter: (contentType, { path }) => new BedrockMeter(contentType, path),
   };
 }

@@ -32,7 +32,12 @@ another run.
   the run sent in `authorization`, `x-api-key` or `cookie`. A run reaches it as
   `modelEndpoint(provider)` from `@nightmill/sdk`, such as
   `http://nightmill-egress:3128/model/anthropic`, and may only use the providers
-  in its `models`.
+  in its `models`. Where the project may use only some [models](deployment.md#models),
+  only those: the proxy reads which model a request asks for (the `model` of
+  the JSON body, or the model in the path for Bedrock and Vertex AI,
+  `ModelProvider.modelOf`) and refuses others with 403. A request that sends
+  something but names no model, such as a batch, is refused too; reading,
+  such as the list of models, is not.
 - **`/mcp/<server>`:** [MCP servers](mcp.md). The proxy passes on calls of allowed tools and adds the credential. A run may only use the servers in its `mcp`.
 - **Everything else is refused:** other ports, plain HTTP to the internet, IP
   addresses as targets, and connections from addresses of no registered run.
@@ -193,7 +198,7 @@ proxy, or, in Kubernetes, over `adminPort`. Every request needs
 | PUT    | `/v1/credentials/:name` | Keeps `{ sealed }` as a provider's credential, such as `anthropic_api_key`. 409 if a file of the name exists                                         |
 | PUT    | `/v1/providers/:name`   | Sets up a provider, such as `{ "kind": "custom", "upstream": "http://ollama:11434/v1", "credential": "none" }`. 409 if the config file sets the name |
 | DELETE | `/v1/providers/:name`   | Removes a provider set up that way, and its sealed credential                                                                                        |
-| PUT    | `/v1/runs/:id`          | Registers a run: address, hosts, models, MCP servers, what it is for                                                                                 |
+| PUT    | `/v1/runs/:id`          | Registers a run: address, hosts, providers, allowed models, MCP servers, what it is for                                                              |
 | DELETE | `/v1/runs/:id`          | Unregisters it and returns its traffic and tokens                                                                                                    |
 
 Registrations are kept in memory. If the proxy restarts, active runs lose their
