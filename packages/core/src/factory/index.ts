@@ -11,6 +11,7 @@ export {
   type FactoryConfig,
   type FactoryDefaults,
   type Gate,
+  gateKindOf,
   gatePrincipals,
   isAssessName,
   isDelivered,
@@ -33,6 +34,7 @@ export {
   quietReason,
   saysGenerated,
 } from "./diff.js";
+export { deliversDocuments } from "./documents.js";
 export { factoryJsonSchema } from "./json-schema.js";
 export { applyMinimum, type Minimum } from "./minimum.js";
 export {

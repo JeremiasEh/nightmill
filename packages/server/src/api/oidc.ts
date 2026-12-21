@@ -2,7 +2,7 @@ import type { Logger, Secret } from "@nightmill/sdk";
 import * as oidc from "openid-client";
 import type { Identity } from "./accounts.js";
 import type { RoleRules } from "./roles.js";
-import { roleFor } from "./roles.js";
+import { rolesFor } from "./roles.js";
 import type { LoginProblem } from "./types.js";
 
 export interface OidcSettings {
@@ -173,8 +173,8 @@ export class Oidc {
     const groups = [claims[this.#settings.groupsClaim]]
       .flat()
       .filter((group): group is string => typeof group === "string");
-    const role = roleFor(this.#settings.roles, { email, groups });
-    if (role === undefined) {
+    const roles = rolesFor(this.#settings.roles, { email, groups });
+    if (roles.length === 0) {
       // Group names are what someone needs to set this up; the person is not named.
       this.#logger.warn("a login matches no role", { groups: groups.slice(0, 50) });
     }
@@ -184,7 +184,7 @@ export class Oidc {
       groups,
       email,
       name: typeof name === "string" && name.trim() !== "" ? name.trim().slice(0, 200) : email,
-      role,
+      roles,
     };
   }
 }

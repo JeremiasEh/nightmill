@@ -7,22 +7,27 @@ import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { Accounts } from "./accounts.js";
 import { Oidc, type OidcSettings } from "./oidc.js";
-import { roleFor } from "./roles.js";
+import { rolesFor } from "./roles.js";
 import { type ApiOptions, createApi } from "./server.js";
 
-describe("roleFor", () => {
-  it("gives the strongest role that matches", () => {
+describe("rolesFor", () => {
+  it("gives every role that matches, by name", () => {
     const rules = {
       viewer: ["everyone"],
-      reviewer: ["group:dev"],
+      developer: ["group:dev"],
+      "product-owner": ["group:po"],
       admin: ["user:Ada@example.com"],
     };
-    const who = (email: string, ...groups: string[]) => roleFor(rules, { email, groups });
-    expect(who("jo@example.com")).toBe("viewer");
-    expect(who("jo@example.com", "ops", "dev")).toBe("reviewer");
-    expect(who("ada@example.com", "dev")).toBe("admin");
-    expect(roleFor({ admin: ["group:dev"] }, { email: "x@y.z", groups: ["everyone"] })).toBe(
-      undefined,
+    const who = (email: string, ...groups: string[]) => rolesFor(rules, { email, groups });
+    expect(who("jo@example.com")).toEqual(["viewer"]);
+    expect(who("jo@example.com", "ops", "dev", "po")).toEqual([
+      "developer",
+      "product-owner",
+      "viewer",
+    ]);
+    expect(who("ada@example.com", "dev")).toEqual(["admin", "developer", "viewer"]);
+    expect(rolesFor({ admin: ["group:dev"] }, { email: "x@y.z", groups: ["everyone"] })).toEqual(
+      [],
     );
   });
 });

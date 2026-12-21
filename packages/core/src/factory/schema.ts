@@ -9,6 +9,7 @@
  */
 import { z } from "zod";
 import { GATE_MODES } from "../domain.js";
+import { deliversDocuments } from "./documents.js";
 import { AUTO_APPROVE, DEFAULT_RISK, MERGE_METHODS } from "./risk.js";
 import { isTimeZone, scheduleProblem } from "./schedule.js";
 import { PULL_REQUEST_EVENTS } from "./trigger.js";
@@ -166,6 +167,15 @@ export const StageInput = z
           "A second agent reviews the pull request before its gate. `true`, or its settings.",
       }),
     gate: GateModeSchema.optional(),
+    gateKind: z
+      .enum(["requirements", "architecture", "code", "verification"])
+      .optional()
+      .meta({
+        description:
+          "What its gate decides about, for who may decide it. Only a stage that `delivers` " +
+          "documents (`requirements` or `architecture`) or a `manual` stage can name it; a " +
+          "stage that may change code is always `code`.",
+      }),
     autoApprove: z.literal(false).optional().meta({
       description: "`false`: a human has to approve this stage, whatever `risk.autoApprove` says.",
     }),
@@ -653,6 +663,24 @@ function checkStage(
     }
   } else if (stage.approvers !== undefined && (stage.gate ?? "review") === "auto") {
     issue("approvers", "an `auto` gate has no approvers");
+  }
+  if (stage.gateKind !== undefined) {
+    // Who may decide follows from it: a stage that may change code stays `code`.
+    const delivered = stage.delivers === undefined ? undefined : [stage.delivers].flat();
+    const documents = deliversDocuments(delivered) && !stage.verifies;
+    const allowed = documents
+      ? ["requirements", "architecture"]
+      : isManual && stage.agent === undefined
+        ? ["requirements", "architecture", "code", "verification"]
+        : [];
+    if (!allowed.includes(stage.gateKind)) {
+      issue(
+        "gateKind",
+        allowed.length === 0
+          ? "only a stage that `delivers` only documents (under `docs/` or `architecture/`, or text files), or a `manual` stage, names its `gateKind`"
+          : `here it is one of ${allowed.map((kind) => `\`${kind}\``).join(", ")}`,
+      );
+    }
   }
   if (stage.autoApprove === false && stage.gate === "auto") {
     issue("autoApprove", "an `auto` gate has no human to approve; use `gate: review`");

@@ -1,5 +1,6 @@
 /** What the API answers. Times are ISO 8601, costs millionths of a US dollar. */
 import type {
+  GateKind,
   PublishedChange,
   Question,
   Risk,
@@ -36,7 +37,14 @@ export type {
 
 export interface SessionView {
   user: { id: string; email: string; name: string };
+  /** What the account's roles reach together. */
   role: Role;
+  /** Its roles, by name, such as `product-owner`; see `RolesView`. */
+  roles: string[];
+  /** The kinds of gates its roles decide. */
+  gates: GateKind[];
+  /** Whether it answers what agents ask, also at stages whose gates it does not decide. */
+  answers: boolean;
   /** Projects where the account has more than `role`, by slug. */
   projectRoles: Record<string, Role>;
   /** Without one, the account only logs in through the OpenID Connect provider. */
@@ -165,6 +173,8 @@ export interface TicketDetailView extends TicketView {
   history: TicketEventView[];
   /** Its stages in order, with the environments of deploy stages; null if the project is gone. */
   pipeline?: PipelineStepView[] | null;
+  /** What the account may do in the ticket's project, with the roles it has there. */
+  permissions?: { gates: GateKind[]; answers: boolean };
 }
 
 export interface PipelineStepView {
@@ -172,6 +182,26 @@ export interface PipelineStepView {
   kind: "agent" | "tests" | "deploy" | "manual" | "command";
   /** For a deploy stage, in rollout order. */
   environments: string[];
+  /** What its gate decides about, for who may decide it. */
+  gate: GateKind;
+}
+
+/** The roles there are, and who may change them. */
+export interface RolesView {
+  roles: {
+    name: string;
+    title: string;
+    description: string | null;
+    access: Role;
+    gates: GateKind[];
+    answers: boolean;
+    /** viewer, reviewer and admin: always there, and never changed. */
+    builtIn: boolean;
+    /** How many accounts have it. */
+    people: number;
+  }[];
+  /** False when nightmill.yaml sets `roles`, or the settings are locked. */
+  changeable: boolean;
 }
 
 export type LogEntry = { at: string } & (
@@ -249,7 +279,10 @@ export interface RepositoryChoiceView {
 export interface UserView {
   email: string;
   name: string;
+  /** What its roles reach; null: none nightmill knows. */
   role: Role | null;
+  /** Its roles, by name. */
+  roles: string[];
   /** `password`: made here; `provider`: logs in through OpenID Connect, which decides the role. */
   login: "password" | "provider";
   lastSeenAt: string | null;

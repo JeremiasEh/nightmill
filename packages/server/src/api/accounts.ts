@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { type Actor, audit, COMMAND_LINE, IDENTITY_PROVIDER } from "./audit.js";
 import { generatePassword, hashPassword, verifyPassword } from "./passwords.js";
-import { ROLES, type Role, strongest } from "./roles.js";
+import { type Permissions, type Role, RoleCatalog, weakest } from "./roles.js";
 
 /** Someone who is logged in. */
 export interface Account {
@@ -11,8 +11,12 @@ export interface Account {
   name: string;
   /** Organizations the account belongs to. */
   orgIds: string[];
-  /** The weakest it has in any of them. An instance has only one organization so far. */
+  /** What its roles reach: the least in any of them. An instance has only one organization so far. */
   role: Role;
+  /** Its roles, by name, such as `product-owner`. */
+  roles: string[];
+  /** What all of its roles together may do. */
+  permissions: Permissions;
   hasPassword: boolean;
   /** Set when an API token stands for the account, not a person. */
   token?: { id: string };
@@ -26,8 +30,8 @@ export interface Identity {
   subject: string;
   email: string;
   name: string;
-  /** What the provider's groups give; undefined if nothing. */
-  role: Role | undefined;
+  /** The roles the provider's groups give, by name; none: no access. */
+  roles: readonly string[];
   /** The provider's groups, for roles in projects. */
   groups?: readonly string[];
 }
@@ -63,8 +67,24 @@ export class Accounts {
   /** Checked when the account does not exist, so that the answer takes equally long. */
   #decoy: Promise<string> | undefined;
 
-  constructor(pool: Pool) {
+  readonly #roles: RoleCatalog;
+
+  constructor(pool: Pool, roles: RoleCatalog = new RoleCatalog()) {
     this.#pool = pool;
+    this.#roles = roles;
+  }
+
+  /** The roles of this instance. */
+  get roles(): RoleCatalog {
+    return this.#roles;
+  }
+
+  #checkRole(role: string): void {
+    if (!this.#roles.has(role)) {
+      throw new AccountError(
+        `there is no role ${role}: one of ${Object.keys(this.#roles.roles).join(", ")}`,
+      );
+    }
   }
 
   async #transaction<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
@@ -86,10 +106,11 @@ export class Accounts {
   async add(
     email: string,
     name?: string,
-    role: Role = "admin",
+    role = "admin",
     { by = COMMAND_LINE }: { by?: Actor } = {},
   ): Promise<string> {
     if (!/^[^\s@]+@[^\s@]+$/.test(email)) throw new AccountError(`not an e-mail address: ${email}`);
+    this.#checkRole(role);
     const password = generatePassword();
     const hash = await hashPassword(password);
     await this.#transaction(async (client) => {
@@ -107,7 +128,7 @@ export class Accounts {
         [user.rows[0].id, hash],
       );
       if (added.rowCount === 0) throw new AccountError(`${email} has an account already`);
-      await this.#setRole(client, orgId, user.rows[0].id, role);
+      await this.#setRoles(client, orgId, user.rows[0].id, [role]);
       await audit(client, by, { action: "user.added", subject: email, details: { role } });
     });
     return password;
@@ -116,7 +137,8 @@ export class Accounts {
   /** Whether nobody may change everything yet: then the first administrator is set up. */
   async needsAdmin(): Promise<boolean> {
     const { rows } = await this.#pool.query<{ needed: boolean }>(
-      "select not exists (select from memberships where role = 'admin') as needed",
+      "select not exists (select from memberships where role = any($1)) as needed",
+      [this.#roles.adminRoles()],
     );
     return rows[0]?.needed ?? true;
   }
@@ -142,7 +164,9 @@ export class Accounts {
     return this.#transaction(async (client) => {
       // Two at once must not both become the first.
       await client.query("select pg_advisory_xact_lock(hashtext('nightmill:first-admin'))");
-      const admins = await client.query("select from memberships where role = 'admin'");
+      const admins = await client.query("select from memberships where role = any($1)", [
+        this.#roles.adminRoles(),
+      ]);
       if ((admins.rowCount ?? 0) > 0) {
         throw new AccountError("nightmill has an administrator already; log in");
       }
@@ -169,7 +193,7 @@ export class Accounts {
         userId,
         hash,
       ]);
-      await this.#setRole(client, orgId, userId, "admin");
+      await this.#setRoles(client, orgId, userId, ["admin"]);
       await audit(
         client,
         { name: "the setup code" },
@@ -192,27 +216,27 @@ export class Accounts {
   }
 
   /**
-   * In place of the roles the user had; undefined takes them all away.
-   * Returns the role they had.
+   * In place of the roles the user had; none takes them all away. Returns
+   * the roles they had, by name, as a text for the audit log; undefined if none.
    */
-  async #setRole(
+  async #setRoles(
     client: PoolClient,
     orgId: string,
     userId: string,
-    role: Role | undefined,
-  ): Promise<Role | undefined> {
-    const { rows } = await client.query<{ role: Role }>(
+    roles: readonly string[],
+  ): Promise<string | undefined> {
+    const { rows } = await client.query<{ role: string }>(
       "delete from memberships where org_id = $1 and user_id = $2 returning role",
       [orgId, userId],
     );
-    if (role !== undefined) {
+    for (const role of this.#roles.known(roles)) {
       await client.query("insert into memberships (org_id, user_id, role) values ($1, $2, $3)", [
         orgId,
         userId,
         role,
       ]);
     }
-    return rows.length === 0 ? undefined : strongest(rows.map((row) => row.role));
+    return rows.length === 0 ? undefined : namesOf(rows.map((row) => row.role));
   }
 
   async list(): Promise<
@@ -220,6 +244,7 @@ export class Accounts {
       email: string;
       name: string;
       role: Role | undefined;
+      roles: string[];
       local: boolean;
       lastSeenAt: Date | null;
     }[]
@@ -232,7 +257,11 @@ export class Accounts {
        where p.user_id is not null or exists (select from memberships m where m.user_id = u.id)
        order by lower(u.email)`,
     );
-    return rows.map(({ roles, ...row }) => ({ ...row, role: strongest(roles) }));
+    return rows.map(({ roles, ...row }) => ({
+      ...row,
+      role: this.#roles.accessOf(roles),
+      roles: [...roles].sort(),
+    }));
   }
 
   /** Locks the account. `local`: only one with a password will do. */
@@ -257,13 +286,14 @@ export class Accounts {
   /** Counts at once, also for sessions that exist. */
   async setRole(
     email: string,
-    role: Role,
+    role: string,
     { keepAnAdmin = false, by = COMMAND_LINE }: { keepAnAdmin?: boolean; by?: Actor } = {},
   ): Promise<void> {
+    this.#checkRole(role);
     await this.#transaction(async (client) => {
       const id = await this.#find(client, email);
       const orgId = await this.#organization(client);
-      const before = await this.#setRole(client, orgId, id, role);
+      const before = await this.#setRoles(client, orgId, id, [role]);
       if (keepAnAdmin) await this.#keepAnAdmin(client, orgId);
       if (before !== role) {
         await audit(client, by, {
@@ -281,8 +311,8 @@ export class Accounts {
    */
   async #keepAnAdmin(client: PoolClient, orgId: string): Promise<void> {
     const { rows } = await client.query(
-      "select count(*)::int as admins from memberships where org_id = $1 and role = 'admin'",
-      [orgId],
+      "select count(*)::int as admins from memberships where org_id = $1 and role = any($2)",
+      [orgId, this.#roles.adminRoles()],
     );
     if (rows[0].admins === 0) {
       throw new AccountError("nightmill needs at least one administrator");
@@ -378,7 +408,9 @@ export class Accounts {
    * the one they got on the command line.
    */
   async loginWith(identity: Identity): Promise<{ token: string } | { problem: "role" | "taken" }> {
-    const { issuer, subject, email, name, role } = identity;
+    const { issuer, subject, email, name } = identity;
+    const roles = this.#roles.known(identity.roles);
+    const role = roles.length === 0 ? undefined : namesOf(roles);
     return this.#transaction(async (client) => {
       // Two first logins at once must not make two accounts.
       await client.query("select pg_advisory_xact_lock(hashtext('nightmill:oidc-login'))");
@@ -427,7 +459,7 @@ export class Accounts {
       if (local.rowCount === 0 && managed !== undefined) {
         if (!managed.active || Number(managed.roles) === 0) return { problem: "role" };
       } else if (local.rowCount === 0) {
-        const before = await this.#setRole(client, orgId, userId, role);
+        const before = await this.#setRoles(client, orgId, userId, roles);
         if (before !== role) {
           await audit(client, IDENTITY_PROVIDER, {
             action: before === undefined ? "user.added" : "user.role_changed",
@@ -517,15 +549,19 @@ export class Accounts {
       [hash, IDLE_DAYS],
     );
     const memberships = rows.flatMap(({ orgId, roles }) => {
-      const role = strongest(roles);
-      return role === undefined ? [] : [{ orgId, role }];
+      const permissions = this.#roles.permissionsOf(roles);
+      return permissions.access === undefined
+        ? []
+        : [{ orgId, permissions, roles: this.#roles.known(roles) }];
     });
-    const role = ROLES.find((candidate) => memberships.some((each) => each.role === candidate));
+    const permissions = weakest(memberships.map((each) => each.permissions));
     const row = rows[0];
+    const role = permissions.access;
     if (row === undefined || role === undefined) return undefined;
     const { id, email, name, hasPassword, stale, groups } = row;
     const orgIds = memberships.map(({ orgId }) => orgId);
-    const account = { id, email, name, hasPassword, role, orgIds, groups };
+    const roles = [...new Set(memberships.flatMap((each) => each.roles))].sort();
+    const account = { id, email, name, hasPassword, role, roles, permissions, orgIds, groups };
     if (stale) {
       await this.#pool.query("update sessions set last_seen_at = now() where token_sha256 = $1", [
         hash,
@@ -546,3 +582,6 @@ export class Accounts {
     );
   }
 }
+
+/** Roles by name, as the audit log says them. */
+const namesOf = (roles: readonly string[]) => [...roles].sort().join(", ");

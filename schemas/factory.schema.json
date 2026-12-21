@@ -292,6 +292,16 @@
             ],
             "description": "What happens after the stage. `auto`: continue when all checks pass. `review`: wait for approval by an approver. `manual`: a human does the stage; nightmill only records it. Default: `review`."
           },
+          "gateKind": {
+            "description": "What its gate decides about, for who may decide it. Only a stage that `delivers` documents (`requirements` or `architecture`) or a `manual` stage can name it; a stage that may change code is always `code`.",
+            "type": "string",
+            "enum": [
+              "requirements",
+              "architecture",
+              "code",
+              "verification"
+            ]
+          },
           "autoApprove": {
             "description": "`false`: a human has to approve this stage, whatever `risk.autoApprove` says.",
             "type": "boolean",

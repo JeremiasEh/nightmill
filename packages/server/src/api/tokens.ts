@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import type { Account } from "./accounts.js";
 import { type Actor, audit } from "./audit.js";
-import { isRole, type Role } from "./roles.js";
+import { BUILT_IN_ROLES, isRole, type Role } from "./roles.js";
 
 /** Recognizable in logs and by secret scanners. */
 export const TOKEN_PREFIX = "nmt_";
@@ -139,6 +139,13 @@ export class ApiTokens {
       name: row.name,
       orgIds: [row.orgId],
       role: row.role,
+      // A token has one of the built-in roles, which no setting changes.
+      roles: [row.role],
+      permissions: {
+        access: row.role,
+        gates: new Set(BUILT_IN_ROLES[row.role].gates),
+        answers: BUILT_IN_ROLES[row.role].answers,
+      },
       hasPassword: false,
       token: { id: row.id },
     };

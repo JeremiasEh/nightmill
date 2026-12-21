@@ -1,6 +1,6 @@
 import type { Pool, PoolClient } from "pg";
 import { audit } from "./audit.js";
-import { type Role, type RoleRules, roleFor, strongest } from "./roles.js";
+import { RoleCatalog, type RoleRules, rolesFor } from "./roles.js";
 
 /** In the audit log. */
 export const SCIM_ACTOR = { name: "SCIM" };
@@ -63,10 +63,16 @@ const unique = (error: unknown) => (error as { code?: string }).code === "23505"
 export class ScimDirectory {
   readonly #pool: Pool;
   readonly #rules: () => RoleRules | undefined;
+  readonly #roles: RoleCatalog;
 
-  constructor(pool: Pool, rules: () => RoleRules | undefined) {
+  constructor(
+    pool: Pool,
+    rules: () => RoleRules | undefined,
+    roles: RoleCatalog = new RoleCatalog(),
+  ) {
     this.#pool = pool;
     this.#rules = rules;
+    this.#roles = roles;
   }
 
   async listUsers(filter: { field: string; value: string } | undefined): Promise<ScimUser[]> {
@@ -295,10 +301,11 @@ export class ScimDirectory {
     const user = rows[0];
     if (user === undefined) return;
     const rules = this.#rules();
-    const role: Role | undefined =
+    const roles =
       user.active && rules !== undefined
-        ? roleFor(rules, { email: user.email, groups: user.groups })
-        : undefined;
+        ? this.#roles.known(rolesFor(rules, { email: user.email, groups: user.groups }))
+        : [];
+    const role = roles.length === 0 ? undefined : roles.join(", ");
     const org = await client.query<{ id: string }>(
       "select id from organizations where slug = 'default'",
     );
@@ -308,16 +315,21 @@ export class ScimDirectory {
       "delete from memberships where org_id = $1 and user_id = $2 returning role",
       [orgId, userId],
     );
-    if (role !== undefined) {
+    for (const each of roles) {
       await client.query("insert into memberships (org_id, user_id, role) values ($1, $2, $3)", [
         orgId,
         userId,
-        role,
+        each,
       ]);
-    } else {
-      await client.query("delete from sessions where user_id = $1", [userId]);
     }
-    const before = strongest(removed.rows.map((row) => row.role));
+    if (roles.length === 0) await client.query("delete from sessions where user_id = $1", [userId]);
+    const before =
+      removed.rows.length === 0
+        ? undefined
+        : removed.rows
+            .map((row) => row.role)
+            .sort()
+            .join(", ");
     if (before !== role) {
       await audit(client, SCIM_ACTOR, {
         action:

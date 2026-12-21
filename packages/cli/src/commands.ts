@@ -7,15 +7,7 @@ import {
   type TicketState,
 } from "@nightmill/core";
 import type { AgentEvent, AgentRuntime } from "@nightmill/sdk";
-import {
-  AccountError,
-  Accounts,
-  isRole,
-  ROLES,
-  type Role,
-  type RunLogs,
-  TicketStore,
-} from "@nightmill/server";
+import { AccountError, Accounts, RoleCatalog, type RunLogs, TicketStore } from "@nightmill/server";
 import type { Pool } from "pg";
 
 export const USAGE = `usage: nightmill <command>
@@ -32,7 +24,7 @@ export const USAGE = `usage: nightmill <command>
   answer <ticket> <answers> answer what the agent asks, in one text
   retry <ticket>            run a blocked stage again
   cancel <ticket>           stop working on a ticket
-  user add <email> [--name <name>] [--role viewer|reviewer|admin]
+  user add <email> [--name <name>] [--role <role>]
                             create an account for the web interface; prints its password
                             (default role: admin)
   user role <email> <role>  change what an account may do
@@ -357,7 +349,11 @@ async function startTask(
 /** Runs `nightmill user …`. */
 export async function runUserCommand(
   args: string[],
-  { pool, write }: Pick<CommandEnvironment, "pool" | "write">,
+  {
+    pool,
+    write,
+    roles = new RoleCatalog(),
+  }: Pick<CommandEnvironment, "pool" | "write"> & { roles?: RoleCatalog },
 ): Promise<void> {
   const { values, positionals } = parseArgs({
     args,
@@ -365,19 +361,19 @@ export async function runUserCommand(
     allowPositionals: true,
   });
   const [command, email, ...rest] = positionals;
-  const roleOf = (text: string | undefined): Role => {
-    if (text !== undefined && isRole(text)) return text;
-    throw new UsageError(`which role? One of ${ROLES.join(", ")}`);
+  const roleOf = (text: string | undefined): string => {
+    if (text !== undefined && roles.has(text)) return text;
+    throw new UsageError(`which role? One of ${Object.keys(roles.roles).join(", ")}`);
   };
-  const accounts = new Accounts(pool);
+  const accounts = new Accounts(pool, roles);
   const password = (text: string) =>
     write(`password of ${email}, shown only now: ${text}\nKeep it in a password manager.\n`);
   try {
     if (command === "list") {
-      const rows = (await accounts.list()).map(({ email, name, role, local, lastSeenAt }) => [
+      const rows = (await accounts.list()).map(({ email, name, roles, local, lastSeenAt }) => [
         plain(email),
         plain(name),
-        role ?? "-",
+        roles.join(", ") || "-",
         local ? "password" : "provider",
         lastSeenAt?.toISOString() ?? "-",
       ]);
