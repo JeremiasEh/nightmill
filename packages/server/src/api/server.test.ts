@@ -849,6 +849,35 @@ describe.skipIf(!databaseUrl)("API", () => {
       ]);
     });
 
+    it("stores company roles in place of the defaults, but keeps those people have", async () => {
+      expect((await call("GET", "/roles", {}, api)).json()).toMatchObject({ changeable: true });
+      const qa = { title: "QA", access: "reviewer", gates: ["verification"], answers: false };
+      const builtIn = await call("PUT", "/roles", { body: { roles: { admin: qa } } }, api);
+      expect(builtIn.statusCode).toBe(400);
+      expect(builtIn.json().error).toMatch(/built in/);
+
+      await accounts.add("dev-role@example.com", "D", "developer");
+      const inUse = await call("PUT", "/roles", { body: { roles: { qa } } }, api);
+      expect(inUse.statusCode).toBe(409);
+      expect(inUse.json().error).toBe(
+        "people have developer: give them another role first, or keep it",
+      );
+      const kept = await call(
+        "PUT",
+        "/roles",
+        { body: { roles: { qa, developer: { ...qa, title: "Engineer", gates: ["code"] } } } },
+        api,
+      );
+      expect(kept.statusCode).toBe(200);
+      const after = (await call("GET", "/settings", {}, api)).json();
+      expect(after.stored.roles).toEqual({
+        qa,
+        developer: { ...qa, title: "Engineer", gates: ["code"] },
+      });
+      expect(after.sources.roles).toBe("store");
+      await accounts.remove("dev-role@example.com");
+    });
+
     it("refuses an old version, an invalid change, and what the file sets", async () => {
       const latest = (await call("GET", "/settings", {}, api)).json().version as number;
       const stale = await put({ base: latest - 1, settings: {} });
@@ -1636,11 +1665,11 @@ describe.skipIf(!databaseUrl)("API", () => {
         subject: "dev-1",
         email: "dev@example.com",
         name: "Dev",
-        role: "viewer",
+        roles: ["viewer"],
         groups: ["shop-devs"],
       });
       const dev = `nightmill=${(login2 as { token: string }).token}`;
-      let rules: Record<string, object> = {
+      let rules: Record<string, Record<string, string[]>> = {
         shop: { reviewer: ["user:PV@example.com"], admin: ["group:shop-devs"] },
       };
       const api = await createApi({ ...options, projectRoles: () => rules });
@@ -1910,7 +1939,7 @@ describe.skipIf(!databaseUrl)("API", () => {
         email,
         name: email,
         // The ID token says nothing about groups: SCIM does.
-        role: undefined,
+        roles: [],
       });
 
     it("keeps users and groups as the provider says, and gives roles through the groups", async () => {
@@ -1996,7 +2025,8 @@ describe.skipIf(!databaseUrl)("API", () => {
         `/Groups/${admins.id}`,
         patch({ op: "Add", path: "members", value: [{ value: ann.id }] }),
       );
-      expect(await roleOf("ann@example.com")).toEqual(["admin"]);
+      // Each group gives its role; together they reach what the strongest does.
+      expect(await roleOf("ann@example.com")).toEqual(["admin", "viewer"]);
       await scim(
         api,
         "PATCH",
@@ -2729,9 +2759,9 @@ describe.skipIf(!databaseUrl)("API", () => {
         email: "sso-audit@example.com",
         name: "Sam",
       };
-      await accounts.loginWith({ ...identity, role: "viewer" });
-      await accounts.loginWith({ ...identity, role: "viewer" }); // nothing changed
-      await accounts.loginWith({ ...identity, role: "reviewer" });
+      await accounts.loginWith({ ...identity, roles: ["viewer"] });
+      await accounts.loginWith({ ...identity, roles: ["viewer"] }); // nothing changed
+      await accounts.loginWith({ ...identity, roles: ["reviewer"] });
       const secret = await accounts.add("self@example.com", undefined, "viewer");
       const token = await accounts.login("self@example.com", secret);
       await accounts.changePassword("self@example.com", {

@@ -138,7 +138,7 @@ Not supported yet, and refused rather than ignored: libraries other than `org://
 
 ## Settings stored in nightmill
 
-Most settings can also be stored in nightmill's database instead of `nightmill.yaml`: `login`, `run`, `orchestrator`, `scm`, `agents`, `prices`, `networks`, `approvers`, `risk`, `projects`, `backups`, `library` and `updates`. This is how nightmill's own setup will change them. The rest (`database`, the directories, `http`, `logs`, `runner`) is only in the file, because the server needs it before it reaches the database. So is `run.isolation`: how runs are isolated is part of the host's security.
+Most settings can also be stored in nightmill's database instead of `nightmill.yaml`: `login`, `run`, `orchestrator`, `scm`, `agents`, `prices`, `networks`, `approvers`, `risk`, `projects`, `roles`, `backups`, `library` and `updates`. This is how nightmill's own setup will change them. The rest (`database`, the directories, `http`, `logs`, `runner`) is only in the file, because the server needs it before it reaches the database. So is `run.isolation`: how runs are isolated is part of the host's security.
 
 - **The file wins**, key by key: what `nightmill.yaml` sets, such as `projects`, cannot be stored; the stored one counts only for keys the file leaves out.
 - **Every change is a new version**, with who made it, when and why: `nightmill config history`, or Settings in the web interface, which also goes back to an earlier version. Nothing is overwritten.

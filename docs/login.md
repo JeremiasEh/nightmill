@@ -4,13 +4,52 @@ People log in to the [web interface](web.md) with an account on this nightmill, 
 
 ## Roles
 
-| Role       | May                                                                                   |
-| ---------- | ------------------------------------------------------------------------------------- |
-| `viewer`   | See everything: tickets, run logs, costs                                              |
-| `reviewer` | Also approve stages and request changes                                               |
-| `admin`    | Also retry and cancel tickets, start [tasks](tasks.md), and [repeat runs](quality.md) |
+Everyone has one or more roles, named as in a company. Each role gives an **access** level and decides some **kinds of gates**:
 
-If a gate in `factory.yaml` names `approvers`, only they may decide it, and only as `reviewer` or `admin`. Name people by their e-mail address: as `user:you@example.com`, or behind a `role:` in `nightmill.yaml`.
+| Role            | Access     | Decides gates of the kinds | Answers agents | For                                                    |
+| --------------- | ---------- | -------------------------- | -------------- | ------------------------------------------------------ |
+| `stakeholder`   | `viewer`   | none                       | no             | following the work and its costs                       |
+| `product-owner` | `reviewer` | requirements, verification | yes            | stories and acceptance; never code or a merge          |
+| `developer`     | `reviewer` | code                       | yes            | reviewing and approving code, which merges it          |
+| `architect`     | `reviewer` | architecture, code         | yes            | changes to the architecture model and decision records |
+| `operations`    | `reviewer` | deploy                     | no             | deployments                                            |
+| `admin`         | `admin`    | all                        | yes            | everything, also people, settings and setup            |
+
+These are the defaults. **Admin → People → Roles** renames them, changes what they decide, and adds others (or `roles` in `nightmill.yaml`, below). `viewer`, `reviewer` and `admin` are built in and never change: `viewer` looks, `reviewer` decides every gate, `admin` changes everything. Accounts from before company roles keep them, and [API tokens](api.md#api-tokens) have only these.
+
+| Access     | May                                                                                                           |
+| ---------- | ------------------------------------------------------------------------------------------------------------- |
+| `viewer`   | See everything: tickets, run logs, costs                                                                      |
+| `reviewer` | Also decide the gates of its roles' kinds and answer agents                                                   |
+| `admin`    | Also retry and cancel tickets, start [tasks](tasks.md), [repeat runs](quality.md), change people and settings |
+
+**Kinds of gates** follow from what the stage does (see [`gateKind`](factory-yaml.md#gate-kinds)):
+
+- `requirements`: a stage that `delivers` only documents, such as stories: files under `docs/` or `architecture/`, or text files.
+- `architecture`: one that delivers into `architecture/` or a folder of decision records (`adr/`).
+- `code`: every stage that may change code, also one that delivers other files, and manual stages. Its gate merges, so only roles with `code` can approve it.
+- `verification`: a stage that `verifies`, and test stages a person runs.
+- `deploy`: each environment of a deploy stage.
+
+Someone with several roles may do what any of them may. Admin → People → Roles cannot leave nightmill without an administrator. If a gate in `factory.yaml` names `approvers`, only they may decide it, whatever their roles, as long as their access is `reviewer` or more. Name people by their e-mail address: as `user:you@example.com`, or behind a `role:` in `nightmill.yaml`.
+
+### Your own roles
+
+```yaml
+roles:
+  product-owner:
+    title: Product owner
+    access: reviewer
+    gates: [requirements, verification]
+    answers: true
+  qa:
+    title: Quality assurance
+    description: Checks every change before it is released.
+    access: reviewer
+    gates: [verification]
+```
+
+`roles` replaces the defaults as a whole: list every role you want. A role that people still have cannot be removed in the web interface; give them another first. A role removed from `nightmill.yaml` gives nothing any more, also to those who had it. Changes count after the restart that settings need.
 
 ### Roles in a project
 
@@ -21,13 +60,13 @@ projects:
   - slug: shop
     repository: github.com/acme/shop
     roles:
-      reviewer: ["group:shop-developers"]
+      developer: ["group:shop-developers"]
       admin: ["user:lead@example.com"]
 ```
 
 - Rules are written as under `login.oidc.roles`: `group:<name>` (the identity provider's groups, as they were at login), `user:<e-mail address>` or `everyone`.
-- They **only give more**: an account keeps its own role everywhere, and a project gives the stronger one of the two. So everyone needs a role of their own, such as `viewer: [everyone]` for the provider.
-- They count for what is done with a project's tickets and tasks: deciding gates and answering agents (`reviewer`), retrying and cancelling tickets, starting tasks and repeating runs (`admin`). Settings, people and setup stay with administrators of nightmill.
+- They name roles as above, the built-in ones or your own, and **only give more**: an account keeps its own roles everywhere, and has those of the project there too. So everyone needs a role of their own, such as `stakeholder: [everyone]` for the provider.
+- They count for what is done with a project's tickets and tasks: deciding gates and answering agents, retrying and cancelling tickets, starting tasks and repeating runs (`admin`). Settings, people and setup stay with administrators of nightmill.
 - Gates that name `approvers` still decide alone who may decide them.
 - [API tokens](api.md#api-tokens) have only their own role.
 
@@ -48,10 +87,10 @@ Open the link; the code is in its `#` part, which the browser sends to no server
 There is no sign-up and no default password. Administrators create accounts under [People](web.md#people) in the web interface, or on the command line:
 
 ```sh
-docker compose exec server nightmill user add you@example.com --name "Your Name" --role reviewer
+docker compose exec server nightmill user add you@example.com --name "Your Name" --role developer
 ```
 
-nightmill picks the password and shows it once. Without `--role`, the account is an `admin`. `user role` changes the role at once, `user password` sets a new password and logs the account out, `user remove` takes away all access.
+nightmill picks the password and shows it once. `--role` takes a [role](#roles) by name; without it, the account is an `admin`. `user role` changes the role at once, `user password` sets a new password and logs the account out, `user remove` takes away all access.
 
 ## Login through OpenID Connect
 
@@ -71,26 +110,27 @@ nightmill works with providers that speak OpenID Connect, such as Keycloak, Entr
        clientId: nightmill
        roles:
          admin: ["group:nightmill-admins"]
-         reviewer: ["group:developers"]
-         viewer: [everyone]
+         developer: ["group:developers"]
+         product-owner: ["group:product"]
+         stakeholder: [everyone]
    ```
 
 4. Restart the server: `docker compose restart server`. The login page now has a button.
 
-| Setting under `login.oidc` | Default                    | Meaning                                                                                            |
-| -------------------------- | -------------------------- | -------------------------------------------------------------------------------------------------- |
-| `issuer`                   | required                   | The provider's address; `<issuer>/.well-known/openid-configuration` must exist                     |
-| `clientId`                 | required                   | The client's id at the provider                                                                    |
-| `roles.<role>`             | required                   | Who gets the role: `group:<name>`, `user:<e-mail address>` or `everyone`. The strongest one counts |
-| `name`                     | `single sign-on`           | What the button says                                                                               |
-| `scopes`                   | `[openid, email, profile]` | What to ask for. Some providers need `groups` here                                                 |
-| `groupsClaim`              | `groups`                   | Where the groups are, such as `roles` for app roles in Entra ID                                    |
-| `trustEmail`               | `false`                    | Accepts addresses the provider does not call verified; see below                                   |
-| `publicClient`             | `false`                    | The client has no secret                                                                           |
+| Setting under `login.oidc` | Default                    | Meaning                                                                                                |
+| -------------------------- | -------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `issuer`                   | required                   | The provider's address; `<issuer>/.well-known/openid-configuration` must exist                         |
+| `clientId`                 | required                   | The client's id at the provider                                                                        |
+| `roles.<role>`             | required                   | Who gets the role: `group:<name>`, `user:<e-mail address>` or `everyone`. Each one that matches counts |
+| `name`                     | `single sign-on`           | What the button says                                                                                   |
+| `scopes`                   | `[openid, email, profile]` | What to ask for. Some providers need `groups` here                                                     |
+| `groupsClaim`              | `groups`                   | Where the groups are, such as `roles` for app roles in Entra ID                                        |
+| `trustEmail`               | `false`                    | Accepts addresses the provider does not call verified; see below                                       |
+| `publicClient`             | `false`                    | The client has no secret                                                                               |
 
 - **`everyone` is everyone the provider lets in.** With a public one such as Google, that can be anybody with an account there, unless you limit the application to your organization.
 - **Nobody gets in without a role.** The server then logs the groups the provider sent, which helps to set this up. Keycloak, for one, may send `/developers` instead of `developers`, and Entra ID sends ids instead of names.
-- **The provider decides about the role** on every login. A session lasts one day, so someone who leaves a group loses the role after a day at the latest. `nightmill user remove` ends a session at once, but the person can log in again as long as the provider says so.
+- **The provider decides about the roles** on every login. A session lasts one day, so someone who leaves a group loses the role after a day at the latest. `nightmill user remove` ends a session at once, but the person can log in again as long as the provider says so.
 - **E-mail addresses** decide who is an approver, so the provider has to call them verified. Entra ID does not say. Set `trustEmail: true` there, but only if people cannot change their address themselves.
 - **If there is an account with a password** for the same address, both lead to the same account, and it keeps the role it got on the command line. An address that moves on to another person does not give them the old account: remove that one first.
 - **Keep an account with a password** for the day the provider is down.

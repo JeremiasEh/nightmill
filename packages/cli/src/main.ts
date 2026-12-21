@@ -18,6 +18,7 @@ import {
   openRunLogs,
   parseInstanceConfig,
   priceOf,
+  RoleCatalog,
   readConfigFile,
   readSecretsKey,
   SecretStore,
@@ -156,7 +157,13 @@ async function main(): Promise<void> {
     }
     const { config } = await store.load();
     if (command === "check") return await check(config, pool, secrets);
-    if (command === "user") return await runUserCommand(args.slice(1), { pool, write });
+    if (command === "user") {
+      return await runUserCommand(args.slice(1), {
+        pool,
+        write,
+        roles: new RoleCatalog(config.roles),
+      });
+    }
     const projects = new ConfiguredProjects({
       config,
       pool,

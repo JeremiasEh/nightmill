@@ -1,8 +1,9 @@
 import { readFile } from "node:fs/promises";
-import { DEFAULT_OPTIONS, RiskInput } from "@nightmill/core";
+import { DEFAULT_OPTIONS, GATE_KINDS, RiskInput } from "@nightmill/core";
 import { ISOLATIONS, isEgressHost } from "@nightmill/sdk";
 import { parse } from "yaml";
 import { z } from "zod";
+import { BUILT_IN_ROLES, DEFAULT_ROLES, ROLE_NAME, ROLES } from "../api/roles.js";
 
 const Name = z
   .string()
@@ -13,11 +14,18 @@ const RoleRule = z
   .string()
   .regex(/^(group:.+|user:[^\s@]+@[^\s@]+|everyone)$/, "use `group:`, `user:` or `everyone`");
 
-/** Who gets which role, from least to most. */
-const RoleRules = z.strictObject({
-  viewer: z.array(RoleRule).optional(),
-  reviewer: z.array(RoleRule).optional(),
-  admin: z.array(RoleRule).optional(),
+const RoleName = z.string().regex(ROLE_NAME, "use lowercase letters, digits and dashes");
+
+/** Who gets which role, by its name: a built-in one or one under `roles`. */
+const RoleRules = z.record(RoleName, z.array(RoleRule));
+
+/** A company role: what it is called, what it may reach, and which gates it decides. */
+export const RoleDefinitionInput = z.strictObject({
+  title: z.string().trim().min(1).max(60),
+  description: z.string().trim().max(300).optional(),
+  access: z.enum(ROLES),
+  gates: z.array(z.enum(GATE_KINDS)).default([]),
+  answers: z.boolean().default(false),
 });
 
 const LOCAL = new Set(["localhost", "127.0.0.1", "[::1]"]);
@@ -363,6 +371,16 @@ export const InstanceConfig = z
       })
       .prefault({}),
     projects: z.array(ProjectConfig).default([]),
+    /**
+     * The company roles, such as `product-owner`, in place of nightmill's
+     * defaults. `viewer`, `reviewer` and `admin` are always there as well.
+     */
+    roles: z
+      .record(RoleName, RoleDefinitionInput)
+      .refine((roles) => Object.keys(roles).every((name) => !Object.hasOwn(BUILT_IN_ROLES, name)), {
+        message: "viewer, reviewer and admin are built in and cannot be changed",
+      })
+      .optional(),
     /** The settings that can also be changed in nightmill itself; see `SETTINGS_KEYS`. */
     settings: z
       .strictObject({
@@ -384,6 +402,24 @@ export const InstanceConfig = z
         issue(["risk", "assess", "agent"], "name one of the agents under `agents`");
       }
     }
+    // Who gets a role names one that exists, or nobody would get it.
+    const roleNames = new Set([
+      ...Object.keys(config.roles ?? DEFAULT_ROLES),
+      ...Object.keys(BUILT_IN_ROLES),
+    ]);
+    const unknownRoles = (
+      rules: Record<string, unknown> | undefined,
+      path: (string | number)[],
+    ) => {
+      for (const name of Object.keys(rules ?? {})) {
+        if (!roleNames.has(name))
+          issue([...path, name], `there is no role \`${name}\` under \`roles\``);
+      }
+    };
+    unknownRoles(config.login.oidc?.roles, ["login", "oidc", "roles"]);
+    config.projects.forEach((project, index) => {
+      unknownRoles(project.roles, ["projects", index, "roles"]);
+    });
     const slugs = new Set<string>();
     config.projects.forEach((project, index) => {
       if (slugs.has(project.slug)) issue(["projects", index, "slug"], "is used twice");
@@ -495,6 +531,7 @@ export const SETTINGS_KEYS = [
   "approvers",
   "risk",
   "projects",
+  "roles",
   "backups",
   "library",
   "updates",

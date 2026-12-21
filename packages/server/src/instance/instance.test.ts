@@ -20,6 +20,35 @@ describe("InstanceConfig", () => {
     expect(config.projects).toEqual([]);
   });
 
+  it("gives only roles there are, and changes no built-in one", () => {
+    const scm = { github: {} };
+    const issues = (input: unknown) => {
+      const result = InstanceConfig.safeParse(input);
+      return result.success ? [] : result.error.issues.map(({ path }) => path.join("."));
+    };
+    const own = { project: { slug: "shop", repository: "example.com/acme/shop" } };
+    expect(
+      issues({ scm, projects: [{ ...own.project, roles: { "product-owner": ["everyone"] } }] }),
+    ).toEqual([]);
+    expect(issues({ scm, projects: [{ ...own.project, roles: { qa: ["everyone"] } }] })).toEqual([
+      "projects.0.roles.qa",
+    ]);
+    const qa = { title: "QA", access: "reviewer", gates: ["verification"] };
+    expect(
+      issues({ scm, roles: { qa }, projects: [{ ...own.project, roles: { qa: ["everyone"] } }] }),
+    ).toEqual([]);
+    // With its own roles, the defaults are gone.
+    expect(
+      issues({
+        scm,
+        roles: { qa },
+        projects: [{ ...own.project, roles: { developer: ["everyone"] } }],
+      }),
+    ).toEqual(["projects.0.roles.developer"]);
+    expect(issues({ roles: { admin: qa } })).toEqual(["roles"]);
+    expect(issues({ roles: { qa: { ...qa, gates: ["merge"] } } })).toEqual(["roles.qa.gates.0"]);
+  });
+
   it("refuses typos, duplicates, unknown hosts and unusable networks", () => {
     const refused = (input: unknown) => expect(InstanceConfig.safeParse(input).success).toBe(false);
     refused({ project: [] });

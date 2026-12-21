@@ -50,21 +50,22 @@ What a stage does is defined by exactly one of these fields:
 
 Further fields:
 
-| Field         | For            | Description                                                                   |
-| ------------- | -------------- | ----------------------------------------------------------------------------- |
-| `gate`        | all but deploy | `auto`, `review` or `manual`. Default: `review`.                              |
-| `approvers`   | all but deploy | Who may decide a `review` or `manual` gate: `role:`, `group:` or `user:`.     |
-| `model`       | agent          | A model alias or `<provider>/<model>`. Default: `models.default`.             |
-| `prompt`      | agent          | Prompt file in the repository, `repo://<path>`.                               |
-| `autoApprove` | agent          | `false`: a human approves, however low the [risk](#risk).                     |
-| `agentReview` | agent          | A second agent reviews the work first; see [below](#agent-review).            |
-| `delivers`    | agent          | Documents the stage writes instead of code; see [below](#documents).          |
-| `questions`   | agent          | `true`: the agent may ask before it works; see [below](#questions).           |
-| `verifies`    | agent          | `true`: the agent checks the acceptance criteria; see [below](#verification). |
-| `mcp`         | agent          | [MCP servers](mcp.md) the agent may use, of those the project is given.       |
-| `network`     | all            | Network profiles the stage may use. Without it, the sandbox has no network.   |
-| `description` | all            | Free text.                                                                    |
-| `with`        | all            | Settings for the plugin that runs the stage, passed through unchanged.        |
+| Field         | For               | Description                                                                   |
+| ------------- | ----------------- | ----------------------------------------------------------------------------- |
+| `gate`        | all but deploy    | `auto`, `review` or `manual`. Default: `review`.                              |
+| `approvers`   | all but deploy    | Who may decide a `review` or `manual` gate: `role:`, `group:` or `user:`.     |
+| `gateKind`    | documents, manual | What its gate decides about, for who may decide it; see [below](#gate-kinds). |
+| `model`       | agent             | A model alias or `<provider>/<model>`. Default: `models.default`.             |
+| `prompt`      | agent             | Prompt file in the repository, `repo://<path>`.                               |
+| `autoApprove` | agent             | `false`: a human approves, however low the [risk](#risk).                     |
+| `agentReview` | agent             | A second agent reviews the work first; see [below](#agent-review).            |
+| `delivers`    | agent             | Documents the stage writes instead of code; see [below](#documents).          |
+| `questions`   | agent             | `true`: the agent may ask before it works; see [below](#questions).           |
+| `verifies`    | agent             | `true`: the agent checks the acceptance criteria; see [below](#verification). |
+| `mcp`         | agent             | [MCP servers](mcp.md) the agent may use, of those the project is given.       |
+| `network`     | all               | Network profiles the stage may use. Without it, the sandbox has no network.   |
+| `description` | all               | Free text.                                                                    |
+| `with`        | all               | Settings for the plugin that runs the stage, passed through unchanged.        |
 
 ## Tests
 
@@ -239,6 +240,25 @@ Every stage ends in a gate; a deploy stage has one gate per environment.
 - `review` — wait until an approver approves; a rejection sends the ticket back with a comment.
   This is the default, so nothing continues unseen unless you say so.
 - `manual` — a human does the stage; nightmill only records it.
+
+### Gate kinds
+
+Who may decide a gate that names no `approvers` follows from its kind: [roles](login.md#roles) decide some kinds, such as a product owner `requirements` and `verification`, a developer `code`. The kind follows from the stage:
+
+| Stage                                                                                                                                    | Kind                                                                                      |
+| ---------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| agent stage that `delivers` only documents: under `docs/` or `architecture/`, or text and model files (`.md`, `.adoc`, `.txt`, `.c4`, …) | `architecture` if one is in `architecture/` or an `adr/` folder, otherwise `requirements` |
+| agent stage that `verifies`, and test stages                                                                                             | `verification`                                                                            |
+| each environment of a deploy stage                                                                                                       | `deploy`                                                                                  |
+| every other agent stage, also one that delivers other files, and manual stages                                                           | `code`                                                                                    |
+
+`gateKind` names it where the default does not fit, but only for a stage that cannot change code: one that `delivers` only documents (`requirements` or `architecture`), or a `manual` stage (`requirements`, `architecture`, `code` or `verification`). A stage that may change code stays `code`, so that only roles that approve code can merge it.
+
+```yaml
+stages:
+  design: { agent: architect, delivers: docs/design/, gateKind: architecture }
+  sign-off: { gate: manual, gateKind: verification }
+```
 
 The organization can set [minimum gates](deployment.md#minimum-gates) that no project goes below: `auto` gates that count as `review`, a limit for `risk.autoApprove`, no `autoMerge`. `nightmill check` lists what they change in a project.
 

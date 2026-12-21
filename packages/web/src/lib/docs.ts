@@ -24,6 +24,7 @@ export const SETTING_DOCS: Readonly<Record<string, string>> = {
   prices: "deployment.md#prices",
   networks: "deployment.md#nightmillyaml",
   approvers: "login.md#roles",
+  roles: "login.md#roles",
   risk: "factory-yaml.md#risk",
   projects: "deployment.md#adding-projects-in-the-web-interface",
   backups: "deployment.md#backups",

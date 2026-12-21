@@ -10,6 +10,7 @@ import type { Pool } from "pg";
 import { Accounts } from "./api/accounts.js";
 import { Oidc } from "./api/oidc.js";
 import { readPages } from "./api/pages.js";
+import { RoleCatalog } from "./api/roles.js";
 import { ScimDirectory } from "./api/scim-directory.js";
 import { createApi, OIDC_CALLBACK } from "./api/server.js";
 import { Engine } from "./engine/engine.js";
@@ -108,7 +109,8 @@ async function main(): Promise<void> {
   });
   await engine.start({ recover: true });
 
-  const accounts = new Accounts(pool);
+  const roles = new RoleCatalog(config.roles);
+  const accounts = new Accounts(pool, roles);
   const settings = config.login.oidc;
   const oidc =
     settings &&
@@ -158,7 +160,7 @@ async function main(): Promise<void> {
         secrets,
       )("client_secret").catch(() => undefined),
     scim: {
-      directory: new ScimDirectory(pool, () => config.login?.oidc?.roles),
+      directory: new ScimDirectory(pool, () => config.login?.oidc?.roles, roles),
       // Read for each request, so that a new token counts at once.
       token: () =>
         pluginSecrets(config.secretsDirectory, "scim", secrets)("token").catch(() => undefined),

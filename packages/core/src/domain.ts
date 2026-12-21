@@ -24,6 +24,20 @@ export const GATE_MODES = ["auto", "review", "manual"] as const;
 export type GateMode = (typeof GATE_MODES)[number];
 export const isGateMode = (value: unknown): value is GateMode => isOneOf(GATE_MODES, value);
 
+/**
+ * What a gate decides about, for who may decide it: a role decides only the
+ * kinds it is given. A gate after a stage that may change code is `code`.
+ */
+export const GATE_KINDS = [
+  "requirements",
+  "architecture",
+  "code",
+  "verification",
+  "deploy",
+] as const;
+export type GateKind = (typeof GATE_KINDS)[number];
+export const isGateKind = (value: unknown): value is GateKind => isOneOf(GATE_KINDS, value);
+
 /** Outcome of a gate. A rejection sends the ticket back to the stage, with a comment. */
 export const GATE_DECISIONS = ["approved", "rejected"] as const;
 export type GateDecision = (typeof GATE_DECISIONS)[number];

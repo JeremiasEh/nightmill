@@ -23,6 +23,9 @@ let answers: Record<string, Answer>;
 const USER: SessionView = {
   user: { id: "u1", email: "jo@example.com", name: "Jo" },
   role: "admin",
+  roles: ["admin"],
+  gates: ["requirements", "architecture", "code", "verification", "deploy"],
+  answers: true,
   projectRoles: {},
   hasPassword: true,
 };
@@ -1673,10 +1676,15 @@ describe("the pipeline of a ticket", () => {
         status: "waiting",
         phase: "gate",
         pipeline: [
-          { name: "implement", kind: "agent", environments: [] },
-          { name: "tests", kind: "tests", environments: [] },
-          { name: "deploy", kind: "deploy", environments: ["staging", "production"] },
-          { name: "sign-off", kind: "manual", environments: [] },
+          { name: "implement", kind: "agent", environments: [], gate: "code" },
+          { name: "tests", kind: "tests", environments: [], gate: "verification" },
+          {
+            name: "deploy",
+            kind: "deploy",
+            environments: ["staging", "production"],
+            gate: "deploy",
+          },
+          { name: "sign-off", kind: "manual", environments: [], gate: "code" },
         ],
       }),
     ];

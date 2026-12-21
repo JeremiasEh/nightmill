@@ -3,6 +3,9 @@ import cookie from "@fastify/cookie";
 import {
   answersFeedback,
   type FactoryConfig,
+  GATE_KINDS,
+  type GateKind,
+  gateKindOf,
   gatePrincipals,
   TICKET_STATUSES,
   type TicketEvent,
@@ -35,7 +38,13 @@ import { defaultPriceOf, priceOf } from "../factory/prices.js";
 import { resolveApprovers } from "../factory/resolve.js";
 import type { RunLogs } from "../factory/run-logs.js";
 import { type BackupCopies, S3Target } from "../instance/backup-copies.js";
-import { type LibraryContent, OidcConfig, S3Copies, SETTINGS_KEYS } from "../instance/config.js";
+import {
+  type LibraryContent,
+  OidcConfig,
+  RoleDefinitionInput,
+  S3Copies,
+  SETTINGS_KEYS,
+} from "../instance/config.js";
 import { NewProject, type ProjectSetup, ProjectSetupError } from "../instance/project-setup.js";
 import { S3Bucket, type S3Credentials, S3Error } from "../instance/s3.js";
 import { type SecretStore, SecretStoreError } from "../instance/secrets.js";
@@ -67,7 +76,18 @@ import {
   readTicket,
   readTickets,
 } from "./reads.js";
-import { includesRole, ROLES, type Role, type RoleRules, roleFor } from "./roles.js";
+import {
+  BUILT_IN_ROLES,
+  includesRole,
+  type Permissions,
+  ROLE_NAME,
+  ROLES,
+  type Role,
+  RoleCatalog,
+  type RoleRules,
+  rolesFor,
+  together,
+} from "./roles.js";
 import { registerScim } from "./scim.js";
 import type { ScimDirectory } from "./scim-directory.js";
 import { SetupCode, SetupCodeError } from "./setup.js";
@@ -81,6 +101,7 @@ import type {
   LoginView,
   NewPasswordView,
   PricesView,
+  RolesView,
   SessionView,
   SettingsVersionView,
   TicketDetailView,
@@ -298,9 +319,13 @@ const EmailParam = z.object({ email: z.string().trim().min(1).max(320) });
 const NewUser = z.strictObject({
   email: z.string().trim().min(1).max(320),
   name: z.string().trim().min(1).max(100).optional(),
-  role: z.enum(ROLES),
+  role: z.string().regex(ROLE_NAME),
 });
-const RoleChange = z.strictObject({ role: z.enum(ROLES) });
+const RoleChange = z.strictObject({ role: z.string().regex(ROLE_NAME) });
+const RolesChange = z.strictObject({
+  /** The company roles as a whole, in place of those there are. */
+  roles: z.record(z.string().regex(ROLE_NAME), RoleDefinitionInput),
+});
 const TokenInput = z.strictObject({
   name: z.string().regex(TOKEN_NAME),
   role: z.enum(ROLES),
@@ -499,13 +524,19 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
   const tokens = new ApiTokens(pool);
   const http = new HttpMetrics();
 
-  /** The account's role in a project: never less than its own. Tokens have only their own. */
-  const roleIn = (account: Account, slug: string): Role => {
+  /**
+   * What the account may do in a project: its own roles, and those the
+   * project's `roles` give it there. Tokens have only their own.
+   */
+  const permissionsIn = (account: Account, slug: string): Permissions => {
     const rules = options.projectRoles?.()[slug];
-    if (rules === undefined || account.token !== undefined) return account.role;
-    const given = roleFor(rules, { email: account.email, groups: account.groups ?? [] });
-    return given !== undefined && includesRole(given, account.role) ? given : account.role;
+    if (rules === undefined || account.token !== undefined) return account.permissions;
+    const given = rolesFor(rules, { email: account.email, groups: account.groups ?? [] });
+    return together(account.permissions, accounts.roles.permissionsOf(given));
   };
+  /** The account's role in a project: never less than its own. */
+  const roleIn = (account: Account, slug: string): Role =>
+    permissionsIn(account, slug).access ?? account.role;
   /** The slug of the project a route is about, if it is one the account can see. */
   const projectOfRoute = async (request: FastifyRequest): Promise<string | undefined> => {
     const params = (request.params ?? {}) as { slug?: unknown; id?: unknown };
@@ -645,13 +676,21 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
     return token === undefined ? { id, name: email } : { name: `API token ${name}` };
   };
   const session = (account: Account): SessionView => {
-    const { id, email, name, role, hasPassword } = account;
+    const { id, email, name, role, roles, permissions, hasPassword } = account;
     const projectRoles: Record<string, Role> = {};
     for (const slug of Object.keys(options.projectRoles?.() ?? {})) {
       const here = roleIn(account, slug);
       if (here !== role) projectRoles[slug] = here;
     }
-    return { user: { id, email, name }, role, projectRoles, hasPassword };
+    return {
+      user: { id, email, name },
+      role,
+      roles,
+      gates: GATE_KINDS.filter((kind) => permissions.gates.has(kind)),
+      answers: permissions.answers,
+      projectRoles,
+      hasPassword,
+    };
   };
 
   app.get("/api/v1/health", { config: { public: true } }, async () => ({ status: "ok" }));
@@ -1263,12 +1302,37 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       throw error;
     }
   };
+  /** How many accounts have each role. */
+  const peopleWithRoles = async (): Promise<Map<string, number>> => {
+    const { rows } = await pool.query<{ role: string; people: number }>(
+      "select role, count(distinct user_id)::int as people from memberships group by role",
+    );
+    return new Map(rows.map(({ role, people }) => [role, people]));
+  };
+  app.get("/api/v1/roles", async (): Promise<RolesView> => {
+    const held = await peopleWithRoles();
+    const current = await options.settings?.load();
+    return {
+      roles: Object.entries(accounts.roles.roles).map(([name, role]) => ({
+        name,
+        title: role.title,
+        description: role.description ?? null,
+        access: role.access,
+        gates: GATE_KINDS.filter((kind) => role.gates.includes(kind)),
+        answers: role.answers,
+        builtIn: Object.hasOwn(BUILT_IN_ROLES, name),
+        people: held.get(name) ?? 0,
+      })),
+      changeable: current !== undefined && !current.locked && current.sources.roles !== "file",
+    };
+  });
   app.get("/api/v1/users", { config: { role: "admin" } }, async () => ({
     users: (await accounts.list()).map(
-      ({ email, name, role, local, lastSeenAt }): UserView => ({
+      ({ email, name, role, roles, local, lastSeenAt }): UserView => ({
         email,
         name,
         role: role ?? null,
+        roles,
         login: local ? "password" : "provider",
         lastSeenAt: lastSeenAt?.toISOString() ?? null,
       }),
@@ -1485,6 +1549,46 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
           .sort((a, b) => a.model.localeCompare(b.model)),
         changeable: !current.locked && current.sources.prices !== "file",
       };
+    });
+    app.put("/api/v1/roles", { config: { role: "admin" } }, async (request) => {
+      const { roles } = parse(RolesChange, request.body);
+      const current = await settings.load();
+      if (current.locked || current.sources.roles === "file") {
+        throw new ApiError(409, "nightmill.yaml sets `roles`: change them there");
+      }
+      const removed = Object.keys(accounts.roles.roles).filter(
+        (name) => !Object.hasOwn(BUILT_IN_ROLES, name) && !Object.hasOwn(roles, name),
+      );
+      const held = await peopleWithRoles();
+      const inUse = removed.filter((name) => (held.get(name) ?? 0) > 0);
+      if (inUse.length > 0) {
+        throw new ApiError(
+          409,
+          `people have ${inUse.join(", ")}: give them another role first, or keep it`,
+        );
+      }
+      // Someone must still be able to change everything, also roles.
+      const admins = new RoleCatalog(roles).adminRoles();
+      if (!admins.some((name) => (held.get(name) ?? 0) > 0)) {
+        throw new ApiError(409, "nobody would be an administrator any more");
+      }
+      const latest = await settings.latest();
+      const document = latest?.document ?? {};
+      const { id, email } = accountOf(request);
+      try {
+        const version = await settings.write({
+          base: latest?.version ?? 0,
+          document: { ...document, roles },
+          author: { id, name: email },
+          comment: `roles: ${Object.values(roles)
+            .map((role) => role.title)
+            .join(", ")}`,
+        });
+        return { version };
+      } catch (error) {
+        if (!(error instanceof SettingsError)) throw error;
+        throw new ApiError(error.code === "invalid" ? 400 : 409, error.message);
+      }
     });
     app.put("/api/v1/prices", { config: { role: "admin" } }, async (request) => {
       const { model, price } = parse(PriceChange, request.body);
@@ -1931,6 +2035,10 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
     if (ticket === undefined) throw new ApiError(404, "no such ticket");
     return ticket;
   };
+  const permissionsView = ({ gates, answers }: Permissions) => ({
+    gates: GATE_KINDS.filter((kind) => gates.has(kind)) as GateKind[],
+    answers,
+  });
   /** With its pipeline, for the ticket's page. */
   const ticketView = async (request: FastifyRequest): Promise<TicketDetailView> => {
     const ticket = await ticketOf(request);
@@ -1943,7 +2051,9 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
           name: stage.name,
           kind: stage.kind,
           environments: stage.kind === "deploy" ? stage.environments.map(({ name }) => name) : [],
+          gate: gateKindOf(stage),
         })) ?? null,
+      permissions: permissionsView(permissionsIn(accountOf(request), ticket.project)),
     };
   };
   app.get("/api/v1/tickets/:id", ticketView);
@@ -1989,12 +2099,16 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
     return ticketView(request);
   };
 
-  /** Only the approvers of a stage's gate decide about it, and answer its agent. */
+  /**
+   * Only the approvers of a stage's gate decide about it, and answer its
+   * agent. Where the gate names none, the roles say who may: those that
+   * decide its kind of gate, and for questions also those that answer.
+   */
   const mayDecide = (
     config: FactoryConfig,
     state: TicketState,
     stage: string,
-    email: string,
+    { account, project, what }: { account: Account; project: string; what: "decide" | "answer" },
   ): void => {
     const definition = config.stages.find((candidate) => candidate.name === stage);
     // A task may have been changed from an agent to a command, which has no gate.
@@ -2008,14 +2122,28 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
         : definition.environments
             .filter(({ name }) => state.environment === undefined || name === state.environment)
             .map((environment) => environment.gate);
+    let named = false;
     for (const gate of gates) {
       const approvers = resolveApprovers(
         gatePrincipals(config, gate, state.risk),
         options.approvers,
       );
-      if (approvers && !approvers.some((login) => login.toLowerCase() === email.toLowerCase())) {
+      if (approvers === undefined) continue;
+      named = true;
+      if (!approvers.some((login) => login.toLowerCase() === account.email.toLowerCase())) {
         throw new ApiError(403, `only the approvers of \`${stage}\` may decide this`);
       }
+    }
+    if (named) return;
+    const kind = gateKindOf(definition);
+    const permissions = permissionsIn(account, project);
+    if (!(permissions.gates.has(kind) || (what === "answer" && permissions.answers))) {
+      throw new ApiError(
+        403,
+        what === "answer"
+          ? `your roles do not answer the agents of ${kind} stages`
+          : `your roles do not decide ${kind} gates`,
+      );
     }
   };
 
@@ -2025,7 +2153,9 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
   } as const;
   app.post("/api/v1/tickets/:id/decision", decisionRoute, async (request) => {
     const { stage, attempt, decision, comment, comments } = parse(Decision, request.body);
-    const { email, name } = accountOf(request);
+    const account = accountOf(request);
+    const { name } = account;
+    const { project } = await ticketOf(request);
     const feedback =
       decision === "rejected"
         ? [
@@ -2045,12 +2175,13 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       if (state.stage !== stage || state.attempt !== attempt) {
         throw new ApiError(409, "the ticket has moved on; look at its current state first");
       }
-      mayDecide(config, state, stage, email);
+      mayDecide(config, state, stage, { account, project, what: "decide" });
     });
   });
   app.post("/api/v1/tickets/:id/answers", decisionRoute, async (request) => {
     const { stage, attempt, answers } = parse(Answers, request.body);
-    const { email, name } = accountOf(request);
+    const account = accountOf(request);
+    const { name } = account;
     const ticket = await ticketOf(request);
     const questions = (await store.state(ticket.id)).questions ?? [];
     const feedback = answersFeedback(questions, answers, name);
@@ -2063,7 +2194,7 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       if (answers.length !== (state.questions ?? []).length) {
         throw new ApiError(409, "the questions have changed; look at them again");
       }
-      mayDecide(config, state, stage, email);
+      mayDecide(config, state, stage, { account, project: ticket.project, what: "answer" });
     });
   });
   const ticketAdmin = { config: { role: "admin", inProject: true } } as const;
@@ -2253,6 +2384,17 @@ export const ROUTE_DOCS: Readonly<Record<string, RouteDoc>> = {
   },
   "DELETE /api/v1/tokens/:name": { summary: "Revokes an API token at once", status: 204 },
   "GET /api/v1/users": { summary: "The accounts", answer: "`{ users: UserView[] }`" },
+  "GET /api/v1/roles": {
+    summary: "The roles there are: what each may reach, and which gates it decides",
+    answer: "RolesView",
+  },
+  "PUT /api/v1/roles": {
+    summary: "Sets the company roles as a whole",
+    description:
+      "viewer, reviewer and admin stay as they are. 409 for a role people still have that is left out, or if nobody would be an administrator.",
+    body: RolesChange,
+    answer: "`{ version }`",
+  },
   "POST /api/v1/users": {
     summary: "Adds an account, with a password shown only now",
     body: NewUser,

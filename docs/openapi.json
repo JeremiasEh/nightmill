@@ -2095,6 +2095,133 @@
         }
       }
     },
+    "/api/v1/roles": {
+      "get": {
+        "operationId": "getRoles",
+        "tags": ["Other"],
+        "summary": "The roles there are: what each may reach, and which gates it decides",
+        "description": "Needs the role viewer.\n\nAnswers RolesView.",
+        "x-nightmill-role": "viewer",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "RolesView",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "putRoles",
+        "tags": ["Other"],
+        "summary": "Sets the company roles as a whole",
+        "description": "viewer, reviewer and admin stay as they are. 409 for a role people still have that is left out, or if nobody would be an administrator.\n\nNeeds the role admin.\n\nAnswers `{ version }`.",
+        "x-nightmill-role": "admin",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "roles": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9-]{0,39}$"
+                    },
+                    "additionalProperties": {
+                      "type": "object",
+                      "properties": {
+                        "title": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 60
+                        },
+                        "description": {
+                          "type": "string",
+                          "maxLength": 300
+                        },
+                        "access": {
+                          "type": "string",
+                          "enum": ["viewer", "reviewer", "admin"]
+                        },
+                        "gates": {
+                          "default": [],
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "requirements",
+                              "architecture",
+                              "code",
+                              "verification",
+                              "deploy"
+                            ]
+                          }
+                        },
+                        "answers": {
+                          "default": false,
+                          "type": "boolean"
+                        }
+                      },
+                      "required": ["title", "access"],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": ["roles"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`{ version }`",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/runs/{id}/log": {
       "get": {
         "operationId": "getRunsIdLog",
@@ -3980,7 +4107,7 @@
                   },
                   "role": {
                     "type": "string",
-                    "enum": ["viewer", "reviewer", "admin"]
+                    "pattern": "^[a-z][a-z0-9-]{0,39}$"
                   }
                 },
                 "required": ["email", "role"],
@@ -4128,7 +4255,7 @@
                 "properties": {
                   "role": {
                     "type": "string",
-                    "enum": ["viewer", "reviewer", "admin"]
+                    "pattern": "^[a-z][a-z0-9-]{0,39}$"
                   }
                 },
                 "required": ["role"],

@@ -4,7 +4,8 @@
  * applied, and model aliases resolved to `<provider>/<model>`.
  */
 import type { z } from "zod";
-import type { GateMode } from "../domain.js";
+import type { GateKind, GateMode } from "../domain.js";
+import { deliversDocuments } from "./documents.js";
 import { applyMinimum, type Minimum } from "./minimum.js";
 import type { ModelLimits } from "./model-limits.js";
 import { atMost, DEFAULT_RISK, type Risk, type RiskLevel, type RiskRules } from "./risk.js";
@@ -50,6 +51,41 @@ export interface AgentStage extends StageBase {
   questions?: true;
   /** It checks the earlier stages' work against the acceptance criteria, and changes nothing. */
   verifies?: true;
+  /** What its gate decides about, if `factory.yaml` says; only for one that `delivers`. */
+  gateKind?: "requirements" | "architecture";
+}
+
+/** Folders that hold architecture: the model, or decision records. */
+const ARCHITECTURE = /^(architecture\/|(.*\/)?adrs?\/)/;
+
+/**
+ * What a stage's gate decides about, for who may decide it. A stage that may
+ * change code is always `code`; one that writes only documents is
+ * `architecture` when they are in `architecture/` or a folder of decision
+ * records (`adr/`), otherwise `requirements`, unless `factory.yaml` names it.
+ */
+export function gateKindOf(stage: Stage): GateKind {
+  switch (stage.kind) {
+    case "deploy":
+      return "deploy";
+    case "tests":
+      return "verification";
+    case "manual":
+      return stage.gateKind ?? "code";
+    case "agent":
+      if (stage.verifies) return "verification";
+      if (deliversDocuments(stage.delivers)) {
+        return (
+          stage.gateKind ??
+          ((stage.delivers ?? []).some((path) => ARCHITECTURE.test(path))
+            ? "architecture"
+            : "requirements")
+        );
+      }
+      return "code";
+    default:
+      return "code";
+  }
 }
 
 /**
@@ -111,6 +147,8 @@ export const deployName = (stage: string, environment: string) => `${stage}.${en
 /** A human does the stage; nightmill records it. */
 export interface ManualStage extends StageBase {
   kind: "manual";
+  /** What its gate decides about, if `factory.yaml` says. */
+  gateKind?: Exclude<GateKind, "deploy">;
 }
 
 /**
@@ -243,6 +281,7 @@ function normalizeStage(input: ValidInput, name: string, stage: ValidStage): Sta
       ...optional("delivers", stage.delivers === undefined ? undefined : list(stage.delivers)),
       ...optional("questions", stage.questions),
       ...optional("verifies", stage.verifies),
+      ...optional("gateKind", stage.gateKind as "requirements" | "architecture" | undefined),
       ...optional(
         "agentReview",
         review && {
@@ -266,7 +305,7 @@ function normalizeStage(input: ValidInput, name: string, stage: ValidStage): Sta
     };
     return { ...withGate, kind: "tests", suites: stage.suites, ...(run && { run }) };
   }
-  return { ...withGate, kind: "manual" };
+  return { ...withGate, kind: "manual", ...optional("gateKind", stage.gateKind) };
 }
 
 function normalizeTrigger(on: NonNullable<ValidInput["tasks"]>[string]["on"]): Trigger {
