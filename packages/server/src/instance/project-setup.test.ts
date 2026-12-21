@@ -357,5 +357,28 @@ describe.skipIf(!databaseUrl)("changing a project from the web interface", () =>
     await expect(inFile.projects.update("shop", { name: "x" }, author)).rejects.toThrow(
       "nightmill.yaml sets the projects: change it there",
     );
+    await expect(inFile.projects.remove("shop", author)).rejects.toThrow(
+      "nightmill.yaml sets the projects: change it there",
+    );
+  });
+
+  it("removes a project, also from its project groups", async () => {
+    const { projects, settings } = await setup();
+    const blog = { slug: "blog", repository: "github.com/acme/blog" };
+    const latest = await settings.latest();
+    await settings.write({
+      base: latest?.version ?? 0,
+      document: {
+        projects: [shop, blog],
+        library: { groups: { web: { projects: ["shop", "blog"] } } },
+      },
+      author,
+    });
+    await projects.remove("shop", author);
+    const document = (await settings.latest())?.document ?? {};
+    expect(document.projects).toEqual([blog]);
+    expect(document.library).toEqual({ groups: { web: { projects: ["blog"] } } });
+    expect((await settings.history())[0]?.comment).toBe("project shop removed");
+    await expect(projects.remove("shop", author)).rejects.toThrow("there is no project shop");
   });
 });

@@ -34,6 +34,7 @@ export async function readProjects(
   pool: Pool,
   orgIds: string[],
   budgetOf: (slug: string) => Budget | undefined,
+  isConfigured: (slug: string) => boolean = () => true,
 ): Promise<ProjectView[]> {
   const { rows } = await pool.query<
     Omit<ProjectView, "budgets"> & { spent: Record<BudgetPeriod, number> }
@@ -55,6 +56,7 @@ export async function readProjects(
   return rows.map(({ spent, ...project }) => ({
     ...project,
     budgets: budgetStatus(budgetOf(project.slug), spent),
+    removed: !isConfigured(project.slug),
   }));
 }
 

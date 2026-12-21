@@ -196,6 +196,56 @@ export class ProjectSetup {
   }
 
   /**
+   * Takes a project out of nightmill: it works on it no more. What it did
+   * stays, its tickets, runs and costs, and continues if it is added again.
+   * The repository is left as it is.
+   */
+  async remove(slug: string, author: { id?: string; name: string }): Promise<void> {
+    const { settings, logger } = this.#options;
+    const current = await settings.load();
+    if (current.locked || current.sources.projects === "file") {
+      throw new ProjectSetupError("nightmill.yaml sets the projects: change it there", "conflict");
+    }
+    const latest = await settings.latest();
+    const stored: RawConfig = { ...(latest?.document ?? {}) };
+    const projects = (Array.isArray(stored.projects) ? stored.projects : []) as Record<
+      string,
+      unknown
+    >[];
+    if (!projects.some((project) => project.slug === slug)) {
+      throw new ProjectSetupError(`there is no project ${slug}`, "invalid");
+    }
+    const document: RawConfig = {
+      ...stored,
+      projects: projects.filter((project) => project.slug !== slug),
+    };
+    // Project groups name only projects there are.
+    const library = stored.library as
+      | { groups?: Record<string, { projects?: unknown }> }
+      | undefined;
+    if (library?.groups !== undefined) {
+      document.library = {
+        ...library,
+        groups: Object.fromEntries(
+          Object.entries(library.groups).map(([name, group]) => [
+            name,
+            Array.isArray(group.projects)
+              ? { ...group, projects: group.projects.filter((each) => each !== slug) }
+              : group,
+          ]),
+        ),
+      };
+    }
+    await settings.write({
+      base: latest?.version ?? 0,
+      document,
+      author,
+      comment: `project ${slug} removed`,
+    });
+    logger.info("project removed", { project: slug });
+  }
+
+  /**
    * Proposes a change of a project's `factory.yaml` as a pull request: the
    * file is in the repository, and changes there once it is merged.
    */

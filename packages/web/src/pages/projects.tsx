@@ -17,6 +17,7 @@ import {
   projectsQuery,
   proposeFactory,
   type RoleView,
+  removeProject,
   rolesQuery,
   sessionQuery,
 } from "../lib/api.js";
@@ -107,6 +108,11 @@ function ProjectCard({
   const [editing, setEditing] = useState(false);
   const [saved, setSaved] = useState(false);
   const roles = useQuery(rolesQuery).data?.roles;
+  const client = useQueryClient();
+  const remove = useMutation({
+    mutationFn: () => removeProject(project.slug),
+    onSuccess: () => client.invalidateQueries({ queryKey: projectSettingsQuery.queryKey }),
+  });
   const open = Object.entries(activity?.tickets ?? {})
     .filter(([status]) => status !== "done" && status !== "cancelled")
     .reduce((sum, [, count]) => sum + (count ?? 0), 0);
@@ -125,18 +131,42 @@ function ProjectCard({
             <span className="font-normal text-muted-foreground"> · {project.slug}</span>
           )}
         </h2>
-        {changeable && !editing && (
-          <Button
-            variant="outline"
-            onClick={() => {
-              setSaved(false);
-              setEditing(true);
-            }}
-          >
-            Change
-          </Button>
+        {changeable && !editing && !remove.isSuccess && (
+          <div className="flex gap-2">
+            <Button
+              variant="outline"
+              onClick={() => {
+                setSaved(false);
+                setEditing(true);
+              }}
+            >
+              Change
+            </Button>
+            <Button
+              variant="ghost"
+              disabled={remove.isPending}
+              onClick={() => {
+                const sure = window.confirm(
+                  `Remove ${project.name ?? project.slug}? nightmill stops working on it. Its tickets, runs and costs stay, and continue if you add it again; the repository stays as it is.`,
+                );
+                if (sure) remove.mutate();
+              }}
+            >
+              Remove
+            </Button>
+          </div>
         )}
       </div>
+      {remove.isError && (
+        <p role="alert" className="mb-3 text-destructive">
+          {remove.error.message}
+        </p>
+      )}
+      {remove.isSuccess && (
+        <p role="status" className="mb-3">
+          Removed. nightmill restarts to apply it.
+        </p>
+      )}
       <p className="mb-3">
         <ExternalLink href={project.url}>{project.repository}</ExternalLink>
       </p>
