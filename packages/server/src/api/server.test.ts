@@ -1382,6 +1382,7 @@ describe.skipIf(!databaseUrl)("API", () => {
     const created: unknown[] = [];
     const changed: unknown[] = [];
     const proposed: unknown[] = [];
+    const removed: string[] = [];
 
     beforeAll(async () => {
       api = await createApi({
@@ -1400,6 +1401,9 @@ describe.skipIf(!databaseUrl)("API", () => {
             return { slug: input.slug, pullRequest: "https://github.com/acme/shop/pull/1" };
           },
           overview: async () => ({ projects: [], changeable: true, source: "store" }),
+          remove: async (slug) => {
+            removed.push(slug);
+          },
           proposeFactory: async (slug, change) => {
             proposed.push({ slug, change });
             return { pullRequest: "https://github.com/acme/shop/pull/2", changes: ["x"] };
@@ -1481,6 +1485,21 @@ describe.skipIf(!databaseUrl)("API", () => {
       const file = await call("PUT", "/setup/projects/file", { body: { name: "x" } }, api);
       expect(file.statusCode).toBe(409);
 
+      // Not while nightmill works on one of its tickets.
+      const { rows } = await db.pool.query<{ id: string }>(
+        `insert into tickets (org_id, project_id, tracker, external_id, title, status)
+         values ($1, $2, 'git', 'remove-1', 'Busy', 'running') returning id`,
+        [ids.org, ids.project],
+      );
+      const busy = await call("DELETE", "/setup/projects/shop", {}, api);
+      expect(busy.statusCode).toBe(409);
+      expect(busy.json().error).toMatch(/working on \d+ tickets? of shop/);
+      await db.pool.query("delete from tickets where id = $1", [rows[0]?.id]);
+      expect((await call("DELETE", "/setup/projects/blog", {}, api)).json()).toEqual({
+        restart: true,
+      });
+      expect(removed).toEqual(["blog"]);
+
       const factory = { stages: { build: { gate: "review" } }, risk: { autoMerge: false } };
       const pr = await call("POST", "/setup/projects/shop/factory", { body: factory }, api);
       expect(pr.json()).toEqual({
@@ -1502,6 +1521,7 @@ describe.skipIf(!databaseUrl)("API", () => {
         (await call("PUT", "/setup/projects/shop", { body: { name: "x" }, headers }, api))
           .statusCode,
       ).toBe(403);
+      expect((await call("DELETE", "/setup/projects/shop", { headers }, api)).statusCode).toBe(403);
       expect((await call("GET", "/setup/repositories", { headers }, api)).statusCode).toBe(403);
       expect((await call("POST", "/projects", { body: project, headers }, api)).statusCode).toBe(
         403,

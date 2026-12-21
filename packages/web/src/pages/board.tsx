@@ -59,9 +59,9 @@ export function BoardPage() {
             {project !== undefined && selected.length === 0 && (
               <option value={project}>{project}</option>
             )}
-            {all.map(({ slug, name }) => (
+            {all.map(({ slug, name, removed }) => (
               <option key={slug} value={slug}>
-                {name}
+                {removed ? `${name} (removed)` : name}
               </option>
             ))}
           </select>

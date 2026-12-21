@@ -30,6 +30,8 @@ For administrators: every project with its repository, where its tickets come fr
 
 **Change** sets its name, where its tickets come from (files in the repository, or the issues of its GitHub or GitLab repository), its budget per day and month, and the roles in it. It is stored as a new version of the [settings](deployment.md#settings-stored-in-nightmill), and nightmill restarts to apply it. A tracker with settings of its own, such as Jira, is changed under Settings. Where `nightmill.yaml` lists the projects, the page says how to move them into nightmill first.
 
+**Remove** takes a project out of nightmill: it works on it no more, and the project is left out of its [project groups](deployment.md#settings-stored-in-nightmill). What it did stays: its tickets, runs, costs and audit log, and on the Board it is marked as removed. Added again with the same name, it continues with them; its repository is left as it is. While nightmill works on one of its tickets, it cannot be removed: wait until the ticket waits or is done, or cancel it.
+
 **Propose changes…** changes how it works: the gate of each stage and environment, the model of each agent's stage, up to which risk nightmill approves by itself, and whether it merges by itself. `factory.yaml` belongs to the repository, so nightmill proposes the change as a pull request on a branch of its own, with what changes and who asked, for the repository's people to review; it counts once merged. The rest of the file stays as written, comments included. nightmill checks the file as it will read it first, and refuses a change that would not work, such as a person doing an agent's stage. Stages that come from elsewhere, such as `extends`, are changed there.
 
 ## Agents

@@ -39,6 +39,7 @@ const project = (fields: Partial<ProjectView> = {}): ProjectView => ({
   tickets: {},
   costMicroUsd: 2_000_000,
   budgets: [],
+  removed: false,
   ...fields,
 });
 const ticket = (fields: Partial<TicketView> = {}): TicketView => ({
@@ -1197,6 +1198,7 @@ describe("people", () => {
             tickets: { running: 2, done: 5 },
             costMicroUsd: 1_500_000,
             budgets: [],
+            removed: false,
           },
         ],
       },
@@ -1343,6 +1345,25 @@ describe("people", () => {
     await user.click(within(other).getByRole("button", { name: "Change" }));
     expect(within(other).queryByLabelText("Tickets")).toBeNull();
     expect(other.textContent).toContain("change it under Settings");
+
+    // Removed: nightmill stops working on it, its history stays.
+    answers["DELETE /setup/projects/shop"] = () => [
+      409,
+      { error: "nightmill is working on 1 ticket of shop" },
+    ];
+    let removed = false;
+    answers["DELETE /setup/projects/blog"] = () => {
+      removed = true;
+      return [200, { restart: true }];
+    };
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    await user.click(within(shop).getByRole("button", { name: "Remove" }));
+    expect(confirm.mock.calls[0]?.[0]).toMatch(/tickets, runs and costs stay/);
+    expect((await within(shop).findByRole("alert")).textContent).toContain("working on 1 ticket");
+    await user.click(within(other).getByRole("button", { name: "Cancel" }));
+    await user.click(within(other).getByRole("button", { name: "Remove" }));
+    expect((await within(other).findByRole("status")).textContent).toMatch(/Removed.*restarts/);
+    expect(removed).toBe(true);
   });
 
   it("changes the company's roles, but keeps those people have", async () => {

@@ -76,6 +76,8 @@ export interface ProjectView {
   costMicroUsd: number;
   /** The project's limits; empty without any. */
   budgets: BudgetStatus[];
+  /** Taken out of nightmill: its history stays. */
+  removed: boolean;
 }
 
 /** A project as an administrator sets it up: what nightmill keeps, and its pipeline. */

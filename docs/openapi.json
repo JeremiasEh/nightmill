@@ -3704,6 +3704,49 @@
             }
           }
         }
+      },
+      "delete": {
+        "operationId": "deleteSetupProjectsSlug",
+        "tags": ["Setup"],
+        "summary": "Removes a project: nightmill works on it no more",
+        "description": "Its tickets, runs and costs stay, and continue if it is added again; the repository is left as it is. Refused while nightmill works on one of its tickets. The server restarts to apply it.\n\nNeeds the role admin.\n\nAnswers `{ restart }`.",
+        "x-nightmill-role": "admin",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ restart }`",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/setup/projects/{slug}/factory": {

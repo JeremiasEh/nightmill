@@ -211,6 +211,8 @@ export const changeProject = (slug: string, change: ProjectChange) =>
   request<{ restart: true }>("PUT", `/setup/projects/${encodeURIComponent(slug)}`, {
     body: change,
   });
+export const removeProject = (slug: string) =>
+  request<{ restart: true }>("DELETE", `/setup/projects/${encodeURIComponent(slug)}`);
 /** A change of a project's factory.yaml, proposed as a pull request; see `FactoryChange` on the server. */
 export interface FactoryChange {
   stages?: Record<

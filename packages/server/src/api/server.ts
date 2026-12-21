@@ -194,7 +194,10 @@ export interface ApiOptions {
   settings?: SettingsStore | undefined;
   /** Adds projects from the web interface. */
   projectSetup?:
-    | Pick<ProjectSetup, "repositories" | "create" | "overview" | "update" | "proposeFactory">
+    | Pick<
+        ProjectSetup,
+        "repositories" | "create" | "overview" | "update" | "proposeFactory" | "remove"
+      >
     | undefined;
   /** For tests: how the code from GitHub becomes an app. */
   convertManifest?: typeof convertManifest;
@@ -1503,7 +1506,12 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
   });
 
   app.get("/api/v1/projects", async (request) => ({
-    projects: await readProjects(pool, accountOf(request).orgIds, options.budgetOf),
+    projects: await readProjects(
+      pool,
+      accountOf(request).orgIds,
+      options.budgetOf,
+      options.isConfigured,
+    ),
   }));
   app.get("/api/v1/costs", async (request) => {
     const { period } = parse(CostQuery, request.query);
@@ -2121,6 +2129,29 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
         return hostProblem(error);
       }
     });
+    app.delete("/api/v1/setup/projects/:slug", { config: { role: "admin" } }, async (request) => {
+      const { slug } = parse(Slug, request.params);
+      // An agent at work would be cut off: it finishes, or is cancelled, first.
+      const { rows } = await pool.query<{ running: number }>(
+        `select count(*)::int as running from tickets t join projects p on p.id = t.project_id
+          where p.slug = $1 and p.org_id = any($2) and t.status = 'running' and t.replay is null`,
+        [slug, accountOf(request).orgIds],
+      );
+      const running = rows[0]?.running ?? 0;
+      if (running > 0) {
+        throw new ApiError(
+          409,
+          `nightmill is working on ${running} ${running === 1 ? "ticket" : "tickets"} of ${slug}: wait until ${running === 1 ? "it is" : "they are"} waiting or done, or cancel ${running === 1 ? "it" : "them"}`,
+        );
+      }
+      const { id, email } = accountOf(request);
+      try {
+        await projectSetup.remove(slug, { id, name: email });
+        return { restart: true };
+      } catch (error) {
+        return hostProblem(error);
+      }
+    });
     app.post(
       "/api/v1/setup/projects/:slug/factory",
       { config: { role: "admin" } },
@@ -2670,6 +2701,12 @@ export const ROUTE_DOCS: Readonly<Record<string, RouteDoc>> = {
       "Only what nightmill keeps; its factory.yaml is in the repository. 409 where nightmill.yaml sets the projects. The server restarts to apply it.",
     body: ProjectChange,
     answer: "`{ restart: true }`",
+  },
+  "DELETE /api/v1/setup/projects/:slug": {
+    summary: "Removes a project: nightmill works on it no more",
+    description:
+      "Its tickets, runs and costs stay, and continue if it is added again; the repository is left as it is. Refused while nightmill works on one of its tickets. The server restarts to apply it.",
+    answer: "`{ restart }`",
   },
   "POST /api/v1/setup/projects/:slug/factory": {
     summary: "Proposes a change of a project's factory.yaml as a pull request",
