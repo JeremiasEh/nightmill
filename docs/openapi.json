@@ -3401,6 +3401,151 @@
         }
       }
     },
+    "/api/v1/setup/projects": {
+      "get": {
+        "operationId": "getSetupProjects",
+        "tags": ["Setup"],
+        "summary": "The projects, with what nightmill keeps of them and their pipelines",
+        "description": "Needs the role admin.\n\nAnswers ProjectsSettingsView.",
+        "x-nightmill-role": "admin",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "ProjectsSettingsView",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/setup/projects/{slug}": {
+      "put": {
+        "operationId": "putSetupProjectsSlug",
+        "tags": ["Setup"],
+        "summary": "Changes a project's name, tickets, budget or roles",
+        "description": "Only what nightmill keeps; its factory.yaml is in the repository. 409 where nightmill.yaml sets the projects. The server restarts to apply it.\n\nNeeds the role admin.\n\nAnswers `{ restart: true }`.",
+        "x-nightmill-role": "admin",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 100
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "tracker": {
+                    "type": "string",
+                    "enum": ["git", "issues"]
+                  },
+                  "budget": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "dayUsd": {
+                            "type": "number",
+                            "exclusiveMinimum": 0,
+                            "maximum": 1000000
+                          },
+                          "monthUsd": {
+                            "type": "number",
+                            "exclusiveMinimum": 0,
+                            "maximum": 1000000
+                          }
+                        },
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "roles": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9-]{0,39}$"
+                    },
+                    "additionalProperties": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^(group:.+|user:[^\\s@]+@[^\\s@]+|everyone)$"
+                      }
+                    }
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`{ restart: true }`",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/setup/repositories": {
       "get": {
         "operationId": "getSetupRepositories",

@@ -203,3 +203,112 @@ describe.skipIf(!databaseUrl)("adding a project from the web interface", () => {
     );
   });
 });
+
+describe.skipIf(!databaseUrl)("changing a project from the web interface", () => {
+  let db: TestDatabase;
+  const author = { name: "ada@example.com" };
+  const raw = { scm: { github: { appId: "1" } }, agents: { developer: { plugin: "claude-code" } } };
+  const shop = {
+    slug: "shop",
+    repository: "github.com/acme/shop",
+    tracker: { plugin: "github", with: { label: "bot" } },
+    budget: { monthUsd: 50 },
+  };
+
+  beforeAll(async () => {
+    db = await createTestDatabase();
+    await runMigrations(db.pool);
+  }, 60_000);
+
+  afterAll(async () => {
+    await db?.drop();
+  });
+
+  async function setup(file: Record<string, unknown> = raw) {
+    const settings = new SettingsStore({ pool: db.pool, file, source: "nightmill.yaml" });
+    await db.pool.query("delete from settings_versions");
+    if (!("projects" in file)) {
+      await settings.write({ base: 0, document: { projects: [shop] }, author });
+    }
+    const { config } = await settings.load();
+    const projects = new ProjectSetup({
+      config,
+      settings,
+      host: async () => ({}) as ScmHost,
+      mirror: {} as GitMirror,
+      logger: silent,
+      pipeline: async () => {
+        throw new Error("factory.yaml does not exist on main");
+      },
+    });
+    return { settings, projects };
+  }
+
+  it("shows what nightmill keeps of each project, and why it cannot read its pipeline", async () => {
+    const { projects } = await setup();
+    expect(await projects.overview()).toEqual({
+      changeable: true,
+      source: "store",
+      projects: [
+        {
+          slug: "shop",
+          name: null,
+          repository: "github.com/acme/shop",
+          url: "https://github.com/acme/shop",
+          scm: "github",
+          tracker: { plugin: "github", settings: true, issues: "github" },
+          factory: "factory.yaml",
+          budget: { monthUsd: 50 },
+          roles: {},
+          pipeline: null,
+          problem: "factory.yaml does not exist on main",
+        },
+      ],
+    });
+  });
+
+  it("changes name, tickets, budget and roles, and keeps the rest", async () => {
+    const { projects, settings } = await setup();
+    await projects.update(
+      "shop",
+      { name: "The shop", budget: { dayUsd: 5 }, roles: { developer: ["group:shop"], admin: [] } },
+      author,
+    );
+    const stored = async () =>
+      ((await settings.latest())?.document.projects as unknown[] | undefined)?.[0];
+    expect(await stored()).toEqual({
+      ...shop,
+      name: "The shop",
+      budget: { dayUsd: 5 },
+      roles: { developer: ["group:shop"] },
+    });
+    // The same tracker keeps its settings; another one starts without them.
+    await projects.update("shop", { tracker: "issues" }, author);
+    expect(await stored()).toMatchObject({ tracker: { plugin: "github", with: { label: "bot" } } });
+    expect((await settings.history())[0]?.comment).toBe("project shop changed");
+  });
+
+  it("goes back to the defaults when emptied", async () => {
+    const { projects, settings } = await setup();
+    await projects.update("shop", { tracker: "git", budget: null, name: "" }, author);
+    expect(((await settings.latest())?.document.projects as unknown[] | undefined)?.[0]).toEqual({
+      slug: "shop",
+      repository: "github.com/acme/shop",
+    });
+  });
+
+  it("refuses what it cannot change", async () => {
+    const { projects } = await setup();
+    await expect(projects.update("blog", { name: "x" }, author)).rejects.toThrow(
+      "there is no project blog",
+    );
+    await expect(
+      projects.update("shop", { roles: { ghost: ["everyone"] } }, author),
+    ).rejects.toThrow(/ghost/);
+    const inFile = await setup({ ...raw, projects: [shop] });
+    expect((await inFile.projects.overview()).changeable).toBe(false);
+    await expect(inFile.projects.update("shop", { name: "x" }, author)).rejects.toThrow(
+      "nightmill.yaml sets the projects: change it there",
+    );
+  });
+});

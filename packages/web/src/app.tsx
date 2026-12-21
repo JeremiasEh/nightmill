@@ -43,6 +43,7 @@ import { LibraryPage } from "./pages/library.js";
 import { LoginPage } from "./pages/login.js";
 import { PeoplePage } from "./pages/people.js";
 import { PricesPage } from "./pages/prices.js";
+import { ProjectsPage } from "./pages/projects.js";
 import { QualityPage } from "./pages/quality.js";
 import { ReviewPage } from "./pages/review.js";
 import { SettingsPage } from "./pages/settings.js";
@@ -124,6 +125,11 @@ const apiReference = createRoute({
   component: ApiReferencePage,
 });
 const people = createRoute({ getParentRoute: () => root, path: "/people", component: PeoplePage });
+const projectsPage = createRoute({
+  getParentRoute: () => root,
+  path: "/projects",
+  component: ProjectsPage,
+});
 const audit = createRoute({ getParentRoute: () => root, path: "/audit", component: AuditPage });
 const library = createRoute({
   getParentRoute: () => root,
@@ -157,6 +163,7 @@ const routeTree = root.addChildren([
   account,
   apiReference,
   people,
+  projectsPage,
   settings,
   audit,
   library,
@@ -291,6 +298,7 @@ function GuideOpener() {
 /** The administrators' pages: one entry in the header, and these tabs on each. */
 const ADMIN_PAGES = [
   { to: "/setup", label: "Setup" },
+  { to: "/projects", label: "Projects" },
   { to: "/people", label: "People" },
   { to: "/settings", label: "Settings" },
   { to: "/library", label: "Library" },

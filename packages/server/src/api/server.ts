@@ -44,7 +44,12 @@ import {
   S3Copies,
   SETTINGS_KEYS,
 } from "../instance/config.js";
-import { NewProject, type ProjectSetup, ProjectSetupError } from "../instance/project-setup.js";
+import {
+  NewProject,
+  ProjectChange,
+  type ProjectSetup,
+  ProjectSetupError,
+} from "../instance/project-setup.js";
 import { S3Bucket, type S3Credentials, S3Error } from "../instance/s3.js";
 import { type SecretStore, SecretStoreError } from "../instance/secrets.js";
 import {
@@ -176,7 +181,7 @@ export interface ApiOptions {
   /** The settings stored in nightmill; without it, they cannot be read or changed here. */
   settings?: SettingsStore | undefined;
   /** Adds projects from the web interface. */
-  projectSetup?: Pick<ProjectSetup, "repositories" | "create"> | undefined;
+  projectSetup?: Pick<ProjectSetup, "repositories" | "create" | "overview" | "update"> | undefined;
   /** For tests: how the code from GitHub becomes an app. */
   convertManifest?: typeof convertManifest;
   /** The egress proxy's model credentials, sealed for it: the server only passes them on. */
@@ -2005,6 +2010,20 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
         return hostProblem(error);
       }
     });
+    app.get("/api/v1/setup/projects", { config: { role: "admin" } }, async () =>
+      projectSetup.overview(),
+    );
+    app.put("/api/v1/setup/projects/:slug", { config: { role: "admin" } }, async (request) => {
+      const { slug } = parse(Slug, request.params);
+      const change = parse(ProjectChange, request.body);
+      const { id, email } = accountOf(request);
+      try {
+        await projectSetup.update(slug, change, { id, name: email });
+        return { restart: true };
+      } catch (error) {
+        return hostProblem(error);
+      }
+    });
     app.post("/api/v1/projects", { config: { role: "admin" } }, async (request) => {
       const input = parse(NewProject, request.body);
       const { id, email } = accountOf(request);
@@ -2529,6 +2548,17 @@ export const ROUTE_DOCS: Readonly<Record<string, RouteDoc>> = {
   "GET /api/v1/projects": {
     summary: "Projects with their cost, tickets and budgets",
     answer: "`{ projects: ProjectView[] }`",
+  },
+  "GET /api/v1/setup/projects": {
+    summary: "The projects, with what nightmill keeps of them and their pipelines",
+    answer: "ProjectsSettingsView",
+  },
+  "PUT /api/v1/setup/projects/:slug": {
+    summary: "Changes a project's name, tickets, budget or roles",
+    description:
+      "Only what nightmill keeps; its factory.yaml is in the repository. 409 where nightmill.yaml sets the projects. The server restarts to apply it.",
+    body: ProjectChange,
+    answer: "`{ restart: true }`",
   },
   "POST /api/v1/projects": {
     summary: "Adds a project, and proposes its factory.yaml as a pull request",
