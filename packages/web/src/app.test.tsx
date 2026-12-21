@@ -264,7 +264,7 @@ describe("login", () => {
     expect(puts.at(-1)?.answers).toMatchObject({ scale: "company", step: "code" });
 
     // Connected already: the step says so, and can be left.
-    expect(await screen.findByText(/through the GitHub App/)).toBeTruthy();
+    expect((await screen.findByRole("button", { name: /GitHub/ })).textContent).toContain("set up");
     await user.click(screen.getByRole("button", { name: "Continue" }));
     await user.click(screen.getByRole("button", { name: "Continue" })); // models: a file has the key
     await user.click(screen.getByRole("radio", { name: /Merge small, safe changes/ }));
@@ -312,6 +312,9 @@ describe("login", () => {
     });
     open("/setup");
     const user = userEvent.setup();
+    // First where the code lives, then its form.
+    expect(screen.queryByLabelText(/Organization/)).toBeNull();
+    await user.click(await screen.findByRole("button", { name: /GitHub/ }));
     await user.type(await screen.findByLabelText(/Organization/), "acme");
     await user.click(screen.getByRole("button", { name: "Create GitHub App" }));
     await vi.waitFor(() =>
@@ -325,8 +328,48 @@ describe("login", () => {
       { ...settings, sources: { scm: "store" }, settings: { scm: { github: { appId: "42" } } } },
     ];
     open("/setup");
-    expect((await screen.findByText(/Connected through GitHub App 42/)).textContent).toBeTruthy();
+    const connected = await screen.findByRole("button", { name: /GitHub/ });
+    expect(connected.textContent).toContain("set up");
+    await userEvent.setup().click(connected);
+    expect(await screen.findByText(/through the GitHub App 42/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Create GitHub App" })).toBeNull();
+  });
+
+  it("connects GitLab with an access token, stored before the settings", async () => {
+    const stored = { login: { sessionHours: 8 } };
+    answers["GET /settings"] = () => [
+      200,
+      { version: 3, locked: false, sources: {}, settings: {}, stored },
+    ];
+    const sent: string[] = [];
+    answers["PUT /secrets/gitlab_token"] = ({ body }) => {
+      sent.push(`secret ${JSON.stringify(body)}`);
+      return [204, undefined];
+    };
+    answers["PUT /settings"] = ({ body }) => {
+      sent.push(`settings ${JSON.stringify(body)}`);
+      return [200, { version: 4 }];
+    };
+    open("/setup");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: /GitLab/ }));
+    await user.clear(screen.getByLabelText("Address"));
+    await user.type(screen.getByLabelText("Address"), "https://git.example.com/");
+    await user.type(screen.getByLabelText("Access token"), "short");
+    await user.click(screen.getByRole("button", { name: "Connect GitLab" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("whole access token");
+    await user.clear(screen.getByLabelText("Access token"));
+    await user.type(screen.getByLabelText("Access token"), "glpat-0123456789abcdefghij");
+    await user.click(screen.getByRole("button", { name: "Connect GitLab" }));
+    await screen.findByText(/nightmill restarts to connect/);
+    expect(sent).toEqual([
+      'secret {"value":"glpat-0123456789abcdefghij"}',
+      `settings ${JSON.stringify({
+        base: 3,
+        settings: { ...stored, scm: { gitlab: { url: "https://git.example.com" } } },
+        comment: "scm: GitLab at https://git.example.com",
+      })}`,
+    ]);
   });
 
   it("tells of a new release on Setup and at the Admin link, with the command to update", async () => {
@@ -449,7 +492,12 @@ describe("login", () => {
     open("/setup");
     const user = userEvent.setup();
     await user.click(await screen.findByText("Copy the backups to S3-compatible storage"));
-    await user.type(screen.getByLabelText("Address of the storage"), "https://s3.example.com/");
+    // The storage first: it fills in its address and region.
+    expect(screen.queryByLabelText("Address of the storage")).toBeNull();
+    await user.click(screen.getByRole("button", { name: /STACKIT/ }));
+    expect((screen.getByLabelText("Address of the storage") as HTMLInputElement).value).toBe(
+      "https://object.storage.eu01.onstackit.cloud",
+    );
     await user.type(screen.getByLabelText("Bucket"), "acme-backups");
     await user.type(screen.getByLabelText("Access key ID"), "AKIA1");
     await user.type(screen.getByLabelText("Secret access key"), "wrong");
@@ -461,8 +509,8 @@ describe("login", () => {
     expect((await screen.findByRole("status")).textContent).toContain("Copies are set up");
     expect(sent.at(-1)).toEqual({
       s3: {
-        endpoint: "https://s3.example.com",
-        region: "us-east-1",
+        endpoint: "https://object.storage.eu01.onstackit.cloud",
+        region: "eu01",
         bucket: "acme-backups",
         prefix: "nightmill/",
         pathStyle: false,
@@ -619,8 +667,13 @@ describe("login", () => {
     };
     open("/setup");
     const user = userEvent.setup();
+    // First whose accounts: Keycloak fills in its name and how it sends groups.
+    await user.click(await screen.findByRole("button", { name: /Keycloak/ }));
     expect(await screen.findByText(/\/api\/v1\/login\/oidc\/callback$/)).toBeTruthy();
-    await user.type(screen.getByLabelText("Name on the login button"), "Keycloak");
+    expect(screen.getByText(/Group Membership/)).toBeTruthy();
+    expect((screen.getByLabelText("Name on the login button") as HTMLInputElement).value).toBe(
+      "Keycloak",
+    );
     await user.type(screen.getByLabelText("Issuer address"), "https://down.example.com");
     await user.type(screen.getByLabelText("Client ID"), "nightmill");
     await user.type(screen.getByLabelText("Client secret"), "s3cret");
@@ -646,6 +699,7 @@ describe("login", () => {
         clientId: "nightmill",
         publicClient: false,
         trustEmail: false,
+        groupsClaim: "groups",
         roles: { admin: ["group:nightmill-admins", "group:platform"], viewer: ["everyone"] },
       },
       clientSecret: "s3cret",
@@ -672,6 +726,11 @@ describe("login", () => {
     };
     open("/setup");
     const user = userEvent.setup();
+    // Nothing to fill in before a provider is chosen: the key of one not chosen is not asked for.
+    const anthropic = await screen.findByRole("button", { name: /Anthropic API/ });
+    expect(screen.queryByLabelText("Anthropic API key")).toBeNull();
+    await user.click(anthropic);
+    expect(anthropic.getAttribute("aria-pressed")).toBe("true");
     await user.type(await screen.findByLabelText("Anthropic API key"), "sk-ant-secret");
     await user.click(screen.getByRole("button", { name: "Store" }));
     expect((await screen.findByRole("status")).textContent).toBe(
@@ -715,14 +774,15 @@ describe("login", () => {
     };
     open("/setup");
     const user = userEvent.setup();
-    // Anthropic is in the config file; a subscription the operator has not allowed.
-    expect(await screen.findByText("config file")).toBeTruthy();
-    expect(screen.queryByRole("radio", { name: /Anthropic API/ })).toBeNull();
+    // Anthropic is in the config file, with its key; a subscription the operator has not allowed.
+    expect((await screen.findByRole("button", { name: /Anthropic API/ })).textContent).toContain(
+      "set up",
+    );
     expect(
-      (screen.getByRole("radio", { name: /Claude subscription/ }) as HTMLInputElement).disabled,
+      (screen.getByRole("button", { name: /Claude subscription/ }) as HTMLButtonElement).disabled,
     ).toBe(true);
 
-    await user.click(screen.getByRole("radio", { name: /Your own model/ }));
+    await user.click(screen.getByRole("button", { name: /Your own model/ }));
     await user.type(screen.getByLabelText("Name"), "ollama");
     await user.type(screen.getByLabelText("Address"), "http://ollama:11434/v1");
     await user.click(screen.getByLabelText("It asks for an API key"));

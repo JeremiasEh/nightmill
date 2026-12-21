@@ -9,9 +9,10 @@ import { Input } from "../components/ui/input.js";
 import { UpdateNotice } from "../components/update-notice.js";
 import { projectsQuery, sessionQuery, settingsQuery, startGitHubApp } from "../lib/api.js";
 import { Backups, useBackups } from "./backups.js";
+import { CodeHosts } from "./code-hosts.js";
 import { ModelAccess, useModelAccessDone } from "./model-access.js";
 import { NewProjectForm } from "./new-project.js";
-import { SignInForm } from "./sign-in-setup.js";
+import { SignInSetup } from "./sign-in-setup.js";
 
 /** Why GitHub sent the browser back here, as `?github=`. */
 export const GITHUB_RETURNS: Record<string, { text: string; error?: boolean }> = {
@@ -53,9 +54,11 @@ function Steps() {
   const settings = useQuery(settingsQuery);
   const projects = useQuery(projectsQuery).data?.projects;
   const returned = GITHUB_RETURNS[new URLSearchParams(window.location.search).get("github") ?? ""];
-  const github = (settings.data?.settings.scm as { github?: { appId?: string } } | undefined)
-    ?.github;
-  const githubFromFile = settings.data?.sources.scm === "file";
+  const scm = settings.data?.settings.scm as
+    | { github?: { appId?: string }; gitlab?: unknown }
+    | undefined;
+  const github = scm?.github;
+  const gitlab = scm?.gitlab;
   const modelDone = useModelAccessDone();
   const backups = useBackups();
   const oidc = (settings.data?.settings.login as { oidc?: Record<string, unknown> } | undefined)
@@ -95,18 +98,12 @@ function Steps() {
             .
           </p>
         </Step>
-        <Step number={2} title="GitHub" done={github?.appId !== undefined}>
-          {github?.appId !== undefined ? (
-            <p>
-              Connected through GitHub App {github.appId}
-              {githubFromFile && ", set in nightmill.yaml"}. To let it work on more repositories,
-              change the app's installation on GitHub.
-            </p>
-          ) : githubFromFile ? (
-            <p>nightmill.yaml sets the code hosts: connect GitHub there.</p>
-          ) : (
-            <GitHubApp />
-          )}
+        <Step
+          number={2}
+          title="Your code"
+          done={github?.appId !== undefined || gitlab !== undefined}
+        >
+          <CodeHosts />
         </Step>
         <Step number={3} title="Model access" done={modelDone === true}>
           <ModelAccess />
@@ -136,7 +133,7 @@ function Steps() {
           {settings.data?.sources.login === "file" ? (
             <p>nightmill.yaml sets the sign-in: change it there.</p>
           ) : (
-            settings.data && <SignInForm current={oidc} />
+            settings.data && <SignInSetup current={oidc} />
           )}
         </Step>
       </ol>

@@ -16,7 +16,7 @@ projects:
 
 ## The token
 
-nightmill uses one access token, stored as the plugin secret `token`: the file `gitlab_token` in the [deployment](deployment.md).
+nightmill uses one access token, stored as the plugin secret `token`: the file `gitlab_token` in the [deployment](deployment.md), or entered under **Setup → Your code → GitLab**, which stores it [in nightmill](deployment.md#secrets-stored-in-nightmill) and sets `scm.gitlab` in the stored settings.
 
 Best is a **project access token** (or a group access token for several projects): its user is a bot that belongs to that project only. Give it the role **Developer**, and the scopes **api** and **write_repository**. Where those tokens are not available, use a personal access token of an account made for nightmill, with the same scopes and role; it can do whatever that account can.
 

@@ -287,6 +287,9 @@ export const removeModelProvider = (name: string) =>
   request<void>("DELETE", `/setup/model/providers/${encodeURIComponent(name)}`);
 
 /** Sign-in through OpenID Connect: `oidc` as under `login.oidc` in nightmill.yaml. */
+/** Stores a secret of nightmill's, such as `gitlab_token`; it cannot be read back. */
+export const setSecret = (name: string, value: string) =>
+  request<void>("PUT", `/secrets/${encodeURIComponent(name)}`, { body: { value } });
 export const setUpLogin = (input: { oidc: Record<string, unknown>; clientSecret?: string }) =>
   request<{ version: number }>("PUT", "/setup/login", { body: input });
 

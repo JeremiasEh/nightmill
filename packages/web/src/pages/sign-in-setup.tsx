@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
+import { Picker } from "../components/picker.js";
 import { Button } from "../components/ui/button.js";
 import { Input } from "../components/ui/input.js";
 import { setUpLogin } from "../lib/api.js";
@@ -40,7 +41,121 @@ function othersOf(roles: Roles): "" | "viewer" | "reviewer" {
  * Sign-in through the company's identity provider. Password login stays, for
  * the day the provider is down.
  */
-export function SignInForm({ current }: { current: Record<string, unknown> | undefined }) {
+/** What each identity provider needs, to fill in less and know where to look. */
+export interface IdentityProvider {
+  id: string;
+  title: string;
+  text: string;
+  brand?: string;
+  initials?: string;
+  name: string;
+  issuer: string;
+  /** Fixed for everyone, such as Google's. */
+  fixedIssuer?: boolean;
+  groupsClaim?: string;
+  /** Where to create the client, step by step. */
+  howTo: string;
+}
+
+export const IDENTITY_PROVIDERS: readonly IdentityProvider[] = [
+  {
+    id: "entra",
+    title: "Microsoft Entra ID",
+    text: "Azure AD, Microsoft 365 accounts.",
+    initials: "MS",
+    name: "Microsoft",
+    issuer: "https://login.microsoftonline.com/<tenant id>/v2.0",
+    groupsClaim: "groups",
+    howTo:
+      "Entra admin center → App registrations → New registration, platform Web, with the redirect address below. Then Certificates & secrets → New client secret, and Token configuration → Add groups claim.",
+  },
+  {
+    id: "okta",
+    title: "Okta",
+    text: "Okta Workforce Identity.",
+    brand: "okta",
+    name: "Okta",
+    issuer: "https://<your org>.okta.com",
+    groupsClaim: "groups",
+    howTo:
+      "Applications → Create App Integration → OIDC, Web Application, with the redirect address below as sign-in redirect. For roles by group, add a groups claim to its ID token.",
+  },
+  {
+    id: "google",
+    title: "Google Workspace",
+    text: "Google accounts of your domain.",
+    brand: "google",
+    name: "Google",
+    issuer: "https://accounts.google.com",
+    fixedIssuer: true,
+    howTo:
+      "Google Cloud console → APIs & Services → Credentials → Create credentials → OAuth client ID, type Web application, with the redirect address below. Google sends no groups: give roles under People, or to everyone else below.",
+  },
+  {
+    id: "keycloak",
+    title: "Keycloak",
+    text: "Your own Keycloak realm.",
+    brand: "keycloak",
+    name: "Keycloak",
+    issuer: "https://<host>/realms/<realm>",
+    groupsClaim: "groups",
+    howTo:
+      "In the realm: Clients → Create client, OpenID Connect, Client authentication on, with the redirect address below. For roles by group, add the mapper Group Membership (Full group path off) to its dedicated scope.",
+  },
+  {
+    id: "auth0",
+    title: "Auth0",
+    text: "An Auth0 tenant.",
+    brand: "auth0",
+    name: "Auth0",
+    issuer: "https://<tenant>.auth0.com/",
+    howTo:
+      "Applications → Create Application → Regular Web Application; add the redirect address below to Allowed Callback URLs. Groups need an Action that adds them to the ID token, under a claim you name below.",
+  },
+  {
+    id: "oidc",
+    title: "Another provider",
+    text: "Any provider with OpenID Connect.",
+    brand: "openid",
+    name: "single sign-on",
+    issuer: "https://login.example.com",
+    howTo:
+      "Create a client for the authorization code flow with the redirect address below; the issuer address must have /.well-known/openid-configuration.",
+  },
+];
+
+/** The provider a configuration is for, by its issuer. */
+export function providerOfIssuer(issuer: unknown): IdentityProvider | undefined {
+  if (typeof issuer !== "string" || issuer === "") return undefined;
+  const host = (() => {
+    try {
+      return new URL(issuer).hostname;
+    } catch {
+      return "";
+    }
+  })();
+  const id = host.endsWith("microsoftonline.com")
+    ? "entra"
+    : host.endsWith("okta.com") || host.endsWith("oktapreview.com")
+      ? "okta"
+      : host === "accounts.google.com"
+        ? "google"
+        : host.endsWith("auth0.com")
+          ? "auth0"
+          : issuer.includes("/realms/")
+            ? "keycloak"
+            : "oidc";
+  return IDENTITY_PROVIDERS.find((each) => each.id === id);
+}
+
+export function SignInForm({
+  current,
+  provider,
+}: {
+  current: Record<string, unknown> | undefined;
+  /** Whose sign-in it is: fills in what it can, and says where to find the rest. */
+  provider?: IdentityProvider | undefined;
+}) {
   const client = useQueryClient();
   const roles = (current?.roles ?? {}) as Roles;
   const [publicClient, setPublicClient] = useState(current?.publicClient === true);
@@ -107,18 +222,23 @@ export function SignInForm({ current }: { current: Record<string, unknown> | und
       <p>
         <code className="break-all">{callback}</code>
       </p>
+      {provider && <p className="text-muted-foreground">{provider.howTo}</p>}
       <Field
         id="name"
         label="Name on the login button"
-        defaultValue={text("name")}
+        defaultValue={text("name") || provider?.name || ""}
         placeholder="single sign-on"
       />
       <Field
         id="issuer"
         label="Issuer address"
-        hint="The provider's address; it must have /.well-known/openid-configuration."
-        defaultValue={text("issuer")}
-        placeholder="https://login.example.com/realms/acme"
+        hint={
+          provider?.fixedIssuer
+            ? "The same for everyone."
+            : `The provider's address, such as ${provider?.issuer ?? "https://login.example.com/realms/acme"}; it must have /.well-known/openid-configuration.`
+        }
+        defaultValue={text("issuer") || (provider?.fixedIssuer ? provider.issuer : "")}
+        placeholder={provider?.issuer ?? "https://login.example.com/realms/acme"}
         type="url"
         required
       />
@@ -188,7 +308,7 @@ export function SignInForm({ current }: { current: Record<string, unknown> | und
           id="groupsClaim"
           label="Where the provider puts the groups"
           hint="groups for most; roles for app roles in Entra ID."
-          defaultValue={text("groupsClaim")}
+          defaultValue={text("groupsClaim") || provider?.groupsClaim || ""}
           placeholder="groups"
         />
         <label className="flex items-start gap-2">
@@ -237,6 +357,32 @@ function Field({
           {hint}
         </p>
       )}
+    </div>
+  );
+}
+
+/** Sign-in for the team: first whose accounts, then what that provider needs. */
+export function SignInSetup({ current }: { current: Record<string, unknown> | undefined }) {
+  const known = providerOfIssuer(current?.issuer);
+  const [chosen, setChosen] = useState<string[]>(known ? [known.id] : []);
+  const provider = IDENTITY_PROVIDERS.find((each) => each.id === chosen[0]);
+  return (
+    <div className="space-y-4">
+      <Picker
+        legend="Where are your company's accounts?"
+        multiple={false}
+        chosen={chosen}
+        onChange={setChosen}
+        options={IDENTITY_PROVIDERS.map((each) => ({
+          id: each.id,
+          title: each.title,
+          text: each.text,
+          brand: each.brand,
+          initials: each.initials,
+          done: known?.id === each.id,
+        }))}
+      />
+      {provider && <SignInForm key={provider.id} current={current} provider={provider} />}
     </div>
   );
 }
