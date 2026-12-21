@@ -25,6 +25,7 @@ import { ProjectSetup } from "./instance/project-setup.js";
 import { ConfiguredProjects } from "./instance/projects.js";
 import { S3Bucket } from "./instance/s3.js";
 import { pluginSecrets, readSecretsKey, SecretStore } from "./instance/secrets.js";
+import { readSecretFiles } from "./instance/secrets-export.js";
 import { SettingsStore, withoutSettings } from "./instance/settings.js";
 import { UpdateCheck } from "./instance/updates.js";
 /**
@@ -211,6 +212,8 @@ async function main(): Promise<void> {
       },
     },
     copies,
+    // On Kubernetes too: the Secret is mounted there.
+    secretFiles: () => readSecretFiles(config.secretsDirectory),
     pages,
     updates,
     backups: () => listBackups(config.backupDirectory),

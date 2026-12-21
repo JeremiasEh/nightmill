@@ -175,6 +175,23 @@ them off, for instance where your provider backs up the database.
   it with `kubectl exec -i deploy/<release>-server -c server -- nightmill backup decrypt <name>.enc < <name>.enc > <name>`,
   then `kubectl cp` it into the `backup` container's `/backups/` and restore
   it as above.
+- **Secrets:** a backup is of no use without `secrets_key` in the Secret
+  `<release>-internal`. Keep a copy of that Secret elsewhere, or download the
+  secrets under Setup → Backups, as in
+  [Downloading the secrets](deployment.md#downloading-the-secrets). On a new
+  cluster, after `helm install`, decrypt the download and put `secrets_key`
+  back; the other files go into your `serverSecret`:
+
+  ```sh
+  read -rs NIGHTMILL_PASSPHRASE && export NIGHTMILL_PASSPHRASE
+  mkdir restored && docker run --rm -i -e NIGHTMILL_PASSPHRASE ghcr.io/jeremiaseh/nightmill \
+    nightmill secret decrypt < nightmill-secrets-<time>.json | tar -x -C restored
+  kubectl -n <namespace> patch secret <release>-internal \
+    -p "{\"data\":{\"secrets_key\":\"$(base64 < restored/secrets_key | tr -d '\n')\"}}"
+  kubectl -n <namespace> rollout restart deploy/<release>-server
+  ```
+
+  Helm keeps the Secret on later upgrades. Delete `restored/` afterwards.
 
 ## Keeping it
 

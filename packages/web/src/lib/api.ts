@@ -64,6 +64,23 @@ interface RequestOptions {
   signal?: AbortSignal;
 }
 
+/** The secrets, encrypted with the passphrase: a file to save. */
+export async function downloadSecrets(input: { password: string; passphrase: string }) {
+  const response = await fetch("/api/v1/setup/backups/secrets", {
+    method: "POST",
+    body: JSON.stringify(input),
+    headers: { "content-type": "application/json" },
+  });
+  if (!response.ok) {
+    const answer = await response.json().catch(() => undefined);
+    throw new ApiError(response.status, answer?.error ?? `the server answered ${response.status}`);
+  }
+  const name =
+    /filename="([^"]+)"/.exec(response.headers.get("content-disposition") ?? "")?.[1] ??
+    "nightmill-secrets.json";
+  return { blob: await response.blob(), name };
+}
+
 export const login = (email: string, password: string) =>
   request<SessionView>("POST", "/session", { body: { email, password } });
 export const logout = () => request<void>("DELETE", "/session");

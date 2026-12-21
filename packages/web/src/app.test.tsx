@@ -464,6 +464,64 @@ describe("login", () => {
     expect(screen.getByRole("link", { name: "Admin" })).toBeTruthy();
   });
 
+  it("downloads the secrets only with the password again and a long passphrase", async () => {
+    answers["GET /settings"] = () => [
+      200,
+      { version: 0, locked: false, sources: {}, settings: {}, stored: {} },
+    ];
+    answers["GET /setup/backups"] = () => [
+      200,
+      { tracked: true, backups: [], copiesChangeable: false },
+    ];
+    const sent: unknown[] = [];
+    answers["POST /setup/backups/secrets"] = ({ body }) => {
+      sent.push(body);
+      return (body as { password: string }).password === "right"
+        ? [200, { format: "nightmill-secrets" }]
+        : [403, { error: "the password is wrong" }];
+    };
+    const saved: string[] = [];
+    vi.stubGlobal(
+      "URL",
+      Object.assign(URL, { createObjectURL: () => "blob:x", revokeObjectURL() {} }),
+    );
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      saved.push(this.download);
+    });
+    open("/setup");
+    const user = userEvent.setup();
+    await user.click(await screen.findByText("Download the secrets"));
+    const fill = async (password: string, passphrase: string, again = passphrase) => {
+      for (const [label, value] of [
+        ["Your password, again", password],
+        ["A passphrase for the file", passphrase],
+        ["The passphrase again", again],
+      ] as const) {
+        await user.clear(screen.getByLabelText(label));
+        await user.type(screen.getByLabelText(label), value);
+      }
+      await user.click(screen.getByRole("button", { name: "Download" }));
+    };
+    await fill("right", "too short");
+    expect(screen.getByRole("alert").textContent).toBe(
+      "Use a passphrase of at least 16 characters.",
+    );
+    await fill("right", "a long passphrase here", "a long passphrase her");
+    expect(screen.getByRole("alert").textContent).toBe("The passphrases are not the same.");
+    expect(sent).toEqual([]);
+    await fill("wrong", "a long passphrase here");
+    expect((await screen.findByRole("alert")).textContent).toBe("the password is wrong");
+    await fill("right", "a long passphrase here");
+    expect((await screen.findByText(/Downloaded/)).textContent).toMatch(/apart from the backups/);
+    expect(sent.at(-1)).toEqual({ password: "right", passphrase: "a long passphrase here" });
+    expect(saved).toEqual(["nightmill-secrets.json"]);
+    // Nothing of it stays in the form.
+    expect((screen.getByLabelText("A passphrase for the file") as HTMLInputElement).value).toBe("");
+    click.mockRestore();
+  });
+
   it("shows how the backups go, where nightmill makes them", async () => {
     answers["GET /settings"] = () => [
       200,

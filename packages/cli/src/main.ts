@@ -16,13 +16,16 @@ import {
   openMirror,
   openPool,
   openRunLogs,
+  openSecrets,
   parseInstanceConfig,
   priceOf,
   RoleCatalog,
   readConfigFile,
   readSecretsKey,
   SecretStore,
+  SecretsFileError,
   SettingsStore,
+  tarOf,
   withoutSettings,
 } from "@nightmill/server";
 import type { Pool } from "pg";
@@ -106,6 +109,36 @@ async function decryptBackup(args: string[], config: InstanceConfig): Promise<vo
   }
 }
 
+/**
+ * `secret decrypt`: a download of the secrets from standard input, a tar of
+ * the files to standard output. The passphrase is in NIGHTMILL_PASSPHRASE,
+ * so that it is in no command line.
+ */
+async function decryptSecrets(args: string[]): Promise<void> {
+  if (args.length !== 0) {
+    throw new UsageError("nightmill secret decrypt < nightmill-secrets-<time>.json | tar -x");
+  }
+  const passphrase = process.env.NIGHTMILL_PASSPHRASE;
+  if (!passphrase) throw new UsageError("set NIGHTMILL_PASSPHRASE to the passphrase of the file");
+  if (process.stdout.isTTY)
+    throw new UsageError("send the output to tar: | tar -x -C secrets/server");
+  const chunks: Buffer[] = [];
+  for await (const chunk of process.stdin) chunks.push(chunk as Buffer);
+  try {
+    const { files, createdAt, from } = await openSecrets(
+      Buffer.concat(chunks).toString("utf8"),
+      passphrase,
+    );
+    process.stderr.write(
+      `${files.map(({ name }) => name).join(", ")}: from ${from}, ${createdAt}\n`,
+    );
+    process.stdout.write(tarOf(files));
+  } catch (error) {
+    if (error instanceof SecretsFileError) throw new UsageError(error.message);
+    throw error;
+  }
+}
+
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
   const [command] = args;
@@ -118,6 +151,8 @@ async function main(): Promise<void> {
     return;
   }
   if (command === "validate") return validate(args[1]);
+  // Needs nothing of the instance: it is for a new host, before anything else.
+  if (command === "secret" && args[1] === "decrypt") return decryptSecrets(args.slice(2));
 
   const path = process.env.NIGHTMILL_CONFIG;
   if (path === undefined)

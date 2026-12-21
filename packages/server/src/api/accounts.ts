@@ -386,6 +386,11 @@ export class Accounts {
     }
   }
 
+  /** Whether the password is the account's: to confirm a step that needs more than a session. */
+  async checkPassword(email: string, password: string): Promise<boolean> {
+    return (await this.#verify(email, password)) !== undefined;
+  }
+
   /** The token of a new session, or undefined if e-mail or password are wrong. */
   async login(email: string, password: string): Promise<string | undefined> {
     const user = await this.#verify(email, password);
