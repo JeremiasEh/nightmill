@@ -570,14 +570,16 @@ function Team({ scale }: { scale: Answers["scale"] }) {
   return (
     <>
       <p>
-        Add the people who write tickets and review the work. <strong>Reviewers</strong> approve and
-        send work back, <strong>viewers</strong> only look, and <strong>administrators</strong>{" "}
-        change settings too.
+        Add the people who write tickets and review the work, each in a role as in a company: a{" "}
+        <strong>product owner</strong> approves stories and checks the result, a{" "}
+        <strong>developer</strong> approves code and merges it, <strong>operations</strong> deploys,
+        a <strong>stakeholder</strong> only looks, and <strong>administrators</strong> change
+        settings too. You can rename the roles and change what they decide under People.
       </p>
       {scale === "company" && (
         <p className="text-muted-foreground">
           With sign-in through your company (the next step), people need no account here: they get
-          their role from their groups.
+          their roles from their groups.
         </p>
       )}
       <InvitePeople />

@@ -375,6 +375,11 @@ export class TicketStore {
 
   /** The stages the ticket goes through, as its project's configuration says now. */
   async pipeline(ticketId: string): Promise<FactoryConfig["stages"]> {
+    return (await this.config(ticketId)).stages;
+  }
+
+  /** Its project's configuration as it counts for the ticket: for a task or a repeated run, only its stages. */
+  async config(ticketId: string): Promise<FactoryConfig> {
     const { rows } = await this.#pool.query<{
       project_id: string;
       task: string | null;
@@ -383,7 +388,7 @@ export class TicketStore {
     const row = rows[0];
     if (row === undefined) throw new Error(`unknown ticket ${ticketId}`);
     const whole = await this.#configFor(row.project_id);
-    return (row.replay ? replayPipeline(whole, row.replay) : pipelineOf(whole, row.task)).stages;
+    return row.replay ? replayPipeline(whole, row.replay) : pipelineOf(whole, row.task);
   }
 
   async state(ticketId: string): Promise<TicketState> {

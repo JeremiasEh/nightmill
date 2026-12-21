@@ -12,7 +12,12 @@ const ROLES: Record<string, string> = {
   reviewer: "a reviewer",
   admin: "an administrator",
 };
-const role = (value: unknown) => ROLES[String(value)] ?? String(value);
+/** One role or several, as the log holds them: names separated by commas. */
+const role = (value: unknown) =>
+  String(value)
+    .split(", ")
+    .map((name) => ROLES[name] ?? name)
+    .join(", ");
 
 /** What happened, in words; the actor comes before it. */
 export function describeEvent({ action, subject, details }: AuditEventView): string {

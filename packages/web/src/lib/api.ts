@@ -18,6 +18,7 @@ import type {
   Quality,
   RepositoryChoiceView,
   Role,
+  RolesView,
   RunLogView,
   SessionView,
   SettingsVersionView,
@@ -147,13 +148,26 @@ export const usersQuery = queryOptions({
   queryFn: ({ signal }) => request<{ users: UserView[] }>("GET", "/users", { signal }),
 });
 const userPath = (email: string) => `/users/${encodeURIComponent(email)}`;
-export const addUser = (input: { email: string; name?: string; role: Role }) =>
+export const addUser = (input: { email: string; name?: string; role: string }) =>
   request<NewPasswordView>("POST", "/users", { body: input });
-export const setUserRole = (email: string, role: Role) =>
+/** A role's name: a company's, such as `product-owner`, or `viewer`, `reviewer`, `admin`. */
+export const setUserRole = (email: string, role: string) =>
   request<void>("PUT", `${userPath(email)}/role`, { body: { role } });
 export const resetUserPassword = (email: string) =>
   request<NewPasswordView>("POST", `${userPath(email)}/password`);
 export const removeUser = (email: string) => request<void>("DELETE", userPath(email));
+export const rolesQuery = queryOptions({
+  queryKey: ["roles"],
+  queryFn: ({ signal }) => request<RolesView>("GET", "/roles", { signal }),
+});
+export type RoleView = RolesView["roles"][number];
+export type GateKind = RoleView["gates"][number];
+/** What a role defines, as the settings hold it. */
+export type RoleDefinition = Pick<RoleView, "title" | "access" | "gates" | "answers"> & {
+  description?: string;
+};
+export const setRoles = (roles: Record<string, RoleDefinition>) =>
+  request<{ version: number }>("PUT", "/roles", { body: { roles } });
 export const tokensQuery = queryOptions({
   queryKey: ["tokens"],
   queryFn: ({ signal }) => request<{ tokens: ApiTokenView[] }>("GET", "/tokens", { signal }),

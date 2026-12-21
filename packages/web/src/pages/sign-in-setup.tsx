@@ -1,16 +1,12 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 import { Picker } from "../components/picker.js";
 import { Button } from "../components/ui/button.js";
 import { Input } from "../components/ui/input.js";
-import { setUpLogin } from "../lib/api.js";
+import { type RoleView, rolesQuery, setUpLogin } from "../lib/api.js";
 
-/** The roles nightmill gives through the provider, as `login.oidc.roles` holds them. */
-interface Roles {
-  admin?: string[];
-  reviewer?: string[];
-  viewer?: string[];
-}
+/** The roles nightmill gives through the provider, by name, as `login.oidc.roles` holds them. */
+type Roles = Record<string, string[] | undefined>;
 
 /** The groups of a role, as the form shows them: separated by commas. */
 const groupsOf = (rules: string[] | undefined) =>
@@ -30,12 +26,31 @@ const groupRules = (text: string) =>
     .filter(Boolean)
     .map((group) => `group:${group}`);
 
-/** What everyone else who signs in becomes. */
-function othersOf(roles: Roles): "" | "viewer" | "reviewer" {
-  if (roles.reviewer?.includes("everyone")) return "reviewer";
-  if (roles.viewer?.includes("everyone")) return "viewer";
-  return "";
+/** What everyone else who signs in becomes: the role that has `everyone`. */
+function othersOf(roles: Roles): string {
+  return Object.entries(roles).find(([, rules]) => rules?.includes("everyone"))?.[0] ?? "";
 }
+
+/**
+ * The roles the form has fields for, administrators first: the company's,
+ * then the built-in ones, then any the settings name that no longer exist.
+ */
+function fieldsOf(known: readonly RoleView[] | undefined, roles: Roles) {
+  const listed = (known ?? BUILT_IN).filter(({ name }) => name !== "admin");
+  const names = new Set(listed.map(({ name }) => name));
+  const rest = Object.keys(roles)
+    .filter((name) => name !== "admin" && !names.has(name))
+    .map((name) => ({ name, title: name, builtIn: false }));
+  return [
+    ...listed.filter(({ builtIn }) => !builtIn),
+    ...rest,
+    ...listed.filter(({ builtIn }) => builtIn),
+  ];
+}
+const BUILT_IN = [
+  { name: "reviewer", title: "Reviewer", builtIn: true },
+  { name: "viewer", title: "Viewer", builtIn: true },
+];
 
 /**
  * Sign-in through the company's identity provider. Password login stays, for
@@ -158,6 +173,7 @@ export function SignInForm({
 }) {
   const client = useQueryClient();
   const roles = (current?.roles ?? {}) as Roles;
+  const fields = fieldsOf(useQuery(rolesQuery).data?.roles, roles);
   const [publicClient, setPublicClient] = useState(current?.publicClient === true);
   const save = useMutation({
     mutationFn: setUpLogin,
@@ -171,7 +187,7 @@ export function SignInForm({
     const data = new FormData(event.currentTarget);
     const field = (name: string) => String(data.get(name) ?? "").trim();
     const others = field("others");
-    const role = (name: keyof Roles, groups: string, everyone: boolean) => {
+    const role = (name: string, groups: string, everyone: boolean) => {
       const rules = [
         ...groupRules(groups),
         ...kept(roles[name]),
@@ -187,11 +203,10 @@ export function SignInForm({
       clientId: field("clientId"),
       publicClient,
       trustEmail: data.get("trustEmail") === "on",
-      roles: {
-        ...role("admin", field("admins"), false),
-        ...role("reviewer", field("reviewers"), others === "reviewer"),
-        ...role("viewer", field("viewers"), others === "viewer"),
-      },
+      roles: Object.assign(
+        role("admin", field("admins"), false),
+        ...fields.map(({ name }) => role(name, field(`groups-${name}`), others === name)),
+      ),
     };
     if (field("groupsClaim")) oidc.groupsClaim = field("groupsClaim");
     const secret = field("clientSecret");
@@ -271,18 +286,21 @@ export function SignInForm({
         defaultValue={groupsOf(roles.admin)}
         required
       />
-      <Field
-        id="reviewers"
-        label="Groups of the reviewers (optional)"
-        hint="Their members approve and reject the work. Roles in single projects are under projects in the settings."
-        defaultValue={groupsOf(roles.reviewer)}
-      />
-      <Field
-        id="viewers"
-        label="Groups of the viewers (optional)"
-        hint="Their members may look at everything."
-        defaultValue={groupsOf(roles.viewer)}
-      />
+      {fields.map(({ name, title, builtIn }) => (
+        <Field
+          key={name}
+          id={`groups-${name}`}
+          label={`Groups of the role ${title} (optional)`}
+          hint={
+            builtIn
+              ? name === "reviewer"
+                ? "Built in: decides every kind of gate. Your company's roles above decide only theirs."
+                : "Built in: may look at everything."
+              : "Someone in several groups has every role they give. Roles in single projects are under projects in the settings."
+          }
+          defaultValue={groupsOf(roles[name])}
+        />
+      ))}
       <div className="space-y-2">
         <label htmlFor="others" className="block">
           Everyone else the provider lets in
@@ -290,12 +308,17 @@ export function SignInForm({
         <select
           id="others"
           name="others"
+          // Mounted again once the roles are there, for its default.
+          key={fields.map(({ name }) => name).join(" ")}
           defaultValue={othersOf(roles)}
           className="h-9 rounded-md border bg-background px-2"
         >
           <option value="">may not sign in</option>
-          <option value="viewer">may look at everything</option>
-          <option value="reviewer">may also approve work</option>
+          {fields.map(({ name, title }) => (
+            <option key={name} value={name}>
+              gets the role {title}
+            </option>
+          ))}
         </select>
         <p className="text-muted-foreground text-xs">
           With a public provider such as Google, that is anyone with an account there, unless you

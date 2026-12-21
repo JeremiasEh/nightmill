@@ -4,6 +4,7 @@ import type {
   LogEntry,
   ModelView,
   ProjectView,
+  RolesView,
   RunLogView,
   RunView,
   SessionView,
@@ -61,8 +62,56 @@ const ticket = (fields: Partial<TicketView> = {}): TicketView => ({
   costMicroUsd: 500_000,
   createdAt: AT,
   updatedAt: AT,
+  // The server says it for waiting tickets: here, whoever looks may.
+  ...(fields.status === "waiting" ? { may: { decide: true, answer: true } } : {}),
   ...fields,
 });
+const companyRole = (
+  name: string,
+  title: string,
+  access: "viewer" | "reviewer" | "admin",
+  gates: RolesView["roles"][number]["gates"],
+  people = 0,
+) => ({
+  name,
+  title,
+  description: null,
+  access,
+  gates,
+  answers: access !== "viewer",
+  builtIn: false,
+  people,
+});
+const ROLES_VIEW: RolesView = {
+  roles: [
+    companyRole("stakeholder", "Stakeholder", "viewer", []),
+    companyRole("product-owner", "Product owner", "reviewer", ["requirements", "verification"], 1),
+    companyRole("developer", "Developer", "reviewer", ["code"]),
+    companyRole("operations", "Operations", "reviewer", ["deploy"], 1),
+    { ...companyRole("viewer", "Viewer", "viewer", []), builtIn: true },
+    {
+      ...companyRole("reviewer", "Reviewer", "reviewer", [
+        "requirements",
+        "architecture",
+        "code",
+        "verification",
+        "deploy",
+      ]),
+      builtIn: true,
+    },
+    {
+      ...companyRole(
+        "admin",
+        "Administrator",
+        "admin",
+        ["requirements", "architecture", "code", "verification", "deploy"],
+        1,
+      ),
+      builtIn: true,
+    },
+  ],
+  changeable: true,
+};
 const run = (fields: Partial<RunView> = {}): RunView => ({
   id: "r1",
   stage: "implementation",
@@ -668,6 +717,7 @@ describe("login", () => {
         ? [400, { error: "cannot reach the provider: fetch failed" }]
         : [200, { version: 1 }];
     };
+    answers["GET /roles"] = () => [200, ROLES_VIEW];
     open("/setup");
     const user = userEvent.setup();
     // First whose accounts: Keycloak fills in its name and how it sends groups.
@@ -684,7 +734,14 @@ describe("login", () => {
       screen.getByLabelText("Groups of the administrators"),
       "nightmill-admins, platform",
     );
-    await user.selectOptions(screen.getByLabelText("Everyone else the provider lets in"), "viewer");
+    await user.type(
+      await screen.findByLabelText("Groups of the role Product owner (optional)"),
+      "product",
+    );
+    await user.selectOptions(
+      screen.getByLabelText("Everyone else the provider lets in"),
+      "gets the role Stakeholder",
+    );
     await user.click(screen.getByRole("button", { name: "Save sign-in" }));
     expect((await screen.findByRole("alert")).textContent).toBe(
       "cannot reach the provider: fetch failed",
@@ -703,7 +760,11 @@ describe("login", () => {
         publicClient: false,
         trustEmail: false,
         groupsClaim: "groups",
-        roles: { admin: ["group:nightmill-admins", "group:platform"], viewer: ["everyone"] },
+        roles: {
+          admin: ["group:nightmill-admins", "group:platform"],
+          "product-owner": ["group:product"],
+          stakeholder: ["everyone"],
+        },
       },
       clientSecret: "s3cret",
     });
@@ -869,10 +930,11 @@ describe("login", () => {
   });
 
   it("offers only what a role may do", async () => {
-    const waiting = ticket({ status: "waiting", phase: "gate" });
-    answers["GET /tickets/t1"] = () => [200, detail(waiting)];
     answers["GET /runs/r1/log"] = () => [200, log([])];
-    const buttons = async (role: SessionView["role"]) => {
+    // Whether one decides this gate, the server says; its roles or the gate's approvers decide.
+    const buttons = async (role: SessionView["role"], decide = role !== "viewer") => {
+      const waiting = ticket({ status: "waiting", phase: "gate", may: { decide, answer: false } });
+      answers["GET /tickets/t1"] = () => [200, detail(waiting)];
       answers["GET /session"] = () => [200, { ...USER, role }];
       open("/tickets/t1");
       await screen.findByRole("heading", { name: "Add a cart" });
@@ -883,6 +945,8 @@ describe("login", () => {
     expect(await buttons("viewer")).toEqual([]);
     expect(await buttons("reviewer")).toEqual(["Approve…", "Request changes…"]);
     expect(await buttons("admin")).toEqual(["Approve…", "Request changes…", "Cancel ticket…"]);
+    // A product owner at a code gate.
+    expect(await buttons("reviewer", false)).toEqual([]);
   });
 
   it("asks again when the session has ended", async () => {
@@ -952,25 +1016,95 @@ describe("account", () => {
 });
 
 describe("people", () => {
+  it("changes the company's roles, but keeps those people have", async () => {
+    answers["GET /users"] = () => [200, { users: [] }];
+    answers["GET /roles"] = () => [200, ROLES_VIEW];
+    let sent: unknown;
+    answers["PUT /roles"] = ({ body }) => {
+      sent = body;
+      return [200, { version: 3 }];
+    };
+    open("/people");
+    const user = userEvent.setup();
+    const section = await screen.findByRole("region", { name: "Roles" });
+    expect(
+      within(section).getByText("decides requirements, verification gates; answers the agents"),
+    ).toBeTruthy();
+    await user.click(within(section).getByRole("button", { name: "Change roles" }));
+
+    const developer = within(section).getByRole("group", { name: "developer" });
+    const title = within(developer).getByLabelText("Title");
+    await user.clear(title);
+    await user.type(title, "Engineer");
+    await user.click(within(developer).getByLabelText("Architecture"));
+    expect(
+      (within(section).getByRole("button", { name: "Remove product-owner" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+    await user.click(within(section).getByRole("button", { name: "Remove stakeholder" }));
+    await user.type(within(section).getByLabelText("New role's name"), "Not valid");
+    await user.click(within(section).getByRole("button", { name: "Add role" }));
+    expect(within(section).getByRole("alert").textContent).toMatch(/small letters/);
+    await user.clear(within(section).getByLabelText("New role's name"));
+    await user.type(within(section).getByLabelText("New role's name"), "qa");
+    await user.type(within(section).getByLabelText("Its title"), "QA");
+    await user.click(within(section).getByRole("button", { name: "Add role" }));
+    await user.click(
+      within(within(section).getByRole("group", { name: "qa" })).getByLabelText("Verification"),
+    );
+    await user.click(within(section).getByRole("button", { name: "Save roles" }));
+
+    await waitFor(() => expect(sent).toBeDefined());
+    expect(sent).toEqual({
+      roles: {
+        "product-owner": {
+          title: "Product owner",
+          access: "reviewer",
+          gates: ["requirements", "verification"],
+          answers: true,
+        },
+        developer: {
+          title: "Engineer",
+          access: "reviewer",
+          gates: ["architecture", "code"],
+          answers: true,
+        },
+        operations: { title: "Operations", access: "reviewer", gates: ["deploy"], answers: true },
+        qa: { title: "QA", access: "reviewer", gates: ["verification"], answers: false },
+      },
+    });
+    expect((await within(section).findByRole("status")).textContent).toMatch(/restarts/);
+  });
+
   it("adds someone, hands over the password once, and changes roles", async () => {
     const people = [
-      { email: "jo@example.com", name: "Jo", role: "admin", login: "password", lastSeenAt: AT },
+      {
+        email: "jo@example.com",
+        name: "Jo",
+        role: "admin",
+        roles: ["admin"],
+        login: "password",
+        lastSeenAt: AT,
+      },
       {
         email: "sso@example.com",
         name: "Sam",
         role: "reviewer",
+        roles: ["product-owner", "operations"],
         login: "provider",
         lastSeenAt: null,
       },
     ];
     const sent: string[] = [];
     answers["GET /users"] = () => [200, { users: people }];
+    answers["GET /roles"] = () => [200, ROLES_VIEW];
     answers["POST /users"] = ({ body }) => {
       sent.push(`add ${JSON.stringify(body)}`);
       people.push({
         email: "ada@example.com",
         name: "Ada",
         role: "viewer",
+        roles: ["stakeholder"],
         login: "password",
         lastSeenAt: null,
       });
@@ -990,6 +1124,7 @@ describe("people", () => {
     const admin = await screen.findByRole("navigation", { name: "Admin" });
     await user.click(within(admin).getByRole("link", { name: "People" }));
     await screen.findByText("sso@example.com");
+    expect(screen.getByText("Product owner, Operations")).toBeTruthy();
     // Not oneself, and not who the identity provider decides about.
     expect(screen.queryByLabelText("Role of jo@example.com")).toBeNull();
     expect(screen.queryByLabelText("Role of sso@example.com")).toBeNull();
@@ -997,13 +1132,18 @@ describe("people", () => {
 
     await user.type(screen.getByLabelText("E-mail address"), "ada@example.com");
     await user.type(screen.getByLabelText("Name (optional)"), "Ada");
-    await user.selectOptions(screen.getByLabelText("Role"), "viewer");
+    // A developer, unless one chooses otherwise.
+    expect((screen.getByLabelText("Role") as HTMLSelectElement).value).toBe("developer");
+    await user.selectOptions(screen.getByLabelText("Role"), "Stakeholder");
     await user.click(screen.getByRole("button", { name: "Add" }));
     expect((await screen.findByRole("status")).textContent).toContain("picked-by-nightmill");
-    expect(sent).toEqual(['add {"email":"ada@example.com","name":"Ada","role":"viewer"}']);
+    expect(sent).toEqual(['add {"email":"ada@example.com","name":"Ada","role":"stakeholder"}']);
 
-    await user.selectOptions(await screen.findByLabelText("Role of ada@example.com"), "reviewer");
-    await waitFor(() => expect(sent).toContain('role {"role":"reviewer"}'));
+    await user.selectOptions(
+      await screen.findByLabelText("Role of ada@example.com"),
+      "Product owner",
+    );
+    await waitFor(() => expect(sent).toContain('role {"role":"product-owner"}'));
     await user.click(screen.getByRole("button", { name: "Done" }));
     expect(screen.queryByText("picked-by-nightmill")).toBeNull();
 
@@ -2164,7 +2304,13 @@ describe("review", () => {
     ...fields,
   });
   const change = (sha: string) => ({ id: "7", url: "https://example.com/pull/7", sha });
-  const atGate = { phase: "gate", status: "waiting", attempt: 2, change: change(SHA) } as const;
+  const atGate = {
+    phase: "gate",
+    status: "waiting",
+    attempt: 2,
+    change: change(SHA),
+    may: { decide: true, answer: true },
+  } as const;
 
   beforeEach(() => {
     sessionStorage.clear();
@@ -2354,6 +2500,8 @@ describe("review", () => {
     cleanup();
     sha = newer;
     answers["GET /session"] = () => [200, { ...USER, role: "viewer" }];
+    const forViewer = { ...atGate, change: change(newer), may: { decide: false, answer: false } };
+    answers["GET /tickets/t1"] = () => [200, detail(forViewer)];
     open("/tickets/t1/review");
     expect(await screen.findByText("This touches login.")).toBeTruthy();
     expect(screen.queryByText(/There is newer work/)).toBeNull();
