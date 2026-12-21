@@ -25,7 +25,7 @@ import { cn } from "../lib/utils.js";
 import { Backups, useBackups } from "./backups.js";
 import { CodeHosts } from "./code-hosts.js";
 import { ModelAccess, useModelAccessDone } from "./model-access.js";
-import { NewProjectForm } from "./new-project.js";
+import { NewProjectForm, ProjectsInFile } from "./new-project.js";
 import { InvitePeople } from "./people.js";
 import { GITHUB_RETURNS } from "./setup-steps.js";
 import { SignInSetup } from "./sign-in-setup.js";
@@ -651,6 +651,8 @@ function BackupsStep({ scale }: { scale: Answers["scale"] }) {
 
 function Project({ answers, codeDone }: { answers: Answers; codeDone: boolean }) {
   const [added, setAdded] = useState<{ slug: string; tracker: "github" | "git" }>();
+  const settings = useQuery(settingsQuery).data;
+  if (settings?.sources.projects === "file") return <ProjectsInFile />;
   if (!codeDone) {
     return (
       <p>

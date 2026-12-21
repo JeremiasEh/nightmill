@@ -129,15 +129,42 @@ export class SettingsStore {
   }
 
   /**
+   * Stores a setting as `nightmill.yaml` sets it, to change it in nightmill
+   * from then on. The file still wins until the setting is removed from it;
+   * the value is the same, so nothing changes meanwhile.
+   */
+  async move(key: string, author: { id?: string; name: string }): Promise<number> {
+    if (!isSettingsKey(key)) {
+      throw new SettingsError(`\`${key}\` is not a setting that can be stored`, "invalid");
+    }
+    if (!(key in this.#file)) {
+      throw new SettingsError(`${this.#source} does not set \`${key}\``, "invalid");
+    }
+    const latest = await this.latest();
+    return this.write(
+      {
+        base: latest?.version ?? 0,
+        document: { ...latest?.document, [key]: this.#file[key] },
+        author,
+        comment: `\`${key}\` moved here from ${this.#source}`,
+      },
+      { moving: key },
+    );
+  }
+
+  /**
    * Stores `document` as the next version after `base`, the version it was
    * made from. It replaces the stored settings as a whole.
    */
-  async write(change: {
-    base: number;
-    document: RawConfig;
-    author: { id?: string; name: string };
-    comment?: string;
-  }): Promise<number> {
+  async write(
+    change: {
+      base: number;
+      document: RawConfig;
+      author: { id?: string; name: string };
+      comment?: string;
+    },
+    { moving }: { moving?: string } = {},
+  ): Promise<number> {
     const { base, document, author, comment = "" } = change;
     if (this.#locked()) {
       throw new SettingsError(
@@ -152,7 +179,7 @@ export class SettingsStore {
         "invalid",
       );
     }
-    const fixed = Object.keys(document).filter((key) => key in this.#file);
+    const fixed = Object.keys(document).filter((key) => key in this.#file && key !== moving);
     if (fixed.length > 0) {
       throw new SettingsError(
         `${this.#source} sets ${fixed.map((key) => `\`${key}\``).join(", ")}: change it there, or remove it from the file first`,
@@ -165,7 +192,9 @@ export class SettingsStore {
       throw new SettingsError(`only ${this.#source} can set \`run.isolation\``, "invalid");
     }
     try {
-      combine(this.#file, document, "the settings");
+      // What is being moved must count on its own, once it is gone from the file.
+      const { [moving ?? ""]: _, ...file } = this.#file;
+      combine(moving === undefined ? this.#file : file, document, "the settings");
     } catch (error) {
       throw new SettingsError((error as Error).message, "invalid");
     }

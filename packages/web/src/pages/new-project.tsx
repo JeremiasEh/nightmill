@@ -4,6 +4,7 @@ import { ExternalLink } from "../components/external-link.js";
 import { Button } from "../components/ui/button.js";
 import { Input } from "../components/ui/input.js";
 import { addProject, type NewProjectInput, repositoriesQuery } from "../lib/api.js";
+import { useDocs } from "../lib/docs.js";
 import { cn } from "../lib/utils.js";
 
 const PRESETS: { value: NewProjectInput["preset"]; title: string; text: string }[] = [
@@ -320,5 +321,39 @@ function Choice({
         <span className="block text-muted-foreground text-xs">{text}</span>
       </span>
     </label>
+  );
+}
+
+/**
+ * Where nightmill.yaml lists the projects, they are changed there, and the
+ * form cannot add one: says so before anyone fills it in, and how to move
+ * them into nightmill instead.
+ */
+export function ProjectsInFile() {
+  const docs = useDocs();
+  return (
+    <div className="space-y-2">
+      <p>
+        Your <code>nightmill.yaml</code> lists the projects, so they are changed there: add the new
+        one to the file. To add projects here instead, move them into nightmill once:
+      </p>
+      <pre className="overflow-x-auto rounded bg-muted p-2 text-xs">
+        docker compose exec server nightmill config move projects
+      </pre>
+      <p>
+        Then remove <code>projects:</code> from <code>config/nightmill.yaml</code> and run{" "}
+        <code>docker compose restart server</code>. On Kubernetes, run the command in the server
+        container and remove <code>config.projects</code> from the values;{" "}
+        <a
+          href={docs("deployment.md#settings-stored-in-nightmill")}
+          className="underline"
+          target="_blank"
+          rel="noreferrer"
+        >
+          more about it
+        </a>
+        .
+      </p>
+    </div>
   );
 }

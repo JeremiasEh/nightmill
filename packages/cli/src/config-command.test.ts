@@ -58,6 +58,34 @@ describe.skipIf(!databaseUrl)("nightmill config", () => {
     );
   });
 
+  it("moves a setting from the file into nightmill, keeping what is stored", async () => {
+    const projects = [{ slug: "shop", repository: "github.com/acme/shop" }];
+    const before: RawConfig = { scm: { github: { appId: "1" } }, projects };
+    files["s.yaml"] = "run:\n  cpus: 3\n";
+    await config(["apply", "s.yaml"], before);
+    expect(await config(["move", "projects"], before)).toBe(
+      "stored `projects` as version 2. Now remove it from nightmill.yaml and restart the server; then it is changed in nightmill.\n",
+    );
+    // Until then the file counts, with the same value.
+    expect(await config(["show"], before)).toContain("# set in nightmill.yaml\nprojects:");
+    // Once it is gone from the file, the stored one counts, and the rest stays.
+    const after: RawConfig = { scm: { github: { appId: "1" } } };
+    const shown = await config(["show"], after);
+    expect(shown).toContain("# set in nightmill\nprojects:\n  - slug: shop");
+    expect(shown).toContain("cpus: 3");
+    expect(await config(["history"], after)).toMatch(
+      /version 2, .* by the command line: `projects` moved here from nightmill.yaml/,
+    );
+
+    await expect(config(["move", "projects"], after)).rejects.toThrow(
+      "nightmill.yaml does not set `projects`",
+    );
+    await expect(config(["move", "database"], before)).rejects.toThrow(
+      "`database` is not a setting that can be stored",
+    );
+    await expect(config(["move"], before)).rejects.toThrow(UsageError);
+  });
+
   it("says plainly why it refuses", async () => {
     files["bad.yaml"] = "scm: {}\n";
     await expect(config(["apply", "bad.yaml"])).rejects.toThrow(UsageError);
