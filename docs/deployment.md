@@ -352,9 +352,30 @@ The `backup` service backs up the database every day at 03:00 UTC into `backups/
 - **Now:** `docker compose run --rm backup now`.
 - **Restore:** `docker compose stop server backup`, then `docker compose run --rm backup restore nightmill-<time>.dump`, then `docker compose start server backup`. The database is backed up first, as `backups/before-restore-<time>.dump`, and replaced only if the backup restores in full. A backup of an older version is migrated when the server starts.
 - **Elsewhere:** let nightmill copy the backups to S3-compatible storage (below), or copy `backups/` to another disk or host yourself. Either way, keep `config/` and `secrets/` elsewhere too: the database alone is not enough, as `secrets/` holds the keys of what it keeps encrypted, and the passwords of the services. Keep these copies as safe as the secrets themselves.
+- **Download the secrets:** under Setup → Backups, **Download the secrets** gives what a new host needs from `secrets/server/` and cannot make again: `secrets_key`, the GitHub App's key, and other secrets kept as files there. See [below](#downloading-the-secrets).
 - **Not in the backup:** the model credential set in the web interface, which only the egress proxy holds (the `egress-state` volume): after a move to another host, set it again under Setup. The run logs (the `logs` volume; copy it if you need them), and the git copies, which are fetched again.
 
 On Kubernetes, see [Backups](kubernetes.md#backups) there.
+
+### Downloading the secrets
+
+A backup is of no use without `secrets_key`, and keeping a copy of `secrets/` elsewhere is easy to forget. Under Setup → Backups, **Download the secrets** gives them as one file:
+
+- **Only on request, by an administrator who gives their password again.** Accounts that only sign in through the identity provider, and API tokens, cannot; copy `secrets/` on the host instead. Each download is in the audit log, with the names of the files, and the server log.
+- **Encrypted with a passphrase you choose**, of at least 16 characters and not your password. nightmill does not keep it: without it, nobody can open the file. The key comes from the passphrase through scrypt (N = 2¹⁷, r = 8, p = 1), the files are sealed with AES-256-GCM, and the rest of the file is bound to them, so that nothing in it changes unnoticed.
+- **Never made by itself, never copied to S3.** Keep it apart from the backups, and the passphrase apart from both, such as in a password manager.
+- **What is in it:** the files of `secrets/server/`, except `postgres_password` and `runner_token`, which `setup.sh` makes again on a new host to match the other services. Secrets set in the web interface are in the database, and so in its backups, encrypted with `secrets_key`. Not in it: the model credential, which only the egress proxy holds.
+
+To put them back on a new host: install nightmill there with `setup.sh`, then, before restoring a backup:
+
+```sh
+read -rs NIGHTMILL_PASSPHRASE && export NIGHTMILL_PASSPHRASE
+docker compose exec -T -e NIGHTMILL_PASSPHRASE server nightmill secret decrypt \
+  < nightmill-secrets-<time>.json | tar -x -C secrets/server
+./setup.sh && docker compose up -d && docker compose restart server
+```
+
+`setup.sh` keeps the files it finds, and gives them to the server's user. The passphrase is read without showing it, and passed on in the environment, so that it is in no command line.
 
 ### Copies elsewhere
 

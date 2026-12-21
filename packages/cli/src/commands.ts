@@ -41,6 +41,9 @@ export const USAGE = `usage: nightmill <command>
   secret set <name>         set one from standard input, such as github_private_key;
                             a file in the secrets directory wins over it
   secret remove <name>      remove one set in nightmill
+  secret decrypt            a download of the secrets (Setup → Backups) from standard
+                            input, as a tar to standard output; the passphrase in
+                            NIGHTMILL_PASSPHRASE
   backup decrypt <name>     decrypt a copy of a backup from standard input to standard
                             output; <name> is the backup's, such as
                             nightmill-20261217T030000Z.dump

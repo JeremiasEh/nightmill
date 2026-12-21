@@ -2903,6 +2903,64 @@
         }
       }
     },
+    "/api/v1/setup/backups/secrets": {
+      "post": {
+        "operationId": "postSetupBackupsSecrets",
+        "tags": ["Setup"],
+        "summary": "Downloads the secrets a new host needs, encrypted with a passphrase",
+        "description": "Only with a session of an account with a password, given again. The passphrase has at least 16 characters. Logged in the audit log. Decrypt with `nightmill secret decrypt`.\n\nNeeds the role admin.\n\nAnswers A file, `nightmill-secrets-<time>.json`.",
+        "x-nightmill-role": "admin",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "password": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "passphrase": {
+                    "type": "string",
+                    "maxLength": 1024
+                  }
+                },
+                "required": ["password", "passphrase"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "A file, `nightmill-secrets-<time>.json`",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/setup/github": {
       "post": {
         "operationId": "postSetupGithub",

@@ -47,6 +47,13 @@ import {
 import { NewProject, type ProjectSetup, ProjectSetupError } from "../instance/project-setup.js";
 import { S3Bucket, type S3Credentials, S3Error } from "../instance/s3.js";
 import { type SecretStore, SecretStoreError } from "../instance/secrets.js";
+import {
+  checkPassphrase,
+  MAX_PASSPHRASE,
+  type SecretFile,
+  SecretsFileError,
+  sealSecrets,
+} from "../instance/secrets-export.js";
 import { SettingsError, type SettingsStore } from "../instance/settings.js";
 import type { UpdateCheck } from "../instance/updates.js";
 import {
@@ -195,6 +202,8 @@ export interface ApiOptions {
   kubernetes?: BackupsView["kubernetes"];
   /** Copies of the backups elsewhere, if set up. */
   copies?: Pick<BackupCopies, "status" | "run"> | undefined;
+  /** The files of the secrets directory that a new host needs; see `secrets-export.ts`. */
+  secretFiles?: (() => Promise<SecretFile[]>) | undefined;
   /** For tests: whether copies can be written where they are to go. */
   checkCopies?: (settings: S3CopiesSettings, credentials: S3Credentials) => Promise<void>;
   /** The address people open in their browser. */
@@ -315,6 +324,11 @@ const Id = z.object({ id: z.uuid() });
 const Password = z.string().trim().min(1).max(200);
 const Login = z.strictObject({ email: z.string().trim().min(1).max(320), password: Password });
 const PasswordChange = z.strictObject({ current: Password, password: Password });
+/** The account's password again, and the passphrase the file is encrypted with. */
+const SecretsDownload = z.strictObject({
+  password: Password,
+  passphrase: z.string().max(MAX_PASSPHRASE),
+});
 const EmailParam = z.object({ email: z.string().trim().min(1).max(320) });
 const NewUser = z.strictObject({
   email: z.string().trim().min(1).max(320),
@@ -1015,6 +1029,70 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
     if (options.copies === undefined) throw new ApiError(409, "copies are not set up");
     return options.copies.run();
   });
+
+  // The secrets, for a new host: only on request, with the password again, encrypted.
+  let sealing = false;
+  app.post(
+    "/api/v1/setup/backups/secrets",
+    { config: { role: "admin" }, bodyLimit: 8 * 1024 },
+    async (request, reply) => {
+      const { password, passphrase } = parse(SecretsDownload, request.body);
+      const account = accountOf(request);
+      if (options.secretFiles === undefined) {
+        throw new ApiError(409, "this nightmill has no secrets directory to download");
+      }
+      if (!account.hasPassword) {
+        throw new ApiError(
+          403,
+          "only an account with a password can download the secrets: copy secrets/ on the host instead",
+        );
+      }
+      try {
+        checkPassphrase(passphrase);
+      } catch (error) {
+        if (error instanceof SecretsFileError) throw new ApiError(400, error.message);
+        throw error;
+      }
+      if (passphrase === password) {
+        throw new ApiError(400, "choose a passphrase other than your password");
+      }
+      let confirmed: boolean;
+      try {
+        confirmed = await accounts.checkPassword(account.email, password);
+      } catch (error) {
+        if (error instanceof BusyError) throw new ApiError(429, error.message);
+        throw error;
+      }
+      if (!confirmed) {
+        logger.warn("secrets download refused: wrong password", { userId: account.id });
+        throw new ApiError(403, "the password is wrong");
+      }
+      // Deriving the key takes 128 MiB for a moment: one at a time.
+      if (sealing) throw new ApiError(429, "a download is being prepared; try again in a moment");
+      sealing = true;
+      try {
+        const files = await options.secretFiles();
+        if (files.length === 0) throw new ApiError(409, "there are no secrets to download");
+        const now = new Date();
+        const text = await sealSecrets(files, passphrase, { from: options.publicUrl, now });
+        const names = files.map(({ name }) => name);
+        await audit(
+          pool,
+          { id: account.id, name: account.email },
+          { action: "secrets.downloaded", details: { names } },
+        );
+        logger.warn("secrets downloaded", { userId: account.id, names });
+        const stamp = now.toISOString().slice(0, 16).replace(/[-:]/g, "").replace("T", "-");
+        return reply
+          .type("application/json; charset=utf-8")
+          .header("content-disposition", `attachment; filename="nightmill-secrets-${stamp}.json"`)
+          .header("cache-control", "no-store")
+          .send(text);
+      } finally {
+        sealing = false;
+      }
+    },
+  );
 
   // The organization's library: what it gives all of its projects, and those of each project group.
   const library = options.settings;
@@ -2379,6 +2457,13 @@ export const ROUTE_DOCS: Readonly<Record<string, RouteDoc>> = {
   "POST /api/v1/setup/backups/copies/run": {
     summary: "Copies the backups now",
     answer: "CopiesView",
+  },
+  "POST /api/v1/setup/backups/secrets": {
+    summary: "Downloads the secrets a new host needs, encrypted with a passphrase",
+    description:
+      "Only with a session of an account with a password, given again. The passphrase has at least 16 characters. Logged in the audit log. Decrypt with `nightmill secret decrypt`.",
+    body: SecretsDownload,
+    answer: "A file, `nightmill-secrets-<time>.json`",
   },
   "GET /api/v1/library": { summary: "The organization's library", answer: "LibraryView" },
   ...libraryDocs("/api/v1/library", ""),

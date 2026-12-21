@@ -33,6 +33,8 @@ export function describeEvent({ action, subject, details }: AuditEventView): str
       return `set a new password for ${who}`;
     case "user.password_changed":
       return "changed their password";
+    case "secrets.downloaded":
+      return `downloaded the secrets (${Array.isArray(details.names) ? details.names.join(", ") : "encrypted"})`;
     case "user.removed":
       return `took all access from ${who}`;
     case "settings.stored":

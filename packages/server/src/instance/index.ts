@@ -5,5 +5,6 @@ export * from "./presets.js";
 export * from "./project-setup.js";
 export * from "./projects.js";
 export * from "./secrets.js";
+export { openSecrets, SecretsFileError, tarOf } from "./secrets-export.js";
 export * from "./settings.js";
 export * from "./updates.js";

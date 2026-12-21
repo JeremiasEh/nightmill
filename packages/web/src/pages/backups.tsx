@@ -4,6 +4,7 @@ import { backupsQuery } from "../lib/api.js";
 import { formatAge, formatBytes, formatDateTime } from "../lib/format.js";
 import { useNow } from "../lib/use-now.js";
 import { BackupCopies } from "./backup-copies.js";
+import { SecretsDownload } from "./secrets-download.js";
 
 /** A day, and some slack for a backup that takes long or a computer that slept. */
 const FRESH_MS = 26 * 3600_000;
@@ -140,6 +141,7 @@ export function Backups({
         </table>
       )}
       <BackupCopies view={view} now={now} />
+      <SecretsDownload kubernetes={view.kubernetes !== undefined} />
       <details>
         <summary className="cursor-pointer">Restoring a backup</summary>
         <pre className="mt-2 overflow-x-auto rounded bg-muted p-2 text-xs">
