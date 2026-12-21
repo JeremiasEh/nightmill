@@ -3546,6 +3546,117 @@
         }
       }
     },
+    "/api/v1/setup/projects/{slug}/factory": {
+      "post": {
+        "operationId": "postSetupProjectsSlugFactory",
+        "tags": ["Setup"],
+        "summary": "Proposes a change of a project's factory.yaml as a pull request",
+        "description": "Gates and models of the stages it defines itself, and risk.autoApprove and risk.autoMerge. Checked as nightmill reads the file; it takes effect once merged.\n\nNeeds the role admin.\n\nAnswers `{ pullRequest, changes }`.",
+        "x-nightmill-role": "admin",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "stages": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "maxLength": 100
+                    },
+                    "additionalProperties": {
+                      "type": "object",
+                      "properties": {
+                        "gate": {
+                          "type": "string",
+                          "enum": ["auto", "review", "manual"]
+                        },
+                        "model": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "environments": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string",
+                            "maxLength": 100
+                          },
+                          "additionalProperties": {
+                            "type": "string",
+                            "enum": ["auto", "review", "manual"]
+                          }
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  },
+                  "risk": {
+                    "type": "object",
+                    "properties": {
+                      "autoApprove": {
+                        "type": "string",
+                        "enum": ["none", "low", "medium"]
+                      },
+                      "autoMerge": {
+                        "type": "boolean"
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`{ pullRequest, changes }`",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/setup/repositories": {
       "get": {
         "operationId": "getSetupRepositories",

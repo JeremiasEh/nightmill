@@ -1223,6 +1223,37 @@ describe("people", () => {
         },
       },
     ]);
+    // How it works is in factory.yaml: proposed as a pull request, only what changed.
+    const proposals: unknown[] = [];
+    answers["POST /setup/projects/shop/factory"] = ({ body }) => {
+      proposals.push(body);
+      return [
+        200,
+        { pullRequest: "https://github.com/acme/shop/pull/9", changes: ["story: gate auto"] },
+      ];
+    };
+    await user.click(within(shop).getByRole("button", { name: "Propose changes…" }));
+    const story = within(shop).getByRole("group", { name: "story" });
+    // An agent's stage is never done by hand.
+    expect(within(story).queryByRole("option", { name: "a person does it" })).toBeNull();
+    await user.selectOptions(within(story).getByLabelText("Gate"), "auto");
+    await user.selectOptions(within(shop).getByLabelText("Gate of production"), "review");
+    await user.click(within(shop).getByLabelText(/Merges by itself/));
+    await user.click(within(shop).getByRole("button", { name: "Propose as a pull request" }));
+    expect(
+      within(await within(shop).findByText(/Proposed as a pull request/)).getByRole("link")
+        .textContent,
+    ).toBe("https://github.com/acme/shop/pull/9");
+    expect(proposals).toEqual([
+      {
+        stages: {
+          story: { gate: "auto" },
+          deploy: { environments: { production: "review" } },
+        },
+        risk: { autoMerge: true },
+      },
+    ]);
+
     // A tracker with settings of its own stays as it is.
     await user.click(within(other).getByRole("button", { name: "Change" }));
     expect(within(other).queryByLabelText("Tickets")).toBeNull();

@@ -331,12 +331,7 @@ export class ConfiguredProjects implements Projects {
     if (text === undefined) throw new Error(`${project.factory} does not exist on ${branch}`);
     const library = libraryFor(config.library, project.slug);
     const models = modelsFor(config, project.slug);
-    const factory = parseFactoryYaml(text, {
-      ...(config.risk && { risk: config.risk }),
-      minimum: minimumOf(library.minimum),
-      models: models.aliases,
-      modelLimits: { allowed: models.allowed },
-    });
+    const factory = parseFactoryYaml(text, factoryOptions(config, project.slug));
     if (!factory.ok) {
       throw new Error(factory.errors.map((e) => formatFactoryError(e, project.factory)).join("; "));
     }
@@ -422,6 +417,18 @@ export class ConfiguredProjects implements Projects {
 }
 
 /** The minimum as `factory.yaml` resolution takes it: only what limits anything. */
+/** How a project's `factory.yaml` is read: with the company's risk, minimum gates and models. */
+export function factoryOptions(config: InstanceConfig, slug: string) {
+  const library = libraryFor(config.library, slug);
+  const models = modelsFor(config, slug);
+  return {
+    ...(config.risk && { risk: config.risk }),
+    minimum: minimumOf(library.minimum),
+    models: models.aliases,
+    modelLimits: { allowed: models.allowed },
+  };
+}
+
 export function minimumOf(settings: LibraryContent["minimum"]): Minimum {
   return {
     ...(settings.gate === "review" && { gate: "review" as const }),

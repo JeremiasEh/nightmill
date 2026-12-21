@@ -10,10 +10,12 @@ import { Card } from "../components/ui/card.js";
 import { Input } from "../components/ui/input.js";
 import {
   changeProject,
+  type FactoryChange,
   type ProjectChange,
   type ProjectSettingsView,
   projectSettingsQuery,
   projectsQuery,
+  proposeFactory,
   type RoleView,
   rolesQuery,
   sessionQuery,
@@ -190,6 +192,8 @@ function ProjectCard({
 
 function Pipeline({ project }: { project: ProjectSettingsView }) {
   const { pipeline } = project;
+  const [proposing, setProposing] = useState(false);
+  const [proposed, setProposed] = useState<{ pullRequest: string; changes: string[] }>();
   return (
     <div className="mt-4 border-t pt-3">
       <h3 className="mb-2 font-medium">
@@ -231,9 +235,184 @@ function Pipeline({ project }: { project: ProjectSettingsView }) {
               ))}
             </ul>
           )}
+          {proposed && (
+            <div role="status" className="mt-3">
+              <p>
+                Proposed as a pull request:{" "}
+                <ExternalLink href={proposed.pullRequest}>{proposed.pullRequest}</ExternalLink>. It
+                counts once it is merged.
+              </p>
+              <ul className="list-disc pl-5 text-muted-foreground">
+                {proposed.changes.map((change) => (
+                  <li key={change}>{change}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {proposing ? (
+            <FactoryForm
+              project={project}
+              pipeline={pipeline}
+              onDone={(done) => {
+                setProposing(false);
+                setProposed(done);
+              }}
+            />
+          ) : (
+            <Button
+              variant="outline"
+              className="mt-3"
+              onClick={() => {
+                setProposed(undefined);
+                setProposing(true);
+              }}
+            >
+              Propose changes…
+            </Button>
+          )}
         </>
       )}
     </div>
+  );
+}
+
+type PipelineView = NonNullable<ProjectSettingsView["pipeline"]>;
+type GateMode = "auto" | "review" | "manual";
+
+/**
+ * Gates, models and how much goes in without a person, as a pull request of
+ * factory.yaml: the file is the repository's, so its people review it.
+ */
+function FactoryForm({
+  project,
+  pipeline,
+  onDone,
+}: {
+  project: ProjectSettingsView;
+  pipeline: PipelineView;
+  onDone: (proposed: { pullRequest: string; changes: string[] } | undefined) => void;
+}) {
+  const propose = useMutation({
+    mutationFn: (change: FactoryChange) => proposeFactory(project.slug, change),
+    onSuccess: onDone,
+  });
+  const id = (...parts: string[]) => [project.slug, "factory", ...parts].join("-");
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const value = (name: string) => String(data.get(name) ?? "").trim();
+    const stages: NonNullable<FactoryChange["stages"]> = {};
+    for (const stage of pipeline.stages) {
+      const change: NonNullable<FactoryChange["stages"]>[string] = {};
+      if (stage.gate !== null && value(`gate-${stage.name}`) !== stage.gate) {
+        change.gate = value(`gate-${stage.name}`) as GateMode;
+      }
+      if (stage.kind === "agent" && value(`model-${stage.name}`) !== (stage.model ?? "")) {
+        change.model = value(`model-${stage.name}`) || null;
+      }
+      const environments = Object.fromEntries(
+        stage.environments
+          .filter(({ name, gate }) => value(`gate-${stage.name}-${name}`) !== gate)
+          .map(({ name }) => [name, value(`gate-${stage.name}-${name}`) as GateMode]),
+      );
+      if (Object.keys(environments).length > 0) change.environments = environments;
+      if (Object.keys(change).length > 0) stages[stage.name] = change;
+    }
+    const risk: NonNullable<FactoryChange["risk"]> = {};
+    const autoApprove = value("autoApprove") as "none" | "low" | "medium";
+    if (autoApprove !== (pipeline.autoApprove ?? "none")) risk.autoApprove = autoApprove;
+    const autoMerge = data.get("autoMerge") === "on";
+    if (autoMerge !== pipeline.autoMerge) risk.autoMerge = autoMerge;
+    propose.mutate({
+      ...(Object.keys(stages).length > 0 && { stages }),
+      ...(Object.keys(risk).length > 0 && { risk }),
+    });
+  };
+  const gateSelect = (name: string, label: string, current: GateMode, manual: boolean) => (
+    <div className="grid items-center gap-2 sm:grid-cols-[12rem_1fr]">
+      <label htmlFor={id("gate", name)}>{label}</label>
+      <select
+        id={id("gate", name)}
+        name={`gate-${name}`}
+        defaultValue={current}
+        className="rounded-md border bg-card px-2 py-1"
+      >
+        <option value="auto">{GATES.auto}</option>
+        <option value="review">{GATES.review}</option>
+        {manual && <option value="manual">{GATES.manual}</option>}
+      </select>
+    </div>
+  );
+
+  return (
+    <form onSubmit={submit} className="mt-3 space-y-3">
+      <p className="text-muted-foreground">
+        nightmill proposes the change to <code>{project.factory}</code> as a pull request; the
+        repository's people review it, and it counts once merged.
+      </p>
+      {pipeline.stages.map((stage) => (
+        <fieldset key={stage.name} className="space-y-1">
+          <legend className="font-medium">{stage.name}</legend>
+          {stage.gate !== null &&
+            gateSelect(stage.name, "Gate", stage.gate as GateMode, stage.kind === "manual")}
+          {stage.environments.map((environment) => (
+            <div key={environment.name}>
+              {gateSelect(
+                `${stage.name}-${environment.name}`,
+                `Gate of ${environment.name}`,
+                environment.gate as GateMode,
+                true,
+              )}
+            </div>
+          ))}
+          {stage.kind === "agent" && (
+            <div className="grid items-center gap-2 sm:grid-cols-[12rem_1fr]">
+              <label htmlFor={id("model", stage.name)}>Model</label>
+              <Input
+                id={id("model", stage.name)}
+                name={`model-${stage.name}`}
+                defaultValue={stage.model ?? ""}
+                placeholder="the project's default"
+                autoComplete="off"
+              />
+            </div>
+          )}
+        </fieldset>
+      ))}
+      <fieldset className="space-y-1">
+        <legend className="font-medium">Without a person</legend>
+        <div className="grid items-center gap-2 sm:grid-cols-[12rem_1fr]">
+          <label htmlFor={id("autoApprove")}>nightmill approves</label>
+          <select
+            id={id("autoApprove")}
+            name="autoApprove"
+            defaultValue={pipeline.autoApprove ?? "none"}
+            className="rounded-md border bg-card px-2 py-1"
+          >
+            <option value="none">nothing by itself</option>
+            <option value="low">changes of low risk</option>
+            <option value="medium">changes of low and medium risk</option>
+          </select>
+        </div>
+        <label className="inline-flex items-center gap-2">
+          <input type="checkbox" name="autoMerge" defaultChecked={pipeline.autoMerge} />
+          Merges by itself what passed its last gate
+        </label>
+      </fieldset>
+      {propose.isError && (
+        <p role="alert" className="text-destructive">
+          {propose.error.message}
+        </p>
+      )}
+      <div className="flex gap-2">
+        <Button type="submit" disabled={propose.isPending}>
+          {propose.isPending ? "Proposing…" : "Propose as a pull request"}
+        </Button>
+        <Button type="button" variant="ghost" onClick={() => onDone(undefined)}>
+          Cancel
+        </Button>
+      </div>
+    </form>
   );
 }
 
