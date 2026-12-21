@@ -193,6 +193,25 @@ export class RunnerService {
         response.writeHead(204).end();
         return;
       }
+      if (
+        runId === "providers" &&
+        action !== undefined &&
+        extra === "models" &&
+        parts.length === 4
+      ) {
+        allow(method, "GET");
+        if (access.models === undefined) {
+          throw new HttpError(404, { error: "this egress proxy lists no models" });
+        }
+        try {
+          return send(response, 200, { models: await access.models(decodeURIComponent(action)) });
+        } catch (error) {
+          if (error instanceof ModelAccessError) {
+            throw new HttpError(error.status, { error: error.message });
+          }
+          throw error;
+        }
+      }
       if (runId === "providers" && action !== undefined && parts.length === 3) {
         const name = decodeURIComponent(action);
         if (access.setProvider === undefined || access.removeProvider === undefined) {

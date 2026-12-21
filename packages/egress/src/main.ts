@@ -118,6 +118,7 @@ async function main(): Promise<void> {
       status: () => set.status(),
       set: (name, sealed) => set.setCredential(name, sealed),
     },
+    models: (name) => proxy.models(name),
     token,
     logger,
   });

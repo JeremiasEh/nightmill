@@ -192,14 +192,15 @@ The runner registers runs over a unix socket that only it shares with the
 proxy, or, in Kubernetes, over `adminPort`. Every request needs
 `Authorization: Bearer <token>`.
 
-| Method | Path                    | Does                                                                                                                                                 |
-| ------ | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| GET    | `/v1/health`            | Model providers and MCP servers it knows; the public key to seal for, and where each provider's credential comes from (`file`, `sealed`, `missing`)  |
-| PUT    | `/v1/credentials/:name` | Keeps `{ sealed }` as a provider's credential, such as `anthropic_api_key`. 409 if a file of the name exists                                         |
-| PUT    | `/v1/providers/:name`   | Sets up a provider, such as `{ "kind": "custom", "upstream": "http://ollama:11434/v1", "credential": "none" }`. 409 if the config file sets the name |
-| DELETE | `/v1/providers/:name`   | Removes a provider set up that way, and its sealed credential                                                                                        |
-| PUT    | `/v1/runs/:id`          | Registers a run: address, hosts, providers, allowed models, MCP servers, what it is for                                                              |
-| DELETE | `/v1/runs/:id`          | Unregisters it and returns its traffic and tokens                                                                                                    |
+| Method | Path                         | Does                                                                                                                                                 |
+| ------ | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GET    | `/v1/health`                 | Model providers and MCP servers it knows; the public key to seal for, and where each provider's credential comes from (`file`, `sealed`, `missing`)  |
+| PUT    | `/v1/credentials/:name`      | Keeps `{ sealed }` as a provider's credential, such as `anthropic_api_key`. 409 if a file of the name exists                                         |
+| PUT    | `/v1/providers/:name`        | Sets up a provider, such as `{ "kind": "custom", "upstream": "http://ollama:11434/v1", "credential": "none" }`. 409 if the config file sets the name |
+| DELETE | `/v1/providers/:name`        | Removes a provider set up that way, and its sealed credential                                                                                        |
+| GET    | `/v1/providers/:name/models` | The models a provider lists (`ModelProvider.models`: Anthropic, and APIs in OpenAI's form), with its credential; kept for 10 minutes                 |
+| PUT    | `/v1/runs/:id`               | Registers a run: address, hosts, providers, allowed models, MCP servers, what it is for                                                              |
+| DELETE | `/v1/runs/:id`               | Unregisters it and returns its traffic and tokens                                                                                                    |
 
 Registrations are kept in memory. If the proxy restarts, active runs lose their
 way out, which fails closed.

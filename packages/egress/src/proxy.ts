@@ -89,6 +89,7 @@ const MAX_MCP_ANSWER = 16 * 1024 * 1024;
  * with images. As much as Anthropic's API takes.
  */
 const MAX_PREPARED_REQUEST = 32 * 1024 * 1024;
+const MAX_MODEL_LIST = 4 * 1024 * 1024;
 const MODEL_PATH = /^\/model\/([^/?#]+)(\/[^?#]*)?(\?[^#]*)?$/;
 
 interface Entry {
@@ -113,6 +114,17 @@ const silent: Logger = { debug() {}, info() {}, warn() {}, error() {} };
  * Everything else is refused, plain HTTP to the internet included. Every
  * decision is logged without credentials.
  */
+/** Why the models of a provider cannot be listed, with an HTTP status. */
+export class ModelListError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+    this.name = "ModelListError";
+  }
+}
+
 export class EgressProxy {
   readonly #registry: Registry;
   readonly #providers: ReadonlyMap<string, ModelProvider>;
@@ -126,6 +138,7 @@ export class EgressProxy {
   readonly #addressAllowed: (address: string) => boolean;
   readonly #identifyBy: "local" | "source";
   readonly #server: Server;
+  readonly #modelLists = new Map<string, { upstream: string; models: string[]; until: number }>();
   /** Own agents: a proxy configured in the environment must never apply here. */
   readonly #agents = {
     http: new HttpAgent({ keepAlive: true }),
@@ -162,6 +175,109 @@ export class EgressProxy {
         response.destroy();
       });
     });
+  }
+
+  /**
+   * The models a provider offers, as it lists them, for choosing them in the
+   * web interface. With its credential, as its own requests go; kept for ten
+   * minutes.
+   */
+  async models(name: string): Promise<string[]> {
+    const provider = this.#providers.get(name);
+    if (provider === undefined) throw new ModelListError(404, `there is no model provider ${name}`);
+    if (provider.models === undefined) {
+      throw new ModelListError(404, `the model provider ${name} does not list its models`);
+    }
+    const cached = this.#modelLists.get(name);
+    if (
+      cached !== undefined &&
+      cached.upstream === provider.upstream &&
+      cached.until > Date.now()
+    ) {
+      return cached.models;
+    }
+    const upstream = new URL(provider.upstream);
+    const target = new URL(
+      `${upstream.pathname.replace(/\/+$/, "")}${provider.models.path}`,
+      upstream,
+    );
+    let credential: Awaited<ReturnType<ModelProvider["credential"]>>;
+    try {
+      credential = await provider.credential();
+    } catch {
+      throw new ModelListError(502, `no credential for the model provider ${name}`);
+    }
+    const headers: Record<string, string> = {
+      accept: "application/json",
+      ...provider.models.headers,
+    };
+    for (const [header, value] of Object.entries(provider.authHeaders(credential))) {
+      headers[header.toLowerCase()] = value.reveal();
+    }
+    const allow = provider.allowAddress?.bind(provider);
+    if (allow !== undefined) {
+      const host = target.hostname.replace(/^\[|\]$/g, "");
+      if (isIP(host) !== 0 && !allow(host)) {
+        throw new ModelListError(
+          403,
+          `the model provider ${name} points at an address it may not reach`,
+        );
+      }
+    }
+    const secure = target.protocol === "https:";
+    const text = await new Promise<string>((resolve, reject) => {
+      const outgoing = (secure ? httpsRequest : httpRequest)(target, {
+        method: "GET",
+        headers,
+        timeout: 10_000,
+        agent: allow
+          ? secure
+            ? this.#agents.checkedHttps
+            : this.#agents.checkedHttp
+          : secure
+            ? this.#agents.https
+            : this.#agents.http,
+        ...(allow ? { lookup: checkedLookup(allow) } : {}),
+      });
+      outgoing.on("timeout", () => outgoing.destroy(new Error("timed out")));
+      outgoing.on("error", (error) =>
+        reject(
+          new ModelListError(502, `cannot reach the model provider ${name}: ${error.message}`),
+        ),
+      );
+      outgoing.on("response", (answer) => {
+        if (answer.statusCode !== 200) {
+          answer.resume();
+          return reject(
+            new ModelListError(502, `the model provider ${name} answered ${answer.statusCode}`),
+          );
+        }
+        void readBody(answer, MAX_MODEL_LIST).then((body) =>
+          body === undefined
+            ? reject(new ModelListError(502, `the model provider ${name} listed too much`))
+            : resolve(body),
+        );
+      });
+      outgoing.end();
+    });
+    let models: string[];
+    try {
+      const data = (JSON.parse(text) as { data?: unknown }).data;
+      if (!Array.isArray(data)) throw new Error("no data");
+      models = data
+        .map((entry) => (entry as { id?: unknown })?.id)
+        .filter((id): id is string => typeof id === "string" && /^\S{1,200}$/.test(id));
+    } catch {
+      throw new ModelListError(502, `the model provider ${name} listed its models in another form`);
+    }
+    models = [...new Set(models)].sort().slice(0, 2000);
+    this.#modelLists.set(name, {
+      upstream: provider.upstream,
+      models,
+      until: Date.now() + 600_000,
+    });
+    this.#logger.info("listed the models of a provider", { provider: name, models: models.length });
+    return models;
   }
 
   listen(port: number, host = "0.0.0.0"): Promise<number> {

@@ -1010,6 +1010,16 @@ describe.skipIf(!databaseUrl)("API", () => {
           removeProvider: async (name) => {
             passed.push({ removed: name });
           },
+          models: async (name) => {
+            if (name === "bedrock") {
+              throw new ModelAccessError(
+                404,
+                "the model provider bedrock does not list its models",
+              );
+            }
+            if (name === "down") throw new Error("socket closed");
+            return ["gpt-5.6", "gpt-5.6-luna"];
+          },
         },
       });
     });
@@ -1094,6 +1104,17 @@ describe.skipIf(!databaseUrl)("API", () => {
 
       expect((await call("DELETE", "/setup/model/providers/ollama", {}, api)).statusCode).toBe(204);
       expect(passed.at(-1)).toEqual({ removed: "ollama" });
+    });
+
+    it("lists the models of a provider", async () => {
+      const list = (name: string, headers = {}) =>
+        call("GET", `/setup/model/providers/${name}/models`, { headers }, api);
+      expect((await list("openai")).json()).toEqual({ models: ["gpt-5.6", "gpt-5.6-luna"] });
+      expect((await list("bedrock")).statusCode).toBe(404);
+      expect((await list("down")).statusCode).toBe(502);
+      expect((await list("Bad")).statusCode).toBe(400);
+      const as = await login("l@example.com", await accounts.add("l@example.com", "L", "reviewer"));
+      expect((await list("openai", { cookie: as.cookie })).statusCode).toBe(403);
     });
 
     it("is only for admins", async () => {

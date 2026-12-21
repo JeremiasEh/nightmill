@@ -133,6 +133,8 @@ export interface ModelAccess {
   /** Sets up a model provider, such as `{ kind: "openai" }`; the proxy checks it. */
   setProvider?(name: string, provider: unknown): Promise<void>;
   removeProvider?(name: string): Promise<void>;
+  /** The models a provider offers, as it lists them, such as `claude-opus-5-5`. */
+  models?(name: string): Promise<string[]>;
 }
 
 /** The egress proxy refused a credential: 400, 404 or 409, with its reason. */

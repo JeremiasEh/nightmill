@@ -67,6 +67,10 @@ class FakeRunner implements Runner {
     removeProvider: async (name) => {
       this.providers.delete(name);
     },
+    models: async (name) => {
+      if (name === "down") throw new ModelAccessError(502, "cannot reach the model provider down");
+      return ["claude-opus-5-5", "claude-haiku-5-5"];
+    },
   };
   readonly providers = new Map<string, unknown>();
   readonly runs = new Map<string, { events: Channel<RunnerEvent>; cancelled: boolean }>();
@@ -259,6 +263,17 @@ describe("RunnerService with RemoteRunner", () => {
     });
     await client.modelAccess.removeProvider?.("ollama");
     expect(fake.providers.has("ollama")).toBe(false);
+  });
+
+  it("passes on the models a provider lists", async () => {
+    expect(await client.modelAccess.models?.("anthropic")).toEqual([
+      "claude-opus-5-5",
+      "claude-haiku-5-5",
+    ]);
+    await expect(client.modelAccess.models?.("down")).rejects.toMatchObject({
+      status: 502,
+      message: "cannot reach the model provider down",
+    });
   });
 
   it("streams the events of a run to its end", async () => {

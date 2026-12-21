@@ -50,6 +50,7 @@ export class AdminServer {
   readonly #managed: Managed | undefined;
   readonly #mcp: readonly string[];
   readonly #credentials: Credentials | undefined;
+  readonly #models: ((name: string) => Promise<string[]>) | undefined;
   readonly #token: Buffer;
   readonly #logger: Logger;
   readonly #servers: Server[] = [];
@@ -62,6 +63,8 @@ export class AdminServer {
     /** Names of the MCP servers. */
     mcp?: readonly string[];
     credentials?: Credentials;
+    /** The models a provider lists; throws an error with a `status` if it cannot. */
+    models?: (name: string) => Promise<string[]>;
     token: Secret;
     logger?: Logger;
   }) {
@@ -73,6 +76,7 @@ export class AdminServer {
     this.#managed = options.managed;
     this.#mcp = options.mcp ?? [];
     this.#credentials = options.credentials;
+    this.#models = options.models;
     this.#token = digest(token);
     this.#logger = options.logger ?? silent;
   }
@@ -164,6 +168,18 @@ export class AdminServer {
           : {}),
       };
       return send(response, 200, health);
+    }
+    const listed = new RegExp(`^${ADMIN_PREFIX}/providers/([a-z0-9-]+)/models$`).exec(path);
+    if (listed) {
+      if (method !== "GET") throw new HttpError(405, "use GET");
+      if (this.#models === undefined) throw new HttpError(404, "the proxy lists no models");
+      try {
+        return send(response, 200, { models: await this.#models(listed[1] as string) });
+      } catch (error) {
+        const status = (error as { status?: unknown }).status;
+        if (typeof status === "number") throw new HttpError(status, (error as Error).message);
+        throw error;
+      }
     }
     const provider = new RegExp(`^${ADMIN_PREFIX}/providers/([a-z0-9-]+)$`).exec(path);
     if (provider) {
