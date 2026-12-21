@@ -92,9 +92,10 @@ export function useModelAccessDone(): boolean | undefined {
  * for the egress proxy, the one part that calls the model: nightmill's server
  * only passes it on.
  */
-export function ModelAccess() {
+export function ModelAccess({ suggested }: { suggested?: string | undefined } = {}) {
   const status = useQuery(modelAccessQuery);
-  const [chosen, setChosen] = useState<string[]>([]);
+  // A plan may suggest one: it is open to fill in, as if chosen.
+  const [chosen, setChosen] = useState<string[]>(suggested === undefined ? [] : [suggested]);
   if (status.isPending) return <p className="text-muted-foreground">Asking the egress proxy…</p>;
   if (status.isError) {
     return (

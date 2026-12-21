@@ -1510,6 +1510,25 @@
                         "exclusiveMinimum": 0,
                         "maximum": 1000000
                       },
+                      "models": {
+                        "type": "string",
+                        "enum": ["anthropic", "claude", "openai", "bedrock", "vertex", "own"]
+                      },
+                      "tickets": {
+                        "type": "string",
+                        "enum": ["issues", "jira", "git"]
+                      },
+                      "signIn": {
+                        "type": "string",
+                        "enum": ["password", "sso"]
+                      },
+                      "backups": {
+                        "type": "string",
+                        "enum": ["local", "s3"]
+                      },
+                      "planned": {
+                        "type": "boolean"
+                      },
                       "skipped": {
                         "default": [],
                         "maxItems": 9,

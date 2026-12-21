@@ -380,6 +380,11 @@ export interface OnboardingView {
     autonomy?: "none" | "low" | "medium" | undefined;
     preset?: "direct" | "story" | "architecture" | undefined;
     monthUsd?: number | undefined;
+    models?: "anthropic" | "claude" | "openai" | "bedrock" | "vertex" | "own" | undefined;
+    tickets?: "issues" | "jira" | "git" | undefined;
+    signIn?: "password" | "sso" | undefined;
+    backups?: "local" | "s3" | undefined;
+    planned?: boolean | undefined;
     skipped: OnboardingStep[];
     step?: OnboardingStep | undefined;
   };
