@@ -55,6 +55,7 @@ import { type Actor, audit, readAudit } from "./audit.js";
 import { HttpMetrics, readMetrics } from "./metrics.js";
 import { LoginError, Oidc, type OidcSettings } from "./oidc.js";
 import { Onboarding, OnboardingUpdate } from "./onboarding.js";
+import { collectRoutes, openApiOf, type RouteDoc } from "./openapi.js";
 import { type Pages, servePages } from "./pages.js";
 import {
   type AgentOf,
@@ -312,8 +313,9 @@ const TokenParams = z.object({ name: z.string().regex(TOKEN_NAME) });
  * runs, projects, costs and quality, and acting on tickets and tasks. Never
  * accounts, tokens, secrets, settings, the library, setup or the audit log.
  */
-const TOKEN_ROUTES = new Set([
+export const TOKEN_ROUTES: ReadonlySet<string> = new Set([
   "GET /api/v1/session",
+  "GET /api/v1/openapi.json",
   "GET /api/v1/metrics",
   "POST /api/v1/projects/:slug/alerts",
   "GET /api/v1/projects",
@@ -524,6 +526,7 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
   const cookieOptions = { path: "/", httpOnly: true, sameSite: "strict", secure } as const;
 
   const app = fastify({ logger: false, bodyLimit: 64 * 1024 });
+  const routes = collectRoutes(app);
   await app.register(cookie);
   app.removeContentTypeParser("text/plain"); // JSON only
   app.decorateRequest("account", null);
@@ -652,6 +655,19 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
   };
 
   app.get("/api/v1/health", { config: { public: true } }, async () => ({ status: "ok" }));
+  // What the routes are, as they are registered: only this instance's.
+  let reference: Record<string, unknown> | undefined;
+  app.get("/api/v1/openapi.json", async () => {
+    reference ??= openApiOf({
+      routes,
+      docs: ROUTE_DOCS,
+      tokenRoutes: TOKEN_ROUTES,
+      version: process.env.NIGHTMILL_VERSION ?? "dev",
+      server: publicUrl.origin,
+      cookie: cookieName,
+    });
+    return reference;
+  });
 
   if (options.scim !== undefined) await registerScim(app, { ...options.scim, publicUrl, logger });
 
@@ -2081,3 +2097,328 @@ function describeModels(models: { aliases: Record<string, string>; allowed: stri
     models.allowed.length > 0 ? `allowed ${models.allowed.join(", ")}` : "any model allowed",
   ].join("; ");
 }
+
+/** The library's routes, for what all projects get or, under a prefix, for a project group. */
+function libraryDocs(prefix: string, part: string): Record<string, RouteDoc> {
+  return {
+    [`PUT ${prefix}/:kind/:name`]: {
+      summary: `Adds or changes a principle or skill${part}`,
+      description: "`kind` is `principles` or `skills`; a skill also has a `description`.",
+      body: z.union([SkillInput, PrincipleInput]),
+      answer: "`{ version }`",
+    },
+    [`DELETE ${prefix}/:kind/:name`]: {
+      summary: `Removes a principle or skill${part}`,
+      answer: "`{ version }`",
+    },
+    [`PUT ${prefix}/minimum`]: {
+      summary: `Sets the minimum gates${part}`,
+      body: LibraryMinimum,
+      answer: "`{ version }`",
+    },
+    [`PUT ${prefix}/models`]: {
+      summary: `Sets which models may be used, and how much they may cost${part}`,
+      body: ModelRulesInput,
+      answer: "`{ version }`",
+    },
+    [`PUT ${prefix}/mcp`]: {
+      summary: `Sets the MCP servers projects may name${part}`,
+      body: LibraryMcp,
+      answer: "`{ version }`",
+    },
+  };
+}
+
+/**
+ * What the API reference says about each route; a test keeps it complete.
+ * The keys are those of TOKEN_ROUTES.
+ */
+export const ROUTE_DOCS: Readonly<Record<string, RouteDoc>> = {
+  "GET /api/v1/health": { summary: "Says that the server runs", answer: '`{ status: "ok" }`' },
+  "GET /api/v1/metrics": {
+    summary: "Numbers for Prometheus",
+    description: "In Prometheus' text format; see docs/observability.md.",
+    answer: "text",
+  },
+  "GET /api/v1/openapi.json": { summary: "This description of the API", answer: "OpenAPI 3.1" },
+  "POST /api/v1/hooks/:scm": {
+    summary: "Takes a webhook delivery of an SCM host",
+    description: "Such as GitHub's or GitLab's; checked by the host's signature or token.",
+    rawBody: "The delivery, as the host sends it.",
+    status: 202,
+    answer: "`{ accepted: true }`",
+  },
+  "POST /api/v1/hooks/sentry/:slug": {
+    summary: "Takes an alert from Sentry's integration",
+    description: "Checked by the integration's signature; starts the project's `alert` tasks.",
+    rawBody: "The delivery, as Sentry sends it.",
+    status: 202,
+    answer: "`{ tickets: TicketView[] }`, those it started",
+  },
+  "POST /api/v1/projects/:slug/alerts": {
+    summary: "Starts the project's alert tasks",
+    description: "Takes Alertmanager's, Sentry's or a plain format; see docs/tasks.md.",
+    rawBody: "An alert: Alertmanager's webhook, Sentry's, or a plain format.",
+    status: 202,
+    answer: "`{ tickets: TicketView[] }`, those it started",
+  },
+  "POST /api/v1/session": {
+    summary: "Logs in, and sets the session cookie",
+    body: Login,
+    answer: "SessionView",
+  },
+  "POST /api/v1/setup": {
+    summary: "Creates the first administrator, with the code setup.sh printed",
+    body: FirstAdmin,
+    answer: "SessionView",
+  },
+  "GET /api/v1/login": {
+    summary: "Whether one can log in at a provider, and whether setup is open",
+    answer: "LoginView",
+  },
+  "GET /api/v1/login/oidc": {
+    summary: "Sends the browser to the identity provider",
+    status: 303,
+  },
+  "GET /api/v1/login/oidc/callback": {
+    summary: "Where the identity provider sends the browser back",
+    status: 303,
+  },
+  "GET /api/v1/session": { summary: "Who is logged in, and their role", answer: "SessionView" },
+  "DELETE /api/v1/session": { summary: "Logs out", status: 204 },
+  "POST /api/v1/password": {
+    summary: "Changes one's password, and ends one's other sessions",
+    body: PasswordChange,
+    status: 204,
+  },
+  "GET /api/v1/audit": {
+    summary: "The audit log, newest first",
+    query: AuditQuery,
+    answer: "`{ events: AuditEventView[], more }`",
+  },
+  "GET /api/v1/onboarding": { summary: "Where the guided setup is", answer: "OnboardingView" },
+  "PUT /api/v1/onboarding": {
+    summary: "Stores the guided setup's answers and step",
+    body: OnboardingUpdate,
+    answer: "OnboardingView",
+  },
+  "GET /api/v1/setup/updates": {
+    summary: "This version, and the latest release",
+    answer: "UpdatesView",
+  },
+  "GET /api/v1/setup/backups": {
+    summary: "The deployment's backups and their copies",
+    answer: "BackupsView",
+  },
+  "PUT /api/v1/setup/backups/copies": {
+    summary: "Sets up encrypted copies of the backups in S3-compatible storage",
+    description: "Checks first that the storage takes them.",
+    body: CopiesSetup,
+    answer: "`{ version }`",
+  },
+  "DELETE /api/v1/setup/backups/copies": {
+    summary: "Stops the copies, and removes their stored key; the copies stay",
+    answer: "`{ version }`",
+  },
+  "POST /api/v1/setup/backups/copies/run": {
+    summary: "Copies the backups now",
+    answer: "CopiesView",
+  },
+  "GET /api/v1/library": { summary: "The organization's library", answer: "LibraryView" },
+  ...libraryDocs("/api/v1/library", ""),
+  ...libraryDocs("/api/v1/library/groups/:group", " for a project group"),
+  "PUT /api/v1/library/groups/:group": {
+    summary: "Adds or changes a project group",
+    body: GroupInput,
+    answer: "`{ version }`",
+  },
+  "DELETE /api/v1/library/groups/:group": {
+    summary: "Removes a project group, with all of its part",
+    answer: "`{ version }`",
+  },
+  "PUT /api/v1/projects/:slug/models": {
+    summary: "Sets which models a project may use",
+    body: ModelRulesInput,
+    answer: "`{ version }`",
+  },
+  "GET /api/v1/tokens": {
+    summary: "API tokens that can still be used; never the token",
+    answer: "`{ tokens: ApiTokenView[] }`",
+  },
+  "POST /api/v1/tokens": {
+    summary: "Makes an API token, shown only now",
+    body: TokenInput,
+    status: 201,
+    answer: "NewApiTokenView",
+  },
+  "DELETE /api/v1/tokens/:name": { summary: "Revokes an API token at once", status: 204 },
+  "GET /api/v1/users": { summary: "The accounts", answer: "`{ users: UserView[] }`" },
+  "POST /api/v1/users": {
+    summary: "Adds an account, with a password shown only now",
+    body: NewUser,
+    status: 201,
+    answer: "NewPasswordView",
+  },
+  "PUT /api/v1/users/:email/role": {
+    summary: "Changes an account's role",
+    description: "Not for one's own account, nor for those the provider decides about.",
+    body: RoleChange,
+    status: 204,
+  },
+  "POST /api/v1/users/:email/password": {
+    summary: "Sets a new password, shown once, and logs the account out everywhere",
+    answer: "NewPasswordView",
+  },
+  "DELETE /api/v1/users/:email": {
+    summary: "Takes away an account's access",
+    description: "Not one's own; at least one administrator stays.",
+    status: 204,
+  },
+  "GET /api/v1/projects": {
+    summary: "Projects with their cost, tickets and budgets",
+    answer: "`{ projects: ProjectView[] }`",
+  },
+  "POST /api/v1/projects": {
+    summary: "Adds a project, and proposes its factory.yaml as a pull request",
+    body: NewProject,
+    answer: "`{ slug, pullRequest }`",
+  },
+  "GET /api/v1/costs": {
+    summary: "Cost and tokens by project, stage and model",
+    query: CostQuery,
+    answer: "`{ costs: CostView[] }`",
+  },
+  "GET /api/v1/tasks": {
+    summary: "The tasks of all projects, when they are due, and their last ticket",
+    answer: "`{ tasks: TaskView[] }`",
+  },
+  "POST /api/v1/projects/:slug/tasks/:name/start": {
+    summary: "Starts a task now",
+    description:
+      "409 while its last ticket is open, if it needs a pull request, or if there is nothing to learn from.",
+    answer: "TicketView, of the ticket it started",
+  },
+  "GET /api/v1/quality": {
+    summary: "How the work of each stage was received, and the latest comparisons",
+    answer: "`{ quality, evals }`",
+  },
+  "POST /api/v1/projects/:slug/evals": {
+    summary: "Repeats runs, to compare a model or prompt",
+    body: EvalBody,
+    answer: "`{ eval }`",
+  },
+  "GET /api/v1/settings": {
+    summary: "The settings that count, where each comes from, and the stored ones",
+    answer: "SettingsView",
+  },
+  "GET /api/v1/settings/versions": {
+    summary: "Every stored version of the settings, newest first",
+    answer: "`{ versions: SettingsVersionView[] }`",
+  },
+  "PUT /api/v1/settings": {
+    summary: "Stores settings as a new version; the server restarts to use them",
+    description: "409 if `base` is not the latest version.",
+    body: SettingsChange,
+    answer: "`{ version }`",
+  },
+  "GET /api/v1/prices": {
+    summary: "Model prices: those set, the list, the default, and those in use",
+    answer: "PricesView",
+  },
+  "PUT /api/v1/prices": {
+    summary: "Sets or removes the price of a model",
+    body: PriceChange,
+    answer: "`{ version }`",
+  },
+  "GET /api/v1/secrets": {
+    summary: "Secrets stored in nightmill, and who set them when; never the value",
+    answer: "`{ available, secrets }`",
+  },
+  "PUT /api/v1/secrets/:name": {
+    summary: "Stores a secret; the server restarts to use it",
+    body: SecretValue,
+    status: 204,
+  },
+  "DELETE /api/v1/secrets/:name": { summary: "Removes a stored secret", status: 204 },
+  "POST /api/v1/setup/github": {
+    summary: "Starts creating the GitHub App",
+    description: "Answers where to send the browser, with the app's manifest.",
+    body: GitHubAppStart,
+    answer: "`{ action, manifest }`",
+  },
+  "GET /api/v1/setup/github/callback": {
+    summary: "Where GitHub sends the browser back after creating the app",
+    query: GitHubAppReturn,
+    status: 303,
+  },
+  "PUT /api/v1/setup/login": {
+    summary: "Sets up sign-in through OpenID Connect",
+    description: "Checks first that the provider answers.",
+    body: LoginSetup,
+    answer: "`{ version }`",
+  },
+  "GET /api/v1/setup/repositories": {
+    summary: "Repositories the code hosts let nightmill work on",
+    answer: "`{ repositories: RepositoryChoiceView[] }`",
+  },
+  "GET /api/v1/setup/model": {
+    summary: "The egress proxy's model providers and credentials",
+    answer: "`{ sealingKey, credentials, managed? }`",
+  },
+  "PUT /api/v1/setup/model/:name": {
+    summary: "Sets a model credential, sealed in the browser for the egress proxy",
+    body: SealedCredential,
+    status: 204,
+  },
+  "GET /api/v1/setup/model/providers/:name/models": {
+    summary: "The models a provider lists",
+    answer: "`{ models: string[] }`",
+  },
+  "PUT /api/v1/setup/model/providers/:name": {
+    summary: "Adds or changes a model provider",
+    body: ProviderInput,
+    status: 204,
+  },
+  "DELETE /api/v1/setup/model/providers/:name": {
+    summary: "Removes a model provider, and its credential",
+    status: 204,
+  },
+  "GET /api/v1/tickets": {
+    summary: "Tickets, latest change first, with what there is to decide",
+    query: TicketQuery,
+    answer: "`{ tickets: TicketView[] }`",
+  },
+  "GET /api/v1/tickets/:id": {
+    summary: "A ticket with its pull request, runs, history and pipeline",
+    answer: "TicketDetailView",
+  },
+  "GET /api/v1/tickets/:id/changes": {
+    summary: "What the agent changed, riskiest files first",
+    query: ChangesQuery,
+    answer: "Changes, as in factory/changes.ts",
+  },
+  "GET /api/v1/runs/:id/log": {
+    summary: "What the agent did in a run",
+    query: LogQuery,
+    answer: "RunLogView",
+  },
+  "POST /api/v1/tickets/:id/decision": {
+    summary: "Decides a gate",
+    description: "409 if the ticket has moved on since the run named.",
+    body: Decision,
+    answer: "TicketDetailView",
+  },
+  "POST /api/v1/tickets/:id/answers": {
+    summary: "Answers what the agent asks",
+    body: Answers,
+    answer: "TicketDetailView",
+  },
+  "POST /api/v1/tickets/:id/retry": {
+    summary: "Runs a blocked stage again",
+    answer: "TicketDetailView",
+  },
+  "POST /api/v1/tickets/:id/cancel": {
+    summary: "Stops working on a ticket",
+    answer: "TicketDetailView",
+  },
+};

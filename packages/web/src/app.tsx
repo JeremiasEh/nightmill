@@ -34,6 +34,7 @@ import {
 } from "./lib/api.js";
 import { cn } from "./lib/utils.js";
 import { AccountPage } from "./pages/account.js";
+import { ApiReferencePage } from "./pages/api-reference.js";
 import { AuditPage } from "./pages/audit.js";
 import { BoardPage } from "./pages/board.js";
 import { CostsPage } from "./pages/costs.js";
@@ -117,6 +118,11 @@ const account = createRoute({
   component: AccountPage,
 });
 
+const apiReference = createRoute({
+  getParentRoute: () => root,
+  path: "/api-reference",
+  component: ApiReferencePage,
+});
 const people = createRoute({ getParentRoute: () => root, path: "/people", component: PeoplePage });
 const audit = createRoute({ getParentRoute: () => root, path: "/audit", component: AuditPage });
 const library = createRoute({
@@ -149,6 +155,7 @@ const routeTree = root.addChildren([
   quality,
   costs,
   account,
+  apiReference,
   people,
   settings,
   audit,
