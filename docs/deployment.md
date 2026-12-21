@@ -358,7 +358,7 @@ On Kubernetes, see [Backups](kubernetes.md#backups) there.
 
 ### Copies elsewhere
 
-The server copies each checked backup to S3-compatible storage, such as AWS S3, Cloudflare R2, Backblaze B2, Hetzner Object Storage, Wasabi or MinIO, and keeps the latest 30 there. It looks every 15 minutes, so a new backup is copied soon after it is made. It deletes only its own copies, never other objects in the bucket. Set it up in Setup, under Backups: nightmill writes, lists and deletes a test object before it stores anything, and Setup then shows how the latest copy went. In `nightmill.yaml`:
+The server copies each checked backup to S3-compatible storage, such as AWS S3, Cloudflare R2, Backblaze B2, Hetzner Object Storage, STACKIT Object Storage, Wasabi or MinIO, and keeps the latest 30 there. It looks every 15 minutes, so a new backup is copied soon after it is made. It deletes only its own copies, never other objects in the bucket. Set it up in Setup, under Backups: nightmill writes, lists and deletes a test object before it stores anything, and Setup then shows how the latest copy went. In `nightmill.yaml`:
 
 ```yaml
 backups:

@@ -7,6 +7,7 @@ import { Button } from "../components/ui/button.js";
 import { Card } from "../components/ui/card.js";
 import { Input } from "../components/ui/input.js";
 import { sessionQuery, settingsQuery, settingsVersionsQuery, storeSettings } from "../lib/api.js";
+import { SETTING_DOCS, useDocs } from "../lib/docs.js";
 import { formatAge, formatDateTime } from "../lib/format.js";
 import { useNow } from "../lib/use-now.js";
 
@@ -66,9 +67,22 @@ function Settings() {
 }
 
 function Sources({ view }: { view: SettingsView }) {
+  const docs = useDocs();
   return (
     <Card className="p-4">
       <h2 className="mb-2 font-medium">Where they come from</h2>
+      <p className="mb-2 text-muted-foreground text-sm">
+        Each name leads to what it sets and why; all of them are in the{" "}
+        <a
+          href={docs("deployment.md#nightmillyaml")}
+          target="_blank"
+          rel="noreferrer"
+          className="underline"
+        >
+          reference of nightmill.yaml
+        </a>
+        .
+      </p>
       {view.locked && (
         <p className="mb-2 text-sm">
           nightmill.yaml locks the settings: only the file counts, and nothing can be stored here.
@@ -78,7 +92,21 @@ function Sources({ view }: { view: SettingsView }) {
         <tbody>
           {Object.entries(view.sources).map(([key, source]) => (
             <tr key={key} className="border-t">
-              <td className="py-1 pr-3 font-mono">{key}</td>
+              <td className="py-1 pr-3 font-mono">
+                {SETTING_DOCS[key] ? (
+                  <a
+                    href={docs(SETTING_DOCS[key])}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="underline decoration-muted-foreground/50 hover:decoration-current"
+                    title={`What ${key} sets`}
+                  >
+                    {key}
+                  </a>
+                ) : (
+                  key
+                )}
+              </td>
               <td className={source === "default" ? "py-1 text-muted-foreground" : "py-1"}>
                 {SOURCES[source]}
               </td>
@@ -102,6 +130,7 @@ function useStore(onStored: (version: number) => void) {
 
 function Yaml({ view, onStored }: { view: SettingsView; onStored: (version: number) => void }) {
   const store = useStore(onStored);
+  const docs = useDocs();
   const [file, setFile] = useState<{ name: string; settings: Record<string, unknown> }>();
   const [problem, setProblem] = useState<string>();
 
@@ -147,7 +176,30 @@ function Yaml({ view, onStored }: { view: SettingsView; onStored: (version: numb
       <h2 className="mb-2 font-medium text-base">As YAML</h2>
       <p className="mb-3 text-muted-foreground">
         The settings stored in nightmill, to keep in Git or to move to another nightmill. A file you
-        upload replaces them as a whole, as <code>nightmill config apply</code> does.
+        upload replaces them as a whole, as <code>nightmill config apply</code> does. What can go
+        into it, and what for:{" "}
+        <a
+          href={docs("deployment.md#nightmillyaml")}
+          target="_blank"
+          rel="noreferrer"
+          className="underline"
+        >
+          nightmill.yaml
+        </a>
+        ,{" "}
+        <a
+          href={docs("deployment.md#settings-stored-in-nightmill")}
+          target="_blank"
+          rel="noreferrer"
+          className="underline"
+        >
+          settings stored in nightmill
+        </a>
+        ; for a project's pipeline,{" "}
+        <a href={docs("factory-yaml.md")} target="_blank" rel="noreferrer" className="underline">
+          factory.yaml
+        </a>
+        .
       </p>
       <div className="flex flex-wrap items-center gap-2">
         <Button variant="outline" onClick={download}>

@@ -1024,8 +1024,26 @@ describe("settings", () => {
     ) {
       names.push(this.download);
     });
+    answers["GET /setup/updates"] = () => [
+      200,
+      {
+        enabled: true,
+        current: "0.4.0",
+        latest: null,
+        available: false,
+        checkedAt: null,
+        error: null,
+        kubernetes: false,
+      },
+    ];
     open("/settings");
     const user = userEvent.setup();
+    // Each setting leads to its documentation, of the version that runs.
+    expect(
+      (await screen.findByRole("link", { name: "reference of nightmill.yaml" })).getAttribute(
+        "href",
+      ),
+    ).toBe("https://github.com/JeremiasEh/nightmill/blob/v0.4.0/docs/deployment.md#nightmillyaml");
     await user.click(await screen.findByRole("button", { name: "Download" }));
     await waitFor(() => expect(downloads).toEqual(["login:\n  sessionHours: 8\n"]));
     expect(names).toEqual(["nightmill-settings-2.yaml"]);
