@@ -1,6 +1,8 @@
 import { sealSecret } from "@nightmill/sdk/sealed";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
+import { BrandMark } from "../components/brand.js";
+import { Picker, type PickerOption } from "../components/picker.js";
 import { Badge } from "../components/ui/badge.js";
 import { Button } from "../components/ui/button.js";
 import { Input } from "../components/ui/input.js";
@@ -92,6 +94,7 @@ export function useModelAccessDone(): boolean | undefined {
  */
 export function ModelAccess() {
   const status = useQuery(modelAccessQuery);
+  const [chosen, setChosen] = useState<string[]>([]);
   if (status.isPending) return <p className="text-muted-foreground">Asking the egress proxy…</p>;
   if (status.isError) {
     return (
@@ -100,33 +103,115 @@ export function ModelAccess() {
       </p>
     );
   }
-  const providers = providersOf(status.data);
-  const managed = status.data.managed;
+  const view = status.data;
+  const providers = providersOf(view);
+  const usable = providers.filter((provider) => ready(view, provider));
+  const managed = view.managed;
+  // Providers of the config file that are not among the choices, such as one of your own.
+  const others = providers.filter(
+    (provider) => managed?.[provider] === undefined && !CHOICES.some((c) => c.name === provider),
+  );
+  const options: PickerOption<string>[] = [
+    ...CHOICES.filter((choice) => choice.kind !== "custom" || view.allowCustom !== false)
+      .filter((choice) => managed !== undefined || providers.includes(choice.name))
+      .map((choice) => ({
+        id: choice.id,
+        title: choice.label,
+        text: choice.about,
+        brand: choice.brand,
+        initials: choice.initials,
+        done: choice.kind !== "custom" && usable.includes(choice.name),
+        blocked:
+          choice.id === "claude" && !view.allowSubscription && !providers.includes("claude")
+            ? "The operator has not allowed subscriptions: allowSubscription in the egress proxy's config file."
+            : undefined,
+      })),
+    ...others.map((name) => ({
+      id: `file:${name}`,
+      title: name,
+      text: "From the egress proxy's config file.",
+      brand: "server",
+      done: usable.includes(name),
+    })),
+  ];
+
   return (
     <div className="space-y-6">
-      {providers.length === 0 ? (
-        <p>No model provider yet: add the one you use.</p>
-      ) : (
-        <ul className="space-y-6">
-          {providers.map((provider) => (
-            <li key={provider}>
-              <Provider name={provider} status={status.data} />
-            </li>
-          ))}
-        </ul>
+      {usable.length > 0 && (
+        <div className="space-y-2">
+          <h3 className="font-medium">Ready to use</h3>
+          <ul className="flex flex-wrap gap-2">
+            {usable.map((provider) => (
+              <li key={provider}>
+                <Badge tone="success">{provider}</Badge>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
-      {managed === undefined ? (
-        <p className="text-muted-foreground">
-          This egress proxy takes its providers from its config file only, egress.json.
-        </p>
-      ) : (
-        <AddProvider
+      <Picker
+        legend="Which model providers do you use? Choose one or more."
+        options={options}
+        chosen={chosen}
+        onChange={setChosen}
+        footer={
+          managed === undefined ? (
+            <p className="text-muted-foreground">
+              This egress proxy takes its providers from its config file only, egress.json.
+            </p>
+          ) : undefined
+        }
+      />
+      {chosen.map((id) => (
+        <ChosenProvider key={id} id={id} view={view} providers={providers} />
+      ))}
+    </div>
+  );
+}
+
+/** What a chosen provider needs: setting it up, then its key, or only the key. */
+function ChosenProvider({
+  id,
+  view,
+  providers,
+}: {
+  id: string;
+  view: ModelAccessView;
+  providers: string[];
+}) {
+  const choice = CHOICES.find((each) => each.id === id);
+  const fromFile = id.startsWith("file:") ? id.slice("file:".length) : undefined;
+  const title = choice?.label ?? fromFile ?? id;
+  // Your own models: each one set up here, and a form for the next.
+  const existing =
+    fromFile !== undefined
+      ? [fromFile]
+      : choice?.kind === "custom"
+        ? providers.filter((name) => view.managed?.[name]?.kind === "custom")
+        : choice !== undefined && providers.includes(choice.name)
+          ? [choice.name]
+          : [];
+  const canAdd =
+    choice !== undefined &&
+    view.managed !== undefined &&
+    (choice.kind === "custom" || existing.length === 0);
+  return (
+    <section aria-label={title} className="space-y-4 rounded-md border p-4">
+      <h3 className="flex items-center gap-2 font-medium">
+        <BrandMark brand={choice?.brand ?? "server"} initials={choice?.initials} />
+        {title}
+      </h3>
+      {existing.map((name) => (
+        <Provider key={name} name={name} status={view} />
+      ))}
+      {canAdd && (
+        <NewProvider
+          choice={choice}
           taken={providers}
-          allowSubscription={status.data.allowSubscription === true}
-          allowCustom={status.data.allowCustom !== false}
+          again={choice.kind === "custom" && existing.length > 0}
         />
       )}
-    </div>
+    </section>
   );
 }
 
@@ -280,9 +365,18 @@ function Credential({
 }
 
 /** What can be added, with the name it gets unless that is taken. */
-const CHOICES: { id: string; kind: Kind; name: string; label: string; about: string }[] = [
+const CHOICES: {
+  id: string;
+  kind: Kind;
+  name: string;
+  label: string;
+  about: string;
+  brand?: string;
+  initials?: string;
+}[] = [
   {
     id: "anthropic",
+    brand: "anthropic",
     kind: "anthropic",
     name: "anthropic",
     label: "Anthropic API",
@@ -290,6 +384,7 @@ const CHOICES: { id: string; kind: Kind; name: string; label: string; about: str
   },
   {
     id: "claude",
+    brand: "claude",
     kind: "anthropic",
     name: "claude",
     label: "Claude subscription",
@@ -297,6 +392,7 @@ const CHOICES: { id: string; kind: Kind; name: string; label: string; about: str
   },
   {
     id: "openai",
+    initials: "AI",
     kind: "openai",
     name: "openai",
     label: "OpenAI",
@@ -304,6 +400,7 @@ const CHOICES: { id: string; kind: Kind; name: string; label: string; about: str
   },
   {
     id: "bedrock",
+    initials: "AWS",
     kind: "bedrock",
     name: "bedrock",
     label: "Amazon Bedrock",
@@ -311,6 +408,7 @@ const CHOICES: { id: string; kind: Kind; name: string; label: string; about: str
   },
   {
     id: "vertex",
+    brand: "googlecloud",
     kind: "vertex",
     name: "vertex",
     label: "Google Vertex AI",
@@ -318,6 +416,7 @@ const CHOICES: { id: string; kind: Kind; name: string; label: string; about: str
   },
   {
     id: "custom",
+    brand: "ollama",
     kind: "custom",
     name: "",
     label: "Your own model",
@@ -327,17 +426,17 @@ const CHOICES: { id: string; kind: Kind; name: string; label: string; about: str
 
 const NAME = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
-function AddProvider({
+function NewProvider({
+  choice,
   taken,
-  allowSubscription,
-  allowCustom,
+  again,
 }: {
+  choice: (typeof CHOICES)[number];
   taken: string[];
-  allowSubscription: boolean;
-  allowCustom: boolean;
+  /** Another one of its kind: your own models can be several. */
+  again: boolean;
 }) {
   const client = useQueryClient();
-  const [choice, setChoice] = useState<string | undefined>();
   const [fields, setFields] = useState<Record<string, string>>({});
   const [needsKey, setNeedsKey] = useState(false);
   const field = (key: string) => ({
@@ -345,20 +444,14 @@ function AddProvider({
     onChange: (event: { target: { value: string } }) =>
       setFields({ ...fields, [key]: event.target.value }),
   });
-  const chosen = CHOICES.find((each) => each.id === choice);
-  const offered = CHOICES.filter((each) =>
-    each.kind === "custom" ? allowCustom : !taken.includes(each.name),
-  );
   const add = useMutation({
     mutationFn: async () => {
-      if (chosen === undefined) throw new Error("choose a provider");
-      const name = chosen.kind === "custom" ? (fields.name ?? "").trim() : chosen.name;
+      const name = choice.kind === "custom" ? (fields.name ?? "").trim() : choice.name;
       if (!NAME.test(name)) throw new Error("name it with lowercase letters, digits and dashes");
       if (taken.includes(name)) throw new Error(`there is a provider ${name} already`);
-      await setModelProvider(name, inputOf(chosen.id, fields, needsKey));
+      await setModelProvider(name, inputOf(choice.id, fields, needsKey));
     },
     onSuccess: () => {
-      setChoice(undefined);
       setFields({});
       setNeedsKey(false);
       return client.invalidateQueries(modelAccessQuery);
@@ -371,39 +464,8 @@ function AddProvider({
 
   return (
     <form onSubmit={submit} className="space-y-4">
-      <fieldset className="space-y-2">
-        <legend className="font-medium">Add a model provider</legend>
-        <div className="grid gap-2 sm:grid-cols-2">
-          {offered.map((each) => {
-            const blocked = each.id === "claude" && !allowSubscription;
-            return (
-              <label
-                key={each.id}
-                className={`flex gap-2 rounded-md border p-3 ${blocked ? "opacity-60" : "cursor-pointer"}`}
-              >
-                <input
-                  type="radio"
-                  name="provider-kind"
-                  value={each.id}
-                  checked={choice === each.id}
-                  disabled={blocked}
-                  onChange={() => setChoice(each.id)}
-                />
-                <span>
-                  <span className="block font-medium">{each.label}</span>
-                  <span className="block text-muted-foreground text-xs">
-                    {blocked
-                      ? "The operator has not allowed subscriptions: allowSubscription in the egress proxy's config file."
-                      : each.about}
-                  </span>
-                </span>
-              </label>
-            );
-          })}
-        </div>
-      </fieldset>
-
-      {chosen?.kind === "bedrock" && (
+      {again && <p className="font-medium">Another model of your own</p>}
+      {choice.kind === "bedrock" && (
         <Field
           id="bedrock-region"
           label="AWS region"
@@ -411,7 +473,7 @@ function AddProvider({
           {...field("region")}
         />
       )}
-      {chosen?.kind === "vertex" && (
+      {choice.kind === "vertex" && (
         <>
           <Field
             id="vertex-project"
@@ -427,7 +489,7 @@ function AddProvider({
           />
         </>
       )}
-      {chosen?.kind === "custom" && (
+      {choice.kind === "custom" && (
         <>
           <Field
             id="custom-name"
@@ -451,17 +513,17 @@ function AddProvider({
           </label>
         </>
       )}
-
+      {(choice.kind === "anthropic" || choice.kind === "openai") && (
+        <p className="text-muted-foreground">Add it, then enter its key.</p>
+      )}
       {add.isError && (
         <p role="alert" className="text-destructive">
           {add.error.message}
         </p>
       )}
-      {chosen !== undefined && (
-        <Button type="submit" disabled={add.isPending}>
-          Add {chosen.label}
-        </Button>
-      )}
+      <Button type="submit" disabled={add.isPending}>
+        Add {choice.label}
+      </Button>
     </form>
   );
 }

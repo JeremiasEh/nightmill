@@ -23,11 +23,12 @@ import {
 } from "../lib/api.js";
 import { cn } from "../lib/utils.js";
 import { Backups, useBackups } from "./backups.js";
+import { CodeHosts } from "./code-hosts.js";
 import { ModelAccess, useModelAccessDone } from "./model-access.js";
 import { NewProjectForm } from "./new-project.js";
 import { InvitePeople } from "./people.js";
-import { GITHUB_RETURNS, GitHubApp } from "./setup-steps.js";
-import { SignInForm } from "./sign-in-setup.js";
+import { GITHUB_RETURNS } from "./setup-steps.js";
+import { SignInSetup } from "./sign-in-setup.js";
 
 type Answers = OnboardingView["answers"];
 
@@ -331,11 +332,6 @@ function Welcome({
 }
 
 function Code({ returned }: { returned: string | null }) {
-  const settings = useQuery(settingsQuery).data;
-  const scm = settings?.settings.scm as
-    | { github?: { appId?: string }; gitlab?: unknown }
-    | undefined;
-  const fromFile = settings?.sources.scm === "file";
   const back = returned ? GITHUB_RETURNS[returned] : undefined;
   return (
     <>
@@ -348,28 +344,7 @@ function Code({ returned }: { returned: string | null }) {
           {back.text}
         </p>
       )}
-      {scm?.github?.appId !== undefined ? (
-        <p>
-          <Badge tone="success">connected</Badge> GitHub, through the GitHub App {scm.github.appId}.
-          To let it work on more repositories, change the app's installation on GitHub.
-        </p>
-      ) : scm?.gitlab !== undefined ? (
-        <p>
-          <Badge tone="success">connected</Badge> GitLab.
-        </p>
-      ) : fromFile ? (
-        <p>nightmill.yaml sets the code hosts: connect them there.</p>
-      ) : (
-        <>
-          <h2 className="font-medium">GitHub</h2>
-          <GitHubApp returnTo="/welcome" />
-          <h2 className="pt-2 font-medium">GitLab</h2>
-          <p>
-            GitLab, on gitlab.com or your own, works with a token:{" "}
-            <ExternalLink href={`${DOCS}/scm-gitlab.md`}>how to connect GitLab</ExternalLink>.
-          </p>
-        </>
-      )}
+      <CodeHosts returnTo="/welcome" />
       <More>
         <p>
           The GitHub App is yours: GitHub shows what it may do before you create it, and you choose
@@ -629,7 +604,7 @@ function SignIn() {
       {settings?.sources.login === "file" ? (
         <p>nightmill.yaml sets the sign-in: change it there.</p>
       ) : (
-        settings && <SignInForm current={oidc} />
+        settings && <SignInSetup current={oidc} />
       )}
       <More>
         <p>
