@@ -51,6 +51,7 @@ export function openAiProvider(options: {
       return token ? { authorization: new Secret(`Bearer ${token.reveal()}`) } : {};
     },
     meter: (contentType) => new OpenAiMeter(contentType),
+    models: { path: "/models" },
   };
 }
 

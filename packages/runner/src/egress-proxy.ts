@@ -84,11 +84,11 @@ export class ProxyEgressGateway implements EgressGateway {
 
 /** The proxy's model credentials, through its admin API. */
 export function adminModelAccess(admin: EgressAdminClient): ModelAccess {
-  const refused = async (action: () => Promise<void>) => {
+  const refused = async <T>(action: () => Promise<T>, upTo = 500): Promise<T> => {
     try {
-      await action();
+      return await action();
     } catch (error) {
-      if (error instanceof EgressAdminError && error.status >= 400 && error.status < 500) {
+      if (error instanceof EgressAdminError && error.status >= 400 && error.status < upTo) {
         throw new ModelAccessError(error.status, error.reason);
       }
       throw error;
@@ -109,5 +109,7 @@ export function adminModelAccess(admin: EgressAdminClient): ModelAccess {
     set: (name, sealed) => refused(() => admin.setCredential(name, sealed)),
     setProvider: (name, provider) => refused(() => admin.setProvider(name, provider)),
     removeProvider: (name) => refused(() => admin.removeProvider(name)),
+    // Also when the provider could not be reached (502): the reason is for the administrator.
+    models: (name) => refused(() => admin.models(name), 600),
   };
 }

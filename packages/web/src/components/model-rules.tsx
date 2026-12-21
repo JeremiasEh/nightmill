@@ -1,6 +1,11 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
-import { type ModelAccessView, type ModelRules, modelAccessQuery } from "../lib/api.js";
+import {
+  type ModelAccessView,
+  type ModelRules,
+  modelAccessQuery,
+  providerModelsQuery,
+} from "../lib/api.js";
 import { Button } from "./ui/button.js";
 import { Input } from "./ui/input.js";
 
@@ -32,6 +37,19 @@ export function suggestModels(status: ModelAccessView | undefined): {
     ),
     providers: ready,
   };
+}
+
+/**
+ * The models the ready providers list, as `<provider>/<model>`, to choose
+ * from; providers that list none are left out, and their models are typed.
+ */
+export function useListedModels(providers: readonly string[], enabled = true): string[] {
+  const lists = useQueries({
+    queries: providers.map((name) => ({ ...providerModelsQuery(name), enabled })),
+  });
+  return providers.flatMap((name, index) =>
+    (lists[index]?.data?.models ?? []).map((model) => `${name}/${model}`),
+  );
 }
 
 const ALIAS = /^[a-z0-9]+(-[a-z0-9]+)*$/;
@@ -66,6 +84,10 @@ export function ModelRulesForm({
 }) {
   const status = useQuery({ ...modelAccessQuery, enabled: changeable }).data;
   const suggested = suggestModels(status);
+  const listed = useListedModels(suggested.providers, changeable);
+  const choices = [
+    ...new Set([...suggested.models, ...listed, ...suggested.providers.map((name) => `${name}/`)]),
+  ];
   const start = Object.entries(value.aliases);
   const [rows, setRows] = useState<[string, string][]>(
     start.length > 0
@@ -103,7 +125,7 @@ export function ModelRulesForm({
   return (
     <form onSubmit={submit} className="space-y-4">
       <datalist id={listId}>
-        {[...suggested.models, ...suggested.providers.map((name) => `${name}/`)].map((model) => (
+        {choices.map((model) => (
           <option key={model} value={model} />
         ))}
       </datalist>

@@ -77,6 +77,12 @@ export interface ModelProvider {
    */
   meter?(contentType: string, request: { path: string }): UsageMeter;
   /**
+   * Where the provider lists the models it offers, relative to `upstream`, in
+   * the form OpenAI's and Anthropic's APIs share: `{ data: [{ id }] }`. For
+   * choosing models in the web interface; without it, they are typed.
+   */
+  readonly models?: { path: string; headers?: Record<string, string> };
+  /**
    * Which addresses the upstream may have, checked for every connection, also
    * after a name resolves anew. Without it, any: the operator chose the address.
    */

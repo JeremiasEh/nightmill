@@ -1848,6 +1848,22 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       logger.info("model credential set", { name, userId: accountOf(request).id });
       return reply.code(204).send();
     });
+    const listModels = modelAccess.models;
+    if (listModels !== undefined) {
+      // To choose models instead of typing them; only names, so for administrators like the rest here.
+      app.get(
+        "/api/v1/setup/model/providers/:name/models",
+        { config: { role: "admin" } },
+        async (request) => {
+          const { name } = parse(ProviderName, request.params);
+          try {
+            return { models: await listModels.call(modelAccess, name) };
+          } catch (error) {
+            return unreachable(error);
+          }
+        },
+      );
+    }
     const { setProvider, removeProvider } = modelAccess;
     if (setProvider !== undefined && removeProvider !== undefined) {
       app.put(

@@ -42,6 +42,15 @@ export class EgressAdminClient {
     await this.#call("PUT", `/providers/${encodeURIComponent(name)}`, provider);
   }
 
+  /** The models a provider lists. */
+  async models(name: string): Promise<string[]> {
+    const answer = (await this.#call("GET", `/providers/${encodeURIComponent(name)}/models`)) as {
+      models?: unknown;
+    };
+    const { models } = answer;
+    return Array.isArray(models) ? models.filter((id): id is string => typeof id === "string") : [];
+  }
+
   async removeProvider(name: string): Promise<void> {
     await this.#call("DELETE", `/providers/${encodeURIComponent(name)}`);
   }

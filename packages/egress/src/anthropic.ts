@@ -34,6 +34,7 @@ export function anthropicProvider(options: {
       return {};
     },
     meter: (contentType) => new AnthropicMeter(contentType),
+    models: { path: "/v1/models?limit=1000", headers: { "anthropic-version": "2023-06-01" } },
   };
 }
 

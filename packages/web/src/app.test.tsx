@@ -1228,6 +1228,14 @@ describe("audit log", () => {
         managed: { openai: { kind: "openai" } },
       },
     ];
+    answers["GET /setup/model/providers/openai/models"] = () => [
+      200,
+      { models: ["gpt-5.6", "gpt-5.6-luna"] },
+    ];
+    answers["GET /setup/model/providers/anthropic/models"] = () => [
+      404,
+      { error: "does not list" },
+    ];
     const sent: unknown[] = [];
     answers["PUT /library/models"] = ({ body }) => {
       sent.push(body);
@@ -1241,6 +1249,14 @@ describe("audit log", () => {
     };
     open("/library");
     const user = userEvent.setup();
+    // The models OpenAI lists, to choose from; Claude's by name.
+    await waitFor(() =>
+      expect(
+        [...document.querySelectorAll("#models-models option")].map(
+          (option) => (option as HTMLOptionElement).value,
+        ),
+      ).toEqual(expect.arrayContaining(["openai/gpt-5.6", "anthropic/claude-opus-5-5", "openai/"])),
+    );
     await user.click(await screen.findByRole("button", { name: /Use Claude's/ }));
     await user.type(screen.getByLabelText("Allowed models"), "anthropic/*, openai/*");
     await user.click(screen.getByRole("button", { name: "Save the models" }));

@@ -86,6 +86,19 @@ export class RemoteRunner implements Runner, ImageBuilder {
         throw accessError(error);
       }
     },
+    models: async (name) => {
+      try {
+        const answer = (await this.#call(
+          "GET",
+          `/models/providers/${encodeURIComponent(name)}/models`,
+        )) as { models?: unknown };
+        return Array.isArray(answer.models)
+          ? answer.models.filter((id): id is string => typeof id === "string")
+          : [];
+      } catch (error) {
+        throw accessError(error, 600);
+      }
+    },
     removeProvider: async (name) => {
       try {
         await this.#call("DELETE", `/models/providers/${encodeURIComponent(name)}`);
@@ -209,8 +222,8 @@ export class RemoteRunner implements Runner, ImageBuilder {
 }
 
 /** What the egress proxy refused, as such; anything else as it was. */
-function accessError(error: unknown): unknown {
-  if (error instanceof RunnerServiceError && error.status >= 400 && error.status < 500) {
+function accessError(error: unknown, upTo = 500): unknown {
+  if (error instanceof RunnerServiceError && error.status >= 400 && error.status < upTo) {
     return new ModelAccessError(error.status, error.reason);
   }
   return error;

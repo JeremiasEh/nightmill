@@ -264,6 +264,19 @@ export const modelAccessQuery = queryOptions({
   queryKey: ["setup", "model"],
   queryFn: ({ signal }) => request<ModelAccessView>("GET", "/setup/model", { signal }),
 });
+/** The models a provider lists, through the egress proxy; 404 if it lists none. */
+export const providerModelsQuery = (name: string) =>
+  queryOptions({
+    queryKey: ["setup", "model", "providers", name, "models"],
+    queryFn: ({ signal }) =>
+      request<{ models: string[] }>(
+        "GET",
+        `/setup/model/providers/${encodeURIComponent(name)}/models`,
+        { signal },
+      ),
+    staleTime: 10 * 60_000,
+    retry: false,
+  });
 /** `sealed` is what only the egress proxy can open (`@nightmill/sdk/sealed`). */
 export const setModelCredential = (name: string, sealed: unknown) =>
   request<void>("PUT", `/setup/model/${encodeURIComponent(name)}`, { body: { sealed } });

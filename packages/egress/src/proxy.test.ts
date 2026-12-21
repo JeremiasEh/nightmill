@@ -19,7 +19,7 @@ import { AnthropicMeter } from "./anthropic-meter.js";
 import { bedrockProvider } from "./bedrock.js";
 import { EgressConfig } from "./config.js";
 import { isPublicAddress } from "./policy.js";
-import { EgressProxy } from "./proxy.js";
+import { EgressProxy, ModelListError } from "./proxy.js";
 import { Registry } from "./registry.js";
 
 const ABOUT = { project: "shop", stage: "build", agent: "developer", model: "a/b", task: "" };
@@ -121,6 +121,13 @@ describe("EgressProxy", () => {
       });
       request.on("end", () => {
         seen.push({ path: request.url ?? "", headers: request.headers, body });
+        if (request.url?.startsWith("/base/v1/models")) {
+          response.writeHead(200, { "content-type": "application/json" });
+          response.end(
+            '{"data":[{"id":"m-2"},{"id":"m-1"},{"id":"m-1"},{"id":"has space"},{"x":1}]}',
+          );
+          return;
+        }
         if (body === "hang") {
           response.writeHead(200, { "content-type": "text/event-stream" });
           response.write(
@@ -168,6 +175,7 @@ describe("EgressProxy", () => {
       authHeaders: (credential) =>
         credential.type === "api-key" ? { "X-Api-Key": credential.key } : {},
       meter: (contentType) => new AnthropicMeter(contentType),
+      models: { path: "/v1/models?limit=1000", headers: { "x-version": "1" } },
     };
     const logger: Logger = {
       debug() {},
@@ -416,6 +424,23 @@ describe("EgressProxy", () => {
       );
     });
 
+    it("lists the models of a provider, with its credential, and keeps the list", async () => {
+      expect(await proxy.models("fake")).toEqual(["m-1", "m-2"]);
+      expect(seen[0]?.path).toBe("/base/v1/models?limit=1000");
+      expect(seen[0]?.headers["x-api-key"]).toBe(REAL_KEY);
+      expect(seen[0]?.headers["x-version"]).toBe("1");
+      expect(await proxy.models("fake")).toEqual(["m-1", "m-2"]);
+      expect(seen).toHaveLength(1);
+      // Where it may connect is checked, as for its requests.
+      await expect(proxy.models("guarded")).rejects.toMatchObject({ status: 403 });
+      // And for a name, as it connects.
+      await expect(proxy.models("named")).rejects.toMatchObject({ status: 502 });
+      await expect(proxy.models("signed")).rejects.toMatchObject({ status: 404 });
+      await expect(proxy.models("nope")).rejects.toMatchObject({ status: 404 });
+      failCredential = true;
+      await expect(proxy.models("trusted")).rejects.toMatchObject({ status: 502 });
+    });
+
     it("lets a run call only the models it is allowed", async () => {
       registry.unregister("run-1");
       registry.register({
@@ -528,6 +553,26 @@ describe("AdminServer", () => {
   afterEach(async () => {
     await admin.close();
     rmSync(directory, { recursive: true, force: true });
+  });
+
+  it("passes on the models a provider lists, and why it cannot", async () => {
+    await expect(client.models("anthropic")).rejects.toMatchObject({ status: 404 });
+    await admin.close();
+    admin = new AdminServer({
+      registry,
+      providers: ["anthropic"],
+      token,
+      models: async (name) => {
+        if (name === "anthropic") return ["claude-opus-5-5"];
+        throw new ModelListError(502, `cannot reach the model provider ${name}`);
+      },
+    });
+    await admin.listen(socketPath);
+    expect(await client.models("anthropic")).toEqual(["claude-opus-5-5"]);
+    await expect(client.models("down")).rejects.toMatchObject({
+      status: 502,
+      reason: "cannot reach the model provider down",
+    });
   });
 
   it("registers and unregisters runs", async () => {
