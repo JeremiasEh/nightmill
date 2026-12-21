@@ -1,11 +1,18 @@
 import { randomBytes } from "node:crypto";
-import { type FactoryConfig, gateKindOf } from "@nightmill/core";
+import {
+  type FactoryConfig,
+  formatFactoryError,
+  gateKindOf,
+  parseFactoryYaml,
+} from "@nightmill/core";
 import type { GitMirror } from "@nightmill/git";
 import type { Logger, RepoRef, ScmHost } from "@nightmill/sdk";
 import { z } from "zod";
 import type { ProjectSettingsView, ProjectsSettingsView } from "../api/types.js";
 import { type InstanceConfig, modelsFor, type RawConfig, RoleRules } from "./config.js";
+import { editFactory, type FactoryChange, FactoryEditError } from "./factory-edit.js";
 import { AUTONOMY, type Autonomy, PRESETS, type Preset, projectFiles } from "./presets.js";
+import { factoryOptions } from "./projects.js";
 import type { SettingsStore } from "./settings.js";
 
 /** Refused: why, for the person who tried. */
@@ -188,6 +195,87 @@ export class ProjectSetup {
     logger.info("project changed", { project: slug });
   }
 
+  /**
+   * Proposes a change of a project's `factory.yaml` as a pull request: the
+   * file is in the repository, and changes there once it is merged.
+   */
+  async proposeFactory(
+    slug: string,
+    change: FactoryChange,
+    author: { id?: string; name: string },
+  ): Promise<{ pullRequest: string; changes: string[] }> {
+    const { config, mirror, logger } = this.#options;
+    const project = config.projects.find((each) => each.slug === slug);
+    if (project === undefined)
+      throw new ProjectSetupError(`there is no project ${slug}`, "invalid");
+    const [domain, ...rest] = project.repository.split("/");
+    const repo: RepoRef = { host: domain as string, path: rest.join("/") };
+    const host = await this.#options.host(project.scm ?? Object.keys(config.scm)[0] ?? "");
+    await mirror.sync(repo, await host.remote(repo));
+    const branch = await host.defaultBranch(repo);
+    const base = await mirror.head(repo, branch);
+    const text =
+      base === undefined ? undefined : await mirror.readFile(repo, base, project.factory);
+    if (base === undefined || text === undefined) {
+      throw new ProjectSetupError(
+        `${project.factory} is not on ${branch} yet: merge its pull request first`,
+        "conflict",
+      );
+    }
+    let edited: { text: string; changes: string[] };
+    try {
+      edited = editFactory(text, change);
+    } catch (error) {
+      if (error instanceof FactoryEditError) throw new ProjectSetupError(error.message, "invalid");
+      throw error;
+    }
+    if (edited.changes.length === 0) {
+      throw new ProjectSetupError("nothing would change", "invalid");
+    }
+    // As nightmill will read it: a change that would not work is not proposed.
+    const parsed = parseFactoryYaml(edited.text, factoryOptions(config, slug));
+    if (!parsed.ok) {
+      throw new ProjectSetupError(
+        parsed.errors.map((error) => formatFactoryError(error, project.factory)).join("; "),
+        "invalid",
+      );
+    }
+    const sha = await mirror.commitFiles(repo, {
+      parent: base,
+      files: { [project.factory]: edited.text },
+      message: `Change how nightmill works here\n\n${edited.changes.map((each) => `- ${each}`).join("\n")}\n\nProposed in nightmill by ${author.name}.`,
+      author: AUTHOR,
+    });
+    const pushed = await this.#push(repo, host, sha, `nightmill/factory-${slug}`);
+    const created = await host.openChangeRequest(repo, {
+      head: pushed,
+      base: branch,
+      title: "Change how nightmill works here",
+      body: [
+        `${author.name} proposes in nightmill to change \`${project.factory}\`:`,
+        "",
+        ...edited.changes.map((each) => `- ${each}`),
+        "",
+        "It takes effect once this pull request is merged.",
+      ].join("\n"),
+    });
+    logger.info("factory.yaml change proposed", { project: slug, pullRequest: created.url });
+    return { pullRequest: created.url, changes: edited.changes };
+  }
+
+  /** Never forced: a branch left from an earlier try stays, and this one gets another name. */
+  async #push(repo: RepoRef, host: ScmHost, sha: string, branch: string): Promise<string> {
+    const { mirror } = this.#options;
+    try {
+      await mirror.push(repo, await host.remote(repo), { sha, branch });
+      return branch;
+    } catch {
+      const other = `${branch}-${randomBytes(3).toString("hex")}`;
+      await mirror.push(repo, await host.remote(repo), { sha, branch: other });
+      return other;
+    }
+  }
+
   /** The repositories the code hosts let nightmill work on. */
   async repositories(): Promise<RepositoryChoice[]> {
     const { config } = this.#options;
@@ -278,14 +366,7 @@ export class ProjectSetup {
             "Let nightmill work on this repository\n\nProposed by nightmill's project setup.",
           author: AUTHOR,
         });
-        // Never forced: a branch left from an earlier try stays, and this one gets another name.
-        let pushed = head;
-        try {
-          await mirror.push(repo, await host.remote(repo), { sha, branch: head });
-        } catch {
-          pushed = `${head}-${randomBytes(3).toString("hex")}`;
-          await mirror.push(repo, await host.remote(repo), { sha, branch: pushed });
-        }
+        const pushed = await this.#push(repo, host, sha, head);
         const created = await host.openChangeRequest(repo, {
           head: pushed,
           base: branch,

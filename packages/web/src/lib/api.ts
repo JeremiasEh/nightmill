@@ -191,6 +191,24 @@ export const changeProject = (slug: string, change: ProjectChange) =>
   request<{ restart: true }>("PUT", `/setup/projects/${encodeURIComponent(slug)}`, {
     body: change,
   });
+/** A change of a project's factory.yaml, proposed as a pull request; see `FactoryChange` on the server. */
+export interface FactoryChange {
+  stages?: Record<
+    string,
+    {
+      gate?: "auto" | "review" | "manual";
+      model?: string | null;
+      environments?: Record<string, "auto" | "review" | "manual">;
+    }
+  >;
+  risk?: { autoApprove?: "none" | "low" | "medium"; autoMerge?: boolean };
+}
+export const proposeFactory = (slug: string, change: FactoryChange) =>
+  request<{ pullRequest: string; changes: string[] }>(
+    "POST",
+    `/setup/projects/${encodeURIComponent(slug)}/factory`,
+    { body: change },
+  );
 export const rolesQuery = queryOptions({
   queryKey: ["roles"],
   queryFn: ({ signal }) => request<RolesView>("GET", "/roles", { signal }),

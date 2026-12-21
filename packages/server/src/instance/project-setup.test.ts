@@ -12,6 +12,11 @@ import { type NewProject, ProjectSetup } from "./project-setup.js";
 import { SettingsStore } from "./settings.js";
 
 const silent = { debug() {}, info() {}, warn() {}, error() {} };
+const APP_FACTORY = `version: 1
+models: { default: anthropic/claude-sonnet-5-5 }
+stages:
+  build: { agent: developer, gate: auto } # the code
+`;
 const env = {
   ...process.env,
   GIT_CONFIG_GLOBAL: "/dev/null",
@@ -34,12 +39,13 @@ describe.skipIf(!databaseUrl)("adding a project from the web interface", () => {
     db = await createTestDatabase();
     await runMigrations(db.pool);
     dir = await mkdtemp(path.join(tmpdir(), "nightmill-setup-"));
-    for (const name of ["shop", "blog"]) {
+    for (const name of ["shop", "blog", "app"]) {
       git(dir, "init", "--quiet", "--bare", "--initial-branch=main", `${name}.git`);
       const seed = path.join(dir, `${name}-seed`);
       git(dir, "clone", "--quiet", path.join(dir, `${name}.git`), seed);
       await writeFile(path.join(seed, "README.md"), `# ${name}\n`);
       if (name === "blog") await writeFile(path.join(seed, "factory.yaml"), "version: 1\n");
+      if (name === "app") await writeFile(path.join(seed, "factory.yaml"), APP_FACTORY);
       git(seed, "add", ".");
       git(seed, "commit", "--quiet", "-m", "Initial");
       git(seed, "push", "--quiet", "origin", "HEAD:main");
@@ -101,6 +107,47 @@ describe.skipIf(!databaseUrl)("adding a project from the web interface", () => {
     autonomy: "low",
     monthUsd: 50,
   };
+
+  it("proposes a change of factory.yaml as a pull request, checked as nightmill reads it", async () => {
+    const { setup: projects } = setup({
+      projects: [{ slug: "app", repository: "github.com/acme/app" }],
+    });
+    const result = await projects.proposeFactory(
+      "app",
+      { stages: { build: { gate: "review" } }, risk: { autoApprove: "low" } },
+      author,
+    );
+    expect(result).toEqual({
+      pullRequest: "https://example.com/acme/shop/pull/1",
+      changes: ["build: gate review", "approves by itself up to: low"],
+    });
+    expect(opened).toMatchObject([
+      { head: "nightmill/factory-app", base: "main", title: "Change how nightmill works here" },
+    ]);
+    expect(opened[0]?.body).toContain("ada@example.com proposes in nightmill");
+    const proposed = git(path.join(dir, "app.git"), "show", "nightmill/factory-app:factory.yaml");
+    expect(proposed).toContain("build: { agent: developer, gate: review } # the code");
+    expect(proposed).toContain("autoApprove: low");
+    // The default branch is as it was, until someone merges.
+    expect(git(path.join(dir, "app.git"), "show", "main:factory.yaml")).toBe(APP_FACTORY.trim());
+
+    // A second proposal gets a branch of its own.
+    await projects.proposeFactory("app", { risk: { autoMerge: true } }, author);
+    expect(opened[1]?.head).toMatch(/^nightmill\/factory-app-[0-9a-f]{6}$/);
+
+    await expect(
+      projects.proposeFactory("app", { stages: { build: { gate: "manual" } } }, author),
+    ).rejects.toThrow(/manual.*no agent/);
+    await expect(
+      projects.proposeFactory("app", { stages: { build: { gate: "auto" } } }, author),
+    ).rejects.toThrow("nothing would change");
+    const { setup: other } = setup({
+      projects: [{ slug: "shop", repository: "github.com/acme/shop" }],
+    });
+    await expect(other.proposeFactory("shop", { risk: {} }, author)).rejects.toThrow(
+      "factory.yaml is not on main yet: merge its pull request first",
+    );
+  });
 
   it("proposes factory.yaml as a pull request, and stores the project", async () => {
     const { setup: projects, settings } = setup();

@@ -44,6 +44,7 @@ import {
   S3Copies,
   SETTINGS_KEYS,
 } from "../instance/config.js";
+import { FactoryChange } from "../instance/factory-edit.js";
 import {
   NewProject,
   ProjectChange,
@@ -181,7 +182,9 @@ export interface ApiOptions {
   /** The settings stored in nightmill; without it, they cannot be read or changed here. */
   settings?: SettingsStore | undefined;
   /** Adds projects from the web interface. */
-  projectSetup?: Pick<ProjectSetup, "repositories" | "create" | "overview" | "update"> | undefined;
+  projectSetup?:
+    | Pick<ProjectSetup, "repositories" | "create" | "overview" | "update" | "proposeFactory">
+    | undefined;
   /** For tests: how the code from GitHub becomes an app. */
   convertManifest?: typeof convertManifest;
   /** The egress proxy's model credentials, sealed for it: the server only passes them on. */
@@ -2024,6 +2027,20 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
         return hostProblem(error);
       }
     });
+    app.post(
+      "/api/v1/setup/projects/:slug/factory",
+      { config: { role: "admin" } },
+      async (request) => {
+        const { slug } = parse(Slug, request.params);
+        const change = parse(FactoryChange, request.body);
+        const { id, email } = accountOf(request);
+        try {
+          return await projectSetup.proposeFactory(slug, change, { id, name: email });
+        } catch (error) {
+          return hostProblem(error);
+        }
+      },
+    );
     app.post("/api/v1/projects", { config: { role: "admin" } }, async (request) => {
       const input = parse(NewProject, request.body);
       const { id, email } = accountOf(request);
@@ -2559,6 +2576,13 @@ export const ROUTE_DOCS: Readonly<Record<string, RouteDoc>> = {
       "Only what nightmill keeps; its factory.yaml is in the repository. 409 where nightmill.yaml sets the projects. The server restarts to apply it.",
     body: ProjectChange,
     answer: "`{ restart: true }`",
+  },
+  "POST /api/v1/setup/projects/:slug/factory": {
+    summary: "Proposes a change of a project's factory.yaml as a pull request",
+    description:
+      "Gates and models of the stages it defines itself, and risk.autoApprove and risk.autoMerge. Checked as nightmill reads the file; it takes effect once merged.",
+    body: FactoryChange,
+    answer: "`{ pullRequest, changes }`",
   },
   "POST /api/v1/projects": {
     summary: "Adds a project, and proposes its factory.yaml as a pull request",

@@ -1381,6 +1381,7 @@ describe.skipIf(!databaseUrl)("API", () => {
     let api: FastifyInstance;
     const created: unknown[] = [];
     const changed: unknown[] = [];
+    const proposed: unknown[] = [];
 
     beforeAll(async () => {
       api = await createApi({
@@ -1399,6 +1400,10 @@ describe.skipIf(!databaseUrl)("API", () => {
             return { slug: input.slug, pullRequest: "https://github.com/acme/shop/pull/1" };
           },
           overview: async () => ({ projects: [], changeable: true, source: "store" }),
+          proposeFactory: async (slug, change) => {
+            proposed.push({ slug, change });
+            return { pullRequest: "https://github.com/acme/shop/pull/2", changes: ["x"] };
+          },
           update: async (slug, change, author) => {
             changed.push({ slug, change, author });
             if (slug === "file") {
@@ -1475,6 +1480,18 @@ describe.skipIf(!databaseUrl)("API", () => {
       );
       const file = await call("PUT", "/setup/projects/file", { body: { name: "x" } }, api);
       expect(file.statusCode).toBe(409);
+
+      const factory = { stages: { build: { gate: "review" } }, risk: { autoMerge: false } };
+      const pr = await call("POST", "/setup/projects/shop/factory", { body: factory }, api);
+      expect(pr.json()).toEqual({
+        pullRequest: "https://github.com/acme/shop/pull/2",
+        changes: ["x"],
+      });
+      expect(proposed).toEqual([{ slug: "shop", change: factory }]);
+      const bad = { stages: { build: { gate: "sometimes" } } };
+      expect(
+        (await call("POST", "/setup/projects/shop/factory", { body: bad }, api)).statusCode,
+      ).toBe(400);
     });
 
     it("is only for admins", async () => {
