@@ -27,6 +27,13 @@ export const OnboardingAnswers = z.strictObject({
   autonomy: z.enum(["none", "low", "medium"]).optional(),
   preset: z.enum(["direct", "story", "architecture"]).optional(),
   monthUsd: z.number().positive().max(1_000_000).optional(),
+  /** From the plan on nightmill's website: what the steps suggest first. */
+  models: z.enum(["anthropic", "claude", "openai", "bedrock", "vertex", "own"]).optional(),
+  tickets: z.enum(["issues", "jira", "git"]).optional(),
+  signIn: z.enum(["password", "sso"]).optional(),
+  backups: z.enum(["local", "s3"]).optional(),
+  /** Whether the guide started from such a plan. */
+  planned: z.boolean().optional(),
   /** Steps left out for now, to come back to. */
   skipped: z.array(z.enum(ONBOARDING_STEPS)).max(ONBOARDING_STEPS.length).default([]),
   /** Where the guide was left. */

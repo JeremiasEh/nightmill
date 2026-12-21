@@ -18,6 +18,8 @@ Administrators find Setup, People, Settings, the Library and the Audit log under
 
 After the first administrator is created, nightmill opens a guided setup, one step at a time: who will use nightmill (just you, a team or a company), where your code lives, the model providers and their keys (the Anthropic API, a Claude subscription, OpenAI, Amazon Bedrock, Google Vertex AI or a model of your own, such as Ollama; see [model providers](egress.md#model-providers)), how much nightmill may merge alone and how a ticket becomes code, your team and sign-in through your company (only if your answers need them), backups, and the first project, which starts with the choices made before. Each step says what it is for, and has a longer explanation for whoever wants it. Where there is a choice of products, such as code hosts, model providers or identity providers, the step shows them first, and only those you choose ask for anything.
 
+**Planned on the website:** [Plan your setup](https://jeremiaseh.github.io/nightmill/#plan) on nightmill's landing page asks the same questions before installing, says what to run and what to have ready, and ends with a link to your nightmill that carries the answers after `#plan=`, in the address's fragment, so no server sees them. The browser keeps them until the guide opens, also across creating the first administrator; the guide starts with them filled in, and still shows every step. Only known answers are taken, and none of them is a secret.
+
 Every step can be skipped and done later; the guide keeps the answers, also for another administrator, and opens on the board until there is a project or someone finishes it. **Continue later** leaves it closed in that browser tab. Admin → Setup opens it again at any time.
 
 ## Setup
