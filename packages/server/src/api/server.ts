@@ -30,6 +30,8 @@ import {
   readEvals,
   readQuality,
 } from "../factory/evals.js";
+import { LIST_PRICES } from "../factory/price-list.js";
+import { defaultPriceOf, priceOf } from "../factory/prices.js";
 import { resolveApprovers } from "../factory/resolve.js";
 import type { RunLogs } from "../factory/run-logs.js";
 import { type BackupCopies, S3Target } from "../instance/backup-copies.js";
@@ -77,6 +79,7 @@ import type {
   LoginProblem,
   LoginView,
   NewPasswordView,
+  PricesView,
   SessionView,
   SettingsVersionView,
   TicketDetailView,
@@ -135,6 +138,8 @@ export interface ApiOptions {
   tasks: () => Promise<ProjectTask[]>;
   /** What the organization's minimum gates change in each project. */
   limited?: () => Promise<{ orgId: string; slug: string; notes: string[] }[]>;
+  /** The models each project uses. */
+  models?: () => Promise<{ orgId: string; slug: string; models: string[] }[]>;
   /** Repeats earlier runs to compare them. Throws `EvalRefusedError` if that cannot be done. */
   startEval: (projectId: string, input: EvalInput, userId: string) => Promise<{ eval: string }>;
   /** A ticket's changes for its review. Throws `NoChangesError` if there are none. */
@@ -381,6 +386,25 @@ const SettingsChange = z.strictObject({
   settings: z.record(z.string(), z.unknown()),
   comment: z.string().trim().max(500).default(""),
 });
+const PriceModel = z
+  .string()
+  .trim()
+  .max(200)
+  .regex(/^[^/\s]+\/\S+$/, "use `<provider>/<model>`, `<provider>/*` or `*/*`");
+const PriceValue = z.number().nonnegative().max(100_000);
+const PriceChange = z.strictObject({
+  model: PriceModel,
+  /** None: take it away, so that the list price or the default counts again. */
+  price: z
+    .strictObject({
+      input: PriceValue,
+      output: PriceValue,
+      cacheRead: PriceValue.optional(),
+      cacheWrite: PriceValue.optional(),
+      cacheWriteLong: PriceValue.optional(),
+    })
+    .nullable(),
+});
 const EvalBody = z.strictObject({
   stage: z.string().min(1),
   model: z.string().trim().min(1).max(200).optional(),
@@ -452,6 +476,13 @@ function parse<T>(schema: z.ZodType<T>, value: unknown): T {
 }
 
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/** A stored mapping, copied, or an empty one. */
+function objectOfSettings(value: unknown): Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? { ...(value as Record<string, unknown>) }
+    : {};
+}
 
 function parseUrl(text: string): URL | undefined {
   return URL.canParse(text) ? new URL(text) : undefined;
@@ -1391,6 +1422,78 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
           document: change.settings,
           author: { id, name: email },
           comment: change.comment,
+        });
+        return { version };
+      } catch (error) {
+        if (!(error instanceof SettingsError)) throw error;
+        throw new ApiError(error.code === "invalid" ? 400 : 409, error.message);
+      }
+    });
+  }
+
+  // What models cost: the list prices, the default, and what administrators set.
+  if (settings !== undefined) {
+    app.get("/api/v1/prices", async (request): Promise<PricesView> => {
+      const current = await settings.load();
+      const set = current.config.prices;
+      const { orgIds } = accountOf(request);
+      const used = new Map<string, { projects: string[]; runs: number }>();
+      const entry = (model: string) => {
+        const found = used.get(model) ?? { projects: [], runs: 0 };
+        used.set(model, found);
+        return found;
+      };
+      for (const { orgId, slug, models } of (await options.models?.()) ?? []) {
+        if (!orgIds.includes(orgId)) continue;
+        for (const model of models) entry(model).projects.push(slug);
+      }
+      const { rows } = await pool.query<{ model: string; runs: number }>(
+        `select model, count(*)::int as runs from runs
+          where org_id = any($1) and model is not null and created_at > now() - interval '90 days'
+          group by model`,
+        [orgIds],
+      );
+      for (const { model, runs } of rows) entry(model).runs += runs;
+      const fallback = defaultPriceOf(set);
+      return {
+        set,
+        list: Object.entries(LIST_PRICES).map(([model, price]) => ({ model, ...price })),
+        default: { ...fallback.price, source: fallback.from },
+        used: [...used]
+          .map(([model, { projects, runs }]) => ({
+            model,
+            projects: projects.sort(),
+            runs,
+            ...priceOf(set, model),
+          }))
+          .sort((a, b) => a.model.localeCompare(b.model)),
+        changeable: !current.locked && current.sources.prices !== "file",
+      };
+    });
+    app.put("/api/v1/prices", { config: { role: "admin" } }, async (request) => {
+      const { model, price } = parse(PriceChange, request.body);
+      const current = await settings.load();
+      if (current.locked || current.sources.prices === "file") {
+        throw new ApiError(409, "nightmill.yaml sets `prices`: change them there");
+      }
+      const latest = await settings.latest();
+      const document = latest?.document ?? {};
+      const stored = objectOfSettings(document.prices);
+      if (price === null) delete stored[model];
+      else
+        stored[model] = Object.fromEntries(
+          Object.entries(price).filter(([, v]) => v !== undefined),
+        );
+      const { id, email } = accountOf(request);
+      try {
+        const version = await settings.write({
+          base: latest?.version ?? 0,
+          document: { ...document, prices: stored },
+          author: { id, name: email },
+          comment:
+            price === null
+              ? `prices: ${model} as listed`
+              : `prices: ${model} ${price.input} in, ${price.output} out per million tokens`,
         });
         return { version };
       } catch (error) {

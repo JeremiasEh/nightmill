@@ -36,6 +36,10 @@ For administrators: where each setting comes from (`nightmill.yaml`, stored in n
 
 What the organization gives all of its projects: principles for their agents, and skills they use when the work fits, in Markdown, the [MCP servers](mcp.md) every project may use, the [minimum gates](deployment.md#minimum-gates) no project goes below, with what they change in which project, and the [models](deployment.md#models) projects use and may use, also for one project. A **required** entry goes to every project; the others to projects whose `factory.yaml` names them, as `org://<name>`, or extends `org://defaults`. Above them, choose **All projects** or a [project group](deployment.md#project-groups): a group has the same parts for its projects only, with what it is for and which projects are in it. **New project group…** adds one. Administrators add, change and remove all of it here; everyone can read it. See [Principles](factory-yaml.md#principles) and [Skills](factory-yaml.md#skills).
 
+## Prices
+
+What models cost: for each model the projects use, or runs used in the last 90 days, the price that counts and where it comes from (yours, a pattern of yours, the list price, or the default). Models only the default prices are marked, and a warning above names them: their costs are estimates. Administrators set a price for a model, for all that begin so (`ollama/*`), and the default; below are the list prices nightmill knows. See [Prices](deployment.md#prices).
+
 ## Audit log
 
 For administrators: who added, changed or removed an account, stored settings, set a secret or a model credential, or added or removed a model provider, and when, newest first. Changes made on the command line say so; so do those of the setup code and the identity provider. nightmill never changes or removes anything in it (the database refuses), and it never holds a password or a secret's value. What happens to a ticket is on the ticket's page.

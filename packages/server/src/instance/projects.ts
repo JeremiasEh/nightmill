@@ -1,6 +1,12 @@
 import { claudeCodePlugin } from "@nightmill/agent-claude-code";
 import { openCodePlugin } from "@nightmill/agent-opencode";
-import { formatFactoryError, type Minimum, parseFactoryYaml, type Task } from "@nightmill/core";
+import {
+  formatFactoryError,
+  type Minimum,
+  modelsOf,
+  parseFactoryYaml,
+  type Task,
+} from "@nightmill/core";
 import type { GitMirror } from "@nightmill/git";
 import githubPlugin, { githubIssuesPlugin } from "@nightmill/scm-github";
 import gitlabPlugin, { gitlabIssuesPlugin } from "@nightmill/scm-gitlab";
@@ -259,6 +265,17 @@ export class ConfiguredProjects implements Projects {
       const notes = project?.config.limited ?? [];
       return project && notes.length > 0
         ? [{ orgId: project.orgId, slug: project.slug, notes }]
+        : [];
+    });
+    return (await Promise.all(read)).flat();
+  }
+
+  /** The models each project uses. */
+  async models(): Promise<{ orgId: string; slug: string; models: string[] }[]> {
+    const read = [...this.#entries.keys()].map(async (projectId) => {
+      const project = await this.get(projectId).catch(() => undefined);
+      return project
+        ? [{ orgId: project.orgId, slug: project.slug, models: modelsOf(project.config) }]
         : [];
     });
     return (await Promise.all(read)).flat();

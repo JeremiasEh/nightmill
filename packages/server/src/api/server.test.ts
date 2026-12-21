@@ -2502,6 +2502,64 @@ describe.skipIf(!databaseUrl)("API", () => {
       );
     });
 
+    it("shows and keeps what models cost", async () => {
+      await start();
+      await api.close();
+      api = await createApi({
+        ...options,
+        settings: settingsStore,
+        models: async () => [
+          { orgId: ids.org, slug: "shop", models: ["anthropic/claude-opus-5-5", "ollama/qwen3"] },
+          { orgId: "00000000-0000-4000-8000-000000000000", slug: "other", models: ["x/secret"] },
+        ],
+      });
+      const prices = async () => (await call("GET", "/prices", {}, api)).json();
+      // Other tests' runs are in use too.
+      type Used = { model: string };
+      const usedOf = (view: { used: Used[] }, model: string) =>
+        view.used.find((used) => used.model === model);
+      const before = await prices();
+      expect(before.changeable).toBe(true);
+      expect(before.list).toContainEqual(
+        expect.objectContaining({ model: "claude-opus-5-5", input: 4 }),
+      );
+      expect(before.used.map((used: Used) => used.model)).not.toContain("x/secret");
+      expect(usedOf(before, "anthropic/claude-opus-5-5")).toMatchObject({
+        projects: ["shop"],
+        source: "list",
+        price: { input: 4 },
+      });
+      expect(usedOf(before, "ollama/qwen3")).toMatchObject({
+        source: "default",
+        price: { input: 10, output: 50 },
+      });
+
+      const put = (body: unknown) => call("PUT", "/prices", { body }, api);
+      expect((await put({ model: "ollama/*", price: { input: 0, output: 0 } })).statusCode).toBe(
+        200,
+      );
+      expect((await put({ model: "*/*", price: { input: 20, output: 80 } })).statusCode).toBe(200);
+      expect((await put({ model: "qwen3", price: { input: 0, output: 0 } })).statusCode).toBe(400);
+      expect((await put({ model: "a/b", price: { input: -1, output: 0 } })).statusCode).toBe(400);
+      const after = await prices();
+      expect(usedOf(after, "ollama/qwen3")).toMatchObject({
+        source: "pattern",
+        from: "ollama/*",
+        price: { input: 0 },
+      });
+      expect(after.default).toMatchObject({ input: 20, output: 80, source: "*/*" });
+      expect((await put({ model: "ollama/*", price: null })).statusCode).toBe(200);
+      expect((await prices()).set).toEqual({ "*/*": { input: 20, output: 80 } });
+      expect((await settingsStore.history()).map((version) => version.comment).slice(0, 2)).toEqual(
+        ["prices: ollama/* as listed", "prices: */* 20 in, 80 out per million tokens"],
+      );
+
+      // Set in nightmill.yaml: only there.
+      await start({ prices: { "a/b": { input: 1, output: 1 } } });
+      expect((await prices()).changeable).toBe(false);
+      expect((await put({ model: "a/b", price: null })).statusCode).toBe(409);
+    });
+
     it("names the MCP servers every project may use", async () => {
       await start();
       const put = (servers: unknown) => call("PUT", "/library/mcp", { body: { servers } }, api);

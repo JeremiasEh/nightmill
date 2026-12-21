@@ -963,11 +963,14 @@ export class Factory {
     // An agent that was stopped has not reported anything. What it used counts all the same.
     const used = end?.usage ?? [];
     const counted = costOf(this.#options.prices ?? {}, used);
-    if (counted.unpriced.length > 0 && usage.cost === 0) {
-      context.logger.warn("the run's cost is not complete: set `prices` for its models", {
-        runId,
-        models: counted.unpriced,
-      });
+    if (counted.estimated.length > 0) {
+      context.logger.warn(
+        "the run's cost is an estimate: set prices for its models in Admin → Prices",
+        {
+          runId,
+          models: counted.estimated,
+        },
+      );
     }
     const sum = (of: (entry: ModelUsage) => number) =>
       used.reduce((total, entry) => total + of(entry), 0);

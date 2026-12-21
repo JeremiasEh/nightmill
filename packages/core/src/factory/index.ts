@@ -39,6 +39,7 @@ export {
   applyModelLimits,
   type ModelLimits,
   modelAllowed,
+  modelsOf,
   modelWithin,
 } from "./model-limits.js";
 export {

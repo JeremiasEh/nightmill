@@ -4,6 +4,22 @@ How to update is in [Deployment](deployment.md#operating-it) (Docker Compose) an
 
 Before any update, back up: `docker compose run --rm backup now` (see [Backups](deployment.md#backups)). Updates skip no release: going from 0.1 to 0.3 means reading both sections below.
 
+## From 0.3 to the next release
+
+Not released yet; this is what `main` changes.
+
+**What you have to do:**
+
+- **To run OpenAI's or your own models,** give each agent in `nightmill.yaml` `otherModels: { plugin: opencode }` (see [`agents`](deployment.md#nightmillyaml)). `./setup.sh` does not change your `nightmill.yaml`; new installations have it.
+- **To change prices in the web interface,** take the `prices` section out of `nightmill.yaml`: while it is there, only the file counts. nightmill now knows Anthropic's and OpenAI's list prices, the same as the example configuration had, and more. Keep in the file only what differs from them.
+
+**What behaves differently:**
+
+- **A model without a known price counts at a high default** ($10 in, $50 out per million tokens) instead of $0, so budgets stop runs of unknown models. Admin → Prices warns of them; set their prices there. See [Prices](deployment.md#prices).
+- **Costs count for every provider,** also for runs of OpenCode, which reports none itself.
+
+**What you can now turn on:** the company's [models](deployment.md#models) and the models each project may use, under Admin → Library → Models; prices of your own under Admin → Prices.
+
 ## From 0.2 to 0.3
 
 **What you have to do:** nothing beyond the update itself. The database is migrated when the server starts (migrations `0011` to `0014`: API tokens, groups kept on sessions, SCIM, ticket labels); they only add tables and columns. Every setting of 0.2 keeps its meaning.
