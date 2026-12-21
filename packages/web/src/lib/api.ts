@@ -14,6 +14,8 @@ import type {
   NewPasswordView,
   OnboardingView,
   PricesView,
+  ProjectSettingsView,
+  ProjectsSettingsView,
   ProjectView,
   Quality,
   RepositoryChoiceView,
@@ -173,6 +175,22 @@ export const setUserRole = (email: string, role: string) =>
 export const resetUserPassword = (email: string) =>
   request<NewPasswordView>("POST", `${userPath(email)}/password`);
 export const removeUser = (email: string) => request<void>("DELETE", userPath(email));
+export const projectSettingsQuery = queryOptions({
+  queryKey: ["setup", "projects"],
+  queryFn: ({ signal }) => request<ProjectsSettingsView>("GET", "/setup/projects", { signal }),
+});
+export type { ProjectSettingsView };
+/** What the web interface changes of a project; see `ProjectChange` on the server. */
+export interface ProjectChange {
+  name?: string | null;
+  tracker?: "git" | "issues";
+  budget?: { dayUsd?: number; monthUsd?: number } | null;
+  roles?: Record<string, string[]>;
+}
+export const changeProject = (slug: string, change: ProjectChange) =>
+  request<{ restart: true }>("PUT", `/setup/projects/${encodeURIComponent(slug)}`, {
+    body: change,
+  });
 export const rolesQuery = queryOptions({
   queryKey: ["roles"],
   queryFn: ({ signal }) => request<RolesView>("GET", "/roles", { signal }),

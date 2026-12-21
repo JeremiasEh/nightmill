@@ -17,7 +17,7 @@ const RoleRule = z
 const RoleName = z.string().regex(ROLE_NAME, "use lowercase letters, digits and dashes");
 
 /** Who gets which role, by its name: a built-in one or one under `roles`. */
-const RoleRules = z.record(RoleName, z.array(RoleRule));
+export const RoleRules = z.record(RoleName, z.array(RoleRule));
 
 /** A company role: what it is called, what it may reach, and which gates it decides. */
 export const RoleDefinitionInput = z.strictObject({

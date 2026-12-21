@@ -1099,6 +1099,136 @@ describe("account", () => {
 });
 
 describe("people", () => {
+  it("lists the projects with how they work, and changes what nightmill keeps", async () => {
+    answers["GET /roles"] = () => [200, ROLES_VIEW];
+    answers["GET /projects"] = () => [
+      200,
+      {
+        projects: [
+          {
+            slug: "shop",
+            name: "shop",
+            repositoryUrl: null,
+            tickets: { running: 2, done: 5 },
+            costMicroUsd: 1_500_000,
+            budgets: [],
+          },
+        ],
+      },
+    ];
+    const project = {
+      slug: "shop",
+      name: null,
+      repository: "github.com/acme/shop",
+      url: "https://github.com/acme/shop",
+      scm: "github",
+      tracker: { plugin: "github", settings: false, issues: "github" },
+      factory: "factory.yaml",
+      budget: { monthUsd: 50 },
+      roles: { developer: ["group:shop"] },
+      pipeline: {
+        stages: [
+          {
+            name: "story",
+            kind: "agent",
+            gate: "review",
+            approvers: [],
+            gateKind: "requirements",
+            agent: "developer",
+            model: "anthropic/claude-opus-5-5",
+            environments: [],
+          },
+          {
+            name: "deploy",
+            kind: "deploy",
+            gate: null,
+            approvers: [],
+            gateKind: "deploy",
+            agent: null,
+            model: null,
+            environments: [{ name: "production", gate: "manual" }],
+          },
+        ],
+        autoApprove: "low",
+        autoMerge: false,
+        tasks: ["nightly"],
+        limited: [],
+      },
+      problem: null,
+    };
+    const blog = {
+      ...project,
+      slug: "blog",
+      repository: "github.com/acme/blog",
+      url: "https://github.com/acme/blog",
+      tracker: { plugin: "jira", settings: true, issues: "github" },
+      budget: null,
+      roles: {},
+      pipeline: null,
+      problem: "factory.yaml does not exist on main",
+    };
+    answers["GET /setup/projects"] = () => [
+      200,
+      { projects: [project, blog], changeable: true, source: "store" },
+    ];
+    const sent: unknown[] = [];
+    answers["PUT /setup/projects/shop"] = ({ body }) => {
+      sent.push(body);
+      return [200, { restart: true }];
+    };
+    open("/projects");
+    const user = userEvent.setup();
+    const shop = await screen.findByRole("region", { name: "shop" });
+    expect(within(shop).getByRole("link", { name: "github.com/acme/shop" })).toBeTruthy();
+    expect(shop.textContent).toContain(
+      "GitHub issues with the label nightmill · 2 open, $1.50 so far",
+    );
+    expect(shop.textContent).toContain("$50 a month");
+    await waitFor(() => expect(shop.textContent).toContain("Developer: group:shop"));
+    expect(shop.textContent).toContain(
+      "storydeveloper with anthropic/claude-opus-5-5; waits for a review",
+    );
+    expect(shop.textContent).toContain("production: a person does it");
+    expect(shop.textContent).toContain(
+      "nightmill approves changes up to low risk by itself. A person merges. Tasks: nightly.",
+    );
+    const other = screen.getByRole("region", { name: "blog" });
+    expect(within(other).getByRole("alert").textContent).toBe(
+      "nightmill cannot read it: factory.yaml does not exist on main",
+    );
+
+    await user.click(within(shop).getByRole("button", { name: "Change" }));
+    await user.type(within(shop).getByLabelText("Name (optional)"), "The shop");
+    await user.selectOptions(within(shop).getByLabelText("Tickets"), "git");
+    await user.type(within(shop).getByLabelText("Most per day, in US dollars (optional)"), "5");
+    await user.clear(within(shop).getByLabelText("Most per month, in US dollars (optional)"));
+    await user.type(
+      within(shop).getByLabelText("Product owner"),
+      "group:product, user:po@example.com",
+    );
+    await user.click(within(shop).getByRole("button", { name: "Save" }));
+    expect((await within(shop).findByRole("status")).textContent).toMatch(/restarts/);
+    expect(sent).toEqual([
+      {
+        name: "The shop",
+        tracker: "git",
+        budget: { dayUsd: 5 },
+        roles: {
+          stakeholder: [],
+          "product-owner": ["group:product", "user:po@example.com"],
+          developer: ["group:shop"],
+          operations: [],
+          viewer: [],
+          reviewer: [],
+        },
+      },
+    ]);
+    // A tracker with settings of its own stays as it is.
+    await user.click(within(other).getByRole("button", { name: "Change" }));
+    expect(within(other).queryByLabelText("Tickets")).toBeNull();
+    expect(other.textContent).toContain("change it under Settings");
+  });
+
   it("changes the company's roles, but keeps those people have", async () => {
     answers["GET /users"] = () => [200, { users: [] }];
     answers["GET /roles"] = () => [200, ROLES_VIEW];

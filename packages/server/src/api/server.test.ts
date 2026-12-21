@@ -1380,6 +1380,7 @@ describe.skipIf(!databaseUrl)("API", () => {
   describe("adding projects", () => {
     let api: FastifyInstance;
     const created: unknown[] = [];
+    const changed: unknown[] = [];
 
     beforeAll(async () => {
       api = await createApi({
@@ -1396,6 +1397,16 @@ describe.skipIf(!databaseUrl)("API", () => {
             if (input.slug === "late")
               throw new SettingsError("someone changed the settings meanwhile", "conflict");
             return { slug: input.slug, pullRequest: "https://github.com/acme/shop/pull/1" };
+          },
+          overview: async () => ({ projects: [], changeable: true, source: "store" }),
+          update: async (slug, change, author) => {
+            changed.push({ slug, change, author });
+            if (slug === "file") {
+              throw new ProjectSetupError(
+                "nightmill.yaml sets the projects: change it there",
+                "conflict",
+              );
+            }
           },
         },
       });
@@ -1444,9 +1455,36 @@ describe.skipIf(!databaseUrl)("API", () => {
       expect(late.statusCode).toBe(409);
     });
 
+    it("shows and changes projects", async () => {
+      expect((await call("GET", "/setup/projects", {}, api)).json()).toEqual({
+        projects: [],
+        changeable: true,
+        source: "store",
+      });
+      const body = { name: "Shop", budget: { monthUsd: 20 }, roles: { developer: ["everyone"] } };
+      const done = await call("PUT", "/setup/projects/shop", { body }, api);
+      expect(done.json()).toEqual({ restart: true });
+      expect(changed.at(-1)).toEqual({
+        slug: "shop",
+        change: body,
+        author: expect.objectContaining({ name: "Jo@example.com" }),
+      });
+      const wrong = { tracker: "jira" };
+      expect((await call("PUT", "/setup/projects/shop", { body: wrong }, api)).statusCode).toBe(
+        400,
+      );
+      const file = await call("PUT", "/setup/projects/file", { body: { name: "x" } }, api);
+      expect(file.statusCode).toBe(409);
+    });
+
     it("is only for admins", async () => {
       const as = await login("p@example.com", await accounts.add("p@example.com", "P", "reviewer"));
       const headers = { cookie: as.cookie };
+      expect((await call("GET", "/setup/projects", { headers }, api)).statusCode).toBe(403);
+      expect(
+        (await call("PUT", "/setup/projects/shop", { body: { name: "x" }, headers }, api))
+          .statusCode,
+      ).toBe(403);
       expect((await call("GET", "/setup/repositories", { headers }, api)).statusCode).toBe(403);
       expect((await call("POST", "/projects", { body: project, headers }, api)).statusCode).toBe(
         403,

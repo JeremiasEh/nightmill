@@ -1,6 +1,7 @@
 /** What the API answers. Times are ISO 8601, costs millionths of a US dollar. */
 import type {
   GateKind,
+  GateMode,
   PublishedChange,
   Question,
   Risk,
@@ -75,6 +76,59 @@ export interface ProjectView {
   costMicroUsd: number;
   /** The project's limits; empty without any. */
   budgets: BudgetStatus[];
+}
+
+/** A project as an administrator sets it up: what nightmill keeps, and its pipeline. */
+export interface ProjectSettingsView {
+  slug: string;
+  name: string | null;
+  /** `<host>/<path>`. */
+  repository: string;
+  url: string;
+  /** Name of its code host under `scm`. */
+  scm: string;
+  tracker: {
+    /** `git`, `github`, `gitlab`, `jira` or another plugin. */
+    plugin: string;
+    /** Whether it has settings of its own, which only the settings show. */
+    settings: boolean;
+    /** The plugin for the issues of its repository, if its host has them. */
+    issues: string | null;
+  };
+  /** Path of its `factory.yaml`. */
+  factory: string;
+  budget: { dayUsd?: number | undefined; monthUsd?: number | undefined } | null;
+  /** Who gets which role in this project, besides their own. */
+  roles: Record<string, string[]>;
+  /** As nightmill read `factory.yaml` last; null if it could not. */
+  pipeline: {
+    stages: {
+      name: string;
+      kind: "agent" | "tests" | "deploy" | "manual";
+      /** Null for a deploy stage: its environments have gates. */
+      gate: GateMode | null;
+      approvers: string[];
+      gateKind: GateKind;
+      agent: string | null;
+      model: string | null;
+      environments: { name: string; gate: GateMode }[];
+    }[];
+    /** Up to which risk nightmill approves by itself; null without risk rules. */
+    autoApprove: string | null;
+    autoMerge: boolean;
+    tasks: string[];
+    /** What the organization's minimum gates change here. */
+    limited: string[];
+  } | null;
+  /** Why nightmill cannot read its repository or `factory.yaml`. */
+  problem: string | null;
+}
+
+export interface ProjectsSettingsView {
+  projects: ProjectSettingsView[];
+  /** False where nightmill.yaml sets the projects, or the settings are locked. */
+  changeable: boolean;
+  source: "file" | "store" | "default";
 }
 
 /** Work nightmill starts by itself, from a project's `factory.yaml`. */

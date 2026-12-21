@@ -192,6 +192,11 @@ async function main(): Promise<void> {
       config,
       settings: store,
       host: (name) => projects.host(name),
+      pipeline: async (slug) => {
+        const id = projects.slugs().get(slug);
+        if (id === undefined) throw new Error(`project ${slug} is not configured`);
+        return (await projects.get(id)).config;
+      },
       mirror,
       logger,
     }),

@@ -110,9 +110,17 @@ function Steps() {
         </Step>
         <Step number={4} title="Projects" done={(projects?.length ?? 0) > 0}>
           <p>
-            {projects?.length
-              ? `nightmill works on ${projects.length} project${projects.length === 1 ? "" : "s"}.`
-              : "No project yet."}
+            {projects?.length ? (
+              <>
+                nightmill works on {projects.map(({ name }) => name).join(", ")}:{" "}
+                <Link to="/projects" className="text-primary underline underline-offset-4">
+                  see and change them
+                </Link>
+                .
+              </>
+            ) : (
+              "No project yet."
+            )}
           </p>
           {settings.data?.sources.projects === "file" ? (
             <ProjectsInFile />

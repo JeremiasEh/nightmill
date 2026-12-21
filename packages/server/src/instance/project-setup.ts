@@ -1,8 +1,10 @@
 import { randomBytes } from "node:crypto";
+import { type FactoryConfig, gateKindOf } from "@nightmill/core";
 import type { GitMirror } from "@nightmill/git";
 import type { Logger, RepoRef, ScmHost } from "@nightmill/sdk";
 import { z } from "zod";
-import { type InstanceConfig, modelsFor, type RawConfig } from "./config.js";
+import type { ProjectSettingsView, ProjectsSettingsView } from "../api/types.js";
+import { type InstanceConfig, modelsFor, type RawConfig, RoleRules } from "./config.js";
 import { AUTONOMY, type Autonomy, PRESETS, type Preset, projectFiles } from "./presets.js";
 import type { SettingsStore } from "./settings.js";
 
@@ -42,6 +44,26 @@ export const NewProject = z.strictObject({
 });
 export type NewProject = z.infer<typeof NewProject>;
 
+/** What can be changed of a project in the web interface: what nightmill keeps, not its `factory.yaml`. */
+export const ProjectChange = z.strictObject({
+  name: z.string().trim().max(100).nullable().optional(),
+  /** `git`: files in the repository; `issues`: the issues of its GitHub or GitLab repository. */
+  tracker: z.enum(["git", "issues"]).optional(),
+  budget: z
+    .strictObject({
+      dayUsd: z.number().positive().max(1_000_000).optional(),
+      monthUsd: z.number().positive().max(1_000_000).optional(),
+    })
+    .nullable()
+    .optional(),
+  /** Who gets which role in this project, besides their own; empty takes them away. */
+  roles: RoleRules.optional(),
+});
+export type ProjectChange = z.infer<typeof ProjectChange>;
+
+/** The trackers of issues that come with the code hosts: the host's name is the plugin's. */
+const ISSUES = new Set(["github", "gitlab"]);
+
 /** The models the files start with where the company has none; a project can change them. */
 const MODEL = "anthropic/claude-opus-5-5";
 const RATER = "anthropic/claude-haiku-5-5";
@@ -55,16 +77,115 @@ const AUTHOR = { name: "nightmill", email: "nightmill@users.noreply.github.com" 
  * request is merged, because a project's pipeline comes from its default branch.
  */
 export class ProjectSetup {
-  readonly #options: {
-    config: InstanceConfig;
-    settings: SettingsStore;
-    host: (name: string) => Promise<ScmHost>;
-    mirror: GitMirror;
-    logger: Logger;
-  };
+  readonly #options: ProjectSetupOptions;
 
   constructor(options: ProjectSetupOptions) {
     this.#options = options;
+  }
+
+  /** The projects, with what nightmill keeps of them and the pipeline of each. */
+  async overview(): Promise<ProjectsSettingsView> {
+    const { config, settings, pipeline } = this.#options;
+    const current = await settings.load();
+    const projects = await Promise.all(
+      config.projects.map(async (project): Promise<ProjectSettingsView> => {
+        const scm = project.scm ?? Object.keys(config.scm)[0] ?? "";
+        let factory: FactoryConfig | undefined;
+        let problem: string | null = null;
+        try {
+          factory = await pipeline?.(project.slug);
+        } catch (error) {
+          problem = error instanceof Error ? error.message : String(error);
+        }
+        return {
+          slug: project.slug,
+          name: project.name ?? null,
+          repository: project.repository,
+          url: `https://${project.repository}`,
+          scm,
+          tracker: {
+            plugin: project.tracker.plugin,
+            settings: Object.keys(project.tracker.with).length > 0,
+            issues: ISSUES.has(scm) ? scm : null,
+          },
+          factory: project.factory,
+          budget: project.budget ?? null,
+          roles: project.roles ?? {},
+          pipeline: factory === undefined ? null : pipelineView(factory),
+          problem,
+        };
+      }),
+    );
+    return {
+      projects,
+      changeable: !current.locked && current.sources.projects !== "file",
+      source: current.sources.projects,
+    };
+  }
+
+  /** Changes what nightmill keeps of a project: a new version of the settings, and a restart. */
+  async update(
+    slug: string,
+    change: ProjectChange,
+    author: { id?: string; name: string },
+  ): Promise<void> {
+    const { config, settings, logger } = this.#options;
+    const current = await settings.load();
+    if (current.locked || current.sources.projects === "file") {
+      throw new ProjectSetupError("nightmill.yaml sets the projects: change it there", "conflict");
+    }
+    const latest = await settings.latest();
+    const stored: RawConfig = { ...(latest?.document ?? {}) };
+    const projects = (Array.isArray(stored.projects) ? stored.projects : []) as Record<
+      string,
+      unknown
+    >[];
+    const index = projects.findIndex((project) => project.slug === slug);
+    const configured = config.projects.find((project) => project.slug === slug);
+    if (index < 0 || configured === undefined) {
+      throw new ProjectSetupError(`there is no project ${slug}`, "invalid");
+    }
+    const next: Record<string, unknown> = { ...projects[index] };
+    if (change.name !== undefined) {
+      if (change.name === null || change.name === "") delete next.name;
+      else next.name = change.name;
+    }
+    if (change.tracker !== undefined) {
+      const scm = configured.scm ?? Object.keys(config.scm)[0] ?? "";
+      if (change.tracker === "issues") {
+        if (!ISSUES.has(scm)) {
+          throw new ProjectSetupError(
+            "only repositories on GitHub or GitLab have issues",
+            "invalid",
+          );
+        }
+        // Settings of the same tracker stay, such as a label of its own.
+        if (configured.tracker.plugin !== scm) next.tracker = { plugin: scm };
+      } else if (configured.tracker.plugin !== "git") {
+        delete next.tracker;
+      }
+    }
+    if (change.budget !== undefined) {
+      const { dayUsd, monthUsd } = change.budget ?? {};
+      if (dayUsd === undefined && monthUsd === undefined) delete next.budget;
+      else next.budget = { ...(dayUsd && { dayUsd }), ...(monthUsd && { monthUsd }) };
+    }
+    if (change.roles !== undefined) {
+      const roles = Object.fromEntries(
+        Object.entries(change.roles).filter(([, rules]) => rules.length > 0),
+      );
+      if (Object.keys(roles).length === 0) delete next.roles;
+      else next.roles = roles;
+    }
+    const changed = [...projects];
+    changed[index] = next;
+    await settings.write({
+      base: latest?.version ?? 0,
+      document: { ...stored, projects: changed },
+      author,
+      comment: `project ${slug} changed`,
+    });
+    logger.info("project changed", { project: slug });
   }
 
   /** The repositories the code hosts let nightmill work on. */
@@ -204,9 +325,36 @@ export class ProjectSetup {
   }
 }
 
+/** A project's pipeline, as people read it. */
+function pipelineView(factory: FactoryConfig): NonNullable<ProjectSettingsView["pipeline"]> {
+  return {
+    stages: factory.stages
+      .filter((stage) => stage.kind !== "command")
+      .map((stage) => ({
+        name: stage.name,
+        kind: stage.kind,
+        gate: "gate" in stage ? stage.gate.mode : null,
+        approvers: "gate" in stage ? stage.gate.approvers : [],
+        gateKind: gateKindOf(stage),
+        agent: stage.kind === "agent" ? stage.agent : null,
+        model: stage.kind === "agent" ? stage.model : null,
+        environments:
+          stage.kind === "deploy"
+            ? stage.environments.map(({ name, gate }) => ({ name, gate: gate.mode }))
+            : [],
+      })),
+    autoApprove: factory.risk?.autoApprove ?? null,
+    autoMerge: factory.risk?.autoMerge ?? false,
+    tasks: factory.tasks.map(({ name }) => name),
+    limited: factory.limited ?? [],
+  };
+}
+
 export interface ProjectSetupOptions {
   config: InstanceConfig;
   settings: SettingsStore;
+  /** A project's pipeline as nightmill read it last; throws why it cannot. */
+  pipeline?: (slug: string) => Promise<FactoryConfig>;
   host: (name: string) => Promise<ScmHost>;
   mirror: GitMirror;
   logger: Logger;
