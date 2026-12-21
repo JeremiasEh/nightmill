@@ -264,6 +264,31 @@ describe("login", () => {
     expect(screen.getByText(/docker compose logs server/)).toBeTruthy();
   });
 
+  it("says before the form where nightmill.yaml lists the projects, and how to move them", async () => {
+    sessionStorage.clear();
+    answers["GET /session"] = () => [200, { ...USER, role: "admin" }];
+    answers["GET /projects"] = () => [200, { projects: [] }];
+    answers["GET /settings"] = () => [
+      200,
+      {
+        version: 1,
+        locked: false,
+        sources: { scm: "store", projects: "file" },
+        settings: { scm: { github: { appId: "42" } }, projects: [] },
+        stored: {},
+      },
+    ];
+    answers["GET /onboarding"] = () => [
+      200,
+      { answers: { skipped: [], step: "project" }, finishedAt: null },
+    ];
+    open("/welcome");
+    expect(
+      await screen.findByText("docker compose exec server nightmill config move projects"),
+    ).toBeTruthy();
+    expect(screen.queryByLabelText("Repository")).toBeNull();
+  });
+
   it("guides a new administrator step by step, with only the steps their answers need", async () => {
     sessionStorage.clear();
     answers["GET /session"] = () => [200, { ...USER, role: "admin" }];

@@ -88,6 +88,19 @@ export async function runConfigCommand(args: string[], env: ConfigEnvironment): 
       }
       return;
     }
+    case "move": {
+      if (path === undefined) throw new UsageError("which setting? nightmill config move <key>");
+      try {
+        const version = await store.move(path, { name: "the command line" });
+        write(
+          `stored \`${path}\` as version ${version}. Now remove it from nightmill.yaml and restart the server; then it is changed in nightmill.\n`,
+        );
+      } catch (error) {
+        if (error instanceof SettingsError) throw new UsageError(error.message);
+        throw error;
+      }
+      return;
+    }
     case "history": {
       const versions = await store.history();
       if (versions.length === 0) write("No settings were stored; only nightmill.yaml counts.\n");
@@ -95,6 +108,8 @@ export async function runConfigCommand(args: string[], env: ConfigEnvironment): 
       return;
     }
     default:
-      throw new UsageError("use: nightmill config show|export [--all]|apply <file>|history");
+      throw new UsageError(
+        "use: nightmill config show|export [--all]|apply <file>|move <key>|history",
+      );
   }
 }

@@ -36,6 +36,8 @@ export const USAGE = `usage: nightmill <command>
                             those of nightmill.yaml too
   config apply <file> [--comment <text>]
                             store settings from a YAML file; the server restarts
+  config move <key>         store a setting as nightmill.yaml sets it, such as projects,
+                            to change it in nightmill once it is removed from the file
   config history            who changed the settings when
   secret list               secrets set in nightmill (never their values)
   secret set <name>         set one from standard input, such as github_private_key;

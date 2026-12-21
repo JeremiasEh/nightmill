@@ -11,7 +11,7 @@ import { projectsQuery, sessionQuery, settingsQuery, startGitHubApp } from "../l
 import { Backups, useBackups } from "./backups.js";
 import { CodeHosts } from "./code-hosts.js";
 import { ModelAccess, useModelAccessDone } from "./model-access.js";
-import { NewProjectForm } from "./new-project.js";
+import { NewProjectForm, ProjectsInFile } from "./new-project.js";
 import { SignInSetup } from "./sign-in-setup.js";
 
 /** Why GitHub sent the browser back here, as `?github=`. */
@@ -115,7 +115,7 @@ function Steps() {
               : "No project yet."}
           </p>
           {settings.data?.sources.projects === "file" ? (
-            <p>nightmill.yaml sets the projects: add more there.</p>
+            <ProjectsInFile />
           ) : (
             github?.appId !== undefined && <NewProjectForm />
           )}

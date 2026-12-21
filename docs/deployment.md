@@ -152,7 +152,9 @@ docker compose exec server nightmill config export > s.yaml # the stored setting
 docker compose exec -T server nightmill config apply /dev/stdin --comment "more room" < s.yaml
 ```
 
-`config apply` replaces the stored settings as a whole. To move settings from the file into nightmill, export them with `--all`, remove them from `nightmill.yaml`, and apply the export. If the stored settings and the file no longer fit together, the server does not start and says why; the `config` commands still work, to repair them.
+`config apply` replaces the stored settings as a whole.
+
+To change a setting in nightmill that `nightmill.yaml` sets, such as `projects` to add projects in the guided setup, move it once: `docker compose exec server nightmill config move projects` stores it as the file sets it, and keeps the other stored settings. Then remove it from `nightmill.yaml` and run `docker compose restart server`; until then the file counts, with the same value. To move all of them, export them with `--all`, remove them from `nightmill.yaml`, and apply the export. If the stored settings and the file no longer fit together, the server does not start and says why; the `config` commands still work, to repair them.
 
 ## The library
 
