@@ -36,6 +36,14 @@ import { LIST_PRICES } from "../factory/price-list.js";
 import { defaultPriceOf, priceOf } from "../factory/prices.js";
 import { resolveApprovers } from "../factory/resolve.js";
 import type { RunLogs } from "../factory/run-logs.js";
+import {
+  AGENT_PLUGINS,
+  AgentChange,
+  AgentSettingsError,
+  agentsView,
+  changeAgent,
+  removeAgent,
+} from "../instance/agent-settings.js";
 import { type BackupCopies, S3Target } from "../instance/backup-copies.js";
 import {
   type LibraryContent,
@@ -105,6 +113,7 @@ import type { ScimDirectory } from "./scim-directory.js";
 import { SetupCode, SetupCodeError } from "./setup.js";
 import { ApiTokens, MAX_TOKEN_DAYS, TOKEN_NAME, TokenProblem } from "./tokens.js";
 import type {
+  AgentsView,
   BackupsView,
   BackupView,
   LibraryContentView,
@@ -175,6 +184,8 @@ export interface ApiOptions {
   limited?: () => Promise<{ orgId: string; slug: string; notes: string[] }[]>;
   /** The models each project uses. */
   models?: () => Promise<{ orgId: string; slug: string; models: string[] }[]>;
+  /** Which agents each project's factory.yaml names. */
+  agentsInUse?: () => Promise<{ slug: string; agents: string[] }[]>;
   /** Repeats earlier runs to compare them. Throws `EvalRefusedError` if that cannot be done. */
   startEval: (projectId: string, input: EvalInput, userId: string) => Promise<{ eval: string }>;
   /** A ticket's changes for its review. Throws `NoChangesError` if there are none. */
@@ -399,6 +410,13 @@ const TicketQuery = z.strictObject({
 const CostQuery = z.strictObject({ period: z.enum([...BUDGET_PERIODS, "all"]).default("month") });
 const Slug = z.object({ slug: z.string() });
 const SecretName = z.object({ name: z.string().max(100) });
+/** As names in nightmill.yaml: lower case, digits and single dashes. */
+const AgentName = z.object({
+  name: z
+    .string()
+    .regex(/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/)
+    .max(50),
+});
 const GitHubAppStart = z.strictObject({
   /** Empty: the app belongs to the account of who creates it. */
   organization: z
@@ -1676,6 +1694,82 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
         throw new ApiError(error.code === "invalid" ? 400 : 409, error.message);
       }
     });
+    // The company's coding agents: which runtime, its limits, and who uses it.
+    const agentsWritable = async () => {
+      const current = await settings.load();
+      if (current.locked || current.sources.agents === "file") {
+        throw new ApiError(409, "nightmill.yaml sets `agents`: change them there");
+      }
+      const latest = await settings.latest();
+      return { current, latest, document: latest?.document ?? {} };
+    };
+    const writeAgents = async (
+      request: FastifyRequest,
+      write: Awaited<ReturnType<typeof agentsWritable>>,
+      agents: Record<string, unknown>,
+      comment: string,
+    ) => {
+      const { id, email } = accountOf(request);
+      try {
+        const version = await settings.write({
+          base: write.latest?.version ?? 0,
+          document: { ...write.document, agents },
+          author: { id, name: email },
+          comment,
+        });
+        return { version, restart: true };
+      } catch (error) {
+        if (!(error instanceof SettingsError)) throw error;
+        throw new ApiError(error.code === "invalid" ? 400 : 409, error.message);
+      }
+    };
+    const refuseAgent = (error: unknown): never => {
+      if (!(error instanceof AgentSettingsError)) throw error;
+      throw new ApiError(error.code === "invalid" ? 400 : 409, error.message);
+    };
+    app.get("/api/v1/agents", { config: { role: "admin" } }, async (): Promise<AgentsView> => {
+      const current = await settings.load();
+      return {
+        agents: agentsView(current.config, (await options.agentsInUse?.()) ?? []),
+        plugins: [...AGENT_PLUGINS],
+        changeable: !current.locked && current.sources.agents !== "file",
+        source: current.sources.agents,
+      };
+    });
+    app.put("/api/v1/agents/:name", { config: { role: "admin" } }, async (request) => {
+      const { name } = parse(AgentName, request.params);
+      const change = parse(AgentChange, request.body);
+      const write = await agentsWritable();
+      // As stored, or as the defaults give them if none are stored yet.
+      const stored = write.document.agents ?? write.current.config.agents;
+      let agents: Record<string, unknown> = {};
+      try {
+        agents = changeAgent(stored, name, change);
+      } catch (error) {
+        refuseAgent(error);
+      }
+      const added = !Object.hasOwn(write.current.config.agents, name);
+      return writeAgents(request, write, agents, `agents: ${name} ${added ? "added" : "changed"}`);
+    });
+    app.delete("/api/v1/agents/:name", { config: { role: "admin" } }, async (request) => {
+      const { name } = parse(AgentName, request.params);
+      const write = await agentsWritable();
+      const used = (await options.agentsInUse?.()) ?? [];
+      const assess = (write.current.config.risk as { assess?: unknown } | undefined)?.assess;
+      let agents: Record<string, unknown> = {};
+      try {
+        agents = removeAgent(write.document.agents ?? write.current.config.agents, name, {
+          projects: used.filter((each) => each.agents.includes(name)).map((each) => each.slug),
+          companyRisk:
+            typeof assess === "object" && assess !== null && "agent" in assess
+              ? assess.agent === name
+              : false,
+        });
+      } catch (error) {
+        refuseAgent(error);
+      }
+      return writeAgents(request, write, agents, `agents: ${name} removed`);
+    });
     app.put("/api/v1/prices", { config: { role: "admin" } }, async (request) => {
       const { model, price } = parse(PriceChange, request.body);
       const current = await settings.load();
@@ -2630,6 +2724,21 @@ export const ROUTE_DOCS: Readonly<Record<string, RouteDoc>> = {
   "GET /api/v1/prices": {
     summary: "Model prices: those set, the list, the default, and those in use",
     answer: "PricesView",
+  },
+  "GET /api/v1/agents": {
+    summary: "The company's coding agents, their limits, and the projects that use each",
+    answer: "`{ agents, plugins, changeable, source }`",
+  },
+  "PUT /api/v1/agents/:name": {
+    summary: "Adds or changes a coding agent",
+    description:
+      "Its runtime and, for Claude Code, the credential kind, the budget per run and OpenCode for other models. Its other settings stay. The server restarts to apply it.",
+    body: AgentChange,
+    answer: "`{ version, restart }`",
+  },
+  "DELETE /api/v1/agents/:name": {
+    summary: "Removes a coding agent no project and no risk rating uses",
+    answer: "`{ version, restart }`",
   },
   "PUT /api/v1/prices": {
     summary: "Sets or removes the price of a model",

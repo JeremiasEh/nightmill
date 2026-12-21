@@ -34,6 +34,7 @@ import {
 } from "./lib/api.js";
 import { cn } from "./lib/utils.js";
 import { AccountPage } from "./pages/account.js";
+import { AgentsPage } from "./pages/agents.js";
 import { ApiReferencePage } from "./pages/api-reference.js";
 import { AuditPage } from "./pages/audit.js";
 import { BoardPage } from "./pages/board.js";
@@ -130,6 +131,11 @@ const projectsPage = createRoute({
   path: "/projects",
   component: ProjectsPage,
 });
+const agentsPage = createRoute({
+  getParentRoute: () => root,
+  path: "/agents",
+  component: AgentsPage,
+});
 const audit = createRoute({ getParentRoute: () => root, path: "/audit", component: AuditPage });
 const library = createRoute({
   getParentRoute: () => root,
@@ -164,6 +170,7 @@ const routeTree = root.addChildren([
   apiReference,
   people,
   projectsPage,
+  agentsPage,
   settings,
   audit,
   library,
@@ -299,6 +306,7 @@ function GuideOpener() {
 const ADMIN_PAGES = [
   { to: "/setup", label: "Setup" },
   { to: "/projects", label: "Projects" },
+  { to: "/agents", label: "Agents" },
   { to: "/people", label: "People" },
   { to: "/settings", label: "Settings" },
   { to: "/library", label: "Library" },

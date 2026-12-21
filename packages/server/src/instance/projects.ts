@@ -1,6 +1,7 @@
 import { claudeCodePlugin } from "@nightmill/agent-claude-code";
 import { openCodePlugin } from "@nightmill/agent-opencode";
 import {
+  agentsOf,
   formatFactoryError,
   type Minimum,
   modelsOf,
@@ -277,6 +278,15 @@ export class ConfiguredProjects implements Projects {
       return project
         ? [{ orgId: project.orgId, slug: project.slug, models: modelsOf(project.config) }]
         : [];
+    });
+    return (await Promise.all(read)).flat();
+  }
+
+  /** Which agents each project names, as far as its factory.yaml can be read. */
+  async agentsInUse(): Promise<{ slug: string; agents: string[] }[]> {
+    const read = [...this.#entries.keys()].map(async (projectId) => {
+      const project = await this.get(projectId).catch(() => undefined);
+      return project ? [{ slug: project.slug, agents: agentsOf(project.config) }] : [];
     });
     return (await Promise.all(read)).flat();
   }

@@ -47,6 +47,166 @@
     }
   ],
   "paths": {
+    "/api/v1/agents": {
+      "get": {
+        "operationId": "getAgents",
+        "tags": ["Other"],
+        "summary": "The company's coding agents, their limits, and the projects that use each",
+        "description": "Needs the role admin.\n\nAnswers `{ agents, plugins, changeable, source }`.",
+        "x-nightmill-role": "admin",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ agents, plugins, changeable, source }`",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/agents/{name}": {
+      "put": {
+        "operationId": "putAgentsName",
+        "tags": ["Other"],
+        "summary": "Adds or changes a coding agent",
+        "description": "Its runtime and, for Claude Code, the credential kind, the budget per run and OpenCode for other models. Its other settings stay. The server restarts to apply it.\n\nNeeds the role admin.\n\nAnswers `{ version, restart }`.",
+        "x-nightmill-role": "admin",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "plugin": {
+                    "type": "string",
+                    "enum": ["claude-code", "opencode"]
+                  },
+                  "credential": {
+                    "type": "string",
+                    "enum": ["api-key", "oauth"]
+                  },
+                  "maxBudgetUsd": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "maximum": 10000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "otherModels": {
+                    "type": "boolean"
+                  }
+                },
+                "required": ["plugin"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`{ version, restart }`",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteAgentsName",
+        "tags": ["Other"],
+        "summary": "Removes a coding agent no project and no risk rating uses",
+        "description": "Needs the role admin.\n\nAnswers `{ version, restart }`.",
+        "x-nightmill-role": "admin",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ version, restart }`",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/audit": {
       "get": {
         "operationId": "getAudit",

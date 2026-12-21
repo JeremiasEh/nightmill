@@ -1,4 +1,6 @@
 import type {
+  AgentsView,
+  AgentView,
   ApiTokenView,
   AuditEventView,
   BackupsView,
@@ -175,6 +177,24 @@ export const setUserRole = (email: string, role: string) =>
 export const resetUserPassword = (email: string) =>
   request<NewPasswordView>("POST", `${userPath(email)}/password`);
 export const removeUser = (email: string) => request<void>("DELETE", userPath(email));
+export const agentsQuery = queryOptions({
+  queryKey: ["agents"],
+  queryFn: ({ signal }) => request<AgentsView>("GET", "/agents", { signal }),
+});
+export type { AgentView };
+/** What the web interface sets of an agent; see `AgentChange` on the server. */
+export interface AgentChange {
+  plugin: "claude-code" | "opencode";
+  credential?: "api-key" | "oauth";
+  maxBudgetUsd?: number | null;
+  otherModels?: boolean;
+}
+export const changeAgent = (name: string, change: AgentChange) =>
+  request<{ version: number; restart: true }>("PUT", `/agents/${encodeURIComponent(name)}`, {
+    body: change,
+  });
+export const removeAgent = (name: string) =>
+  request<{ version: number; restart: true }>("DELETE", `/agents/${encodeURIComponent(name)}`);
 export const projectSettingsQuery = queryOptions({
   queryKey: ["setup", "projects"],
   queryFn: ({ signal }) => request<ProjectsSettingsView>("GET", "/setup/projects", { signal }),

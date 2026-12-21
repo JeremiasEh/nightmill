@@ -31,7 +31,7 @@ describe("which runtime runs a model", () => {
   it("says what to change where none can", () => {
     const alone: ConfiguredAgent = { name: "developer", plugin: "claude-code", runtime: claude };
     expect(() => runtimeFor(alone, "openai/gpt-x")).toThrow(
-      "the agent `developer` runs with claude-code, which cannot run openai/gpt-x: give it `otherModels: { plugin: opencode }` in nightmill.yaml",
+      "the agent `developer` runs with claude-code, which cannot run openai/gpt-x: let it run other models with OpenCode under Admin → Agents, or give it `otherModels: { plugin: opencode }`",
     );
     const missing: ConfiguredAgent = {
       ...alone,

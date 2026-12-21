@@ -509,3 +509,21 @@ export interface PricesView {
   /** Whether administrators can change them here: not if nightmill.yaml sets `prices`. */
   changeable: boolean;
 }
+
+/** A company's coding agent, as Admin → Agents shows it. */
+export interface AgentView {
+  name: string;
+  plugin: string;
+  credential: "api-key" | "oauth" | null;
+  maxBudgetUsd: number | null;
+  otherModels: string | null;
+  settings: string[];
+  projects: string[];
+}
+
+export interface AgentsView {
+  agents: AgentView[];
+  plugins: string[];
+  changeable: boolean;
+  source: "file" | "store" | "default";
+}
