@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { formatFactoryError, parseFactoryYaml } from "@nightmill/core";
+import { formatFactoryError, modelsOf, parseFactoryYaml } from "@nightmill/core";
 import {
   ConfiguredProjects,
   CopyDecryptionError,
@@ -55,15 +55,8 @@ async function check(config: InstanceConfig, pool: Pool, secrets: SecretStore): 
     for (const [slug, id] of projects.slugs()) {
       try {
         const project = await projects.load(id);
-        for (const stage of [
-          ...project.config.stages,
-          ...project.config.tasks.map(({ stage }) => stage),
-        ]) {
-          if (stage.kind !== "agent") continue;
-          const rater = project.config.risk?.assess?.model;
-          for (const model of [stage.model, stage.agentReview?.model, rater]) {
-            if (model !== undefined && !priceOf(config.prices, model)) unpriced.add(model);
-          }
+        for (const model of modelsOf(project.config)) {
+          if (priceOf(config.prices, model).source === "default") unpriced.add(model);
         }
         const tickets = await project.tracker.listTickets();
         const stages = project.config.stages.map((stage) => stage.name).join(" → ");
@@ -81,7 +74,9 @@ async function check(config: InstanceConfig, pool: Pool, secrets: SecretStore): 
     }
     if (projects.slugs().size === 0) write("No projects are configured.\n");
     for (const model of unpriced) {
-      write(`note    no price for ${model}: runs that end early count as $0 (see \`prices\`)\n`);
+      write(
+        `note    no known price for ${model}: its costs are estimates (set it under Admin → Prices)\n`,
+      );
     }
     if (failed > 0) process.exitCode = 1;
   } finally {

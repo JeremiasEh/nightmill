@@ -1,10 +1,16 @@
 import type { BudgetStatus, CostView, ProjectView } from "@nightmill/server/api";
 import { useQuery } from "@tanstack/react-query";
-import { getRouteApi } from "@tanstack/react-router";
+import { getRouteApi, Link } from "@tanstack/react-router";
 import { Message } from "../components/message.js";
 import { Badge } from "../components/ui/badge.js";
 import { Card } from "../components/ui/card.js";
-import { COST_PERIODS, type CostPeriod, costsQuery, projectsQuery } from "../lib/api.js";
+import {
+  COST_PERIODS,
+  type CostPeriod,
+  costsQuery,
+  pricesQuery,
+  projectsQuery,
+} from "../lib/api.js";
 import { formatCost, formatCount } from "../lib/format.js";
 import { cn } from "../lib/utils.js";
 
@@ -18,6 +24,9 @@ export function CostsPage() {
   const navigate = route.useNavigate();
   const projects = useQuery(projectsQuery);
   const costs = useQuery(costsQuery(period));
+  const estimated = (useQuery(pricesQuery).data?.used ?? []).filter(
+    (used) => used.source === "default",
+  );
   const error = projects.error ?? costs.error;
 
   return (
@@ -41,9 +50,16 @@ export function CostsPage() {
         </label>
       </div>
       <p className="mb-4 max-w-4xl text-muted-foreground text-sm">
-        Finished runs, as the agents report their cost; with a subscription an estimate, not a bill.
-        Days and months are in UTC.
+        Runs, by the tokens they used and the <Link to="/prices">prices</Link> of their models, or
+        as the agent reports, whichever is higher; with a subscription an estimate, not a bill. Days
+        and months are in UTC.
       </p>
+      {estimated.length > 0 && (
+        <p role="alert" className="mb-4 max-w-4xl text-sm text-warning">
+          No known price for {estimated.map((used) => used.model).join(", ")}: their costs are
+          estimates at the default price. Set them under <Link to="/prices">Prices</Link>.
+        </p>
+      )}
       {error && <Message error>Cannot load everything: {error.message}</Message>}
       {!projects.data && !error && <Message>Loading…</Message>}
       {projects.data?.projects.length === 0 && <Message>There are no projects yet.</Message>}

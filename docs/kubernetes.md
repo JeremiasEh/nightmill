@@ -82,7 +82,7 @@ The rest of `values.yaml` explains itself; the most important:
 
 | Value                      | Default            | Meaning                                                                                |
 | -------------------------- | ------------------ | -------------------------------------------------------------------------------------- |
-| `config`                   | agents, prices     | More of [`nightmill.yaml`](factory.md); the chart sets database, runner and `http`     |
+| `config`                   | agents, networks   | More of [`nightmill.yaml`](factory.md); the chart sets database, runner and `http`     |
 | `egress.config`            | Anthropic, API key | More of the proxy's [config](egress.md)                                                |
 | `egress.policies`          | none               | [Cedar policies](egress.md): what no run may do                                        |
 | `runs.namespace`           | `<namespace>-runs` | The namespace of run pods, created by the chart                                        |

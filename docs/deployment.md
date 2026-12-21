@@ -297,24 +297,30 @@ Once a project has spent this much, nightmill starts no new runs for it. A ticke
 A budget is a brake, not an exact cap:
 
 - **Runs that are going on finish**, and their cost counts when they end. Spending can exceed the limit by what those runs cost. Limit a single run with the agent's [`maxBudgetUsd`](agent-claude-code.md#settings).
-- **Runs that end early count too**, if [`prices`](#prices) has their model. For a hard cap, also set a spending limit with your model provider.
+- **Runs that end early count too**, at the [price](#prices) of their model. For a hard cap, also set a spending limit with your model provider.
 - **With a subscription** the costs are estimates of what the API would charge.
 
 ### Prices
 
-Claude Code reports what a run cost, but only at its end. A run that is cancelled, times out or crashes never gets there. So the egress proxy counts the tokens of every answer, and nightmill multiplies them by your prices:
+Claude Code reports what a run cost, but only at its end, and OpenCode not at all. A run that is cancelled, times out or crashes never gets there. So the egress proxy counts the tokens of every answer, of every provider, and nightmill multiplies them by the model's price. Admin → Prices shows the price that counts for each model the projects use, and where it comes from:
+
+1. **Yours,** for the model: for prices of your own agreement, and for your own models.
+2. **Yours, for a pattern** such as `ollama/*`: all models that begin so; the longest pattern counts.
+3. **The list price,** by the model's name through any provider (`anthropic/claude-opus-5-5`, `bedrock/eu.anthropic.claude-opus-5-5-v1:0` and `vertex/claude-opus-5-5@…` are the same). nightmill has Anthropic's from [its pricing page](https://platform.claude.com/docs/en/about-claude/pricing) and OpenAI's of December 2026; a new release brings new ones. Compare them with your bills from time to time.
+4. **The default:** $10 in, $50 out per million tokens, as much as the most expensive models, so that budgets stop in time rather than too late. Costs at the default are estimates: Admin → Prices and Costs warn of them, `nightmill check` names those models, and the server logs a warning for each such run. `*/*` sets a default of your own.
+
+Administrators set prices on that page, or here; with `prices` here, only the file counts:
 
 ```yaml
 prices: # US dollars per million tokens
-  anthropic/claude-opus-5-5:
-    { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5, cacheWriteLong: 8 }
+  anthropic/claude-opus-5-5: { input: 3.2, output: 16 } # your agreement
+  ollama/*: { input: 0, output: 0 } # your own hardware
+  "*/*": { input: 15, output: 75 } # the default
 ```
 
-- **Where they are:** the [example configuration](../deploy/config.example/nightmill.yaml) has Anthropic's prices of December 2026. nightmill does not look for new ones; compare them with [the current list](https://platform.claude.com/docs/en/about-claude/pricing) from time to time.
-- **Which models:** every model in your `factory.yaml` files, and the small one Claude Code uses on the side (a Haiku). `nightmill check` names the models of your projects that have no price. Without one, a run that ends early counts as $0, and the server logs a warning.
 - **Cache prices** may be left out. `cacheRead` and `cacheWrite` are then as high as `input`, and `cacheWriteLong` (kept for an hour) as high as `cacheWrite`.
-- **If both are known**, the higher cost counts: the one Claude Code reports or the one from your prices.
-- **Not exact:** if an answer is cut off in the middle, its output is estimated from the text that had arrived. Hidden thinking is missing from that. If the egress proxy restarts during a run, what it had counted is lost.
+- **If both are known**, the higher cost counts: the one the agent reports or the one from the prices.
+- **Not exact:** if an answer is cut off in the middle, its output is estimated from the text that had arrived. Hidden thinking is missing from that. If the egress proxy restarts during a run, what it had counted is lost. Long prompts that cost more (Claude Haiku 5.5 above 100,000 tokens) count at the normal price.
 
 ## Operating it
 

@@ -174,6 +174,7 @@ async function main(): Promise<void> {
     budgetOf: (slug) => config.projects.find((project) => project.slug === slug)?.budget,
     tasks: () => projects.tasks(),
     limited: () => projects.limited(),
+    models: () => projects.models(),
     startEval: async (projectId, input, userId) =>
       startEval({ pool, store: engine.store, mirror }, await projects.get(projectId), input, {
         type: "user",

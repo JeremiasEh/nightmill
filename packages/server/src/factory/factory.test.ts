@@ -1208,7 +1208,8 @@ stages:
        from runs where ticket_id = $1 limit 1`,
       [await t.ticketId("U-1")],
     );
-    expect(rows).toEqual([{ input: 11_010, output: 501, cost: 4000 + 10_000 + 2000 }]);
+    // a/other has no price: it counts at the default of $10 and $50 per million tokens.
+    expect(rows).toEqual([{ input: 11_010, output: 501, cost: 4000 + 10_000 + 2000 + 100 + 50 }]);
   });
 
   it("verifies the acceptance criteria, and sends back what is not met", async () => {

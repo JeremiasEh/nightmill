@@ -1115,6 +1115,91 @@ describe("audit log", () => {
     expect(screen.queryByRole("button", { name: "Show older" })).toBeNull();
   });
 
+  it("warns of models without a price, and keeps the administrators' prices", async () => {
+    const opus = { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5, cacheWriteLong: 8 };
+    let set: Record<string, unknown> = {};
+    const used = () => [
+      {
+        model: "anthropic/claude-opus-5-5",
+        projects: ["shop"],
+        runs: 12,
+        price: opus,
+        source: "list",
+        from: "Anthropic's pricing page",
+      },
+      Object.hasOwn(set, "ollama/qwen3")
+        ? {
+            model: "ollama/qwen3",
+            projects: ["shop"],
+            runs: 3,
+            price: set["ollama/qwen3"],
+            source: "set",
+            from: "ollama/qwen3",
+          }
+        : {
+            model: "ollama/qwen3",
+            projects: ["shop"],
+            runs: 3,
+            price: { input: 10, output: 50, cacheRead: 1 },
+            source: "default",
+            from: "nightmill's default",
+          },
+    ];
+    answers["GET /prices"] = () => [
+      200,
+      {
+        set,
+        list: [{ model: "claude-opus-5-5", ...opus, source: "Anthropic's pricing page" }],
+        default: { input: 10, output: 50, cacheRead: 1, source: "nightmill's default" },
+        used: used(),
+        changeable: true,
+      },
+    ];
+    const sent: unknown[] = [];
+    answers["PUT /prices"] = ({ body }) => {
+      sent.push(body);
+      const { model, price } = body as { model: string; price: unknown };
+      set = { ...set, [model]: price };
+      return [200, { version: 4 }];
+    };
+    open("/prices");
+    const user = userEvent.setup();
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "ollama/qwen3 count at the default of $10 in and $50 out",
+    );
+    await user.click(screen.getByRole("button", { name: "Set the price of ollama/qwen3" }));
+    const form = screen.getByRole("button", { name: "Save the price" }).closest("form");
+    if (form === null) throw new Error("no form");
+    await user.clear(within(form).getByLabelText("Input"));
+    await user.type(within(form).getByLabelText("Input"), "0");
+    await user.clear(within(form).getByLabelText(/^Output/));
+    await user.type(within(form).getByLabelText(/^Output/), "x");
+    await user.click(within(form).getByRole("button", { name: "Save the price" }));
+    expect(within(form).getByRole("alert").textContent).toContain("Output");
+    await user.clear(within(form).getByLabelText(/^Output/));
+    await user.type(within(form).getByLabelText(/^Output/), "0");
+    await user.clear(within(form).getByLabelText(/^Cache read/));
+    await user.click(within(form).getByRole("button", { name: "Save the price" }));
+    await waitFor(() =>
+      expect(sent.at(-1)).toEqual({
+        model: "ollama/qwen3",
+        price: { input: 0, output: 0 },
+      }),
+    );
+    expect((await screen.findByRole("status")).textContent).toContain("version 4");
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+
+    // A price for all of a provider's models.
+    await user.click(screen.getByRole("button", { name: "Add a price…" }));
+    await user.type(screen.getByLabelText("Model"), "openai/*");
+    await user.type(screen.getByLabelText("Input"), "1");
+    await user.type(screen.getByLabelText(/^Output/), "8");
+    await user.click(screen.getByRole("button", { name: "Save the price" }));
+    await waitFor(() =>
+      expect(sent.at(-1)).toEqual({ model: "openai/*", price: { input: 1, output: 8 } }),
+    );
+  });
+
   it("sets the models of all projects, suggested from the providers, and of one project", async () => {
     let models = { aliases: {}, allowed: [] as string[] };
     let projectModels: Record<string, unknown> = {};

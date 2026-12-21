@@ -387,3 +387,34 @@ export interface ApiTokenView {
 export interface NewApiTokenView extends ApiTokenView {
   token: string;
 }
+
+/** What a model costs, in US dollars per million tokens. */
+export interface ModelPriceView {
+  input: number;
+  output: number;
+  cacheRead?: number | undefined;
+  cacheWrite?: number | undefined;
+  cacheWriteLong?: number | undefined;
+}
+
+/** `GET /prices`: what models cost, and which price counts for those in use. */
+export interface PricesView {
+  /** Set by the administrators: by model, for all that begin so (`ollama/*`), or `*\/*` for the default. */
+  set: Record<string, ModelPriceView>;
+  /** List prices, by the model's name without its provider. */
+  list: (ModelPriceView & { model: string; source: string })[];
+  /** For models without any other price: kept high, so that budgets stop in time. */
+  default: ModelPriceView & { source: string };
+  /** The models projects use, or runs used in the last 90 days, with the price that counts. */
+  used: {
+    model: string;
+    projects: string[];
+    runs: number;
+    price: ModelPriceView;
+    /** set, pattern, list or default: a default price makes the cost an estimate. */
+    source: "set" | "pattern" | "list" | "default";
+    from: string;
+  }[];
+  /** Whether administrators can change them here: not if nightmill.yaml sets `prices`. */
+  changeable: boolean;
+}

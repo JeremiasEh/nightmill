@@ -9,9 +9,11 @@ import type {
   GitHubAppForm,
   LibraryView,
   LoginView,
+  ModelPriceView,
   NewApiTokenView,
   NewPasswordView,
   OnboardingView,
+  PricesView,
   ProjectView,
   Quality,
   RepositoryChoiceView,
@@ -91,6 +93,14 @@ export const updatesQuery = queryOptions({
   queryFn: ({ signal }) => request<UpdatesView>("GET", "/setup/updates", { signal }),
   staleTime: 60 * 60_000,
 });
+export type { ModelPriceView, PricesView };
+export const pricesQuery = queryOptions({
+  queryKey: ["prices"],
+  queryFn: ({ signal }) => request<PricesView>("GET", "/prices", { signal }),
+});
+/** Sets what `model` (or all that begin so, or `*\/*`) costs; `null` takes the price away. */
+export const setPrice = (model: string, price: ModelPriceView | null) =>
+  request<{ version: number }>("PUT", "/prices", { body: { model, price } });
 export const libraryQuery = queryOptions({
   queryKey: ["library"],
   queryFn: ({ signal }) => request<LibraryView>("GET", "/library", { signal }),
