@@ -58,6 +58,7 @@ export interface NewProjectDefaults {
   preset?: NewProjectInput["preset"] | undefined;
   autonomy?: NewProjectInput["autonomy"] | undefined;
   monthUsd?: number | undefined;
+  tracker?: NewProjectInput["tracker"] | undefined;
 }
 
 export function NewProjectForm({
@@ -72,7 +73,7 @@ export function NewProjectForm({
   const [repository, setRepository] = useState("");
   const [slug, setSlug] = useState("");
   const [search, setSearch] = useState("");
-  const [tracker, setTracker] = useState<NewProjectInput["tracker"]>("github");
+  const [tracker, setTracker] = useState<NewProjectInput["tracker"]>(defaults.tracker ?? "github");
   const [preset, setPreset] = useState<NewProjectInput["preset"]>(defaults.preset ?? "direct");
   const [autonomy, setAutonomy] = useState<NewProjectInput["autonomy"]>(
     defaults.autonomy ?? "none",

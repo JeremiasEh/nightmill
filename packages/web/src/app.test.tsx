@@ -291,6 +291,39 @@ describe("login", () => {
     expect(screen.queryByLabelText("Repository")).toBeNull();
   });
 
+  it("starts the guide with the plan from nightmill's website", async () => {
+    answers["GET /session"] = () => [200, { ...USER, role: "admin" }];
+    answers["GET /projects"] = () => [200, { projects: [] }];
+    answers["GET /onboarding"] = () => [200, { answers: { skipped: [] }, finishedAt: null }];
+    const puts: { answers: Record<string, unknown> }[] = [];
+    answers["PUT /onboarding"] = ({ body }) => {
+      puts.push(body as (typeof puts)[number]);
+      return [200, body as object];
+    };
+    localStorage.setItem(
+      "nightmill.plan",
+      JSON.stringify({ scale: "team", models: "claude", signIn: "sso", tickets: "git" }),
+    );
+    open("/welcome");
+    expect((await screen.findByRole("status")).textContent).toContain(
+      "plan from nightmill's website",
+    );
+    expect((screen.getByRole("radio", { name: /A team/ }) as HTMLInputElement).checked).toBe(true);
+    // A team that planned its company's sign-in gets that step too.
+    const steps = within(screen.getByRole("navigation", { name: "Steps of the guided setup" }));
+    expect(steps.getByRole("button", { name: /Sign-in with your company/ })).toBeTruthy();
+    await waitFor(() =>
+      expect(puts[0]?.answers).toMatchObject({
+        scale: "team",
+        models: "claude",
+        signIn: "sso",
+        tickets: "git",
+        planned: true,
+      }),
+    );
+    await waitFor(() => expect(localStorage.getItem("nightmill.plan")).toBeNull());
+  });
+
   it("guides a new administrator step by step, with only the steps their answers need", async () => {
     sessionStorage.clear();
     answers["GET /session"] = () => [200, { ...USER, role: "admin" }];

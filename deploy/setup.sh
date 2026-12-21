@@ -69,9 +69,16 @@ docker tag "$image" nightmill/nightmill:local
 docker tag "$helper" nightmill/git-helper:local
 docker tag "$builder" nightmill/image-builder:local
 docker tag "$agent" nightmill/agent-claude-code:local
-# OpenCode's only where an agent uses it: the image is large.
+# OpenCode's only where an agent uses it: the image is large. Agents are in
+# nightmill.yaml, or stored in nightmill (Admin → Agents): the running server
+# shows those.
 opencode=
-if grep -Eq '^[[:space:]]*plugin:[[:space:]]*opencode([[:space:]]|$)' config/nightmill.yaml; then
+uses_opencode() {
+  local pattern='^[[:space:]]*plugin:[[:space:]]*opencode([[:space:]]|$)'
+  grep -Eq "$pattern" config/nightmill.yaml && return 0
+  docker compose exec -T server nightmill config show 2>/dev/null | grep -Eq "$pattern"
+}
+if uses_opencode; then
   if [ -n "${NIGHTMILL_OPENCODE_RELEASE_IMAGE:-}" ]; then
     echo "fetching OpenCode's image"
     docker pull --quiet "$NIGHTMILL_OPENCODE_RELEASE_IMAGE" >/dev/null

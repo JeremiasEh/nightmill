@@ -1,7 +1,7 @@
 import type { OnboardingStep, OnboardingView } from "@nightmill/server/api";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { ExternalLink } from "../components/external-link.js";
 import { Message } from "../components/message.js";
 import { ModelRulesForm, suggestModels } from "../components/model-rules.js";
@@ -21,6 +21,7 @@ import {
   settingsQuery,
   usersQuery,
 } from "../lib/api.js";
+import { forgetPlan, readPlan } from "../lib/plan.js";
 import { cn } from "../lib/utils.js";
 import { Backups, useBackups } from "./backups.js";
 import { CodeHosts } from "./code-hosts.js";
@@ -67,7 +68,7 @@ const STEPS: StepInfo[] = [
   {
     id: "sign-in",
     title: "Sign-in with your company",
-    applies: ({ scale }) => scale === "company",
+    applies: ({ scale, signIn }) => scale === "company" || signIn === "sso",
   },
   { id: "backups", title: "Backups" },
   { id: "project", title: "Your first project" },
@@ -96,7 +97,11 @@ function useDone(): Partial<Record<OnboardingStep, boolean>> {
 function Guide({ saved }: { saved: OnboardingView }) {
   const client = useQueryClient();
   const navigate = useNavigate();
-  const [answers, setAnswers] = useState<Answers>(saved.answers);
+  // A plan from nightmill's website fills in what it says; the steps still ask.
+  const [planned] = useState(readPlan);
+  const [answers, setAnswers] = useState<Answers>(() =>
+    planned ? { ...saved.answers, ...planned, planned: true } : saved.answers,
+  );
   const done = useDone();
   const steps = STEPS.filter(({ applies }) => applies?.(answers) ?? true);
   const returned = new URLSearchParams(window.location.search).get("github");
@@ -112,6 +117,12 @@ function Guide({ saved }: { saved: OnboardingView }) {
     mutationFn: saveOnboarding,
     onSuccess: (view) => client.setQueryData(onboardingQuery.queryKey, view),
   });
+  const { mutate } = save;
+  // Once, with the answers the plan gave.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only on opening
+  useEffect(() => {
+    if (planned) mutate({ answers }, { onSuccess: forgetPlan });
+  }, [planned]);
   const go = (to: OnboardingStep, change: Partial<Answers> = {}) => {
     const next: Answers = { ...answers, ...change, step: to };
     setAnswers(next);
@@ -186,16 +197,24 @@ function Guide({ saved }: { saved: OnboardingView }) {
           </p>
           <h1 className="mt-1 mb-4 font-semibold text-xl">{step.title}</h1>
           {save.isError && <Message error>Not saved: {save.error.message}</Message>}
+          {planned && current === "welcome" && (
+            <p role="status" className="mb-4 rounded-md bg-muted p-3 text-sm">
+              Your plan from nightmill's website is filled in. Each step still shows it, and you can
+              change anything.
+            </p>
+          )}
           <div className="space-y-4 text-sm">
             {current === "welcome" && <Welcome answers={answers} onChoose={onward} />}
             {current === "code" && <Code returned={returned} />}
-            {current === "models" && <Models />}
+            {current === "models" && <Models suggested={answers.models} />}
             {current === "autonomy" && (
               <Autonomy key={answers.scale} answers={answers} onDone={onward} />
             )}
             {current === "team" && <Team scale={answers.scale} />}
             {current === "sign-in" && <SignIn />}
-            {current === "backups" && <BackupsStep scale={answers.scale} />}
+            {current === "backups" && (
+              <BackupsStep scale={answers.scale} copies={answers.backups === "s3"} />
+            )}
             {current === "project" && <Project answers={answers} codeDone={done.code === true} />}
             {current === "ready" && <Ready steps={steps} answers={answers} done={done} onGo={go} />}
           </div>
@@ -361,14 +380,33 @@ function Code({ returned }: { returned: string | null }) {
   );
 }
 
-function Models() {
+/** The choices of the model step, by the names of the plan. */
+const PLANNED_MODELS: Record<string, string> = {
+  anthropic: "anthropic",
+  claude: "claude",
+  openai: "openai",
+  bedrock: "bedrock",
+  vertex: "vertex",
+  own: "custom",
+};
+
+function Models({ suggested }: { suggested: Answers["models"] }) {
   return (
     <>
       <p>
         The agent uses a language model to write the code. Add the providers you use, and enter
         their keys: one is enough to start.
       </p>
-      <ModelAccess />
+      <ModelAccess suggested={suggested && PLANNED_MODELS[suggested]} />
+      {suggested === "claude" && (
+        <p className="text-muted-foreground">
+          A subscription works once the operator allows it in the egress proxy (
+          <code>allowSubscription</code>) and the agent signs in with it: under Admin → Agents.{" "}
+          <ExternalLink href={`${DOCS}/deployment.md#using-a-claude-subscription`}>
+            How
+          </ExternalLink>
+        </p>
+      )}
       <CompanyModels />
       <More>
         <p>
@@ -620,7 +658,7 @@ function SignIn() {
   );
 }
 
-function BackupsStep({ scale }: { scale: Answers["scale"] }) {
+function BackupsStep({ scale, copies }: { scale: Answers["scale"]; copies: boolean }) {
   const backups = useBackups();
   return (
     <>
@@ -628,6 +666,12 @@ function BackupsStep({ scale }: { scale: Answers["scale"] }) {
         nightmill backs up its database every night, and checks each backup by restoring it. Nothing
         to do here, unless you want copies elsewhere.
       </p>
+      {copies && (
+        <p>
+          You planned copies on S3-compatible storage: set them up under Admin → Setup → Backups,
+          with the bucket and a key that may write to it.
+        </p>
+      )}
       {backups ? (
         <Backups {...backups} />
       ) : (
@@ -667,11 +711,18 @@ function Project({ answers, codeDone }: { answers: Answers; codeDone: boolean })
         A project is one repository nightmill works on. It starts with the choices you made: you can
         still change them below.
       </p>
+      {answers.tickets === "jira" && (
+        <p>
+          Tickets from Jira: connect Jira under Admin → Settings first, then choose its project for
+          this repository there. <ExternalLink href={`${DOCS}/tracker-jira.md`}>How</ExternalLink>
+        </p>
+      )}
       <NewProjectForm
         defaults={{
           autonomy: answers.autonomy,
           preset: answers.preset,
           monthUsd: answers.monthUsd,
+          ...(answers.tickets === "git" && { tracker: "git" as const }),
         }}
         onAdded={setAdded}
       />
