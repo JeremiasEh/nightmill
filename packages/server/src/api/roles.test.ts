@@ -12,7 +12,7 @@ import { SettingsStore } from "../instance/settings.js";
 import { Accounts } from "./accounts.js";
 import { DEFAULT_ROLES, RoleCatalog, together, weakest } from "./roles.js";
 import { type ApiOptions, createApi } from "./server.js";
-import type { RolesView, SessionView, TicketDetailView } from "./types.js";
+import type { RolesView, SessionView, TicketDetailView, TicketView } from "./types.js";
 
 const parsed = parseFactoryYaml(`
 version: 1
@@ -176,7 +176,16 @@ describe.skipIf(!databaseUrl)("company roles in the API", () => {
       "implement code",
       "signoff code",
     ]);
-    expect(view.permissions).toEqual({ gates: ["requirements", "verification"], answers: true });
+    expect(view.may).toEqual({ decide: true, answer: false });
+    const may = async (who: string) =>
+      ((await call(who, "GET", `/tickets/${id}`)).json() as TicketDetailView).may;
+    expect(await may("dev")).toEqual({ decide: false, answer: false });
+    const inbox = async (who: string) =>
+      (
+        (await call(who, "GET", "/tickets?status=waiting")).json() as { tickets: TicketView[] }
+      ).tickets.find((listed) => listed.id === id)?.may;
+    expect(await inbox("po")).toEqual({ decide: true, answer: false });
+    expect(await inbox("dev")).toEqual({ decide: false, answer: false });
 
     // The story: the product owner, not the developer.
     const refused = await approve("dev", id, "story");
@@ -195,6 +204,8 @@ describe.skipIf(!databaseUrl)("company roles in the API", () => {
     // Approvers named in factory.yaml decide, whatever their roles; a manual stage waits at once.
     const waiting = (await call("dev", "GET", `/tickets/${id}`)).json() as TicketDetailView;
     expect(waiting).toMatchObject({ stage: "signoff", phase: "manual" });
+    expect(waiting.may).toEqual({ decide: false, answer: false });
+    expect(await may("boss")).toEqual({ decide: true, answer: false });
     const refusedHere = await approve("dev", id, "signoff", waiting.attempt);
     expect(refusedHere.json().error).toBe("only the approvers of `signoff` may decide this");
     expect((await approve("boss", id, "signoff", waiting.attempt)).statusCode).toBe(200);
@@ -216,6 +227,10 @@ describe.skipIf(!databaseUrl)("company roles in the API", () => {
         attempt: 1,
         answers: ["404"],
       });
+    const may = async (who: string) =>
+      ((await call(who, "GET", `/tickets/${id}`)).json() as TicketDetailView).may;
+    expect(await may("po")).toEqual({ decide: false, answer: true });
+    expect(await may("ops")).toEqual({ decide: false, answer: false });
     expect((await answer("ops")).json().error).toBe(
       "your roles do not answer the agents of code stages",
     );

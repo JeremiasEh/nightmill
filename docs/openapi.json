@@ -3456,7 +3456,7 @@
         "operationId": "getTickets",
         "tags": ["Tickets"],
         "summary": "Tickets, latest change first, with what there is to decide",
-        "description": "Needs the role viewer; an API token reaches it too.\n\nAnswers `{ tickets: TicketView[] }`.",
+        "description": "Waiting tickets have `may`: whether the account may decide their gate or answer their agent now.\n\nNeeds the role viewer; an API token reaches it too.\n\nAnswers `{ tickets: TicketView[] }`.",
         "x-nightmill-role": "viewer",
         "x-nightmill-token": true,
         "security": [
@@ -3524,7 +3524,7 @@
         "operationId": "getTicketsId",
         "tags": ["Tickets"],
         "summary": "A ticket with its pull request, runs, history and pipeline",
-        "description": "Needs the role viewer; an API token reaches it too.\n\nAnswers TicketDetailView.",
+        "description": "Each stage has the kind of its `gate`; `may` says whether the account may decide the gate or answer the agent now.\n\nNeeds the role viewer; an API token reaches it too.\n\nAnswers TicketDetailView.",
         "x-nightmill-role": "viewer",
         "x-nightmill-token": true,
         "security": [

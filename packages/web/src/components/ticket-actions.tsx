@@ -82,11 +82,11 @@ export function TicketActions({
       </div>
     );
   }
-  // The server checks this again.
+  // The server checks this again. Whether roles or named approvers let one decide, it says.
   const admin = role === "admin";
-  const reviews = admin || role === "reviewer";
-  const decides = reviews && (phase === "gate" || phase === "manual");
-  const answers = reviews && phase === "question" && (ticket.questions?.length ?? 0) > 0;
+  const decides = (ticket.may?.decide ?? false) && (phase === "gate" || phase === "manual");
+  const answers =
+    (ticket.may?.answer ?? false) && phase === "question" && (ticket.questions?.length ?? 0) > 0;
   if (status === "done" || status === "cancelled" || (!admin && !decides && !answers)) return null;
   return (
     <div className="space-y-2">

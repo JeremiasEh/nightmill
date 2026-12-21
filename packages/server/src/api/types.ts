@@ -138,6 +138,12 @@ export interface TicketView {
   costMicroUsd: number;
   createdAt: string;
   updatedAt: string;
+  /**
+   * What the account may do now: decide the gate the ticket waits at, or
+   * answer its agent. Named approvers, its roles and those it has in the
+   * project count, as when it does so. In lists, only for waiting tickets.
+   */
+  may?: { decide: boolean; answer: boolean };
 }
 
 export interface RunView {
@@ -173,8 +179,6 @@ export interface TicketDetailView extends TicketView {
   history: TicketEventView[];
   /** Its stages in order, with the environments of deploy stages; null if the project is gone. */
   pipeline?: PipelineStepView[] | null;
-  /** What the account may do in the ticket's project, with the roles it has there. */
-  permissions?: { gates: GateKind[]; answers: boolean };
 }
 
 export interface PipelineStepView {

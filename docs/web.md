@@ -26,7 +26,11 @@ For administrators: what nightmill still needs, step by step, and what is done. 
 
 ## People
 
-For administrators: who may use nightmill, as viewer, reviewer or administrator, and when they were last seen. **Add** makes an account with a password that nightmill picks and shows once, to hand over safely; the person can change it under their name. Each account can get another role, a new password (which logs it out everywhere) or lose all access. Nobody changes their own account here, and the last administrator stays. People who sign in through your [identity provider](login.md#login-through-openid-connect) get their role from it. The same works on the command line, with `nightmill user`. Below, **API tokens** for scripts and CI: each with a name, a role and an expiry, shown once, revocable at once; see [API tokens](api.md#api-tokens).
+For administrators: who may use nightmill, in which [roles](login.md#roles), and when they were last seen. **Add** makes an account with a password that nightmill picks and shows once, to hand over safely; the person can change it under their name. Each account can get another role, a new password (which logs it out everywhere) or lose all access. Nobody changes their own account here, and the last administrator stays. People who sign in through your [identity provider](login.md#login-through-openid-connect) get their roles from it. The same works on the command line, with `nightmill user`.
+
+**Roles** lists what each role decides and how many people have it. **Change roles** renames them, changes their access and the kinds of gates they decide (requirements, architecture, code, verification, deployments), and adds or removes roles. A role people still have cannot be removed, and someone always stays an administrator. nightmill restarts to apply it. `viewer`, `reviewer` and `admin` are built in and stay as they are.
+
+Below, **API tokens** for scripts and CI: each with a name, a role and an expiry, shown once, revocable at once; see [API tokens](api.md#api-tokens).
 
 ## Settings
 
@@ -67,9 +71,9 @@ Everything that waits for a human, longest first, with the pull request, why it 
 | Try again       | Repeats what failed, for a ticket that is blocked                                                              |
 | Cancel ticket   | Stops the ticket for good, also a run that is going on. A pull request stays open                              |
 
-You decide about the run you saw: if the ticket has moved on in the meantime, nightmill refuses. Reviews in the pull request and the [command line](deployment.md#command-line) work as before. The inbox also lists gates that only other [approvers](login.md#roles) may decide; nightmill refuses there too.
+You decide about the run you saw: if the ticket has moved on in the meantime, nightmill refuses. Reviews in the pull request and the [command line](deployment.md#command-line) work as before. The inbox also lists gates that only other [approvers](login.md#roles) or other roles decide, such as code for a product owner: they have no buttons for you.
 
-The same actions are on the ticket's page. You only see those your [role](login.md#roles) allows.
+The same actions are on the ticket's page. You only see those your [roles](login.md#roles) allow at the gate the ticket waits at.
 
 ## Review
 
@@ -100,7 +104,7 @@ What finished runs cost today, this month or in total, by project, stage and mod
 
 ## Account
 
-Click your name to see your role and change your password. It needs at least 15 characters; a sentence or a password manager works well. Everywhere else you are logged in, the session ends.
+Click your name to see your roles, what they decide, and to change your password. It needs at least 15 characters; a sentence or a password manager works well. Everywhere else you are logged in, the session ends.
 
 ## API
 

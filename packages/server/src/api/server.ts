@@ -4,7 +4,6 @@ import {
   answersFeedback,
   type FactoryConfig,
   GATE_KINDS,
-  type GateKind,
   gateKindOf,
   gatePrincipals,
   TICKET_STATUSES,
@@ -105,6 +104,7 @@ import type {
   SessionView,
   SettingsVersionView,
   TicketDetailView,
+  TicketView,
   UpdatesView,
   UserView,
 } from "./types.js";
@@ -2025,9 +2025,19 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
     }
   }
 
-  app.get("/api/v1/tickets", async (request) =>
-    readTickets(pool, accountOf(request).orgIds, parse(TicketQuery, request.query)),
-  );
+  app.get("/api/v1/tickets", async (request) => {
+    const account = accountOf(request);
+    const read = await readTickets(pool, account.orgIds, parse(TicketQuery, request.query));
+    // The inbox shows what one may do: for waiting tickets only, which are few.
+    const tickets = await Promise.all(
+      read.tickets.map(async (ticket: TicketView) =>
+        ticket.status === "waiting" && options.isConfigured(ticket.project)
+          ? { ...ticket, may: await mayView(account, ticket).catch(() => NOTHING_MAY) }
+          : ticket,
+      ),
+    );
+    return { ...read, tickets };
+  });
 
   const ticketOf = async (request: FastifyRequest) => {
     const { id } = parse(Id, request.params);
@@ -2035,15 +2045,30 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
     if (ticket === undefined) throw new ApiError(404, "no such ticket");
     return ticket;
   };
-  const permissionsView = ({ gates, answers }: Permissions) => ({
-    gates: GATE_KINDS.filter((kind) => gates.has(kind)) as GateKind[],
-    answers,
-  });
+  const NOTHING_MAY = { decide: false, answer: false } as const;
+  /** What the account may do with the ticket now, as the decision and the answers check it. */
+  const mayView = async (account: Account, ticket: { id: string; project: string }) => {
+    const [config, state] = await Promise.all([store.config(ticket.id), store.state(ticket.id)]);
+    const allowed = (what: "decide" | "answer") => {
+      if (!includesRole(roleIn(account, ticket.project), "reviewer")) return false;
+      try {
+        mayDecide(config, state, state.stage ?? "", { account, project: ticket.project, what });
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    return {
+      decide: (state.phase === "gate" || state.phase === "manual") && allowed("decide"),
+      answer: state.phase === "question" && allowed("answer"),
+    };
+  };
   /** With its pipeline, for the ticket's page. */
   const ticketView = async (request: FastifyRequest): Promise<TicketDetailView> => {
     const ticket = await ticketOf(request);
     if (!options.isConfigured(ticket.project)) return { ...ticket, pipeline: null };
     const stages = await store.pipeline(ticket.id).catch(() => undefined);
+    const may = await mayView(accountOf(request), ticket).catch(() => NOTHING_MAY);
     return {
       ...ticket,
       pipeline:
@@ -2053,7 +2078,7 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
           environments: stage.kind === "deploy" ? stage.environments.map(({ name }) => name) : [],
           gate: gateKindOf(stage),
         })) ?? null,
-      permissions: permissionsView(permissionsIn(accountOf(request), ticket.project)),
+      may,
     };
   };
   app.get("/api/v1/tickets/:id", ticketView);
@@ -2527,11 +2552,15 @@ export const ROUTE_DOCS: Readonly<Record<string, RouteDoc>> = {
   },
   "GET /api/v1/tickets": {
     summary: "Tickets, latest change first, with what there is to decide",
+    description:
+      "Waiting tickets have `may`: whether the account may decide their gate or answer their agent now.",
     query: TicketQuery,
     answer: "`{ tickets: TicketView[] }`",
   },
   "GET /api/v1/tickets/:id": {
     summary: "A ticket with its pull request, runs, history and pipeline",
+    description:
+      "Each stage has the kind of its `gate`; `may` says whether the account may decide the gate or answer the agent now.",
     answer: "TicketDetailView",
   },
   "GET /api/v1/tickets/:id/changes": {

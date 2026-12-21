@@ -1,23 +1,18 @@
-import type { Role } from "@nightmill/server/api";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { type FormEvent, useState } from "react";
 import { Button } from "../components/ui/button.js";
 import { Card } from "../components/ui/card.js";
 import { Input } from "../components/ui/input.js";
-import { ApiError, changePassword, sessionQuery } from "../lib/api.js";
+import { ApiError, changePassword, rolesQuery, sessionQuery } from "../lib/api.js";
+import { decidesText, titleOf } from "./roles-editor.js";
 
 /** The server checks this too. */
 const MIN_LENGTH = 15;
 
-const ROLES: Record<Role, string> = {
-  viewer: "You are a viewer: you see everything, but change nothing.",
-  reviewer: "You are a reviewer: you see everything and decide what waits for review.",
-  admin: "You are an administrator: you may do everything.",
-};
-
 export function AccountPage() {
   const { data: session } = useQuery(sessionQuery);
+  const roles = useQuery(rolesQuery).data?.roles;
   const client = useQueryClient();
   const [different, setDifferent] = useState(false);
   const change = useMutation({
@@ -51,7 +46,14 @@ export function AccountPage() {
       <title>Your account · nightmill</title>
       <h1 className="font-semibold text-xl">Your account</h1>
       <p className="mt-1 mb-4 break-words text-muted-foreground text-sm">{email}</p>
-      {session && <p className="mb-4 max-w-xl text-sm">{ROLES[session.role]}</p>}
+      {session && (
+        <p className="mb-4 max-w-xl text-sm">
+          {session.roles.length > 0
+            ? `${session.roles.length === 1 ? "Your role" : "Your roles"}: ${session.roles.map((name) => titleOf(roles, name)).join(", ")}. `
+            : ""}
+          You {decidesText({ ...session, access: session.role }, true)}.
+        </p>
+      )}
       <p className="mb-4 max-w-xl text-muted-foreground text-sm">
         Scripts and other tools can work with nightmill too: see the{" "}
         <Link to="/api-reference" className="text-primary underline underline-offset-4">

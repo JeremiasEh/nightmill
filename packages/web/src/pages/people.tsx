@@ -9,9 +9,11 @@ import { Input } from "../components/ui/input.js";
 import {
   addUser,
   createToken,
+  type RoleView,
   removeUser,
   resetUserPassword,
   revokeToken,
+  rolesQuery,
   sessionQuery,
   setUserRole,
   tokensQuery,
@@ -19,7 +21,9 @@ import {
 } from "../lib/api.js";
 import { formatAge } from "../lib/format.js";
 import { useNow } from "../lib/use-now.js";
+import { RolesEditor, titleOf } from "./roles-editor.js";
 
+/** The roles a token can have: the built-in ones. */
 const ROLES: { role: Role; label: string; may: string }[] = [
   { role: "viewer", label: "Viewer", may: "sees everything, changes nothing" },
   { role: "reviewer", label: "Reviewer", may: "also approves and rejects the work" },
@@ -51,9 +55,8 @@ function People({ you }: { you: string }) {
       <title>People · nightmill</title>
       <h1 className="font-semibold text-xl">People</h1>
       <p className="mt-1 mb-4 max-w-2xl text-muted-foreground text-sm">
-        Who may use nightmill, and as what:{" "}
-        {ROLES.map(({ label, may }) => `${label.toLowerCase()} ${may}`).join("; ")}. People who sign
-        in through your identity provider get their role from it.
+        Who may use nightmill, and in which role. Roles say what someone decides, below. People who
+        sign in through your identity provider get their roles from it.
       </p>
       {handover && <PasswordHandover {...handover} onDone={() => setHandover(undefined)} />}
       {users.isError && <Message error>Cannot load the accounts: {users.error.message}</Message>}
@@ -85,6 +88,9 @@ function People({ you }: { you: string }) {
         </Card>
       )}
       <AddForm onAdded={setHandover} />
+      <div className="mt-6">
+        <RolesEditor />
+      </div>
       <Tokens />
     </>
   );
@@ -279,10 +285,12 @@ function Row({
   const client = useQueryClient();
   const [removing, setRemoving] = useState(false);
   const refresh = () => client.invalidateQueries({ queryKey: usersQuery.queryKey });
+  const roles = useQuery(rolesQuery).data?.roles;
   const role = useMutation({
-    mutationFn: (next: Role) => setUserRole(user.email, next),
+    mutationFn: (next: string) => setUserRole(user.email, next),
     onSettled: refresh,
   });
+  const titles = user.roles.map((name) => titleOf(roles, name)).join(", ");
   const password = useMutation({
     mutationFn: () => resetUserPassword(user.email),
     onSuccess: ({ password }) => onPassword({ email: user.email, password }),
@@ -307,23 +315,24 @@ function Row({
       </td>
       <td className="p-3">
         {you || provider ? (
-          <span title={provider ? "Your identity provider decides this role" : undefined}>
-            {ROLES.find(({ role: r }) => r === user.role)?.label ?? "none"}
+          <span title={provider ? "Your identity provider decides these roles" : undefined}>
+            {titles || "none"}
             {provider && <span className="text-muted-foreground"> · identity provider</span>}
           </span>
         ) : (
           <select
             aria-label={`Role of ${user.email}`}
-            value={user.role ?? ""}
+            value={user.roles.length === 1 ? user.roles[0] : ""}
             disabled={role.isPending}
-            onChange={(event) => role.mutate(event.target.value as Role)}
+            onChange={(event) => role.mutate(event.target.value)}
             className="rounded-md border bg-card px-2 py-1"
           >
-            {ROLES.map(({ role: r, label }) => (
-              <option key={r} value={r}>
-                {label}
+            {user.roles.length !== 1 && (
+              <option value="" disabled>
+                {titles || "none"}
               </option>
-            ))}
+            )}
+            <RoleOptions roles={roles} />
           </select>
         )}
       </td>
@@ -378,7 +387,29 @@ export function InvitePeople() {
   );
 }
 
+/** The company's roles first, then the built-in ones. */
+function RoleOptions({ roles }: { roles: readonly RoleView[] | undefined }) {
+  const all =
+    roles ?? ROLES.map(({ role, label }) => ({ name: role, title: label, builtIn: true }));
+  return (
+    <>
+      {[false, true].map((builtIn) => (
+        <optgroup key={String(builtIn)} label={builtIn ? "Built in" : "Your company's"}>
+          {all
+            .filter((role) => role.builtIn === builtIn)
+            .map(({ name, title }) => (
+              <option key={name} value={name}>
+                {title}
+              </option>
+            ))}
+        </optgroup>
+      ))}
+    </>
+  );
+}
+
 function AddForm({ onAdded }: { onAdded: (handover: Handover) => void }) {
+  const roles = useQuery(rolesQuery).data?.roles;
   const client = useQueryClient();
   const add = useMutation({
     mutationFn: addUser,
@@ -396,7 +427,7 @@ function AddForm({ onAdded }: { onAdded: (handover: Handover) => void }) {
       {
         email: String(data.get("email") ?? "").trim(),
         ...(name ? { name } : {}),
-        role: String(data.get("role")) as Role,
+        role: String(data.get("role")),
       },
       { onSuccess: () => form.reset() },
     );
@@ -425,14 +456,13 @@ function AddForm({ onAdded }: { onAdded: (handover: Handover) => void }) {
           <span className="block">Role</span>
           <select
             name="role"
-            defaultValue="reviewer"
+            key={roles ? "loaded" : "loading"}
+            defaultValue={
+              roles?.some(({ name }) => name === "developer") ? "developer" : "reviewer"
+            }
             className="w-full rounded-md border bg-card px-2 py-2"
           >
-            {ROLES.map(({ role, label }) => (
-              <option key={role} value={role}>
-                {label}
-              </option>
-            ))}
+            <RoleOptions roles={roles} />
           </select>
         </label>
         <div className="flex items-end">
