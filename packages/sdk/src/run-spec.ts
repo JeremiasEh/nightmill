@@ -3,7 +3,7 @@
  * before it sends it, and the runner checks it again before it starts
  * anything, so a bug or a compromise on one side is not enough.
  */
-import { PROVIDER_NAME } from "./egress.js";
+import { MODEL_PATTERN, PROVIDER_NAME } from "./egress.js";
 import type { RunSpec } from "./runner.js";
 
 /**
@@ -136,6 +136,19 @@ export function checkRunSpec(spec: RunSpec, options: CheckRunSpecOptions = {}): 
       problem(`models[${index}]`, "use a provider name such as `anthropic`");
     }
   });
+
+  (spec.allowedModels ?? []).forEach((list, index) => {
+    if (list.length > 1000) problem(`allowedModels[${index}]`, "name at most 1000 models");
+    list.forEach((model, at) => {
+      if (!MODEL_PATTERN.test(model) || model.length > 300) {
+        problem(
+          `allowedModels[${index}][${at}]`,
+          "use `<provider>/<model>`, or a pattern such as `openai/*` with `*` only at the end",
+        );
+      }
+    });
+  });
+  if ((spec.allowedModels ?? []).length > 20) problem("allowedModels", "give at most 20 lists");
 
   spec.mcp.forEach((server, index) => {
     if (!PROVIDER_NAME.test(server)) {

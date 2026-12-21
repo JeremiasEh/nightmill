@@ -8,6 +8,8 @@ export interface Registration {
   hosts: readonly string[];
   models: readonly string[];
   mcp: readonly string[];
+  /** The models it may call: a model has to be in each list. None: any of `models`. */
+  allowedModels?: readonly (readonly string[])[] | undefined;
   about: RunAbout;
 }
 

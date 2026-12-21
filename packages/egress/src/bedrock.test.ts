@@ -76,6 +76,15 @@ describe("the bedrock model plugin", () => {
     credential: async () => ({ type: "none" }),
   });
 
+  it("says which model a call asks for", () => {
+    const body = Buffer.from("{}");
+    const of = (path: string) => provider.modelOf?.({ method: "POST", path, body });
+    expect(of("/model/eu.anthropic.claude-opus-5-5-v1%3A0/converse-stream")).toBe(
+      "eu.anthropic.claude-opus-5-5-v1:0",
+    );
+    expect(of("/foundation-models")).toBeUndefined();
+  });
+
   it("lets a run call models, and nothing else of the account", async () => {
     const key = { type: "api-key", key: new Secret("bedrock-key") } as const;
     for (const action of [

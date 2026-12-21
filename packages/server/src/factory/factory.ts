@@ -803,6 +803,10 @@ export class Factory {
       ],
       models,
       mcp: stage.kind === "agent" ? stage.mcp : [],
+      // The egress proxy holds the run to the models the project may use.
+      ...((project.modelLimits?.length ?? 0) > 0 && {
+        allowedModels: project.modelLimits?.map((list) => [...list]),
+      }),
       about: {
         project: project.slug,
         stage: stage.name,

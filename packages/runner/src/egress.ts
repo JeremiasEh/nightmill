@@ -22,6 +22,8 @@ export interface EgressRequest {
   models: readonly string[];
   /** MCP servers the run may use. */
   mcp: readonly string[];
+  /** The models it may call, already checked by `checkRunSpec`; none: any of `models`. */
+  allowedModels?: readonly (readonly string[])[] | undefined;
   about: RunAbout;
 }
 

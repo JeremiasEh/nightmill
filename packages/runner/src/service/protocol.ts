@@ -53,6 +53,7 @@ export const RunSpecSchema: z.ZodType<RunSpec> = z.strictObject({
   egress: z.array(z.string()),
   models: z.array(z.string()),
   mcp: z.array(z.string()),
+  allowedModels: z.array(z.array(z.string())).optional(),
   about: AboutSchema,
   isolation: z.enum(ISOLATIONS),
   limits: LimitsSchema,

@@ -154,6 +154,15 @@ describe("the vertex model plugin", () => {
     expect(() => provider.prepare?.(request(path, method), credential)).toThrow(RefusedRequest);
   });
 
+  it("says which model a call asks for", () => {
+    const body = Buffer.from("{}");
+    const of = (path: string) => provider.modelOf?.({ method: "POST", path, body });
+    expect(
+      of("/projects/p/locations/l/publishers/anthropic/models/claude-opus-5-5@20261101:rawPredict"),
+    ).toBe("claude-opus-5-5@20261101");
+    expect(of("/projects/p/locations/l/publishers/anthropic/models")).toBeUndefined();
+  });
+
   it("counts tokens for the model named as in the path", () => {
     const meter = provider.meter?.("application/json", {
       path: "/v1/projects/shop-prod/locations/europe-west1/publishers/anthropic/models/claude-sonnet-5-5:rawPredict",
