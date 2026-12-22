@@ -4,6 +4,29 @@ How to update is in [Deployment](deployment.md#operating-it) (Docker Compose) an
 
 Before any update, back up: `docker compose run --rm backup now` (see [Backups](deployment.md#backups)). Updates skip no release: going from 0.1 to 0.3 means reading both sections below.
 
+## From 0.4 to 0.5
+
+**What you have to do:** nothing beyond the update itself. There is no new migration, and every setting of 0.4 keeps its meaning.
+
+**What behaves differently:**
+
+- **Roles are those of a company,** such as product owner, developer, architect and operations, each deciding only its kinds of gates. The built-in `viewer`, `reviewer` and `admin` stay as they were: `reviewer` and `admin` decide every gate, so existing accounts, tokens and login rules work as before. Rules that name a role which does not exist are now refused when the settings are read. See [Roles](login.md#roles).
+- **What nightmill keeps of projects and agents can be changed in the web interface,** but only where `nightmill.yaml` does not set them. To change them there, move them once: `docker compose exec server nightmill config move projects` (or `agents`), then remove the section from the file; see [Settings stored in nightmill](deployment.md#settings-stored-in-nightmill).
+- **`setup.sh` also asks the running server** whether an agent uses OpenCode, so that it fetches OpenCode's image for agents added in the web interface.
+
+**What you can now turn on**, each described where it links to:
+
+| What                                                                                 | Where                                               |
+| ------------------------------------------------------------------------------------ | --------------------------------------------------- |
+| Company roles, chosen and changed under People → Roles                               | [Login](login.md#roles)                             |
+| Projects with how each works; name, tickets, budget and roles changed under Projects | [Web interface](web.md#projects)                    |
+| Changes of `factory.yaml` proposed from the Projects page, as a pull request         | [Web interface](web.md#projects)                    |
+| Removing a project; its history stays                                                | [Web interface](web.md#projects)                    |
+| The company's coding agents, added, changed and removed under Agents                 | [Web interface](web.md#agents)                      |
+| The secrets a new host needs, downloaded encrypted with a passphrase                 | [Deployment](deployment.md#downloading-the-secrets) |
+| The API described as OpenAPI, shown in the web interface                             | [API](api.md)                                       |
+| Installing with the answers of the website's guide: `install.sh --url … --plan …`    | [Deployment](deployment.md#installing-it)           |
+
 ## From 0.3 to 0.4
 
 **What you have to do:**
