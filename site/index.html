@@ -85,7 +85,7 @@
   .wizard h3 { font-size: 17px; margin: 2px 0 6px; outline: none; }
   .hint { color: var(--dim); font-size: 13.5px; margin: 0 0 14px; max-width: 46em; }
   .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
-  .card { text-align: left; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; cursor: pointer; }
+  .card { display: flex; flex-direction: column; justify-content: flex-start; text-align: left; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; cursor: pointer; }
   .card b { display: block; font-size: 14px; }
   .card small { display: block; color: var(--dim); font-size: 12.5px; margin-top: 3px; line-height: 1.45; }
   .card:hover { border-color: var(--dim); }
@@ -105,7 +105,7 @@
   .result .go { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 10px; }
 
   .cmd { display: flex; align-items: flex-start; gap: 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; margin: 6px 0; }
-  .cmd pre { flex: 1; margin: 0; overflow-x: auto; white-space: pre; font-size: 13px; }
+  .cmd pre { flex: 1; margin: 0; overflow-x: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
   .cmd pre::before { content: "$ "; color: var(--accent); }
   .cmd pre.multi::before { content: ""; }
   .copy { display: none; flex: none; font: inherit; font-size: 13px; color: var(--dim); background: none; border: 1px solid var(--line); border-radius: 4px; padding: 0 8px; cursor: pointer; }
@@ -299,7 +299,7 @@
     if (link) node.append(" ", el("a", link[0], { href: DOCS + link[1] }));
     return node;
   };
-  const command = (text) => {
+  const command = (text, prompt = false) => {
     const wrap = el("div", undefined, { class: "cmd" });
     const copy = el("button", "copy", { class: "copy", type: "button" });
     copy.addEventListener("click", async () => {
@@ -311,7 +311,7 @@
       }
       setTimeout(() => (copy.textContent = "copy"), 1600);
     });
-    wrap.append(el("pre", text, text.includes("\n") ? { class: "multi" } : {}), copy);
+    wrap.append(el("pre", text, text.includes("\n") && !prompt ? { class: "multi" } : {}), copy);
     return wrap;
   };
   // Only the origin of an http or https address; as install.sh checks it.
@@ -428,7 +428,7 @@
     const box = el("div", undefined, { class: "result" });
     box.append(el("h3", "Your nightmill", { tabindex: "-1" }));
     // The answers, each a way back to its question.
-    const chips = el("ul", undefined, { class: "chips", "aria-label": "Your answers; choose one to change it" });
+    const chips = el("div", undefined, { class: "chips", role: "group", "aria-label": "Your answers; choose one to change it" });
     list.forEach((step, index) => {
       const value = a[step.key];
       const text = step.address ? (value || "address later") : LABELS[`${step.key}:${value}`];
@@ -437,9 +437,7 @@
         changing = true;
         go(index);
       });
-      const item = el("li");
-      item.append(chip);
-      chips.append(item);
+      chips.append(chip);
     });
     box.append(chips);
     box.append(line("p", claude
@@ -479,8 +477,9 @@
       box.append(command("helm install nightmill nightmill/deploy/helm/nightmill --namespace nightmill --create-namespace -f values.yaml"));
       box.append(line("p", "The cluster needs gVisor or Kata for the runs' sandbox:", ["what each cloud needs", "kubernetes.md#on-your-cloud"]));
     } else {
-      const options = [...(url && url !== LOCAL ? [`--url ${url}`] : []), `--plan ${choices}`].join(" ");
-      box.append(command(`${INSTALLER} -s -- ${options}`));
+      // One option a line: the answers are what matters, so they stay in sight.
+      const options = [...(url && url !== LOCAL ? [`--url ${url}`] : []), `--plan ${choices}`];
+      box.append(command([`${INSTALLER} -s -- \\`, ...options.map((option, i) => `  ${option}${i < options.length - 1 ? " \\" : ""}`)].join("\n"), true));
       box.append(line("p", a.where === "mac"
         ? "Runs nightmill in a small Linux VM with its own Docker and gVisor, and installs what it needs with Homebrew."
         : "Needs Docker, and offers to install gVisor for the sandbox." ));
