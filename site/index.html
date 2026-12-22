@@ -136,7 +136,7 @@
   <p class="lead">nightmill takes a ticket and moves it through a pipeline of AI coding agents to a reviewed pull request. People step in where you decide. Open source, self-hosted.</p>
   <div class="actions">
     <a class="btn" href="#install" id="install-start">Install nightmill</a>
-    <a class="btn ghost" href="https://github.com/JeremiasEh/nightmill/tree/main/docs">Read the docs</a>
+    <a class="btn ghost" href="docs/">Read the docs</a>
   </div>
 
   <div class="term" aria-label="A ticket going through nightmill" role="img">
@@ -161,7 +161,7 @@
   <h2 id="install">Install</h2>
   <div class="nojs">
     <div class="cmd"><pre>curl -fsSL https://github.com/JeremiasEh/nightmill/releases/latest/download/install.sh | sh</pre></div>
-    <p>On Linux with Docker, or on a Mac. It checks Docker and the sandbox, starts nightmill and prints a link that sets it up in your browser. For Kubernetes: <a href="https://github.com/JeremiasEh/nightmill/blob/main/docs/kubernetes.md">the Helm chart</a>. With JavaScript, this page asks a few questions first and puts your answers into the command.</p>
+    <p>On Linux with Docker, or on a Mac. It checks Docker and the sandbox, starts nightmill and prints a link that sets it up in your browser. For Kubernetes: <a href="docs/kubernetes.html">the Helm chart</a>. With JavaScript, this page asks a few questions first and puts your answers into the command.</p>
   </div>
   <div class="wizard" id="wizard" hidden aria-live="polite"></div>
 
@@ -230,7 +230,7 @@
   // put into the page; nothing is sent anywhere.
   const wizard = document.getElementById("wizard");
   const INSTALLER = "curl -fsSL https://github.com/JeremiasEh/nightmill/releases/latest/download/install.sh | sh";
-  const DOCS = "https://github.com/JeremiasEh/nightmill/blob/main/docs/";
+  const DOCS = "docs/";
   const LOCAL = "http://localhost:7080";
   const local = (a) => a.where === "here" || a.where === "mac";
   const STEPS = [
@@ -475,7 +475,7 @@
         ...(a.database === "own" ? ["database:", "  builtin: false", "  host: postgres.example.com", "  existingSecret: nightmill-database # the password under postgres_password"] : []),
       ].join("\n")));
       box.append(command("helm install nightmill nightmill/deploy/helm/nightmill --namespace nightmill --create-namespace -f values.yaml"));
-      box.append(line("p", "The cluster needs gVisor or Kata for the runs' sandbox:", ["what each cloud needs", "kubernetes.md#on-your-cloud"]));
+      box.append(line("p", "The cluster needs gVisor or Kata for the runs' sandbox:", ["what each cloud needs", "kubernetes.html#on-your-cloud"]));
     } else {
       // One option a line: the answers are what matters, so they stay in sight.
       const options = [...(url && url !== LOCAL ? [`--url ${url}`] : []), `--plan ${choices}`];
@@ -489,24 +489,24 @@
 
     const ready = [];
     if (a.models === "claude") {
-      ready.push(line("li", `A token of your subscription, from \`claude setup-token\`. Whether a subscription may do automated work is up to its terms: you decide.${a.where === "k8s" ? "" : " The installer asks whether to allow it."}`, ["More", "deployment.md#using-a-claude-subscription"]));
+      ready.push(line("li", `A token of your subscription, from \`claude setup-token\`. Whether a subscription may do automated work is up to its terms: you decide.${a.where === "k8s" ? "" : " The installer asks whether to allow it."}`, ["More", "deployment.html#using-a-claude-subscription"]));
     } else if (a.models === "bedrock") {
-      ready.push(line("li", "An Amazon Bedrock API key, or an access key, with access to Claude in your region.", ["Bedrock", "egress.md#model-providers"]));
+      ready.push(line("li", "An Amazon Bedrock API key, or an access key, with access to Claude in your region.", ["Bedrock", "egress.html#model-providers"]));
     } else if (a.models === "vertex") {
-      ready.push(line("li", "A service account of your Google Cloud project that may use Vertex AI, and its key file.", ["Vertex AI", "egress.md#model-providers"]));
+      ready.push(line("li", "A service account of your Google Cloud project that may use Vertex AI, and its key file.", ["Vertex AI", "egress.html#model-providers"]));
     } else if (a.models === "own") {
-      ready.push(line("li", "The address of your model server, and its key if it needs one. The key is only ever sent to that address.", ["Your own models", "egress.md#model-providers"]));
+      ready.push(line("li", "The address of your model server, and its key if it needs one. The key is only ever sent to that address.", ["Your own models", "egress.html#model-providers"]));
     } else {
       ready.push(line("li", `${a.models === "openai" ? "An OpenAI" : "An Anthropic"} API key.`));
     }
     ready.push(line("li", a.code === "github"
       ? "A GitHub account that may install apps on your repositories."
-      : "A GitLab access token for nightmill.", ["More", a.code === "github" ? "scm-github.md" : "scm-gitlab.md"]));
-    if (a.tickets === "jira") ready.push(line("li", "The address of your Jira and an API token.", ["Jira", "tracker-jira.md"]));
+      : "A GitLab access token for nightmill.", ["More", a.code === "github" ? "scm-github.html" : "scm-gitlab.html"]));
+    if (a.tickets === "jira") ready.push(line("li", "The address of your Jira and an API token.", ["Jira", "tracker-jira.html"]));
     if (a.login === "sso" && a.size !== "solo") {
-      ready.push(line("li", `A client for nightmill in your identity provider, with the redirect address \`${base}/api/v1/login/oidc/callback\`.`, ["Sign-in", "login.md"]));
+      ready.push(line("li", `A client for nightmill in your identity provider, with the redirect address \`${base}/api/v1/login/oidc/callback\`.`, ["Sign-in", "login.html"]));
     }
-    if (a.backups === "s3") ready.push(line("li", "A bucket on S3-compatible storage, and a key that may write to it.", ["Backups", "deployment.md"]));
+    if (a.backups === "s3") ready.push(line("li", "A bucket on S3-compatible storage, and a key that may write to it.", ["Backups", "deployment.html"]));
     box.append(el("h4", "2. Have ready"));
     const items = el("ul");
     items.append(...ready);
