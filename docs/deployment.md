@@ -21,6 +21,15 @@ curl -fsSL https://github.com/JeremiasEh/nightmill/releases/latest/download/inst
 
 The installer checks Docker, the Compose plugin and gVisor (it offers to install gVisor from its signed repository on Debian and Ubuntu; on a Mac, Colima with Homebrew, see [macOS](macos.md)), downloads the release, checks it against the checksum in the installer, and runs the steps below in `~/nightmill` (`NIGHTMILL_HOME` changes that). It starts nightmill and prints a link that works once and sets it up in the browser. To update, run it again, or `deploy/update.sh`: the configuration and the secrets stay. The first time, it offers to update nightmill by itself every night; see [Updates](#updates). The installer is short; read it first if you like, it is in [`deploy/install.sh`](../deploy/install.sh). Release 0.1.0 has none yet.
 
+**Install nightmill** on [nightmill's website](https://jeremiaseh.github.io/nightmill/#install) asks a few questions and gives the same command with your answers in it:
+
+```sh
+curl -fsSL https://github.com/JeremiasEh/nightmill/releases/latest/download/install.sh | sh -s -- --url https://nightmill.example.com --plan size:team,models:claude
+```
+
+- `--url`: the address people open nightmill at. It goes into `config/nightmill.yaml` as `http.publicUrl`, unless that file has an `http` section already; for `http://localhost:<port>`, the port is that of the web interface. For any other address, put HTTPS in front of the port, such as with Caddy or nginx.
+- `--plan`: the website's answers. The link the installer prints carries them, so that the [guided setup](web.md#getting-started) starts with them; nothing else reads them. If they name a Claude subscription, the installer asks whether to allow it (see [Using a Claude subscription](#using-a-claude-subscription)).
+
 ## Setting it up by hand
 
 You need Docker with the Compose plugin, [gVisor](runner.md#installing-gvisor), and a [GitHub App](scm-github.md#the-github-app) installed on your repositories.

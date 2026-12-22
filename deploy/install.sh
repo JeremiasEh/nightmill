@@ -11,6 +11,15 @@
 #   NIGHTMILL_HOME   where nightmill goes (default: ~/nightmill)
 #   NIGHTMILL_PORT   the port of the web interface (default: 7080)
 #
+# With the answers of "Install nightmill" on nightmill's website:
+#
+#   curl -fsSL .../install.sh | sh -s -- --url https://nightmill.example.com --plan size:team,models:claude
+#
+#   --url <address>   the address people open it at: http.publicUrl in
+#                     config/nightmill.yaml; for localhost, its port
+#   --plan <answers>  carried by the setup link, so that nightmill's guided
+#                     setup starts with them; nothing else reads them
+#
 # The release workflow fills in the version and the checksum of its archive.
 set -eu
 
@@ -85,7 +94,66 @@ check_macos() {
   fi
 }
 
+# --url and --plan: checked here, as they go into a file and a link.
+url=${NIGHTMILL_URL:-} plan=${NIGHTMILL_PLAN:-}
+options() {
+  while [ $# -gt 0 ]; do
+    case $1 in
+      --url) [ $# -ge 2 ] || fail "--url needs an address"; url=$2; shift 2 ;;
+      --url=*) url=${1#--url=}; shift ;;
+      --plan) [ $# -ge 2 ] || fail "--plan needs the answers"; plan=$2; shift 2 ;;
+      --plan=*) plan=${1#--plan=}; shift ;;
+      *) fail "unknown option $1: see the top of install.sh" ;;
+    esac
+  done
+  url=${url%/}
+  if [ -n "$url" ]; then
+    case $url in http://* | https://*) ;; *) fail "--url: an address with http:// or https://" ;; esac
+    case $url in *[!A-Za-z0-9.:/_-]*) fail "--url: only the address, such as https://nightmill.example.com" ;; esac
+    case ${url#*://} in */*) fail "--url: leave out the path" ;; "") fail "--url: the address has no host" ;; esac
+  fi
+  case $plan in *[!a-z0-9:,]*) fail "--plan: take the answers as the website gives them" ;; esac
+  # This computer only: the port of the address is that of the web interface.
+  case $url in
+    http://localhost:* | http://127.0.0.1:*)
+      port=${url##*:}
+      case $port in '' | *[!0-9]*) fail "--url: the port is not a number" ;; esac
+      NIGHTMILL_PORT=$port
+      export NIGHTMILL_PORT
+      ;;
+  esac
+}
+
+# The address, into config/nightmill.yaml; an `http` section there stays as it is.
+set_address() {
+  [ -n "$url" ] || return 0
+  if grep -q '^http:' config/nightmill.yaml; then
+    grep -q "publicUrl: $url\$" config/nightmill.yaml ||
+      say "config/nightmill.yaml has its own http section: its address stays, not $url"
+    return 0
+  fi
+  printf '\n# The address people open nightmill at (install.sh --url).\nhttp:\n  publicUrl: %s\n' "$url" >> config/nightmill.yaml
+  restart=yes
+}
+
+# A Claude subscription, if the plan has one: only with the operator's yes.
+allow_subscription() {
+  case ,$plan, in *,models:claude,*) ;; *) return 0 ;; esac
+  grep -q allowSubscription config/egress.json && return 0
+  say "Your plan uses a Claude subscription. Whether it may do automated work is up to its terms: you decide."
+  if confirm "Allow nightmill to use a Claude subscription?"; then
+    printf '{\n  "allowSubscription": true,\n  "models": {\n    "anthropic": { "credential": "oauth" }\n  }\n}\n' > config/egress.json
+    sed 's/credential: api-key/credential: oauth/' config/nightmill.yaml > config/nightmill.yaml.new
+    mv config/nightmill.yaml.new config/nightmill.yaml
+    say "Allowed: enter the subscription's token (claude setup-token) in nightmill's guided setup."
+    restart=yes
+  else
+    say "Not allowed; see docs/deployment.md#using-a-claude-subscription to allow it later."
+  fi
+}
+
 main() {
+  options "$@"
   case $version in *@*) fail "this is the template of the installer; take install.sh from a release" ;; esac
   home=${NIGHTMILL_HOME:-$HOME/nightmill}
   case $(uname) in
@@ -115,10 +183,15 @@ main() {
   step "Preparing it (the first time takes a few minutes: the agent's image is built here)"
   cd "$home/deploy"
   ./setup.sh > "$work/setup.log" 2>&1 || { cat "$work/setup.log" >&2; fail "setup.sh failed"; }
+  restart=
+  set_address
+  allow_subscription
   compose="docker compose"
   if [ "$(uname)" = Darwin ]; then compose="docker --context colima-${NIGHTMILL_VM_PROFILE:-nightmill} compose"; fi
 
   step "Starting it"
+  # A running server reads a changed configuration only when it starts.
+  if [ -n "$restart" ] && [ -z "$fresh" ]; then $compose stop server > /dev/null 2>&1 || true; fi
   # The server, and everything it needs, healthy.
   $compose up -d --wait --wait-timeout 180 server > "$work/up.log" 2>&1 || {
     cat "$work/up.log" >&2
@@ -129,14 +202,23 @@ main() {
   link=$($compose logs --no-log-prefix server 2>/dev/null |
     sed -n 's/.*"setupCode":"\([A-Z0-9-]*\)".*/\1/p' | tail -1)
 
+  base=${url:-http://localhost:$port}
   step "nightmill $version is running"
   if [ -n "$link" ]; then
     say "Open this link to set it up; it works once, for the first administrator:"
     say ""
-    say "    http://localhost:$port/#setup=$link"
+    say "    $base/#setup=$link${plan:+&plan=$plan}"
   else
-    say "Open http://localhost:$port"
+    say "Open $base${plan:+/#plan=$plan}"
   fi
+  case $base in
+    http://localhost:* | http://127.0.0.1:*) ;;
+    *)
+      say ""
+      say "nightmill listens on 127.0.0.1:$port of this machine: put HTTPS for $base in front of it,"
+      say "such as with Caddy, nginx or your load balancer (docs/deployment.md)."
+      ;;
+  esac
   say ""
   say "It lives in $home. To stop it: cd $home/deploy && $compose down"
   if [ -n "$fresh" ] && confirm "Update nightmill by itself every night, when a new release is out (it backs up first)?"; then

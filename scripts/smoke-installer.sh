@@ -39,15 +39,17 @@ docker rmi "$registry/nightmill:$version" "$registry/nightmill-git-helper:$versi
   "$registry/nightmill-image-builder:$version" "$registry/nightmill-agent-opencode:$version" >/dev/null
 
 install() {
-  NIGHTMILL_HOME=$home NIGHTMILL_RELEASE_URL=file://$work/nightmill.tar.gz sh "$work/install.sh" </dev/null
+  NIGHTMILL_HOME=$home NIGHTMILL_RELEASE_URL=file://$work/nightmill.tar.gz sh "$work/install.sh" "$@" </dev/null
 }
 
-echo "installing it"
-output=$(install) || fail "the installer failed"
+echo "installing it, with answers from the website"
+output=$(install --url http://localhost:7080 --plan size:team,models:anthropic) || fail "the installer failed"
 echo "$output"
 grep -q "nightmill $version is running" <<<"$output" || fail "not running"
-link=$(sed -n 's/^ *\(http:\/\/localhost:7080\/#setup=[A-Z0-9-]*\)$/\1/p' <<<"$output")
-[ -n "$link" ] || fail "no setup link"
+link=$(sed -n 's/^ *\(http:\/\/localhost:7080\/#setup=[A-Z0-9-]*&plan=size:team,models:anthropic\)$/\1/p' <<<"$output")
+[ -n "$link" ] || fail "no setup link with the plan"
+grep -q "^  publicUrl: http://localhost:7080$" "$home/deploy/config/nightmill.yaml" || fail "no address in nightmill.yaml"
+if install --url 'https://x/y' >/dev/null 2>&1; then fail "the installer took an address with a path"; fi
 curl -fsS -o /dev/null http://localhost:7080/api/v1/health || fail "the server does not answer"
 key=$(cat "$home/deploy/secrets/server/secrets_key")
 

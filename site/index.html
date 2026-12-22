@@ -63,42 +63,55 @@
     .log li > span:nth-child(1) { display: none; }
   }
 
-  /* Planning the setup: questions, then what to run and prepare. */
-  .plan { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 14px 20px; margin: 0; }
-  .plan fieldset { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px 10px; margin: 0; min-width: 0; }
-  .plan fieldset[hidden] { display: none; }
-  .plan legend { color: var(--accent); padding: 0 4px; font-size: 13.5px; }
-  .plan label { display: block; color: var(--dim); font-size: 13.5px; cursor: pointer; }
-  .plan input:checked + span { color: var(--text); }
-  .plan input { accent-color: var(--accent); margin: 0 6px 0 0; }
-  .plan-out { margin-top: 18px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; }
-  .plan-out h3 { font-size: 14px; margin: 16px 0 6px; color: var(--text); font-weight: 400; }
-  .plan-out > :first-child { margin-top: 0; }
-  .plan-out h3::before { content: "› "; color: var(--accent); }
-  .plan-out p, .plan-out li { color: var(--dim); font-size: 13.5px; margin: 6px 0; }
-  .plan-out ul { margin: 0; padding-left: 1.2em; }
-  .plan-out code { color: var(--text); }
-  .plan-out .go { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
-  .plan-out input { flex: 1 1 18em; font: inherit; font-size: 13.5px; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 3px 8px; }
-  .plan-out .button { border: 1px solid var(--accent); border-radius: 4px; padding: 3px 12px; }
-  .plan-out .button[aria-disabled="true"] { color: var(--dim); border-color: var(--line); pointer-events: none; }
-  /* Installing: tabs that work without JavaScript. */
   h2 { font-size: 15px; color: var(--dim); font-weight: 400; margin: 56px 0 12px; }
   h2::before { content: "## "; color: var(--accent); }
-  .tabs > input { position: absolute; opacity: 0; pointer-events: none; }
-  .tabs > label { display: inline-block; padding: 4px 12px; margin-right: 4px; border: 1px solid var(--line); border-bottom: 0; border-radius: 6px 6px 0 0; color: var(--dim); cursor: pointer; }
-  .tabs > input:checked + label { color: var(--text); background: var(--panel); }
-  .tabs > input:focus-visible + label { outline: 2px solid var(--accent); }
-  .pane { display: none; background: var(--panel); border: 1px solid var(--line); border-radius: 0 8px 8px 8px; padding: 14px 16px; }
-  #t-linux:checked ~ .p-linux, #t-mac:checked ~ .p-mac, #t-k8s:checked ~ .p-k8s { display: block; }
-  .cmd { display: flex; align-items: flex-start; gap: 12px; }
-  .cmd pre { flex: 1; margin: 0; overflow-x: auto; white-space: pre; }
+
+  /* Buttons of the hero and the install guide. */
+  .actions { display: flex; flex-wrap: wrap; gap: 12px; margin: -12px 0 36px; }
+  .btn { display: inline-block; font: inherit; font-weight: 700; color: var(--bg); background: var(--accent); border: 1px solid var(--accent); border-radius: 6px; padding: 7px 18px; cursor: pointer; text-decoration: none; }
+  .btn:hover, .btn:focus-visible { text-decoration: none; filter: brightness(1.08); }
+  .btn.ghost { color: var(--text); background: none; border-color: var(--line); font-weight: 400; }
+  .quiet { font: inherit; font-size: 13.5px; color: var(--dim); background: none; border: 0; padding: 0; cursor: pointer; }
+  .quiet:hover { color: var(--text); }
+
+  /* The install guide: one question at a time, with cards. */
+  .js .nojs { display: none; }
+  .wizard { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px 20px; }
+  .wizard[hidden] { display: none; }
+  .progress { display: flex; gap: 4px; margin: 0 0 14px; }
+  .progress i { flex: 1; height: 3px; border-radius: 2px; background: var(--line); }
+  .progress i.on { background: var(--accent); }
+  .step-no { color: var(--dim); font-size: 12.5px; margin: 0; }
+  .wizard h3 { font-size: 17px; margin: 2px 0 6px; outline: none; }
+  .hint { color: var(--dim); font-size: 13.5px; margin: 0 0 14px; max-width: 46em; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
+  .card { text-align: left; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; cursor: pointer; }
+  .card b { display: block; font-size: 14px; }
+  .card small { display: block; color: var(--dim); font-size: 12.5px; margin-top: 3px; line-height: 1.45; }
+  .card:hover { border-color: var(--dim); }
+  .card[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+  .field { display: flex; flex-wrap: wrap; gap: 8px; }
+  .field input { flex: 1 1 18em; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; }
+  .error { color: #f08c7c; font-size: 13px; margin: 8px 0 0; }
+  .nav { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 16px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 6px; padding: 0; list-style: none; }
+  .chips button { font: inherit; font-size: 12.5px; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 1px 10px; cursor: pointer; }
+  .chips button:hover { border-color: var(--accent); }
+  .result h4 { font-size: 14px; font-weight: 400; margin: 18px 0 6px; }
+  .result h4::before { content: "› "; color: var(--accent); }
+  .result p, .result li { color: var(--dim); font-size: 13.5px; margin: 6px 0; }
+  .result ul { margin: 0; padding-left: 1.2em; }
+  .result code { color: var(--text); }
+  .result .go { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 10px; }
+
+  .cmd { display: flex; align-items: flex-start; gap: 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; margin: 6px 0; }
+  .cmd pre { flex: 1; margin: 0; overflow-x: auto; white-space: pre; font-size: 13px; }
   .cmd pre::before { content: "$ "; color: var(--accent); }
   .cmd pre.multi::before { content: ""; }
   .copy { display: none; flex: none; font: inherit; font-size: 13px; color: var(--dim); background: none; border: 1px solid var(--line); border-radius: 4px; padding: 0 8px; cursor: pointer; }
   .js .copy { display: inline-block; }
   .copy:hover { color: var(--text); }
-  .pane p { color: var(--dim); margin: 10px 0 0; font-size: 13.5px; }
+  .nojs p { color: var(--dim); font-size: 13.5px; }
 
   /* The three columns. */
   .cols { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
@@ -121,6 +134,10 @@
 <main>
   <h1>Your software factory that works <span>through the night</span>.</h1>
   <p class="lead">nightmill takes a ticket and moves it through a pipeline of AI coding agents to a reviewed pull request. People step in where you decide. Open source, self-hosted.</p>
+  <div class="actions">
+    <a class="btn" href="#install" id="install-start">Install nightmill</a>
+    <a class="btn ghost" href="https://github.com/JeremiasEh/nightmill/tree/main/docs">Read the docs</a>
+  </div>
 
   <div class="term" aria-label="A ticket going through nightmill" role="img">
     <div class="term-bar" aria-hidden="true"><i></i><i></i><i></i><span>nightmill · shop</span></div>
@@ -141,84 +158,12 @@
     </div>
   </div>
 
-  <h2>Install</h2>
-  <div class="tabs">
-    <input type="radio" name="target" id="t-linux" checked><label for="t-linux">Linux</label>
-    <input type="radio" name="target" id="t-mac"><label for="t-mac">macOS</label>
-    <input type="radio" name="target" id="t-k8s"><label for="t-k8s">Kubernetes</label>
-
-    <div class="pane p-linux">
-      <div class="cmd"><pre>curl -fsSL https://github.com/JeremiasEh/nightmill/releases/latest/download/install.sh | sh</pre><button class="copy" type="button">copy</button></div>
-      <p>Needs Docker. Checks it and the sandbox (gVisor, which it offers to install), starts nightmill and prints a link that sets it up in your browser. Run it again to update.</p>
-    </div>
-    <div class="pane p-mac">
-      <div class="cmd"><pre>curl -fsSL https://github.com/JeremiasEh/nightmill/releases/latest/download/install.sh | sh</pre><button class="copy" type="button">copy</button></div>
-      <p>Runs nightmill in a small Linux VM with its own Docker and gVisor, so every run is sandboxed as on Linux. Installs what it needs with Homebrew.</p>
-    </div>
-    <div class="pane p-k8s">
-      <div class="cmd"><pre class="multi">git clone https://github.com/JeremiasEh/nightmill
-helm install nightmill nightmill/deploy/helm/nightmill -f values.yaml</pre><button class="copy" type="button">copy</button></div>
-      <p>Runs every run as a pod with its own kernel (gVisor, or a small VM with Kata), behind network policies. <a href="https://github.com/JeremiasEh/nightmill/blob/main/docs/kubernetes.md">What goes into values.yaml</a>.</p>
-      <p>What your cluster needs, step by step:
-        <a href="https://github.com/JeremiasEh/nightmill/blob/main/docs/kubernetes.md#google-kubernetes-engine-gke">GKE</a> (gVisor built in) ·
-        <a href="https://github.com/JeremiasEh/nightmill/blob/main/docs/kubernetes.md#amazon-eks">EKS</a> ·
-        <a href="https://github.com/JeremiasEh/nightmill/blob/main/docs/kubernetes.md#azure-kubernetes-service-aks">AKS</a> (Pod Sandboxing) ·
-        <a href="https://github.com/JeremiasEh/nightmill/blob/main/docs/kubernetes.md#your-own-infrastructure">your own: k3s, RKE2, kubeadm</a>.
-        To try it first: <a href="https://github.com/JeremiasEh/nightmill/blob/main/docs/kubernetes.md#trying-it-on-your-machine">a cluster on your machine</a>.</p>
-    </div>
+  <h2 id="install">Install</h2>
+  <div class="nojs">
+    <div class="cmd"><pre>curl -fsSL https://github.com/JeremiasEh/nightmill/releases/latest/download/install.sh | sh</pre></div>
+    <p>On Linux with Docker, or on a Mac. It checks Docker and the sandbox, starts nightmill and prints a link that sets it up in your browser. For Kubernetes: <a href="https://github.com/JeremiasEh/nightmill/blob/main/docs/kubernetes.md">the Helm chart</a>. With JavaScript, this page asks a few questions first and puts your answers into the command.</p>
   </div>
-
-  <h2 id="plan">Plan your setup</h2>
-  <p class="lead">A few questions, and you get what to run and what to have ready. Then your own nightmill opens with these answers filled in. Nothing is sent anywhere, and no secret is asked here.</p>
-  <form class="plan" id="plan-form" autocomplete="off">
-    <fieldset><legend>Where it runs</legend>
-      <label><input type="radio" name="where" value="here" checked><span>This computer (Linux)</span></label>
-      <label><input type="radio" name="where" value="mac"><span>This Mac</span></label>
-      <label><input type="radio" name="where" value="server"><span>A server, for a team</span></label>
-      <label><input type="radio" name="where" value="k8s"><span>Kubernetes</span></label>
-    </fieldset>
-    <fieldset><legend>Who uses it</legend>
-      <label><input type="radio" name="size" value="solo" checked><span>Just me</span></label>
-      <label><input type="radio" name="size" value="team"><span>A team</span></label>
-      <label><input type="radio" name="size" value="company"><span>A company</span></label>
-    </fieldset>
-    <fieldset><legend>Models</legend>
-      <label><input type="radio" name="models" value="anthropic" checked><span>Anthropic API key</span></label>
-      <label><input type="radio" name="models" value="claude"><span>Claude subscription</span></label>
-      <label><input type="radio" name="models" value="bedrock"><span>Amazon Bedrock</span></label>
-      <label><input type="radio" name="models" value="vertex"><span>Google Vertex AI</span></label>
-      <label><input type="radio" name="models" value="openai"><span>OpenAI</span></label>
-      <label><input type="radio" name="models" value="own"><span>Your own: Ollama, vLLM, a gateway</span></label>
-    </fieldset>
-    <fieldset><legend>Code</legend>
-      <label><input type="radio" name="code" value="github" checked><span>GitHub</span></label>
-      <label><input type="radio" name="code" value="gitlab"><span>GitLab</span></label>
-    </fieldset>
-    <fieldset><legend>Tickets</legend>
-      <label><input type="radio" name="tickets" value="issues" checked><span>Issues of the repository</span></label>
-      <label><input type="radio" name="tickets" value="jira"><span>Jira</span></label>
-      <label><input type="radio" name="tickets" value="git"><span>Files in the repository</span></label>
-    </fieldset>
-    <fieldset id="plan-login"><legend>Sign-in</legend>
-      <label><input type="radio" name="login" value="password" checked><span>Accounts with passwords</span></label>
-      <label><input type="radio" name="login" value="sso"><span>Your company's SSO: Entra ID, Okta, Google, Keycloak</span></label>
-    </fieldset>
-    <fieldset><legend>Merges without a person</legend>
-      <label><input type="radio" name="autonomy" value="none"><span>Nothing: I approve every change</span></label>
-      <label><input type="radio" name="autonomy" value="low" checked><span>Small, safe changes</span></label>
-      <label><input type="radio" name="autonomy" value="medium"><span>All but risky changes</span></label>
-    </fieldset>
-    <fieldset><legend>Backups</legend>
-      <label><input type="radio" name="backups" value="local" checked><span>Every night, on the same machine</span></label>
-      <label><input type="radio" name="backups" value="s3"><span>Also copied to S3-compatible storage</span></label>
-    </fieldset>
-    <fieldset id="plan-database"><legend>Database</legend>
-      <label><input type="radio" name="database" value="builtin" checked><span>In the cluster, to start</span></label>
-      <label><input type="radio" name="database" value="own"><span>Your PostgreSQL</span></label>
-    </fieldset>
-  </form>
-  <noscript><p class="lead">Without JavaScript the plan cannot add up your answers; the install commands above work for every choice, and nightmill's own setup asks the rest.</p></noscript>
-  <div class="plan-out" id="plan-out" aria-live="polite" hidden></div>
+  <div class="wizard" id="wizard" hidden aria-live="polite"></div>
 
   <h2>Why nightmill</h2>
   <div class="cols">
@@ -279,33 +224,83 @@ helm install nightmill nightmill/deploy/helm/nightmill -f values.yaml</pre><butt
     });
   }
 
-  // The plan: what to run and to have ready for the answers, and a link that
-  // opens the user's own nightmill with them. Only text is put into the page.
-  const form = document.getElementById("plan-form");
-  const out = document.getElementById("plan-out");
-  const INSTALL = "curl -fsSL https://github.com/JeremiasEh/nightmill/releases/latest/download/install.sh | sh";
+  {
+  // Install nightmill: one question at a time, then the command with the
+  // answers in it, and the way into the user's own nightmill. Only text is
+  // put into the page; nothing is sent anywhere.
+  const wizard = document.getElementById("wizard");
+  const INSTALLER = "curl -fsSL https://github.com/JeremiasEh/nightmill/releases/latest/download/install.sh | sh";
   const DOCS = "https://github.com/JeremiasEh/nightmill/blob/main/docs/";
+  const LOCAL = "http://localhost:7080";
+  const local = (a) => a.where === "here" || a.where === "mac";
+  const STEPS = [
+    { key: "where", q: "Where should nightmill run?", hint: "Every run of an agent is sandboxed, wherever it runs.", cards: [
+      ["here", "This computer", "Linux with Docker. For you, or to try it."],
+      ["mac", "This Mac", "In a small Linux VM, which the installer sets up."],
+      ["server", "A server", "Linux with Docker, for a team."],
+      ["k8s", "Kubernetes", "Your cluster, with the Helm chart."],
+    ] },
+    { key: "url", address: true, q: "At which address will people open it?",
+      hint: (a) => local(a)
+        ? "On this computer it is http://localhost:7080. Change the port if it is taken."
+        : "The name your team will use, such as https://nightmill.example.com, with HTTPS in front. Leave it empty to decide later." },
+    { key: "size", q: "Who will use it?", hint: "This decides which steps nightmill's own setup shows.", cards: [
+      ["solo", "Just me", "Your own projects."],
+      ["team", "A team", "Several people approve and review."],
+      ["company", "A company", "Your SSO, roles per project, audit."],
+    ] },
+    { key: "models", q: "Which models should the agents use?", hint: "The key is entered later, in your nightmill, and sealed in your browser.", cards: [
+      ["anthropic", "Anthropic API", "Claude's models, paid per use."],
+      ["claude", "Claude subscription", "Your Pro or Max plan, where its terms allow it."],
+      ["bedrock", "Amazon Bedrock", "Claude in your AWS account."],
+      ["vertex", "Google Vertex AI", "Claude in your Google Cloud."],
+      ["openai", "OpenAI", "GPT models, with OpenCode."],
+      ["own", "Your own", "Ollama, vLLM or a gateway: OpenAI-compatible."],
+    ] },
+    { key: "code", q: "Where is your code?", cards: [
+      ["github", "GitHub", "nightmill creates its own GitHub App; you confirm."],
+      ["gitlab", "GitLab", "gitlab.com or your own, with an access token."],
+    ] },
+    { key: "tickets", q: "Where do the tickets come from?", cards: [
+      ["issues", "Issues of the repository", "With the label nightmill."],
+      ["jira", "Jira", "Cloud or Data Center."],
+      ["git", "Files in the repository", "Markdown under .nightmill/tickets/."],
+    ] },
+    { key: "login", when: (a) => a.size !== "solo", q: "How do people sign in?", cards: [
+      ["password", "Accounts with passwords", "You invite them in nightmill."],
+      ["sso", "Your company's SSO", "Entra ID, Okta, Google, Keycloak: any OpenID Connect."],
+    ] },
+    { key: "autonomy", q: "What may nightmill merge without a person?", hint: "An agent rates the risk of each change; high risk always waits.", cards: [
+      ["none", "Nothing", "A person approves every change."],
+      ["low", "Small, safe changes", "Low risk merges by itself."],
+      ["medium", "All but risky changes", "Low and medium risk merge by themselves."],
+    ] },
+    { key: "backups", q: "Where should backups go?", hint: "nightmill backs up its database every night and checks each backup.", cards: [
+      ["local", "On the same machine", "Enough to start."],
+      ["s3", "Also to S3-compatible storage", "Encrypted copies, off the machine."],
+    ] },
+    { key: "database", when: (a) => a.where === "k8s", q: "Which database?", cards: [
+      ["builtin", "In the cluster", "A PostgreSQL the chart runs, to start."],
+      ["own", "Your PostgreSQL", "For production."],
+    ] },
+  ];
+  const LABELS = Object.fromEntries(STEPS.flatMap((step) => (step.cards || []).map(([value, title]) => [`${step.key}:${value}`, title])));
+
   const el = (tag, text, attrs) => {
     const node = document.createElement(tag);
     if (text !== undefined) node.textContent = text;
     for (const [key, value] of Object.entries(attrs || {})) node.setAttribute(key, value);
     return node;
   };
-  // A line of text with `code` in backticks.
+  // A line with `code` in backticks, and maybe a link to the docs.
   const line = (tag, text, link) => {
     const node = el(tag);
-    text.split(/(`[^`]+`)/).forEach((part) => {
-      node.append(part.startsWith("`") ? el("code", part.slice(1, -1)) : part);
-    });
-    if (link) {
-      node.append(" ");
-      node.append(el("a", link[0], { href: DOCS + link[1] }));
-    }
+    for (const part of text.split(/(`[^`]+`)/)) node.append(part.startsWith("`") ? el("code", part.slice(1, -1)) : part);
+    if (link) node.append(" ", el("a", link[0], { href: DOCS + link[1] }));
     return node;
   };
   const command = (text) => {
     const wrap = el("div", undefined, { class: "cmd" });
-    const pre = el("pre", text, text.includes("\n") ? { class: "multi" } : {});
     const copy = el("button", "copy", { class: "copy", type: "button" });
     copy.addEventListener("click", async () => {
       try {
@@ -316,142 +311,232 @@ helm install nightmill nightmill/deploy/helm/nightmill -f values.yaml</pre><butt
       }
       setTimeout(() => (copy.textContent = "copy"), 1600);
     });
-    wrap.append(pre, copy);
+    wrap.append(el("pre", text, text.includes("\n") ? { class: "multi" } : {}), copy);
     return wrap;
   };
+  // Only the origin of an http or https address; as install.sh checks it.
+  const addressOf = (text) => {
+    let url;
+    try {
+      url = new URL(text.trim());
+    } catch {
+      return undefined;
+    }
+    if (url.protocol !== "http:" && url.protocol !== "https:") return undefined;
+    if (url.pathname !== "/" || url.search || url.hash || url.username || url.password) return undefined;
+    return url.origin;
+  };
 
-  const plan = () => {
-    const a = Object.fromEntries(new FormData(form));
-    document.getElementById("plan-login").hidden = a.size === "solo";
-    document.getElementById("plan-database").hidden = a.where !== "k8s";
-    const claude = ["anthropic", "claude", "bedrock", "vertex"].includes(a.models);
-    const home = a.where === "k8s" ? "" : "~/nightmill/deploy";
-    out.replaceChildren();
-    out.hidden = false;
+  let answers = {};
+  let at = -1;
+  // Changing one answer from the result goes back to it, if nothing is missing.
+  let changing = false;
+  const next = () => {
+    const list = steps();
+    const missing = list.findIndex((step) => answers[step.key] === undefined);
+    if (changing && missing < 0) {
+      changing = false;
+      return go(list.length);
+    }
+    go(changing && missing > at ? missing : at + 1);
+  };
+  const steps = () => STEPS.filter((step) => !step.when || step.when(answers));
+  const go = (index) => {
+    at = index;
+    render();
+    const heading = wizard.querySelector("h3");
+    if (heading) heading.focus({ preventScroll: true });
+  };
 
-    out.append(el("h3", "Your agent"));
-    out.append(line("p", claude
-      ? `Claude Code, with Anthropic's models${a.models === "bedrock" ? " on Amazon Bedrock" : a.models === "vertex" ? " on Google Vertex AI" : ""}. OpenCode takes over for other models, if you add some later.`
-      : `OpenCode, which speaks to ${a.models === "openai" ? "OpenAI" : "your own models through an OpenAI-compatible API"}. Change or add agents later under Admin → Agents.`));
+  const render = () => {
+    wizard.replaceChildren();
+    wizard.hidden = false;
+    if (at < 0) {
+      wizard.append(el("h3", "Install nightmill", { tabindex: "-1" }));
+      wizard.append(el("p", "A few questions, about a minute. Then one command with your answers in it, and the way into your nightmill, where its own setup continues with them.", { class: "hint" }));
+      const start = el("button", "Start", { class: "btn", type: "button" });
+      start.addEventListener("click", () => go(0));
+      wizard.append(start);
+      return;
+    }
+    const list = steps();
+    const progress = el("div", undefined, { class: "progress", "aria-hidden": "true" });
+    for (let i = 0; i <= list.length; i++) progress.append(el("i", undefined, i <= at ? { class: "on" } : {}));
+    wizard.append(progress);
+    if (at >= list.length) return result(list);
 
-    out.append(el("h3", "1. Install"));
-    if (a.where === "k8s") {
-      if (claude) {
-        out.append(line("p", "Build the image with Claude Code yourself (only Anthropic may distribute it) and push it to your registry:"));
-        out.append(command("git clone https://github.com/JeremiasEh/nightmill\ndocker build -t registry.example.com/nightmill/agent-claude-code:1 nightmill/images/agent-claude-code\ndocker push registry.example.com/nightmill/agent-claude-code:1"));
-      } else {
-        out.append(command("git clone https://github.com/JeremiasEh/nightmill"));
+    const step = list[at];
+    wizard.append(el("p", `Question ${at + 1} of ${list.length}`, { class: "step-no" }));
+    wizard.append(el("h3", step.q, { tabindex: "-1" }));
+    const hint = typeof step.hint === "function" ? step.hint(answers) : step.hint;
+    if (hint) wizard.append(el("p", hint, { class: "hint" }));
+    if (step.address) {
+      const form = el("form", undefined, { class: "field", novalidate: "" });
+      const input = el("input", undefined, {
+        type: "url", "aria-label": step.q, autocomplete: "off", spellcheck: "false",
+        placeholder: local(answers) ? LOCAL : "https://nightmill.example.com",
+      });
+      input.value = answers.url ?? (local(answers) ? LOCAL : "");
+      const proceed = el("button", "Continue", { class: "btn", type: "submit" });
+      const error = el("p", "", { class: "error", role: "alert" });
+      form.addEventListener("submit", (event) => {
+        event.preventDefault();
+        const text = input.value.trim();
+        if (text === "" && !local(answers)) {
+          answers.url = "";
+          return next();
+        }
+        const origin = addressOf(text);
+        if (!origin) {
+          error.textContent = "An address with http:// or https://, without a path, such as https://nightmill.example.com.";
+          return;
+        }
+        answers.url = origin;
+        next();
+      });
+      form.append(input, proceed);
+      wizard.append(form, error);
+    } else {
+      const cards = el("div", undefined, { class: "cards", role: "group", "aria-label": step.q });
+      for (const [value, title, text] of step.cards) {
+        const card = el("button", undefined, { class: "card", type: "button", "aria-pressed": String(answers[step.key] === value) });
+        card.append(el("b", title), el("small", text));
+        card.addEventListener("click", () => {
+          answers[step.key] = value;
+          // Where it runs decides the address that fits.
+          if (step.key === "where") delete answers.url;
+          next();
+        });
+        cards.append(card);
       }
-      out.append(line("p", "Then `values.yaml`, with the digests from `deploy/release.env` of the release:"));
-      const values = [
+      wizard.append(cards);
+    }
+    const nav = el("div", undefined, { class: "nav" });
+    const back = el("button", "← Back", { class: "quiet", type: "button" });
+    back.addEventListener("click", () => go(at - 1));
+    nav.append(back);
+    wizard.append(nav);
+  };
+
+  const result = (list) => {
+    const a = answers;
+    const claude = ["anthropic", "claude", "bedrock", "vertex"].includes(a.models);
+    const url = a.url || "";
+    const base = url || LOCAL;
+    const choices = ["size", "code", "models", "tickets", ...(a.size === "solo" ? [] : ["login"]), "autonomy", "backups"]
+      .map((key) => `${key}:${a[key]}`).join(",");
+    const box = el("div", undefined, { class: "result" });
+    box.append(el("h3", "Your nightmill", { tabindex: "-1" }));
+    // The answers, each a way back to its question.
+    const chips = el("ul", undefined, { class: "chips", "aria-label": "Your answers; choose one to change it" });
+    list.forEach((step, index) => {
+      const value = a[step.key];
+      const text = step.address ? (value || "address later") : LABELS[`${step.key}:${value}`];
+      const chip = el("button", text, { type: "button", title: `Change: ${step.q}` });
+      chip.addEventListener("click", () => {
+        changing = true;
+        go(index);
+      });
+      const item = el("li");
+      item.append(chip);
+      chips.append(item);
+    });
+    box.append(chips);
+    box.append(line("p", claude
+      ? `The agent is Claude Code, with Claude${a.models === "bedrock" ? " on Amazon Bedrock" : a.models === "vertex" ? " on Google Vertex AI" : ""}. OpenCode takes over for other models, if you add some later.`
+      : `The agent is OpenCode, with ${a.models === "openai" ? "OpenAI's models" : "your own models"}. Agents are changed later under Admin → Agents.`));
+
+    box.append(el("h4", "1. Install it"));
+    if (a.where === "k8s") {
+      const host = url ? new URL(url).hostname : "nightmill.example.com";
+      if (claude) {
+        box.append(line("p", "Build the image with Claude Code yourself, as only Anthropic may distribute it, and push it to your registry:"));
+        box.append(command("git clone https://github.com/JeremiasEh/nightmill\ndocker build -t registry.example.com/nightmill/agent-claude-code:1 nightmill/images/agent-claude-code\ndocker push registry.example.com/nightmill/agent-claude-code:1"));
+      } else {
+        box.append(command("git clone https://github.com/JeremiasEh/nightmill"));
+      }
+      box.append(line("p", "Write `values.yaml`, with the digests from `deploy/release.env` of the release:"));
+      box.append(command([
         "images:",
         "  nightmill: ghcr.io/jeremiaseh/nightmill@sha256:...",
         "  gitHelper: ghcr.io/jeremiaseh/nightmill-git-helper@sha256:...",
         ...(claude ? ["  agentClaudeCode: registry.example.com/nightmill/agent-claude-code@sha256:..."] : []),
         "  agentOpenCode: ghcr.io/jeremiaseh/nightmill-agent-opencode@sha256:...",
-        "publicUrl: https://nightmill.example.com",
+        `publicUrl: ${url || "https://nightmill.example.com"}`,
         "ingress:",
         "  enabled: true",
-        "  host: nightmill.example.com",
+        `  host: ${host}`,
         "  tlsSecret: nightmill-tls",
         "config:",
         "  agents:",
         "    developer:",
         ...(claude
-          ? ["      plugin: claude-code",
-             `      with: { credential: ${a.models === "claude" ? "oauth" : "api-key"}, maxBudgetUsd: 5 }`,
-             "      otherModels: { plugin: opencode }"]
+          ? ["      plugin: claude-code", `      with: { credential: ${a.models === "claude" ? "oauth" : "api-key"}, maxBudgetUsd: 5 }`, "      otherModels: { plugin: opencode }"]
           : ["      plugin: opencode"]),
-        ...(a.models === "claude"
-          ? ["egress:", "  config:", "    allowSubscription: true", "    models: { anthropic: { credential: oauth } }"]
-          : []),
-        ...(a.database === "own"
-          ? ["database:", "  builtin: false", "  host: postgres.example.com", "  existingSecret: nightmill-database # the password under postgres_password"]
-          : []),
-      ].join("\n");
-      out.append(command(values));
-      out.append(command("helm install nightmill nightmill/deploy/helm/nightmill --namespace nightmill --create-namespace -f values.yaml"));
-      out.append(line("p", "The cluster needs gVisor or Kata for the runs' sandbox:", ["what each cloud needs", "kubernetes.md#on-your-cloud"]));
+        ...(a.models === "claude" ? ["egress:", "  config:", "    allowSubscription: true", "    models: { anthropic: { credential: oauth } }"] : []),
+        ...(a.database === "own" ? ["database:", "  builtin: false", "  host: postgres.example.com", "  existingSecret: nightmill-database # the password under postgres_password"] : []),
+      ].join("\n")));
+      box.append(command("helm install nightmill nightmill/deploy/helm/nightmill --namespace nightmill --create-namespace -f values.yaml"));
+      box.append(line("p", "The cluster needs gVisor or Kata for the runs' sandbox:", ["what each cloud needs", "kubernetes.md#on-your-cloud"]));
     } else {
-      out.append(command(INSTALL));
-      out.append(line("p", a.where === "mac"
-        ? "Runs nightmill in a small Linux VM with its own Docker and gVisor; installs what it needs with Homebrew."
-        : "Needs Docker; offers to install gVisor for the runs' sandbox. At the end it prints a link to create the first administrator."));
-      if (a.where === "server") {
-        out.append(line("p", "For people to reach it by name: put HTTPS in front of port 7080 (Caddy, nginx or your load balancer), set `http: { publicUrl: https://nightmill.example.com }` in `~/nightmill/deploy/config/nightmill.yaml`, and run `docker compose restart server` in `~/nightmill/deploy`.", ["More", "deployment.md"]));
-      }
+      const options = [...(url && url !== LOCAL ? [`--url ${url}`] : []), `--plan ${choices}`].join(" ");
+      box.append(command(`${INSTALLER} -s -- ${options}`));
+      box.append(line("p", a.where === "mac"
+        ? "Runs nightmill in a small Linux VM with its own Docker and gVisor, and installs what it needs with Homebrew."
+        : "Needs Docker, and offers to install gVisor for the sandbox." ));
+      box.append(line("p", "At the end it prints a link that creates the first administrator; it carries your answers too." +
+        (a.where === "server" && url ? ` Then put HTTPS for ${url} in front of port 7080, with Caddy, nginx or your load balancer.` : "")));
     }
 
     const ready = [];
     if (a.models === "claude") {
-      ready.push(line("li", "A token of your subscription, from `claude setup-token`. Whether a subscription may run automated work is up to its terms: you decide." +
-        (a.where === "k8s" ? "" : ` Allow it once with \`"allowSubscription": true\` in \`${home}/config/egress.json\`, then \`docker compose up -d\`; in nightmill, let the agent sign in with it under Admin → Agents.`),
-        ["How", "deployment.md#using-a-claude-subscription"]));
+      ready.push(line("li", `A token of your subscription, from \`claude setup-token\`. Whether a subscription may do automated work is up to its terms: you decide.${a.where === "k8s" ? "" : " The installer asks whether to allow it."}`, ["More", "deployment.md#using-a-claude-subscription"]));
     } else if (a.models === "bedrock") {
-      ready.push(line("li", "An Amazon Bedrock API key, or an access key, with access to Claude's models in your region.", ["Bedrock", "egress.md#model-providers"]));
+      ready.push(line("li", "An Amazon Bedrock API key, or an access key, with access to Claude in your region.", ["Bedrock", "egress.md#model-providers"]));
     } else if (a.models === "vertex") {
-      ready.push(line("li", "A service account of your Google Cloud project that may use Vertex AI, with its key file.", ["Vertex AI", "egress.md#model-providers"]));
+      ready.push(line("li", "A service account of your Google Cloud project that may use Vertex AI, and its key file.", ["Vertex AI", "egress.md#model-providers"]));
     } else if (a.models === "own") {
-      ready.push(line("li", "The address of your model server, such as Ollama, and its key if it needs one. The key is only ever sent to that address.", ["Your own models", "egress.md#model-providers"]));
+      ready.push(line("li", "The address of your model server, and its key if it needs one. The key is only ever sent to that address.", ["Your own models", "egress.md#model-providers"]));
     } else {
-      ready.push(line("li", `${a.models === "openai" ? "An OpenAI" : "An Anthropic"} API key. Your browser seals it for the one part of nightmill that calls the model.`));
+      ready.push(line("li", `${a.models === "openai" ? "An OpenAI" : "An Anthropic"} API key.`));
     }
     ready.push(line("li", a.code === "github"
-      ? "A GitHub account that may install apps on your repositories: nightmill creates its own GitHub App, you confirm it on GitHub."
-      : "A GitLab access token for nightmill.", ["Code hosts", a.code === "github" ? "scm-github.md" : "scm-gitlab.md"]));
-    if (a.tickets === "jira") {
-      ready.push(line("li", "The address of your Jira and an API token, for Admin → Settings.", ["Jira", "tracker-jira.md"]));
-    } else if (a.tickets === "git") {
-      ready.push(line("li", "Nothing for tickets: they are Markdown files under `.nightmill/tickets/` in the repository.", ["How a ticket looks", "tracker-git.md"]));
+      ? "A GitHub account that may install apps on your repositories."
+      : "A GitLab access token for nightmill.", ["More", a.code === "github" ? "scm-github.md" : "scm-gitlab.md"]));
+    if (a.tickets === "jira") ready.push(line("li", "The address of your Jira and an API token.", ["Jira", "tracker-jira.md"]));
+    if (a.login === "sso" && a.size !== "solo") {
+      ready.push(line("li", `A client for nightmill in your identity provider, with the redirect address \`${base}/api/v1/login/oidc/callback\`.`, ["Sign-in", "login.md"]));
     }
-    if (a.size !== "solo" && a.login === "sso") {
-      ready.push(line("li", `A client for nightmill in your identity provider, with the redirect address \`${a.where === "here" || a.where === "mac" ? "http://localhost:7080" : "https://nightmill.example.com"}/api/v1/login/oidc/callback\`; its groups can give roles.`, ["Sign-in", "login.md"]));
-    }
-    if (a.backups === "s3") {
-      ready.push(line("li", "A bucket on S3-compatible storage and a key that may write to it, for Admin → Setup → Backups. Copies are encrypted before they leave.", ["Backups", "deployment.md"]));
-    }
-    out.append(el("h3", "2. Have ready"));
-    const list = el("ul");
-    list.append(...ready);
-    out.append(list);
+    if (a.backups === "s3") ready.push(line("li", "A bucket on S3-compatible storage, and a key that may write to it.", ["Backups", "deployment.md"]));
+    box.append(el("h4", "2. Have ready"));
+    const items = el("ul");
+    items.append(...ready);
+    box.append(items);
 
-    out.append(el("h3", "3. Continue in your nightmill"));
-    out.append(line("p", "Its setup opens with your answers filled in, also after you have created the first administrator. They stay in your browser."));
-    const go = el("div", undefined, { class: "go" });
-    const address = el("input", undefined, {
-      type: "url",
-      "aria-label": "The address of your nightmill",
-      value: a.where === "here" || a.where === "mac" ? "http://localhost:7080" : "https://nightmill.example.com",
+    box.append(el("h4", "3. Open your nightmill"));
+    box.append(line("p", "Once it runs. Its setup starts with your answers; they stay in your browser."));
+    const go2 = el("div", undefined, { class: "go" });
+    go2.append(el("a", `Open ${base}`, { class: "btn", href: `${base}/#plan=${choices}`, rel: "noreferrer" }));
+    const again = el("button", "Start over", { class: "quiet", type: "button" });
+    again.addEventListener("click", () => {
+      answers = {};
+      changing = false;
+      go(0);
     });
-    const link = el("a", "Continue in your nightmill", { class: "button", rel: "noreferrer" });
-    const choices = ["size", "code", "models", "tickets", ...(a.size === "solo" ? [] : ["login"]), "autonomy", "backups"]
-      .map((key) => `${key}:${a[key]}`)
-      .join(",");
-    const point = () => {
-      // Only an address of http or https: nothing else may become the link.
-      let url;
-      try {
-        url = new URL(address.value.trim());
-      } catch {
-        url = undefined;
-      }
-      if (url && (url.protocol === "http:" || url.protocol === "https:")) {
-        link.href = `${url.origin}/#plan=${choices}`;
-        link.removeAttribute("aria-disabled");
-      } else {
-        link.removeAttribute("href");
-        link.setAttribute("aria-disabled", "true");
-      }
-    };
-    address.addEventListener("input", point);
-    point();
-    go.append(address, link);
-    out.append(go);
+    go2.append(again);
+    box.append(go2);
+    wizard.append(box);
   };
-  if (form) {
-    form.addEventListener("change", plan);
-    form.addEventListener("submit", (event) => event.preventDefault());
-    plan();
+
+  if (wizard) {
+    document.getElementById("install-start").addEventListener("click", (event) => {
+      event.preventDefault();
+      document.getElementById("install").scrollIntoView({ behavior: "smooth", block: "start" });
+      go(Math.max(at, 0));
+    });
+    render();
+    if (location.hash === "#install") go(0);
+  }
   }
 
   // The ticket goes through, slowly and again; without motion, or once the
