@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import type { Logger } from "@nightmill/sdk";
 import type pg from "pg";
 import {
@@ -27,9 +28,13 @@ export interface Settings {
   version: number;
   /** Set in `nightmill.yaml`: only the file counts. */
   locked: boolean;
+  /** `settings.fromFile`: what `nightmill.yaml` sets counts, key by key (configuration as code). */
+  fromFile: boolean;
   sources: Record<SettingsKey, SettingSource>;
   /** The stored settings that count, those the file does not set. */
   stored: RawConfig;
+  /** Keys `nightmill.yaml` sets differently from nightmill, which does not read them. */
+  ignored: SettingsKey[];
 }
 
 /** Refused: why, for the person who tried. */
@@ -47,27 +52,66 @@ export function withoutSettings(file: RawConfig): RawConfig {
   return Object.fromEntries(Object.entries(file).filter(([key]) => !isSettingsKey(key)));
 }
 
+/** Whether the settings `nightmill.yaml` sets count: `settings.fromFile`, or `settings.locked`. */
+export function settingsFromFile(file: RawConfig): boolean {
+  const settings = file.settings as { fromFile?: unknown; locked?: unknown } | undefined;
+  return settings?.fromFile === true || settings?.locked === true;
+}
+
+/** `run.isolation` of `nightmill.yaml`: how runs are isolated belongs to the host, so only the file sets it. */
+function isolationOf(file: RawConfig): unknown {
+  return (file.run as { isolation?: unknown } | undefined)?.isolation;
+}
+
+/** What nightmill stores of a setting of `nightmill.yaml`: `run` without its isolation. */
+function storable(key: SettingsKey, value: unknown): unknown {
+  if (key !== "run" || typeof value !== "object" || value === null) return value;
+  const { isolation: _, ...rest } = value as Record<string, unknown>;
+  return Object.keys(rest).length === 0 ? undefined : rest;
+}
+
 /**
- * The configuration that counts: `nightmill.yaml`, and for each setting it
- * leaves out, the stored one. Throws if the two together are not valid.
+ * The configuration that counts: the stored settings, together with what only
+ * `nightmill.yaml` sets, such as the database. With `settings.fromFile`, each
+ * setting the file sets counts instead of the stored one. Throws if the two
+ * together are not valid.
  */
 export function combine(file: RawConfig, stored: RawConfig, source: string): Settings {
-  const merged: RawConfig = { ...file };
+  const fromFile = settingsFromFile(file);
+  const merged: RawConfig = withoutSettings(file);
   const sources = {} as Record<SettingsKey, SettingSource>;
   const counted: RawConfig = {};
+  const ignored: SettingsKey[] = [];
   for (const key of SETTINGS_KEYS) {
-    if (key in file) {
+    if (fromFile && key in file) {
       sources[key] = "file";
+      merged[key] = file[key];
     } else if (key in stored) {
       sources[key] = "store";
       merged[key] = stored[key];
       counted[key] = stored[key];
+      const own = storable(key, file[key]);
+      if (key in file && own !== undefined && !isDeepStrictEqual(own, stored[key])) {
+        ignored.push(key);
+      }
     } else {
       sources[key] = "default";
     }
   }
+  const isolation = isolationOf(file);
+  if (isolation !== undefined) {
+    merged.run = { ...(merged.run as RawConfig | undefined), isolation };
+  }
   const config = parseInstanceConfig(merged, source);
-  return { config, version: 0, locked: config.settings.locked, sources, stored: counted };
+  return {
+    config,
+    version: 0,
+    locked: config.settings.locked,
+    fromFile,
+    sources,
+    stored: counted,
+    ignored,
+  };
 }
 
 interface Row {
@@ -91,8 +135,9 @@ const toVersion = (row: Row): SettingsVersion => ({
 const COLUMNS = "version, document, author_id, author_name, comment, created_at";
 
 /**
- * The settings changed in nightmill, one version after the other. `nightmill.yaml`
- * wins over them, key by key, and can lock them.
+ * The settings changed in nightmill, one version after the other. With
+ * `settings.fromFile`, `nightmill.yaml` wins over them key by key, and
+ * `settings.locked` refuses every change.
  */
 export class SettingsStore {
   readonly #pool: pg.Pool;
@@ -121,6 +166,37 @@ export class SettingsStore {
     return rows.map(toVersion);
   }
 
+  /**
+   * Stores the settings `nightmill.yaml` sets that nightmill never stored, such
+   * as those of an installation from before 0.6, so that they stay as they are
+   * and are changed in nightmill from then on. Not with `settings.fromFile`.
+   * Returns the keys stored.
+   */
+  async adopt(): Promise<SettingsKey[]> {
+    if (settingsFromFile(this.#file)) return [];
+    const candidates = SETTINGS_KEYS.filter(
+      (key) => key in this.#file && storable(key, this.#file[key]) !== undefined,
+    );
+    if (candidates.length === 0) return [];
+    const { rows } = await this.#pool.query<{ key: SettingsKey }>(
+      `select key from unnest($1::text[]) as key
+       where not exists (select 1 from settings_versions where document ? key)`,
+      [candidates],
+    );
+    const keys = rows.map((row) => row.key);
+    if (keys.length === 0) return [];
+    const latest = await this.latest();
+    const document: RawConfig = { ...latest?.document };
+    for (const key of keys) document[key] = storable(key, this.#file[key]);
+    await this.write({
+      base: latest?.version ?? 0,
+      document,
+      author: { name: this.#source },
+      comment: `${keys.map((key) => `\`${key}\``).join(", ")} taken from ${this.#source}`,
+    });
+    return keys;
+  }
+
   /** The configuration that counts now. */
   async load(): Promise<Settings> {
     const latest = await this.latest();
@@ -140,11 +216,15 @@ export class SettingsStore {
     if (!(key in this.#file)) {
       throw new SettingsError(`${this.#source} does not set \`${key}\``, "invalid");
     }
+    const value = storable(key, this.#file[key]);
+    if (value === undefined) {
+      throw new SettingsError(`only ${this.#source} sets \`${key}.isolation\``, "invalid");
+    }
     const latest = await this.latest();
     return this.write(
       {
         base: latest?.version ?? 0,
-        document: { ...latest?.document, [key]: this.#file[key] },
+        document: { ...latest?.document, [key]: value },
         author,
         comment: `\`${key}\` moved here from ${this.#source}`,
       },
@@ -179,7 +259,9 @@ export class SettingsStore {
         "invalid",
       );
     }
-    const fixed = Object.keys(document).filter((key) => key in this.#file && key !== moving);
+    const fixed = settingsFromFile(this.#file)
+      ? Object.keys(document).filter((key) => key in this.#file && key !== moving)
+      : [];
     if (fixed.length > 0) {
       throw new SettingsError(
         `${this.#source} sets ${fixed.map((key) => `\`${key}\``).join(", ")}: change it there, or remove it from the file first`,

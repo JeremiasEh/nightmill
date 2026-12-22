@@ -48,6 +48,12 @@ const { config } = parsed;
 const silent = { debug() {}, info() {}, warn() {}, error() {} };
 const HOST = "localhost:7080";
 
+/** Configuration as code: the settings of `file` count, as these tests expect. */
+const asCode = (file: Record<string, unknown>) => ({
+  ...file,
+  settings: { fromFile: true, ...(file.settings as object | undefined) },
+});
+
 describe.skipIf(!databaseUrl)("API", () => {
   let db: TestDatabase;
   let engine: Engine;
@@ -805,7 +811,11 @@ describe.skipIf(!databaseUrl)("API", () => {
     const file = { scm: { github: { appId: "1" } } };
 
     beforeAll(async () => {
-      const settings = new SettingsStore({ pool: db.pool, file, source: "nightmill.yaml" });
+      const settings = new SettingsStore({
+        pool: db.pool,
+        file: asCode(file),
+        source: "nightmill.yaml",
+      });
       api = await createApi({ ...options, settings });
     });
 
@@ -1174,7 +1184,11 @@ describe.skipIf(!databaseUrl)("API", () => {
       await db.pool.query("delete from settings_versions");
       await db.pool.query("delete from secrets");
       secretStore = new SecretStore({ pool: db.pool, key: randomBytes(32) });
-      settingsStore = new SettingsStore({ pool: db.pool, file, source: "nightmill.yaml" });
+      settingsStore = new SettingsStore({
+        pool: db.pool,
+        file: asCode(file),
+        source: "nightmill.yaml",
+      });
       api = await createApi({
         ...options,
         settings: settingsStore,
@@ -2297,7 +2311,11 @@ describe.skipIf(!databaseUrl)("API", () => {
       await db.pool.query("delete from settings_versions");
       await db.pool.query("delete from secrets");
       secretStore = new SecretStore({ pool: db.pool, key: randomBytes(32) });
-      settingsStore = new SettingsStore({ pool: db.pool, file, source: "nightmill.yaml" });
+      settingsStore = new SettingsStore({
+        pool: db.pool,
+        file: asCode(file),
+        source: "nightmill.yaml",
+      });
       api = await createApi({
         ...options,
         settings: settingsStore,
@@ -2453,7 +2471,11 @@ describe.skipIf(!databaseUrl)("API", () => {
     const start = async (file: Record<string, unknown> = {}) => {
       await api?.close();
       await db.pool.query("delete from settings_versions");
-      settingsStore = new SettingsStore({ pool: db.pool, file, source: "nightmill.yaml" });
+      settingsStore = new SettingsStore({
+        pool: db.pool,
+        file: asCode(file),
+        source: "nightmill.yaml",
+      });
       api = await createApi({ ...options, settings: settingsStore });
     };
 
@@ -2695,7 +2717,11 @@ describe.skipIf(!databaseUrl)("API", () => {
         agentsInUse: async () => [{ slug: "shop", agents: ["developer"] }],
       });
       const view = async () => (await call("GET", "/agents", {}, api)).json();
-      expect(await view()).toMatchObject({ agents: [], plugins: ["claude-code", "opencode"] });
+      // As a new installation starts.
+      expect(await view()).toMatchObject({
+        agents: [{ name: "developer", plugin: "claude-code", otherModels: "opencode" }],
+        plugins: ["claude-code", "opencode"],
+      });
       const put = (name: string, body: unknown) => call("PUT", `/agents/${name}`, { body }, api);
       expect(
         (await put("developer", { plugin: "claude-code", maxBudgetUsd: 5 })).json(),
@@ -2712,7 +2738,7 @@ describe.skipIf(!databaseUrl)("API", () => {
       );
       expect((await call("DELETE", "/agents/local", {}, api)).statusCode).toBe(200);
       expect((await settingsStore.history()).map((version) => version.comment).slice(0, 3)).toEqual(
-        ["agents: local removed", "agents: local added", "agents: developer added"],
+        ["agents: local removed", "agents: local added", "agents: developer changed"],
       );
 
       // Set in nightmill.yaml: only there.

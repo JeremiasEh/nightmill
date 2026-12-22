@@ -1,54 +1,24 @@
-# One nightmill instance. Everything is explained in docs/deployment.md.
+# One nightmill instance: only what it needs before it reaches its database.
+# The rest, such as agents, projects, sign-in and models, is set in the web
+# interface, with `nightmill config` or through the API, and stored in nightmill
+# with its history; backups keep it. nightmill starts with one agent, Claude
+# Code, and the network profile `npm`. Everything is in docs/deployment.md.
 
-# The GitHub App. Simplest: create it on the Setup page of the web interface,
-# which stores it in nightmill. For one made by hand, set it here instead and
-# put its private key into secrets/server/github_private_key.
-# scm:
-#   github:
-#     appId: "123456"
+# The address people open nightmill at; links and sign-in use it.
+# http:
+#   publicUrl: https://nightmill.example.com
 
-# The agents a factory.yaml can name.
-agents:
-  developer:
-    plugin: claude-code
-    with:
-      credential: api-key # or `oauth`, together with config/egress.json
-      maxBudgetUsd: 5 # per run
-    # Models Claude Code cannot run, such as OpenAI's or your own: OpenCode runs
-    # them, under the same name. Without a model of such a provider, it is not used.
-    otherModels:
-      plugin: opencode
-
-# What models cost: nightmill knows Anthropic's and OpenAI's list prices. Set yours
-# under Admin → Prices; a `prices` section here would make them unchangeable there.
-
-# Network profiles a factory.yaml can name. Without one, a stage reaches only its model.
-networks:
-  npm: [registry.npmjs.org]
-
-# Logins behind `role:` and `group:` approvers. Without approvers in factory.yaml,
-# everyone with write access to the repository may decide.
-# approvers:
-#   role:architect: [octocat]
-
-# Which changes need no human, for all projects; see docs/factory-yaml.md#risk.
-# A factory.yaml can set each of these differently.
-# risk:
-#   assess: { model: anthropic/claude-haiku-5-5 } # an agent rates each change
-#   autoApprove: medium # high risk always waits for a human
-#   autoMerge: true # once the checks have passed
-
-projects: []
+# Configuration as code: the settings this file sets count, key by key, and are
+# changed only here, such as from a repository of yours. Without it, nightmill
+# stores what this file sets once, and from then on reads only its own.
+# See docs/deployment.md#configuration-as-code.
+# settings:
+#   fromFile: true
+# agents:
+#   developer:
+#     plugin: claude-code
+#     with: { credential: api-key, maxBudgetUsd: 5 }
+#     otherModels: { plugin: opencode }
 # projects:
 #   - slug: shop
 #     repository: github.com/acme/shop
-#     budget: { monthUsd: 100 } # no new runs once this is spent
-#     mcp: [issues] # MCP servers its factory.yaml may name; see docs/mcp.md
-
-# Login to the web interface through your own provider; see docs/login.md.
-# login:
-#   oidc:
-#     name: Keycloak
-#     issuer: https://login.example.com/realms/acme
-#     clientId: nightmill # its secret goes into secrets/server/oidc_client_secret
-#     roles: { admin: ["group:nightmill-admins"], reviewer: ["group:developers"] }

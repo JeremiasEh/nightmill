@@ -83,9 +83,21 @@ function Sources({ view }: { view: SettingsView }) {
         </a>
         .
       </p>
-      {view.locked && (
+      {view.locked ? (
         <p className="mb-2 text-sm">
           nightmill.yaml locks the settings: only the file counts, and nothing can be stored here.
+        </p>
+      ) : (
+        view.fromFile && (
+          <p className="mb-2 text-sm">
+            Configuration as code: what nightmill.yaml sets counts, and is changed there.
+          </p>
+        )
+      )}
+      {view.ignored.length > 0 && (
+        <p className="mb-2 text-sm text-amber-700 dark:text-amber-400">
+          nightmill.yaml also sets {view.ignored.join(", ")}, differently from here. nightmill uses
+          what is stored here; remove them from the file.
         </p>
       )}
       <table className="w-full text-sm">

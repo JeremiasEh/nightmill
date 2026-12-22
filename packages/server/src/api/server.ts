@@ -1586,9 +1586,9 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
   const settings = options.settings;
   if (settings !== undefined) {
     app.get("/api/v1/settings", { config: { role: "admin" } }, async () => {
-      const { config, version, locked, sources, stored } = await settings.load();
+      const { config, version, locked, fromFile, sources, stored, ignored } = await settings.load();
       const current = Object.fromEntries(SETTINGS_KEYS.map((key) => [key, config[key]]));
-      return { version, locked, sources, settings: current, stored };
+      return { version, locked, fromFile, sources, settings: current, stored, ignored };
     });
     app.get(
       "/api/v1/settings/versions",

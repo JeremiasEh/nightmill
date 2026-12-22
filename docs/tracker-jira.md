@@ -3,7 +3,7 @@
 With the `jira` tracker (package `@nightmill/tracker-jira`), an issue of a Jira project becomes a ticket when you give it a label. It works with Jira Cloud and Jira Data Center.
 
 ```yaml
-# nightmill.yaml
+# settings: nightmill config apply, or nightmill.yaml as code
 projects:
   - slug: shop
     repository: github.com/acme/shop

@@ -294,7 +294,11 @@ export interface ErrorView {
 export interface SettingsView {
   version: number;
   locked: boolean;
+  /** `settings.fromFile`: what nightmill.yaml sets counts (configuration as code). */
+  fromFile: boolean;
   sources: Record<string, "file" | "store" | "default">;
+  /** Set differently in nightmill.yaml, which nightmill does not read for them. */
+  ignored: string[];
   settings: Record<string, unknown>;
   stored: Record<string, unknown>;
 }

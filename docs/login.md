@@ -53,7 +53,7 @@ roles:
 
 ### Roles in a project
 
-A project in `nightmill.yaml` can give more in it than elsewhere: who reviews or administers one project need not do so everywhere.
+A project's settings can give more in it than elsewhere: who reviews or administers one project need not do so everywhere.
 
 ```yaml
 projects:
@@ -96,11 +96,11 @@ nightmill picks the password and shows it once. `--role` takes a [role](#roles) 
 
 nightmill works with providers that speak OpenID Connect, such as Keycloak, Entra ID, Okta or Google.
 
-**In the web interface:** under Setup → Sign-in, an administrator enters the provider, the client and the groups. nightmill checks that the provider answers, keeps the client secret encrypted in its [secret store](deployment.md#secrets-stored-in-nightmill), stores the rest in its [settings](deployment.md#settings-stored-in-nightmill) and restarts. This works while `nightmill.yaml` does not set `login`. **By hand:**
+**In the web interface:** under Setup → Sign-in, an administrator enters the provider, the client and the groups. nightmill checks that the provider answers, keeps the client secret encrypted in its [secret store](deployment.md#secrets-stored-in-nightmill), stores the rest in its [settings](deployment.md#settings-stored-in-nightmill) and restarts. This works unless `nightmill.yaml` sets `login` as [configuration as code](deployment.md#configuration-as-code). **By hand:**
 
 1. At the provider, create a client (also called application) for the authorization code flow. Its redirect address is your [`http.publicUrl`](api.md#reaching-it) followed by `/api/v1/login/oidc/callback`, such as `https://nightmill.example.com/api/v1/login/oidc/callback`. Let the provider put the person's groups into the ID token or the userinfo answer.
 2. Store the client's secret as `secrets/server/oidc_client_secret`.
-3. Add to `config/nightmill.yaml`:
+3. Add this to the [settings](deployment.md#settings-stored-in-nightmill): `nightmill config export > s.yaml`, add it, and `nightmill config apply s.yaml`; with [configuration as code](deployment.md#configuration-as-code), to `nightmill.yaml`:
 
    ```yaml
    login:

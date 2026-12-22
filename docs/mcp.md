@@ -28,7 +28,7 @@ With [MCP](https://modelcontextprotocol.io) servers, agents can use tools outsid
 
 **2. Store the credential,** if it needs one, in `deploy/secrets/egress/mcp_issues_token`. Give it as few rights as possible.
 
-**3. Say which projects may use it,** in `deploy/config/nightmill.yaml`:
+**3. Say which projects may use it,** in the project's [settings](deployment.md#settings-stored-in-nightmill): `nightmill config export > s.yaml`, add `mcp` to the project, and `nightmill config apply s.yaml` (with [configuration as code](deployment.md#configuration-as-code), in `nightmill.yaml`):
 
 ```yaml
 projects:
@@ -37,7 +37,7 @@ projects:
     mcp: [issues]
 ```
 
-Or let every project use it: add it under **MCP servers** in Admin → Library, or `library: { mcp: [issues] }` in `nightmill.yaml`. A project's own `mcp` and the library's add up.
+Or let every project use it: add it under **MCP servers** in Admin → Library, or `library: { mcp: [issues] }` in the settings. A project's own `mcp` and the library's add up.
 
 Restart both with `docker compose restart egress server`. This ends active runs; nightmill tries them again.
 

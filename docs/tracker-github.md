@@ -3,7 +3,7 @@
 With the `github` tracker, an issue becomes a ticket when you give it a label. It is part of `@nightmill/scm-github` and uses the same [GitHub App](scm-github.md#the-github-app) as the pull requests.
 
 ```yaml
-# nightmill.yaml
+# settings: nightmill config apply, or nightmill.yaml as code
 projects:
   - slug: shop
     repository: github.com/acme/shop

@@ -83,6 +83,7 @@ describe.skipIf(!databaseUrl)("adding a project from the web interface", () => {
     const raw = {
       scm: { local: {} },
       agents: { developer: { plugin: "claude-code" } },
+      settings: { fromFile: true },
       ...file,
     };
     const settings = new SettingsStore({ pool: db.pool, file: raw, source: "nightmill.yaml" });
@@ -254,7 +255,11 @@ describe.skipIf(!databaseUrl)("adding a project from the web interface", () => {
 describe.skipIf(!databaseUrl)("changing a project from the web interface", () => {
   let db: TestDatabase;
   const author = { name: "ada@example.com" };
-  const raw = { scm: { github: { appId: "1" } }, agents: { developer: { plugin: "claude-code" } } };
+  const raw = {
+    scm: { github: { appId: "1" } },
+    agents: { developer: { plugin: "claude-code" } },
+    settings: { fromFile: true },
+  };
   const shop = {
     slug: "shop",
     repository: "github.com/acme/shop",

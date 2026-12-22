@@ -62,7 +62,8 @@ export function AgentsPage() {
           {view.source === "file" && (
             <Card className="max-w-2xl p-4 text-sm">
               <SettingInFile setting="agents">
-                Your <code>nightmill.yaml</code> sets the agents, so they are changed there. To
+                Your <code>nightmill.yaml</code> is configuration as code (
+                <code>settings.fromFile</code>) and sets the agents, so they are changed there. To
                 change them here instead, move them into nightmill once:
               </SettingInFile>
             </Card>

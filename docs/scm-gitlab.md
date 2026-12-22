@@ -3,7 +3,7 @@
 The `gitlab` plugin (package `@nightmill/scm-gitlab`) makes GitLab the SCM host of a project: gitlab.com or a self-managed instance. nightmill fetches and pushes through it, opens merge requests, reads their approvals and comments, reads and reports checks, and merges when it may. Its issues can be the project's [tickets](#issues-as-tickets).
 
 ```yaml
-# nightmill.yaml
+# settings: nightmill config apply, or nightmill.yaml as code
 scm:
   gitlab:
     url: https://gitlab.com # the default; or your instance, with https

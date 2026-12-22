@@ -143,8 +143,19 @@ allow_subscription() {
   say "Your plan uses a Claude subscription. Whether it may do automated work is up to its terms: you decide."
   if confirm "Allow nightmill to use a Claude subscription?"; then
     printf '{\n  "allowSubscription": true,\n  "models": {\n    "anthropic": { "credential": "oauth" }\n  }\n}\n' > config/egress.json
-    sed 's/credential: api-key/credential: oauth/' config/nightmill.yaml > config/nightmill.yaml.new
-    mv config/nightmill.yaml.new config/nightmill.yaml
+    if grep -Eq '^[^#]*credential: api-key' config/nightmill.yaml; then
+      sed '/^[[:space:]]*#/!s/credential: api-key/credential: oauth/' config/nightmill.yaml > config/nightmill.yaml.new
+      mv config/nightmill.yaml.new config/nightmill.yaml
+    elif [ -n "$fresh" ] && ! grep -q '^agents:' config/nightmill.yaml; then
+      # nightmill stores it at its first start; then it goes from the file again.
+      printf '%s\n' "# install.sh: the first agent, signed in with the subscription" \
+        "agents:" "  developer:" "    plugin: claude-code" \
+        "    with: { credential: oauth, maxBudgetUsd: 5 }" \
+        "    otherModels: { plugin: opencode }" "# install.sh: end" >> config/nightmill.yaml
+      first_agent=yes
+    else
+      say "Choose the subscription as the agents' sign-in under Admin → Agents."
+    fi
     say "Allowed: enter the subscription's token (claude setup-token) in nightmill's guided setup."
     restart=yes
   else
@@ -184,6 +195,7 @@ main() {
   cd "$home/deploy"
   ./setup.sh > "$work/setup.log" 2>&1 || { cat "$work/setup.log" >&2; fail "setup.sh failed"; }
   restart=
+  first_agent=
   set_address
   allow_subscription
   compose="docker compose"
@@ -198,6 +210,11 @@ main() {
     $compose logs --tail 30 >&2 || true
     fail "nightmill did not start"
   }
+  # Started, nightmill has stored the agent: changed under Admin → Agents from now on.
+  if [ -n "$first_agent" ]; then
+    sed '/^# install.sh: the first agent/,/^# install.sh: end$/d' config/nightmill.yaml > config/nightmill.yaml.new
+    mv config/nightmill.yaml.new config/nightmill.yaml
+  fi
   port=$(sed -n 's/^NIGHTMILL_PORT=//p' .env)
   link=$($compose logs --no-log-prefix server 2>/dev/null |
     sed -n 's/.*"setupCode":"\([A-Z0-9-]*\)".*/\1/p' | tail -1)
