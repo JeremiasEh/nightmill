@@ -69,14 +69,18 @@ docker tag "$image" nightmill/nightmill:local
 docker tag "$helper" nightmill/git-helper:local
 docker tag "$builder" nightmill/image-builder:local
 docker tag "$agent" nightmill/agent-claude-code:local
-# OpenCode's only where an agent uses it: the image is large. Agents are in
-# nightmill.yaml, or stored in nightmill (Admin → Agents): the running server
-# shows those.
+# OpenCode's only where an agent uses it: the image is large. The running
+# server shows the agents that count. Before it runs: those of nightmill.yaml,
+# or without any there, nightmill's first agent, which runs other models with
+# OpenCode.
 opencode=
 uses_opencode() {
-  local pattern='^[[:space:]]*plugin:[[:space:]]*opencode([[:space:]]|$)'
-  grep -Eq "$pattern" config/nightmill.yaml && return 0
-  docker compose exec -T server nightmill config show 2>/dev/null | grep -Eq "$pattern"
+  local pattern='^[[:space:]]*plugin:[[:space:]]*opencode([[:space:]]|$)' shown
+  if shown=$(docker compose exec -T server nightmill config show 2>/dev/null); then
+    printf '%s\n' "$shown" | grep -Eq "$pattern"
+    return
+  fi
+  grep -Eq "$pattern" config/nightmill.yaml || ! grep -q '^agents:' config/nightmill.yaml
 }
 if uses_opencode; then
   if [ -n "${NIGHTMILL_OPENCODE_RELEASE_IMAGE:-}" ]; then
@@ -143,4 +147,4 @@ if [ "$vm" = colima ]; then
   echo "nightmill runs in the VM \`$vm_profile\`; for its Docker, use \`docker --context $vm_context\`."
   echo "After a restart of this computer: \`colima start --profile $vm_profile\`."
 fi
-echo "Next: edit deploy/config/nightmill.yaml, then run \`$compose up -d\` in deploy/."
+echo "Next: run \`$compose up -d\` in deploy/, and set nightmill up in the browser."

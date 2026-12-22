@@ -275,6 +275,8 @@ describe("login", () => {
       {
         version: 1,
         locked: false,
+        fromFile: false,
+        ignored: [],
         sources: { scm: "store", projects: "file" },
         settings: { scm: { github: { appId: "42" } }, projects: [] },
         stored: {},
@@ -333,6 +335,8 @@ describe("login", () => {
       {
         version: 1,
         locked: false,
+        fromFile: false,
+        ignored: [],
         sources: { scm: "store" },
         settings: { scm: { github: { appId: "42" } } },
         stored: {},
@@ -406,6 +410,8 @@ describe("login", () => {
     const settings = {
       version: 0,
       locked: false,
+      fromFile: false,
+      ignored: [],
       sources: { scm: "default" },
       settings: { scm: {} },
       stored: {},
@@ -451,7 +457,15 @@ describe("login", () => {
     const stored = { login: { sessionHours: 8 } };
     answers["GET /settings"] = () => [
       200,
-      { version: 3, locked: false, sources: {}, settings: {}, stored },
+      {
+        version: 3,
+        locked: false,
+        fromFile: false,
+        ignored: [],
+        sources: {},
+        settings: {},
+        stored,
+      },
     ];
     const sent: string[] = [];
     answers["PUT /secrets/gitlab_token"] = ({ body }) => {
@@ -487,7 +501,15 @@ describe("login", () => {
   it("tells of a new release on Setup and at the Admin link, with the command to update", async () => {
     answers["GET /settings"] = () => [
       200,
-      { version: 0, locked: false, sources: {}, settings: {}, stored: {} },
+      {
+        version: 0,
+        locked: false,
+        fromFile: false,
+        ignored: [],
+        sources: {},
+        settings: {},
+        stored: {},
+      },
     ];
     const latest = {
       version: "0.4.0",
@@ -527,7 +549,15 @@ describe("login", () => {
   it("downloads the secrets only with the password again and a long passphrase", async () => {
     answers["GET /settings"] = () => [
       200,
-      { version: 0, locked: false, sources: {}, settings: {}, stored: {} },
+      {
+        version: 0,
+        locked: false,
+        fromFile: false,
+        ignored: [],
+        sources: {},
+        settings: {},
+        stored: {},
+      },
     ];
     answers["GET /setup/backups"] = () => [
       200,
@@ -585,7 +615,15 @@ describe("login", () => {
   it("shows how the backups go, where nightmill makes them", async () => {
     answers["GET /settings"] = () => [
       200,
-      { version: 0, locked: false, sources: {}, settings: {}, stored: {} },
+      {
+        version: 0,
+        locked: false,
+        fromFile: false,
+        ignored: [],
+        sources: {},
+        settings: {},
+        stored: {},
+      },
     ];
     const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3600_000).toISOString();
     const backup = (hours: number, kind = "backup", suffix = "") => ({
@@ -647,7 +685,15 @@ describe("login", () => {
   it("sets up copies of the backups, and says how they go", async () => {
     answers["GET /settings"] = () => [
       200,
-      { version: 0, locked: false, sources: {}, settings: {}, stored: {} },
+      {
+        version: 0,
+        locked: false,
+        fromFile: false,
+        ignored: [],
+        sources: {},
+        settings: {},
+        stored: {},
+      },
     ];
     const at = new Date(Date.now() - 2 * 3600_000).toISOString();
     const backups = [{ name: "nightmill-1.dump", kind: "backup", at, bytes: 70_000 }];
@@ -735,6 +781,8 @@ describe("login", () => {
       {
         version: 1,
         locked: false,
+        fromFile: false,
+        ignored: [],
         sources: { scm: "store", projects: "default" },
         settings: { scm: { github: { appId: "42" } }, projects: [] },
         stored: {},
@@ -789,6 +837,8 @@ describe("login", () => {
       {
         version: 1,
         locked: false,
+        fromFile: false,
+        ignored: [],
         sources: { scm: "store" },
         settings: { scm: { github: { appId: "42" } }, projects: [] },
         stored: {},
@@ -826,7 +876,15 @@ describe("login", () => {
   it("sets up sign-in through the company's provider", async () => {
     answers["GET /settings"] = () => [
       200,
-      { version: 0, locked: false, sources: {}, settings: { scm: {}, projects: [] }, stored: {} },
+      {
+        version: 0,
+        locked: false,
+        fromFile: false,
+        ignored: [],
+        sources: {},
+        settings: { scm: {}, projects: [] },
+        stored: {},
+      },
     ];
     const sent: unknown[] = [];
     answers["PUT /setup/login"] = ({ body }) => {
@@ -1589,6 +1647,8 @@ describe("settings", () => {
   const view = {
     version: 2,
     locked: false,
+    fromFile: false,
+    ignored: [],
     sources: { login: "store", projects: "file", run: "default" },
     settings: {},
     stored: { login: { sessionHours: 8 } },

@@ -33,11 +33,12 @@ export const USAGE = `usage: nightmill <command>
   user remove <email>       take away an account's access
   config show               the settings that count, and where each comes from
   config export [--all]     the settings stored in nightmill, as YAML; with --all,
-                            those of nightmill.yaml too
+                            also those nightmill.yaml sets as configuration as code
   config apply <file> [--comment <text>]
                             store settings from a YAML file; the server restarts
-  config move <key>         store a setting as nightmill.yaml sets it, such as projects,
-                            to change it in nightmill once it is removed from the file
+  config move <key>         store a setting as nightmill.yaml sets it, such as projects:
+                            with settings.fromFile, to change it in nightmill once it is
+                            removed from the file
   config history            who changed the settings when
   secret list               secrets set in nightmill (never their values)
   secret set <name>         set one from standard input, such as github_private_key;

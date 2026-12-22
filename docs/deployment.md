@@ -46,7 +46,7 @@ This is the latest [release](https://github.com/JeremiasEh/nightmill/releases). 
 
 1. Create the GitHub App on the Setup page later ([how](scm-github.md#the-github-app)), or, for one made by hand, store its private key as `secrets/server/github_private_key`.
 2. Store the model credential as `secrets/egress/anthropic_api_key`, or enter it later on the Setup page, where only the egress proxy can read it ([how](egress.md#entered-in-the-web-interface-sealed-for-the-proxy)). For a Claude subscription, see [below](#using-a-claude-subscription).
-3. Edit `config/nightmill.yaml`: your projects, and for an app made by hand its id under `scm`. An app created on the Setup page needs neither.
+3. Add your projects in the web interface after the start (Admin → Projects → Add a project). For a GitHub App made by hand, put its id under `scm` in `config/nightmill.yaml`; nightmill stores it at the start. An app created on the Setup page needs neither.
 4. Add a [`factory.yaml`](factory-yaml.md) to the default branch of each project's repository:
 
    ```yaml
@@ -105,10 +105,10 @@ Whoever may use Docker on the host may use all of them.
 | Setting                                     | Default                 | Meaning                                                                                                                                                                   |
 | ------------------------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `scm.<plugin>`                              | none                    | SCM host and its settings, such as [`github`](scm-github.md)                                                                                                              |
-| `agents.<name>`                             | none                    | An agent `factory.yaml` can name: `plugin` and its settings in `with`, such as [`claude-code`](agent-claude-code.md#settings) or [`opencode`](agent-opencode.md#settings) |
+| `agents.<name>`                             | `developer`             | An agent `factory.yaml` can name: `plugin` and its settings in `with`, such as [`claude-code`](agent-claude-code.md#settings) or [`opencode`](agent-opencode.md#settings) |
 | `agents.<name>.otherModels`                 | none                    | `plugin` and `with` of the runtime for the models `plugin` cannot run, such as OpenCode beside Claude Code: the agent keeps its name                                      |
 | `prices.<model>`                            | none                    | What a model costs; see [Prices](#prices)                                                                                                                                 |
-| `networks.<name>`                           | none                    | A network profile: the hosts a stage with it may reach                                                                                                                    |
+| `networks.<name>`                           | `npm`                   | A network profile: the hosts a stage with it may reach                                                                                                                    |
 | `approvers."role:<name>"`, `"group:<name>"` | none                    | The logins behind an approver in `factory.yaml`                                                                                                                           |
 | `risk`                                      | none                    | Who rates changes and which need no human, for all projects; see [Risk](factory-yaml.md#for-all-projects)                                                                 |
 | `projects[].slug`                           | required                | Short name                                                                                                                                                                |
@@ -139,7 +139,7 @@ Whoever may use Docker on the host may use all of them.
 | `logs.keepDays`                             | `90`                    | Days until a run's log is deleted                                                                                                                                         |
 | `runner.maxConcurrentRuns`                  | `4`                     | Runs at once; not more than in `config/runner.json`                                                                                                                       |
 
-`settings.locked` (default `false`) makes this file the only source: see [below](#settings-stored-in-nightmill).
+All but `logs` and `runner` are [stored in nightmill](#settings-stored-in-nightmill) and changed there: set here, they are stored once, at the next start. `settings.fromFile` (default `false`) makes what this file sets count instead ([configuration as code](#configuration-as-code)); `settings.locked` (default `false`) makes the file the only source.
 
 After a change, run `docker compose restart server`. A change to a `factory.yaml` needs no restart: it is read from the default branch every minute. If it is broken, or asks for something this instance does not offer, nightmill logs why and goes on with the last good version it has read.
 
@@ -147,13 +147,12 @@ Not supported yet, and refused rather than ignored: libraries other than `org://
 
 ## Settings stored in nightmill
 
-Most settings can also be stored in nightmill's database instead of `nightmill.yaml`: `login`, `run`, `orchestrator`, `scm`, `agents`, `prices`, `networks`, `approvers`, `risk`, `projects`, `roles`, `backups`, `library` and `updates`. This is how nightmill's own setup will change them. The rest (`database`, the directories, `http`, `logs`, `runner`) is only in the file, because the server needs it before it reaches the database. So is `run.isolation`: how runs are isolated is part of the host's security.
+nightmill keeps its settings in its database: `login`, `run`, `orchestrator`, `scm`, `agents`, `prices`, `networks`, `approvers`, `risk`, `projects`, `roles`, `backups`, `library` and `updates`. They are changed in the web interface, with `nightmill config` or through the API, and [backups](#backups) keep them. Only what the server needs before it reaches the database is in `nightmill.yaml`: `database`, the directories, `http`, `logs` and `runner`. So is `run.isolation`: how runs are isolated is part of the host's security. A new installation starts with one agent, `developer` (Claude Code, with OpenCode for other models), and the network profile `npm`.
 
-- **The file wins**, key by key: what `nightmill.yaml` sets, such as `projects`, cannot be stored; the stored one counts only for keys the file leaves out.
+- **What `nightmill.yaml` sets beyond that is stored once**, when the server starts, if nightmill never stored it, such as in an installation from before 0.6; the history names the file as the author. From then on nightmill reads only its own. If the file sets one differently later, the server logs a warning and Settings shows it: change it in nightmill and remove it from the file.
 - **Every change is a new version**, with who made it, when and why: `nightmill config history`, or Settings in the web interface, which also goes back to an earlier version. Nothing is overwritten.
 - **Checked as a whole:** a change is stored only if it is valid together with the file. A change made from an old version is refused, so two people cannot overwrite each other.
 - **Applied by a restart:** the server checks for a new version every few seconds and restarts to apply it. Compose starts it again; runs go on and are followed again.
-- **Configuration as code:** `settings: { locked: true }` in `nightmill.yaml` refuses every change, so only the file counts.
 
 ```sh
 docker compose exec server nightmill config show            # what counts, and where each part comes from
@@ -161,9 +160,13 @@ docker compose exec server nightmill config export > s.yaml # the stored setting
 docker compose exec -T server nightmill config apply /dev/stdin --comment "more room" < s.yaml
 ```
 
-`config apply` replaces the stored settings as a whole.
+`config apply` replaces the stored settings as a whole. If the stored settings and the file no longer fit together, the server does not start and says why; the `config` commands still work, to repair them.
 
-To change a setting in nightmill that `nightmill.yaml` sets, such as `projects` to add projects in the guided setup, move it once: `docker compose exec server nightmill config move projects` stores it as the file sets it, and keeps the other stored settings. Then remove it from `nightmill.yaml` and run `docker compose restart server`; until then the file counts, with the same value. To move all of them, export them with `--all`, remove them from `nightmill.yaml`, and apply the export. If the stored settings and the file no longer fit together, the server does not start and says why; the `config` commands still work, to repair them.
+### Configuration as code
+
+To keep the settings in a repository of yours, such as with Helm values, set `settings: { fromFile: true }` in `nightmill.yaml`. Then what the file sets counts, key by key, and cannot be changed in nightmill; the web interface shows it as set in the file. What the file leaves out is still stored in nightmill. `settings: { locked: true }` goes further: only the file counts, and every change in nightmill is refused.
+
+To change a setting in nightmill that the file sets this way, such as `projects` to add projects in the web interface, move it once: `docker compose exec server nightmill config move projects` stores it as the file sets it, and keeps the other stored settings. Then remove it from `nightmill.yaml` and run `docker compose restart server`; until then the file counts, with the same value. To take settings from nightmill into the file, `nightmill config export --all` gives both, as YAML.
 
 ## The library
 

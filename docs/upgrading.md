@@ -4,6 +4,16 @@ How to update is in [Deployment](deployment.md#operating-it) (Docker Compose) an
 
 Before any update, back up: `docker compose run --rm backup now` (see [Backups](deployment.md#backups)). Updates skip no release: going from 0.1 to 0.3 means reading both sections below.
 
+## From 0.5 to 0.6
+
+**What you have to do:** nothing beyond the update. Afterwards, take out of `nightmill.yaml` what nightmill has stored (see below); the server's log names them.
+
+**What behaves differently:**
+
+- **Settings live in nightmill.** At its first start, the server stores what `nightmill.yaml` sets beyond the database, the directories, `http`, `logs`, `runner` and `run.isolation`, such as `agents`, `networks`, `scm` or `projects`, unless nightmill stored it before; the history names the file as the author. From then on it reads only its own: a later change in the file does not count, and the server logs a warning and Settings shows it. Change them in the web interface or with `nightmill config`. See [Settings stored in nightmill](deployment.md#settings-stored-in-nightmill).
+- **For configuration as code,** such as Helm values kept in a repository, set `settings: { fromFile: true }`: then the file wins, key by key, as before. `settings.locked` implies it. See [Configuration as code](deployment.md#configuration-as-code).
+- **Without `agents` or `networks`,** nightmill has one agent, `developer` (Claude Code, OpenCode for other models), and the network profile `npm`, as the example configuration had. The example and the chart's values no longer set them.
+
 ## From 0.4 to 0.5
 
 **What you have to do:** nothing beyond the update itself. There is no new migration, and every setting of 0.4 keeps its meaning.

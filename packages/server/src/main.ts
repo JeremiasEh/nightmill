@@ -61,7 +61,19 @@ async function main(): Promise<void> {
   await claimInstance(pool);
   await runMigrations(pool);
   const store = new SettingsStore({ pool, file, source: path });
-  const { config, version, sources } = await store.load();
+  const adopted = await store.adopt();
+  if (adopted.length > 0) {
+    logger.info("settings of nightmill.yaml stored in nightmill; change them there from now on", {
+      keys: adopted,
+    });
+  }
+  const { config, version, sources, ignored } = await store.load();
+  if (ignored.length > 0) {
+    logger.warn(
+      "nightmill.yaml sets these differently from nightmill, which uses its own: change them in nightmill and remove them from the file, or set settings.fromFile for configuration as code",
+      { keys: ignored },
+    );
+  }
   const secrets = new SecretStore({ pool, key: await readSecretsKey(config.secretsDirectory) });
   if (!secrets.available) logger.warn("secrets cannot be set in nightmill: run ./setup.sh");
 

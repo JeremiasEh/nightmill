@@ -24,7 +24,7 @@ Agents work in nightmill's agent image: Node.js, git and the agent's CLI. A proj
      network: packages
    ```
 
-3. Whoever runs the instance defines that network profile in `nightmill.yaml`:
+3. Whoever runs the instance adds that network profile to the [settings](deployment.md#settings-stored-in-nightmill) (`nightmill config export`, add it, `nightmill config apply`; with configuration as code, in `nightmill.yaml`):
 
    ```yaml
    networks:

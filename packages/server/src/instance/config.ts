@@ -322,7 +322,14 @@ export const InstanceConfig = z
             .optional(),
         }),
       )
-      .default({}),
+      // As a new installation starts: Claude Code, and OpenCode for other models.
+      .default({
+        developer: {
+          plugin: "claude-code",
+          with: { credential: "api-key", maxBudgetUsd: 5 },
+          otherModels: { plugin: "opencode", with: {} },
+        },
+      }),
     /** US dollars per million tokens, by `<provider>/<model>`. For runs that end early. */
     prices: z
       .record(
@@ -342,7 +349,7 @@ export const InstanceConfig = z
         Name,
         z.array(z.string().refine(isEgressHost, "use a hostname or `*.` and a hostname")),
       )
-      .default({}),
+      .default({ npm: ["registry.npmjs.org"] }),
     /** Logins behind the `role:` and `group:` approvers of a `factory.yaml`. */
     approvers: z
       .record(z.string().regex(/^(role|group):\S+$/), z.array(z.string().min(1)).min(1))
@@ -384,7 +391,13 @@ export const InstanceConfig = z
     /** The settings that can also be changed in nightmill itself; see `SETTINGS_KEYS`. */
     settings: z
       .strictObject({
-        /** Only this file counts: changes in nightmill are refused. For configuration as code. */
+        /**
+         * The settings this file sets count, key by key, and cannot be changed in
+         * nightmill. For configuration as code. Without it, nightmill stores
+         * them once and then reads only its own.
+         */
+        fromFile: z.boolean().default(false),
+        /** Only this file counts: every change in nightmill is refused. Implies `fromFile`. */
         locked: z.boolean().default(false),
       })
       .prefault({}),

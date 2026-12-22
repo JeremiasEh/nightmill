@@ -80,21 +80,21 @@ Instead of the Setup page, you can give credentials as Secrets of your own:
 
 The rest of `values.yaml` explains itself; the most important:
 
-| Value                      | Default            | Meaning                                                                                |
-| -------------------------- | ------------------ | -------------------------------------------------------------------------------------- |
-| `config`                   | agents, networks   | More of [`nightmill.yaml`](factory.md); the chart sets database, runner and `http`     |
-| `egress.config`            | Anthropic, API key | More of the proxy's [config](egress.md)                                                |
-| `egress.policies`          | none               | [Cedar policies](egress.md): what no run may do                                        |
-| `runs.namespace`           | `<namespace>-runs` | The namespace of run pods, created by the chart                                        |
-| `runs.isolation`           | `gvisor`           | `gvisor`, or `microvm` for a VM per run                                                |
-| `runs.runtimeClass`        | `gvisor`           | The RuntimeClass that gives it                                                         |
-| `runs.nodeSelector`        | none               | Where run pods may go                                                                  |
-| `runs.quota`               | 16 pods, 32 CPUs   | Limits of all runs together                                                            |
-| `runner.maxConcurrentRuns` | `4`                | Runs at the same time                                                                  |
-| `database.builtin`         | `true`             | A PostgreSQL in the cluster; for production, your own (`host`, `existingSecret`)       |
-| `backup.at`, `backup.keep` | `03:00`, `7`       | When the database is backed up, and how many backups are kept; see [Backups](#backups) |
-| `networkPolicies`          | `true`             | Turn off only if you enforce the same otherwise                                        |
-| `checkNetworkPolicies`     | `true`             | Turn off only to try nightmill where policies are ignored: runs then reach the cluster |
+| Value                      | Default            | Meaning                                                                                                                                                                                                                                    |
+| -------------------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `config`                   | none               | More of [`nightmill.yaml`](deployment.md#nightmillyaml); the chart sets database, runner and `http`. Settings here are stored in nightmill once, unless `settings.fromFile` ([configuration as code](deployment.md#configuration-as-code)) |
+| `egress.config`            | Anthropic, API key | More of the proxy's [config](egress.md)                                                                                                                                                                                                    |
+| `egress.policies`          | none               | [Cedar policies](egress.md): what no run may do                                                                                                                                                                                            |
+| `runs.namespace`           | `<namespace>-runs` | The namespace of run pods, created by the chart                                                                                                                                                                                            |
+| `runs.isolation`           | `gvisor`           | `gvisor`, or `microvm` for a VM per run                                                                                                                                                                                                    |
+| `runs.runtimeClass`        | `gvisor`           | The RuntimeClass that gives it                                                                                                                                                                                                             |
+| `runs.nodeSelector`        | none               | Where run pods may go                                                                                                                                                                                                                      |
+| `runs.quota`               | 16 pods, 32 CPUs   | Limits of all runs together                                                                                                                                                                                                                |
+| `runner.maxConcurrentRuns` | `4`                | Runs at the same time                                                                                                                                                                                                                      |
+| `database.builtin`         | `true`             | A PostgreSQL in the cluster; for production, your own (`host`, `existingSecret`)                                                                                                                                                           |
+| `backup.at`, `backup.keep` | `03:00`, `7`       | When the database is backed up, and how many backups are kept; see [Backups](#backups)                                                                                                                                                     |
+| `networkPolicies`          | `true`             | Turn off only if you enforce the same otherwise                                                                                                                                                                                            |
+| `checkNetworkPolicies`     | `true`             | Turn off only to try nightmill where policies are ignored: runs then reach the cluster                                                                                                                                                     |
 
 ## On your cloud
 

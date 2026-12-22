@@ -5,6 +5,7 @@ import {
   SettingsError,
   type SettingsStore,
   type SettingsVersion,
+  settingsFromFile,
 } from "@nightmill/server";
 import { parse, stringify } from "yaml";
 import { UsageError } from "./commands.js";
@@ -47,8 +48,15 @@ export async function runConfigCommand(args: string[], env: ConfigEnvironment): 
       const latest = await store.latest();
       write(`# The settings that count${latest ? `, with the stored ${describe(latest)}` : ""}.\n`);
       if (settings.locked) write("# Locked by nightmill.yaml: only the file counts.\n");
+      else if (settings.fromFile)
+        write("# Configuration as code: what nightmill.yaml sets counts.\n");
       for (const key of SETTINGS_KEYS) {
-        write(`\n# ${SOURCE[settings.sources[key]]}\n${yaml({ [key]: settings.config[key] })}`);
+        const note = settings.ignored.includes(key)
+          ? "; nightmill.yaml sets it differently, which does not count"
+          : "";
+        write(
+          `\n# ${SOURCE[settings.sources[key]]}${note}\n${yaml({ [key]: settings.config[key] })}`,
+        );
       }
       return;
     }
@@ -57,8 +65,9 @@ export async function runConfigCommand(args: string[], env: ConfigEnvironment): 
       const stored = (await store.latest())?.document ?? {};
       // With --all, as written: what applies them elsewhere gets the same defaults.
       const exported: RawConfig = {};
+      const fromFile = settingsFromFile(file);
       for (const key of SETTINGS_KEYS) {
-        if (key in file) {
+        if (fromFile && key in file) {
           if (values.all) exported[key] = file[key];
         } else if (key in stored) {
           exported[key] = stored[key];

@@ -326,20 +326,24 @@ function Choice({
 }
 
 /**
- * Where nightmill.yaml lists the projects, they are changed there, and the
- * form cannot add one: says so before anyone fills it in, and how to move
- * them into nightmill instead.
+ * Where nightmill.yaml lists the projects as configuration as code, they are
+ * changed there, and the form cannot add one: says so before anyone fills it
+ * in, and how to move them into nightmill instead.
  */
 export function ProjectsInFile() {
   return (
     <SettingInFile setting="projects">
-      Your <code>nightmill.yaml</code> lists the projects, so they are changed there: add the new
-      one to the file. To add projects here instead, move them into nightmill once:
+      Your <code>nightmill.yaml</code> is configuration as code (<code>settings.fromFile</code>) and
+      lists the projects, so they are changed there: add the new one to the file. To add projects
+      here instead, move them into nightmill once:
     </SettingInFile>
   );
 }
 
-/** How to move a setting of nightmill.yaml into nightmill, to change it in the web interface. */
+/**
+ * How to move a setting that nightmill.yaml sets as configuration as code into
+ * nightmill, to change it in the web interface.
+ */
 export function SettingInFile({ setting, children }: { setting: string; children: ReactNode }) {
   const docs = useDocs();
   return (

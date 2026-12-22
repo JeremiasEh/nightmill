@@ -12,8 +12,8 @@ vLLM or llama.cpp. It works with Anthropic's models too.
   integrity, git, ripgrep, and OpenCode's MIT licence. A release publishes it
   as `ghcr.io/jeremiaseh/nightmill-agent-opencode`, and its `release.env`
   names it by digest; `setup.sh` fetches it (in a git checkout: builds it) if
-  an agent has `plugin: opencode`, in `nightmill.yaml` (the example does) or
-  stored in nightmill under Admin → Agents; after adding such an agent there,
+  an agent has `plugin: opencode`, as nightmill's first agent does for other
+  models (see Admin → Agents); after adding such an agent there,
   run `./setup.sh` and `docker compose up -d` again. On Kubernetes, set
   `images.agentOpenCode` to it.
 - **Command:** `opencode run --pure --format json --auto --model <model>`,
@@ -77,8 +77,8 @@ A model on Ollama next to nightmill. In `config/egress.json`:
 
 Or add it in the web interface: Setup → model providers → Your own model.
 
-In `config/nightmill.yaml`, the agent has OpenCode for the models Claude Code
-cannot run, as the example has:
+nightmill's first agent has OpenCode for the models Claude Code cannot run.
+Under Admin → Agents, choose OpenCode for other models; in the settings, it is:
 
 ```yaml
 agents:

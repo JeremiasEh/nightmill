@@ -8,10 +8,40 @@ import { combine, SettingsError, SettingsStore, withoutSettings } from "./settin
 
 const project = { slug: "shop", repository: "example.com/acme/shop" };
 const silent: Logger = { debug() {}, info() {}, warn() {}, error() {} };
+/** Configuration as code: what the file sets counts. */
+const asCode = { fromFile: true };
 
 describe("combine", () => {
-  it("takes each setting from the file if it has it, otherwise from the store", () => {
-    const file = { http: { port: 9000 }, scm: { github: { appId: "1" } } };
+  it("takes only the stored settings, and from the file only what it alone decides", () => {
+    const file = {
+      http: { port: 9000 },
+      scm: { github: { appId: "1" } },
+      networks: { npm: ["registry.npmjs.org"] },
+      run: { isolation: "microvm", cpus: 1 },
+    };
+    const stored = { scm: { gitlab: {} }, networks: { npm: ["registry.npmjs.org"] } };
+    const settings = combine(file, stored, "nightmill.yaml");
+    expect(settings.config.scm).toEqual({ gitlab: {} });
+    expect(settings.config.http.port).toBe(9000);
+    expect(settings.config.run).toMatchObject({ isolation: "microvm", cpus: 2 });
+    expect(settings.sources).toMatchObject({ scm: "store", networks: "store", run: "default" });
+    // The file's networks are those stored: nothing to say about them.
+    expect(settings.ignored).toEqual(["scm"]);
+    expect(settings.fromFile).toBe(false);
+  });
+
+  it("starts as a new installation: Claude Code, and npm's registry", () => {
+    const { config } = combine({}, {}, "x");
+    expect(Object.keys(config.agents)).toEqual(["developer"]);
+    expect(config.agents.developer).toMatchObject({
+      plugin: "claude-code",
+      otherModels: { plugin: "opencode" },
+    });
+    expect(config.networks).toEqual({ npm: ["registry.npmjs.org"] });
+  });
+
+  it("with fromFile, takes each setting from the file if it has it, otherwise from the store", () => {
+    const file = { http: { port: 9000 }, scm: { github: { appId: "1" } }, settings: asCode };
     const stored = { scm: { gitlab: {} }, projects: [project] };
     const settings = combine(file, stored, "nightmill.yaml");
     expect(settings.config.scm).toEqual({ github: { appId: "1" } });
@@ -19,6 +49,7 @@ describe("combine", () => {
     expect(settings.config.http.port).toBe(9000);
     expect(settings.sources).toMatchObject({ scm: "file", projects: "store", run: "default" });
     expect(settings.stored).toEqual({ projects: [project] });
+    expect(settings.ignored).toEqual([]);
   });
 
   it("checks the two together", () => {
@@ -51,12 +82,53 @@ describe.skipIf(!databaseUrl)("SettingsStore", () => {
     await db.pool.query("delete from settings_versions");
   });
 
-  it("is only the file until something is stored", async () => {
-    const store = new SettingsStore({ pool: db.pool, file: { run: { cpus: 1 } }, source: "f" });
+  it("with fromFile, is only the file until something is stored", async () => {
+    const file = { run: { cpus: 1 }, settings: asCode };
+    const store = new SettingsStore({ pool: db.pool, file, source: "f" });
+    expect(await store.adopt()).toEqual([]);
     const settings = await store.load();
-    expect(settings).toMatchObject({ version: 0, locked: false, stored: {} });
+    expect(settings).toMatchObject({ version: 0, locked: false, fromFile: true, stored: {} });
     expect(settings.config.run.cpus).toBe(1);
     expect(await store.history()).toEqual([]);
+  });
+
+  it("stores once what the file sets, and reads only its own from then on", async () => {
+    const file = {
+      run: { isolation: "gvisor", cpus: 1 },
+      networks: { npm: ["registry.npmjs.org"] },
+      orchestrator: { maxAttempts: 4 },
+    };
+    // Stored before: stays as it is.
+    await new SettingsStore({ pool: db.pool, file: {}, source: "f" }).write({
+      base: 0,
+      document: { orchestrator: { maxAttempts: 9 } },
+      author,
+    });
+    const store = new SettingsStore({ pool: db.pool, file, source: "nightmill.yaml" });
+    expect((await store.adopt()).sort()).toEqual(["networks", "run"]);
+    const [latest] = await store.history();
+    expect(latest).toMatchObject({ authorName: "nightmill.yaml", version: 2 });
+    expect(latest?.comment).toMatch(/taken from nightmill\.yaml/);
+    // Isolation stays the file's alone.
+    expect(latest?.document).toEqual({
+      orchestrator: { maxAttempts: 9 },
+      run: { cpus: 1 },
+      networks: { npm: ["registry.npmjs.org"] },
+    });
+    const settings = await store.load();
+    expect(settings.config.orchestrator.maxAttempts).toBe(9);
+    expect(settings.config.run).toMatchObject({ isolation: "gvisor", cpus: 1 });
+    expect(settings.ignored).toEqual(["orchestrator"]);
+    // Once is enough: a change in nightmill is not undone by the file.
+    await store.write({ base: 2, document: { run: { cpus: 3 } }, author });
+    expect(await store.adopt()).toEqual([]);
+    expect((await store.load()).config.run).toMatchObject({ isolation: "gvisor", cpus: 3 });
+    // A file that sets only the isolation has nothing to store.
+    await db.pool.query("delete from settings_versions");
+    const isolation = { run: { isolation: "gvisor" } };
+    expect(
+      await new SettingsStore({ pool: db.pool, file: isolation, source: "f" }).adopt(),
+    ).toEqual([]);
   });
 
   it("stores versions one after the other, and the last one counts", async () => {
@@ -99,7 +171,7 @@ describe.skipIf(!databaseUrl)("SettingsStore", () => {
   });
 
   it("refuses what is invalid, set in the file, only for the file, or locked", async () => {
-    const file = { scm: { github: {} } };
+    const file = { scm: { github: {} }, settings: asCode };
     const store = new SettingsStore({ pool: db.pool, file, source: "nightmill.yaml" });
     const refused = async (document: Record<string, unknown>, message: RegExp) => {
       const write = store.write({ base: 0, document, author });
@@ -119,7 +191,7 @@ describe.skipIf(!databaseUrl)("SettingsStore", () => {
 
     const locked = new SettingsStore({
       pool: db.pool,
-      file: { ...file, settings: { locked: true } },
+      file: { scm: { github: {} }, settings: { locked: true } },
       source: "nightmill.yaml",
     });
     await expect(locked.write({ base: 1, document: {}, author })).rejects.toMatchObject({
@@ -128,13 +200,14 @@ describe.skipIf(!databaseUrl)("SettingsStore", () => {
     expect(await locked.load()).toMatchObject({ locked: true });
   });
 
-  it("lets the file win over what was stored before it set the same", async () => {
+  it("with fromFile, lets the file win over what was stored before it set the same", async () => {
     await new SettingsStore({ pool: db.pool, file: {}, source: "f" }).write({
       base: 0,
       document: { run: { cpus: 1 }, orchestrator: { maxAttempts: 9 } },
       author,
     });
-    const store = new SettingsStore({ pool: db.pool, file: { run: { cpus: 2 } }, source: "f" });
+    const file = { run: { cpus: 2 }, settings: asCode };
+    const store = new SettingsStore({ pool: db.pool, file, source: "f" });
     const settings = await store.load();
     expect(settings.config.run.cpus).toBe(2);
     expect(settings.config.orchestrator.maxAttempts).toBe(9);

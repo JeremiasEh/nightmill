@@ -22,7 +22,10 @@ describe.skipIf(!databaseUrl)("nightmill config", () => {
     await db.pool.query("delete from settings_versions");
   });
 
-  async function config(args: string[], file: RawConfig = { scm: { github: { appId: "1" } } }) {
+  async function config(
+    args: string[],
+    file: RawConfig = { scm: { github: { appId: "1" } }, settings: { fromFile: true } },
+  ) {
     let output = "";
     await runConfigCommand(args, {
       store: new SettingsStore({ pool: db.pool, file, source: "nightmill.yaml" }),
@@ -60,7 +63,8 @@ describe.skipIf(!databaseUrl)("nightmill config", () => {
 
   it("moves a setting from the file into nightmill, keeping what is stored", async () => {
     const projects = [{ slug: "shop", repository: "github.com/acme/shop" }];
-    const before: RawConfig = { scm: { github: { appId: "1" } }, projects };
+    const asCode = { fromFile: true };
+    const before: RawConfig = { scm: { github: { appId: "1" } }, projects, settings: asCode };
     files["s.yaml"] = "run:\n  cpus: 3\n";
     await config(["apply", "s.yaml"], before);
     expect(await config(["move", "projects"], before)).toBe(
@@ -69,7 +73,7 @@ describe.skipIf(!databaseUrl)("nightmill config", () => {
     // Until then the file counts, with the same value.
     expect(await config(["show"], before)).toContain("# set in nightmill.yaml\nprojects:");
     // Once it is gone from the file, the stored one counts, and the rest stays.
-    const after: RawConfig = { scm: { github: { appId: "1" } } };
+    const after: RawConfig = { scm: { github: { appId: "1" } }, settings: asCode };
     const shown = await config(["show"], after);
     expect(shown).toContain("# set in nightmill\nprojects:\n  - slug: shop");
     expect(shown).toContain("cpus: 3");
@@ -97,6 +101,17 @@ describe.skipIf(!databaseUrl)("nightmill config", () => {
     expect(await config(["history"])).toBe(
       "No settings were stored; only nightmill.yaml counts.\n",
     );
+  });
+
+  it("says which settings of nightmill.yaml do not count", async () => {
+    files["s.yaml"] = "scm: { gitlab: {} }\n";
+    await config(["apply", "s.yaml"], {});
+    // Without configuration as code, the stored one counts.
+    const file: RawConfig = { scm: { github: { appId: "1" } } };
+    const shown = await config(["show"], file);
+    expect(shown).toContain("# set in nightmill; nightmill.yaml sets it differently");
+    expect(shown).toContain("scm:\n  gitlab: {}");
+    expect(await config(["export", "--all"], file)).toBe("scm:\n  gitlab: {}\n");
   });
 
   it("works when the stored settings no longer fit the file, to repair them", async () => {

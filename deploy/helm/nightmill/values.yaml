@@ -19,21 +19,15 @@ imagePullSecrets: []
 # The address people open nightmill at; links and sign-in use it.
 publicUrl: http://localhost:7080
 
-# More of nightmill.yaml: agents, networks, projects... (see
-# docs/factory.md). The database, the runner and `http` are set by the chart.
-# Leave out `scm` to create the GitHub App on the Setup page.
-config:
-  agents:
-    developer:
-      plugin: claude-code
-      with:
-        credential: api-key
-        maxBudgetUsd: 5
-      # Models Claude Code cannot run go to OpenCode (images.agentOpenCode).
-      otherModels: { plugin: opencode }
-  networks:
-    npm: [registry.npmjs.org]
-  projects: []
+# More of nightmill.yaml; the database, the runner and `http` are set by the
+# chart. Agents, projects, sign-in and the rest are set in the web interface and
+# stored in nightmill; it starts with one agent, Claude Code (OpenCode, from
+# images.agentOpenCode, for other models), and the network profile `npm`.
+# Settings given here are stored once, at the first start, and from then on
+# nightmill reads only its own. For configuration as code, so that these count
+# and are changed only here, set `settings: { fromFile: true }`; see
+# docs/deployment.md#configuration-as-code.
+config: {}
 
 # A Secret of yours with files for the server, such as `github_private_key`.
 # Optional: the Setup page can create the GitHub App.
