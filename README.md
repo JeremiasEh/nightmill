@@ -64,6 +64,8 @@ pnpm lint && pnpm typecheck && pnpm build && pnpm test
 
 ## Documentation
 
+Also on the website, easier to read: [jeremiaseh.github.io/nightmill/docs](https://jeremiaseh.github.io/nightmill/docs/). The pages are built from `docs/` by `scripts/build-docs.mjs`.
+
 - [factory.yaml](docs/factory-yaml.md) — the pipeline definition, with an
   [example](examples/factory.yaml) and a [JSON Schema](schemas/factory.schema.json) for editors
 - [Tasks](docs/tasks.md) — work nightmill starts by itself, on a schedule or an event

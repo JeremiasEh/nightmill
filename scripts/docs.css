@@ -1,0 +1,378 @@
+/* The documentation pages of the website (scripts/build-docs.mjs): as the landing page, for reading. */
+:root {
+  --bg: #0b0d10;
+  --panel: #12151a;
+  --line: #232832;
+  --text: #d7dbe0;
+  --dim: #8a929e;
+  --accent: #f2b84b;
+  --ok: #7fc98f;
+  --mono: ui-monospace, "SF Mono", "Cascadia Code", "JetBrains Mono", Menlo, Consolas, monospace;
+  --sans:
+    -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Ubuntu, Cantarell, "Noto Sans",
+    "Helvetica Neue", Arial, sans-serif;
+}
+* {
+  box-sizing: border-box;
+}
+html {
+  background: var(--bg);
+  color: var(--text);
+  font: 16px / 1.7 var(--sans);
+  -webkit-text-size-adjust: 100%;
+  scroll-padding-top: 72px;
+}
+body {
+  margin: 0;
+}
+a {
+  color: var(--accent);
+  text-decoration: none;
+}
+a:hover {
+  text-decoration: underline;
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.skip {
+  position: absolute;
+  left: -9999px;
+}
+.skip:focus {
+  left: 16px;
+  top: 12px;
+  z-index: 2;
+  background: var(--panel);
+  padding: 6px 10px;
+}
+
+.top {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  gap: 22px;
+  align-items: center;
+  padding: 14px 28px;
+  background: rgba(11, 13, 16, 0.92);
+  border-bottom: 1px solid var(--line);
+  font: 14px var(--mono);
+  backdrop-filter: blur(6px);
+}
+.top a {
+  color: var(--dim);
+}
+.top a:hover {
+  color: var(--text);
+  text-decoration: none;
+}
+.top .mark {
+  color: var(--text);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.top .mark b {
+  color: var(--accent);
+}
+.grow {
+  flex: 1;
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr) 220px;
+  gap: 48px;
+  max-width: 1360px;
+  margin: 0 auto;
+  padding: 0 28px;
+}
+.menu,
+.toc {
+  position: sticky;
+  top: 72px;
+  align-self: start;
+  max-height: calc(100vh - 88px);
+  overflow-y: auto;
+  padding: 28px 0 40px;
+  font-size: 14px;
+}
+.menu-small {
+  display: none;
+}
+.menu h2,
+.toc h2,
+.menu-small h2 {
+  margin: 22px 0 6px;
+  font: 600 12px var(--mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+.menu h2:first-child,
+.toc h2 {
+  margin-top: 0;
+}
+.menu ul,
+.toc ul,
+.menu-small ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.menu li a,
+.menu-small li a {
+  display: block;
+  padding: 3px 10px;
+  border-left: 2px solid var(--line);
+  color: var(--text);
+  opacity: 0.82;
+}
+.menu li a:hover {
+  opacity: 1;
+  text-decoration: none;
+  border-left-color: var(--dim);
+}
+.menu li a[aria-current="page"],
+.menu-small li a[aria-current="page"] {
+  opacity: 1;
+  color: var(--accent);
+  border-left-color: var(--accent);
+}
+.toc li a {
+  display: block;
+  padding: 2px 0;
+  color: var(--dim);
+}
+.toc li a:hover {
+  color: var(--text);
+  text-decoration: none;
+}
+.toc li.d3 {
+  padding-left: 14px;
+  font-size: 13px;
+}
+.toc code {
+  font-size: 12px;
+  background: none;
+  padding: 0;
+}
+
+main {
+  min-width: 0;
+  padding: 36px 0 96px;
+  max-width: 820px;
+}
+main h1 {
+  font: 700 clamp(26px, 3.6vw, 36px) / 1.25 var(--mono);
+  margin: 0 0 18px;
+}
+main h2 {
+  font: 700 22px / 1.35 var(--mono);
+  margin: 48px 0 12px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+main h3 {
+  font: 700 17px / 1.4 var(--mono);
+  margin: 32px 0 8px;
+}
+main h4 {
+  font: 600 15px / 1.4 var(--mono);
+  margin: 24px 0 6px;
+  color: var(--dim);
+}
+main h2,
+main h3,
+main h4 {
+  position: relative;
+}
+.anchor {
+  position: absolute;
+  left: -1.1em;
+  color: var(--line);
+  opacity: 0;
+  font-weight: 400;
+}
+main :is(h2, h3, h4):hover .anchor,
+.anchor:focus {
+  opacity: 1;
+  color: var(--dim);
+  text-decoration: none;
+}
+main p,
+main li {
+  color: #c4c9d0;
+}
+main strong {
+  color: var(--text);
+}
+main ul,
+main ol {
+  padding-left: 1.4em;
+}
+main li {
+  margin: 4px 0;
+}
+main li::marker {
+  color: var(--dim);
+}
+main hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 40px 0;
+}
+main blockquote {
+  margin: 18px 0;
+  padding: 2px 18px;
+  border-left: 3px solid var(--accent);
+  background: var(--panel);
+  border-radius: 0 8px 8px 0;
+}
+main img {
+  max-width: 100%;
+}
+
+code {
+  font: 0.86em var(--mono);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 1px 5px;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+pre {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 14px 18px;
+  overflow-x: auto;
+  line-height: 1.55;
+}
+pre code {
+  background: none;
+  border: 0;
+  padding: 0;
+  font-size: 13.5px;
+  overflow-wrap: normal;
+}
+
+.table {
+  overflow-x: auto;
+  margin: 18px 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 14px;
+}
+th,
+td {
+  text-align: left;
+  vertical-align: top;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+}
+th {
+  font: 600 13px var(--mono);
+  color: var(--dim);
+  background: var(--panel);
+  white-space: nowrap;
+}
+tr:last-child td {
+  border-bottom: 0;
+}
+td code {
+  white-space: nowrap;
+}
+
+.lead {
+  color: var(--dim);
+  font-size: 17px;
+  max-width: 44em;
+}
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 12px;
+}
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 16px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--text);
+}
+.card:hover {
+  border-color: var(--accent);
+  text-decoration: none;
+}
+.card b {
+  font: 700 14px var(--mono);
+}
+.card span {
+  color: var(--dim);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+.card code {
+  font-size: 12px;
+}
+.edit {
+  margin-top: 56px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+}
+
+@media (max-width: 1180px) {
+  .layout {
+    grid-template-columns: 220px minmax(0, 1fr);
+  }
+  .toc {
+    display: none;
+  }
+}
+@media (max-width: 820px) {
+  .layout {
+    display: block;
+    padding: 0 18px;
+  }
+  .top {
+    padding: 12px 18px;
+    gap: 16px;
+  }
+  .menu {
+    display: none;
+  }
+  .menu-small {
+    display: block;
+    margin-top: 14px;
+    padding: 8px 14px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    font-size: 14px;
+  }
+  .menu-small summary {
+    cursor: pointer;
+    font: 600 14px var(--mono);
+    color: var(--dim);
+  }
+  .menu-small nav {
+    padding: 6px 0 10px;
+  }
+  .anchor {
+    display: none;
+  }
+  main {
+    padding-top: 20px;
+  }
+}

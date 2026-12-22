@@ -42,7 +42,7 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm build
       - run: pnpm db:check
-      - run: scripts/check-site.sh
+      - run: node scripts/build-docs.mjs _site/docs && scripts/check-site.sh _site/docs
       - name: Install gVisor
         run: scripts/install-gvisor.sh
       - name: Build the git helper image
