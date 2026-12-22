@@ -21,7 +21,7 @@
     "dist"
   ],
   "dependencies": {
-    "@fastify/cookie": "^11.1.5",
+    "@fastify/cookie": "^11.1.6",
     "@likec4/language-services": "1.62.0",
     "@nightmill/agent-claude-code": "workspace:*",
     "@nightmill/agent-opencode": "workspace:*",
@@ -35,7 +35,7 @@
     "@nightmill/tracker-git": "workspace:*",
     "@nightmill/tracker-jira": "workspace:*",
     "drizzle-orm": "^0.45.4",
-    "fastify": "^5.12.9",
+    "fastify": "^5.12.10",
     "graphile-worker": "^0.18.1",
     "jiti": "^2.7.0",
     "openid-client": "^6.9.1",
