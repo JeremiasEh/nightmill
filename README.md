@@ -51,6 +51,7 @@ installer yet; [Deployment](docs/deployment.md) has the same steps by hand.
 | `packages/tracker-linear`    | Linear tracker: issues of a team with a label              |
 | `packages/scm-github`        | GitHub pull requests and issues, through a GitHub App      |
 | `packages/scm-gitlab`        | GitLab merge requests and issues, through an access token  |
+| `packages/scm-bitbucket`     | Bitbucket Cloud pull requests, through an access token     |
 | `packages/git`               | The control plane's git mirror, run bundles and pushes     |
 | `packages/sdk`               | Plugin interfaces (agent runtimes, trackers, SCM, runners) |
 | `packages/cli`               | Command-line interface                                     |
