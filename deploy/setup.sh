@@ -74,15 +74,17 @@ docker tag "$agent" nightmill/agent-claude-code:local
 # or without any there, nightmill's first agent, which runs other models with
 # OpenCode.
 opencode=
-uses_opencode() {
-  local pattern='^[[:space:]]*plugin:[[:space:]]*opencode([[:space:]]|$)' shown
-  if shown=$(docker compose exec -T server nightmill config show 2>/dev/null); then
-    printf '%s\n' "$shown" | grep -Eq "$pattern"
+shown_config=$(docker compose exec -T server nightmill config show 2>/dev/null) || shown_config=
+# Whether an agent uses the plugin `$1`; `$2` = yes if nightmill's first agent does.
+uses_plugin() {
+  local pattern="^[[:space:]]*plugin:[[:space:]]*$1([[:space:]]|\$)"
+  if [ -n "$shown_config" ]; then
+    printf '%s\n' "$shown_config" | grep -Eq "$pattern"
     return
   fi
-  grep -Eq "$pattern" config/nightmill.yaml || ! grep -q '^agents:' config/nightmill.yaml
+  grep -Eq "$pattern" config/nightmill.yaml || { [ "${2:-}" = yes ] && ! grep -q '^agents:' config/nightmill.yaml; }
 }
-if uses_opencode; then
+if uses_plugin opencode yes; then
   if [ -n "${NIGHTMILL_OPENCODE_RELEASE_IMAGE:-}" ]; then
     echo "fetching OpenCode's image"
     docker pull --quiet "$NIGHTMILL_OPENCODE_RELEASE_IMAGE" >/dev/null
@@ -92,6 +94,13 @@ if uses_opencode; then
     opencode=$(docker build --quiet ../images/agent-opencode)
   fi
   docker tag "$opencode" nightmill/agent-opencode:local
+fi
+# Codex's likewise; built here, from the binary OpenAI publishes on npm.
+codex=
+if uses_plugin codex; then
+  echo "building Codex's image"
+  codex=$(docker build --quiet ../images/agent-codex)
+  docker tag "$codex" nightmill/agent-codex:local
 fi
 
 # Model credentials entered in the web interface are sealed for this key, which
@@ -123,6 +132,7 @@ NIGHTMILL_HELPER_IMAGE=$helper
 NIGHTMILL_BUILDER_IMAGE=$builder
 NIGHTMILL_CLAUDE_CODE_IMAGE=$agent
 NIGHTMILL_OPENCODE_IMAGE=$opencode
+NIGHTMILL_CODEX_IMAGE=$codex
 NIGHTMILL_PORT=${port:-7080}
 NIGHTMILL_BACKUP_SCRIPT=$backup_script
 ENV

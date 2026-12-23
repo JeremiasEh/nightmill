@@ -13,7 +13,7 @@ cd "$(dirname "$0")/.."
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 # From git, so that no configuration or secret of this checkout gets in.
-git archive --prefix=nightmill/ HEAD deploy images/agent-claude-code LICENSE | tar -x -C "$work"
+git archive --prefix=nightmill/ HEAD deploy images/agent-claude-code images/agent-codex LICENSE | tar -x -C "$work"
 cat > "$work/nightmill/deploy/release.env" <<ENV
 # Written for this release; setup.sh reads it.
 NIGHTMILL_VERSION=$version

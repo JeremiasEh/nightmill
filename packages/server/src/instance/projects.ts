@@ -1,4 +1,5 @@
 import { claudeCodePlugin } from "@nightmill/agent-claude-code";
+import { codexPlugin } from "@nightmill/agent-codex";
 import { openCodePlugin } from "@nightmill/agent-opencode";
 import {
   agentsOf,
@@ -32,6 +33,7 @@ import {
   organizationPrinciples,
   repoPath,
 } from "../factory/resolve.js";
+import { AGENT_IMAGES } from "./agent-settings.js";
 import { type ConfiguredAgent, runtimeFor } from "./agents.js";
 import {
   type InstanceConfig,
@@ -42,20 +44,21 @@ import {
 } from "./config.js";
 import { pluginSecrets, type SecretStore } from "./secrets.js";
 
-/** The environment variables with the ids of the agent images the deployment builds. */
-const AGENT_IMAGES: Record<string, string> = {
-  "claude-code": "NIGHTMILL_CLAUDE_CODE_IMAGE",
-  opencode: "NIGHTMILL_OPENCODE_IMAGE",
-};
-
 /** The plugins that come with nightmill. */
 /** Trackers for the issues of an SCM host of the same name. */
 const SCM_TRACKERS = new Set(["github", "gitlab"]);
+
+/** The Helm values with the agent images, by plugin. */
+const KUBERNETES_IMAGE: Record<string, string> = {
+  opencode: "agentOpenCode",
+  codex: "agentCodex",
+};
 
 export function builtinPlugins(): PluginRegistry {
   const plugins = new PluginRegistry();
   plugins.register(claudeCodePlugin);
   plugins.register(openCodePlugin);
+  plugins.register(codexPlugin);
   plugins.register(githubPlugin);
   plugins.register(gitTrackerPlugin);
   plugins.register(githubIssuesPlugin);
@@ -123,7 +126,7 @@ export class ConfiguredProjects implements Projects {
   #createRuntime(pluginName: string, settings: Record<string, unknown>): Promise<AgentRuntime> {
     const plugin = this.#plugins.get("agent-runtime", pluginName);
     // The deployment builds the agents' images and passes their ids.
-    const variable = AGENT_IMAGES[pluginName];
+    const variable = (AGENT_IMAGES as Record<string, string>)[pluginName];
     const image = variable === undefined ? undefined : process.env[variable];
     return plugin.create(image ? { image, ...settings } : settings, this.#context(pluginName));
   }
@@ -143,9 +146,9 @@ export class ConfiguredProjects implements Projects {
           };
         } catch (error) {
           const problem =
-            AGENT_IMAGES[other.plugin] !== undefined &&
-            !process.env[AGENT_IMAGES[other.plugin] as string]
-              ? "its image is missing: run ./setup.sh again, or set images.agentOpenCode in Kubernetes"
+            (AGENT_IMAGES as Record<string, string>)[other.plugin] !== undefined &&
+            !process.env[(AGENT_IMAGES as Record<string, string>)[other.plugin] as string]
+              ? `its image is missing: run ./setup.sh again, or set images.${KUBERNETES_IMAGE[other.plugin] ?? "<plugin>"} in Kubernetes`
               : (error as Error).message;
           this.#options.logger.warn("an agent for other models is not available", {
             agent: name,

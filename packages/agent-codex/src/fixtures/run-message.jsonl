@@ -1,0 +1,5 @@
+{"type":"thread.started","thread_id":"01a2a0c1-5deb-7360-8e5b-5ab8b64c1b23"}
+{"type":"item.completed","item":{"id":"item_0","type":"error","message":"Model metadata for `qwen` not found. Defaulting to fallback metadata; this can degrade performance and cause issues.","severity":"warning"}}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"id":"item_1","type":"agent_message","text":"done"}}
+{"type":"turn.completed","usage":{"input_tokens":4836,"cached_input_tokens":4818,"cache_write_input_tokens":0,"output_tokens":97,"reasoning_output_tokens":0}}
