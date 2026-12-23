@@ -88,13 +88,25 @@ jobs:
           provenance: mode=max
           tags: ${{ env.IMAGES }}/nightmill-agent-opencode:${{ env.VERSION }}
           labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+      # Codex is Apache-2.0-licensed, so its image can be published too; its licence and notice are in it.
+      - id: codex
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: images/agent-codex
+          platforms: linux/amd64,linux/arm64
+          push: true
+          sbom: true
+          provenance: mode=max
+          tags: ${{ env.IMAGES }}/nightmill-agent-codex:${{ env.VERSION }}
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
       - name: Pack the release
         run: |
           scripts/package-release.sh "$VERSION" nightmill.tar.gz \
             "$IMAGES/nightmill@${{ steps.nightmill.outputs.digest }}" \
             "$IMAGES/nightmill-git-helper@${{ steps.helper.outputs.digest }}" \
             "$IMAGES/nightmill-image-builder@${{ steps.builder.outputs.digest }}" \
-            "$IMAGES/nightmill-agent-opencode@${{ steps.opencode.outputs.digest }}"
+            "$IMAGES/nightmill-agent-opencode@${{ steps.opencode.outputs.digest }}" \
+            "$IMAGES/nightmill-agent-codex@${{ steps.codex.outputs.digest }}"
       - name: Write the installer
         run: scripts/package-installer.sh "$VERSION" nightmill.tar.gz install.sh
       - name: Install gVisor

@@ -11,11 +11,13 @@ their API has no Responses API; use [Claude Code](agent-claude-code.md) or
 
 - **Image:** from [`images/agent-codex`](../images/agent-codex/Dockerfile):
   Node, the Codex binary at a pinned version, checked against npm's integrity,
-  git, ripgrep, and Codex's Apache licence and notice. `setup.sh` builds it if
-  an agent has `plugin: codex`: after adding such an agent under Admin → Agents,
-  run `./setup.sh` and `docker compose up -d` again. Until then, the page says
-  that the image is missing. On Kubernetes, build and push it yourself and set
-  `images.agentCodex`.
+  git, ripgrep, and Codex's Apache licence and notice. Each release publishes
+  it (`ghcr.io/jeremiaseh/nightmill-agent-codex`, named by digest in the
+  release's `deploy/release.env`); `setup.sh` fetches it if an agent has
+  `plugin: codex`, and builds it in a checkout of the source. After adding
+  such an agent under Admin → Agents, run `./setup.sh` and `docker compose up -d`
+  again. Until then, the page says that the image is missing. On Kubernetes,
+  set `images.agentCodex` to the release's image.
 - **Command:** `codex exec --json --ephemeral --skip-git-repo-check
   --ignore-rules --web-search disabled
   --dangerously-bypass-approvals-and-sandbox --cd <workspace> -`, with the

@@ -32,7 +32,9 @@ nightmill=$(push nightmill --file images/nightmill/Dockerfile .)
 helper=$(push nightmill-git-helper images/git-helper)
 builder=$(push nightmill-image-builder images/image-builder)
 opencode=$(push nightmill-agent-opencode images/agent-opencode)
-scripts/package-release.sh "$version" "$work/nightmill.tar.gz" "$nightmill" "$helper" "$builder" "$opencode"
+# Codex's image is pulled only where an agent uses Codex, which none does here: a stand-in.
+codex=$helper
+scripts/package-release.sh "$version" "$work/nightmill.tar.gz" "$nightmill" "$helper" "$builder" "$opencode" "$codex"
 scripts/package-installer.sh "$version" "$work/nightmill.tar.gz" "$work/install.sh"
 # Only what the release names may be used: not the images built above.
 docker rmi "$registry/nightmill:$version" "$registry/nightmill-git-helper:$version" \

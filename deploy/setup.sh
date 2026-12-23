@@ -95,11 +95,18 @@ if uses_plugin opencode yes; then
   fi
   docker tag "$opencode" nightmill/agent-opencode:local
 fi
-# Codex's likewise; built here, from the binary OpenAI publishes on npm.
+# Codex's likewise: a release publishes it; a checkout builds it, from the
+# binary OpenAI publishes on npm.
 codex=
 if uses_plugin codex; then
-  echo "building Codex's image"
-  codex=$(docker build --quiet ../images/agent-codex)
+  if [ -n "${NIGHTMILL_CODEX_RELEASE_IMAGE:-}" ]; then
+    echo "fetching Codex's image"
+    docker pull --quiet "$NIGHTMILL_CODEX_RELEASE_IMAGE" >/dev/null
+    codex=$(docker image inspect --format '{{.Id}}' "$NIGHTMILL_CODEX_RELEASE_IMAGE")
+  else
+    echo "building Codex's image"
+    codex=$(docker build --quiet ../images/agent-codex)
+  fi
   docker tag "$codex" nightmill/agent-codex:local
 fi
 

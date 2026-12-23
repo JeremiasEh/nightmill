@@ -13,7 +13,8 @@ images:
   # (ghcr.io/jeremiaseh/nightmill-agent-opencode); for models Claude Code
   # cannot run, such as OpenAI's or your own.
   agentOpenCode: ""
-  # images/agent-codex, built and pushed by you; for agents that run with
+  # images/agent-codex, as a release publishes it
+  # (ghcr.io/jeremiaseh/nightmill-agent-codex); for agents that run with
   # Codex.
   agentCodex: ""
 # Secrets for private registries. For runs, create them in the runs namespace too.
