@@ -3285,6 +3285,7 @@ describe("review", () => {
                 cut: 0,
               },
             ],
+            since: null,
           },
         ],
         review: {
@@ -3310,6 +3311,34 @@ describe("review", () => {
     // The agent review's remark on it is shown at the file, not among the others.
     expect(lib.textContent).toContain("Bump the major version.");
     expect(screen.getAllByText("Bump the major version.")).toHaveLength(1);
+  });
+
+  it("shows what is new in the other repositories since an earlier run, too", async () => {
+    answers["GET /tickets/t1/changes"] = () => [
+      200,
+      changes({
+        since: OLD,
+        related: [
+          { name: "lib", url: "https://example.com/lib/pull/3", files: [], since: "abc" },
+          {
+            name: "api",
+            url: "https://example.com/api/pull/4",
+            files: [
+              { ...base, path: "openapi.yaml", added: 2, deleted: 0, quiet: null, hunks: [] },
+            ],
+            since: null,
+          },
+        ],
+      }),
+    ];
+    open("/tickets/t1/review");
+    const section = await screen.findByRole("region", { name: "Goes together with" });
+    expect(within(section).getByRole("region", { name: "lib" }).textContent).toContain(
+      "nothing new since then",
+    );
+    expect(within(section).getByRole("region", { name: "api" }).textContent).toContain(
+      "all of it, as it was not there then: 1 file, +2 −0",
+    );
   });
 
   it("shows which tests check each criterion of a verification", async () => {

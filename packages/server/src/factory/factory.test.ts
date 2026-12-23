@@ -283,7 +283,11 @@ class FakeRunner implements Runner, ImageBuilder {
         git(dir, "clone", "--quiet", "--branch", spec.workspace.branch, "--", input, work);
         const [program, ...args] = spec.command;
         if (program === "/bin/sh") {
-          const { status, stdout } = spawnSync(program, args, { cwd: work, encoding: "utf8" });
+          const { status, stdout } = spawnSync(program, args, {
+            cwd: work,
+            encoding: "utf8",
+            env: { ...process.env, ...spec.env },
+          });
           for (const line of stdout.split("\n").filter(Boolean)) {
             yield { type: "output", stream: "stdout", line };
           }
@@ -1748,6 +1752,97 @@ stages:
     );
   }, 150_000);
 
+  it("reads the architecture model of the project's other repositories as part of its own", async () => {
+    const SPEC = "specification {\n  element container\n  element database\n}\n";
+    const MODEL =
+      "model {\n  web = container 'Web'\n  api = container 'API'\n  db = database 'DB'\n  web -> api 'calls'\n  api -> db 'stores'\n}\n";
+    const rules = `architecture:
+  rules:
+    - { deny: "web -> kind:database", because: the web goes through the API }
+stages:
+  implement: { agent: developer, gate: review }
+`;
+    let round = 0;
+    const t = await setUp(
+      async (work, task) => {
+        round += 1;
+        // The work on lib: its part of the model, wrong at first.
+        const lib = path.join(work, ".git/repos/lib");
+        git(
+          work,
+          "worktree",
+          "add",
+          "--quiet",
+          "-B",
+          "nightmill/write/lib",
+          lib,
+          "nightmill/repos/lib",
+        );
+        await mkdir(path.join(lib, "architecture"), { recursive: true });
+        await writeFile(
+          path.join(lib, "architecture/lib.c4"),
+          round === 1
+            ? "model {\n  web -> db 'reads'\n}\n"
+            : "model {\n  cache = container 'Cache'\n  api -> cache 'caches'\n}\n",
+        );
+        git(lib, "add", ".");
+        git(lib, "commit", "--quiet", "-m", `Lib, round ${round}`);
+        return commitFile("client.txt", `${round}\n`)(work, task);
+      },
+      factoryConfig(rules),
+      { "architecture/spec.c4": SPEC, "architecture/model.c4": MODEL },
+    );
+    const libOrigin = path.join(dir, "lib.git");
+    git(dir, "init", "--quiet", "--bare", "--initial-branch=main", libOrigin);
+    const seed = path.join(dir, "lib-seed");
+    git(dir, "clone", "--quiet", libOrigin, seed);
+    await writeFile(path.join(seed, "README.md"), "lib\n");
+    git(seed, "add", ".");
+    git(seed, "commit", "--quiet", "-m", "Lib");
+    git(seed, "push", "--quiet", "origin", "HEAD:main");
+    t.project.related = [
+      {
+        name: "lib",
+        repo: { host: "example.com", path: "acme/lib" },
+        scm: new FakeScm(libOrigin),
+        write: true,
+      },
+    ];
+    t.tracker.tickets.push({ externalId: "ARCH-REPOS-1", title: "Lib", body: "", labels: [] });
+    await t.poll();
+    await until(
+      () => t.state("ARCH-REPOS-1"),
+      (s) => s.phase === "gate",
+      90_000,
+    );
+    // The relation lib's model brings is against the rules: the work went back.
+    expect(t.agent.tasks[1]?.feedback[0]?.body).toContain(
+      "- `web -> db`: the rule `web -> kind:database` forbids it",
+    );
+
+    // The review shows what lib's part does to the model, and what is new there since round 1.
+    const id = await t.ticketId("ARCH-REPOS-1");
+    const read = (since?: string) =>
+      readChanges({ pool: db.pool, mirror: t.mirror }, t.project, id, since);
+    const latest = await read();
+    expect(latest.architecture).toMatchObject({
+      elements: [{ id: "cache", change: "added" }],
+      relations: [{ id: "api -> cache", change: "added" }],
+      breaches: [],
+      errors: [],
+    });
+    expect(latest.related).toMatchObject([
+      { name: "lib", since: null, files: [{ path: "architecture/lib.c4", added: 4 }] },
+    ]);
+    const first = latest.rounds[0]?.sha as string;
+    const fresh = await read(first);
+    expect(fresh.related[0]?.since).toMatch(/^[0-9a-f]{40,64}$/);
+    expect(fresh.related[0]?.files.map(({ path: file }) => file)).toEqual(["architecture/lib.c4"]);
+    expect(fresh.related[0]?.files[0]?.hunks[0]?.lines.map(({ kind }) => kind)).toContain(
+      "deleted",
+    );
+  }, 150_000);
+
   it("stops a change that stays against the architecture rules", async () => {
     const SPEC = "specification {\n  element container\n  element database\n}\n";
     const model = (web: string) =>
@@ -2611,6 +2706,42 @@ stages:
       workspace: { branch: "nightmill/dp-1" },
     });
     expect(blocked.reason).toContain("deploying good");
+    expect(blocked.reason).toContain("nightmill: step check staging failed");
+  });
+
+  it("deploys with the project's other repositories checked out", async () => {
+    const t = await setUp(
+      commitFile("feature.txt", "good\n"),
+      factoryConfig(`stages:
+  implement: { agent: developer, gate: auto }
+  deploy:
+    environments:
+      staging:
+        command: echo "lib is $(cat .git/repos/lib/lib.txt) in \${NIGHTMILL_REPOS:-nowhere}"
+        check: "false"
+        gate: auto
+`),
+    );
+    const bare = path.join(dir, "lib.git");
+    git(dir, "init", "--quiet", "--bare", "--initial-branch=main", bare);
+    const seed = path.join(dir, "lib-seed");
+    git(dir, "clone", "--quiet", bare, seed);
+    await writeFile(path.join(seed, "lib.txt"), "v1\n");
+    git(seed, "add", ".");
+    git(seed, "commit", "--quiet", "-m", "First");
+    git(seed, "push", "--quiet", "origin", "HEAD:main");
+    t.project.related = [
+      { name: "lib", repo: { host: "example.com", path: "acme/lib" }, scm: new FakeScm(bare) },
+    ];
+    t.tracker.tickets.push({ externalId: "DP-2", title: "D", body: "Ship it.", labels: [] });
+    await t.poll();
+    const blocked = await until(
+      () => t.state("DP-2"),
+      (s) => s.phase === "blocked",
+    );
+    expect(blocked).toMatchObject({ stage: "deploy", environment: "staging" });
+    // The deploy saw lib; only its check failed.
+    expect(blocked.reason).toContain("lib is v1 in /workspace/.git/repos");
     expect(blocked.reason).toContain("nightmill: step check staging failed");
   });
 

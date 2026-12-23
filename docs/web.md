@@ -119,7 +119,7 @@ The same actions are on the ticket's page. You only see those your [roles](login
 
 6. **Goes together with**, if the ticket [changes other repositories too](deployment.md#changing-several-repositories): each one's pull request and changed files, as above. Comment on them on their pull requests. The size at the top counts their files too.
 
-If the agent has worked on the ticket more than once, choose to see only what is new since an earlier run.
+If the agent has worked on the ticket more than once, choose to see only what is new since an earlier run, also in the pull requests of the project's other repositories.
 
 To comment, click a line's number, or **Comment on file**. Comments stay in your browser until you request changes, and then go to the agent together. If you approve, nobody gets them.
 
