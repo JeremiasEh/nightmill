@@ -28,6 +28,7 @@
  */
 
 import type { TicketStatus } from "../domain.js";
+import type { RuleBreach } from "../factory/architecture-rules.js";
 import { BUILTIN_STAGES } from "../factory/builtin-stages.js";
 import {
   assessName,
@@ -197,6 +198,8 @@ export type TicketEvent =
       size?: ChangeSize;
       /** It was there before, for a task to work on. */
       theirs?: true;
+      /** Relations the change brings into the architecture model that the project's rules forbid. */
+      breaches?: RuleBreach[];
     } & RunRef)
   | ({ type: "change.publish_failed"; reason: string } & RunRef)
   | { type: "gate.decided"; stage: string; decision: "approved" | "rejected"; feedback: Feedback[] }
@@ -581,6 +584,36 @@ function testsFailed(
   return sendBack(config, before, [feedback], "the tests failed", reason, options);
 }
 
+/**
+ * The change brings relations the architecture rules forbid: the stage that
+ * made it fixes that, as often as tests may be fixed; then a human decides.
+ */
+function rulesBroken(
+  before: TicketState,
+  stage: Stage,
+  breaches: RuleBreach[],
+  options: OrchestratorOptions,
+): Transition {
+  const lines = breaches.map(
+    ({ relation, rule, because }) =>
+      `- \`${relation}\`: the rule \`${rule}\` forbids it, because ${because}`,
+  );
+  const what = `the change breaks the architecture rules (${breaches.map(({ relation }) => `\`${relation}\``).join(", ")})`;
+  const tested = (before.tested ?? 0) + 1;
+  const max = options.maxTestRounds ?? DEFAULT_OPTIONS.maxTestRounds ?? 0;
+  if (tested > max) {
+    return to(before, blocked(before, "running", `${what} after ${max} rounds of fixing`), []);
+  }
+  const feedback: Feedback = {
+    author: "nightmill's architecture rules",
+    body: [
+      "The change brings relations into the architecture model that the project's rules in `factory.yaml` forbid. Change the code and the model so that neither has them; do not change the rules:",
+      ...lines,
+    ].join("\n"),
+  };
+  return enter(left({ ...before, tested }), stage, 0, [feedback]);
+}
+
 /** A verification that found acceptance criteria not met: what it found goes back. */
 function notVerified(
   config: FactoryConfig,
@@ -886,6 +919,10 @@ export function decide(
         ...(event.risk && { risk: event.risk }),
         ...(event.theirs && { theirs: true }),
       };
+      // A change that breaks the architecture rules goes no further by itself.
+      if (event.breaches?.length && stage.kind === "agent") {
+        return rulesBroken(published, stage, event.breaches, options);
+      }
       if (stage.kind === "agent" && stage.agentReview !== undefined) {
         const { attempt } = state;
         return to(state, { ...published, phase: "reviewing" }, [
