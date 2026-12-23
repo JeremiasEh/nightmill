@@ -13,6 +13,7 @@ export {
   type DeployStage,
   deliveredPaths,
   deployName,
+  deployScript,
   type Environment,
   type FactoryConfig,
   type FactoryDefaults,
