@@ -196,7 +196,7 @@
         <li>Login with your company's SSO, roles per project, accounts kept by SCIM, full history</li>
         <li>Metrics for Prometheus, traces for OpenTelemetry, tokens for scripts and CI</li>
         <li>A library of principles, skills, tools and minimum gates, for all projects or per group</li>
-        <li>Checked backups every day, copied to any S3 storage</li>
+        <li>Checked backups every day, copied to S3, Azure or WebDAV storage</li>
       </ul>
     </section>
   </div>
@@ -279,7 +279,7 @@
     ] },
     { key: "backups", q: "Where should backups go?", hint: "nightmill backs up its database every night and checks each backup.", cards: [
       ["local", "On the same machine", "Enough to start."],
-      ["s3", "Also to S3-compatible storage", "Encrypted copies, off the machine."],
+      ["s3", "Also elsewhere", "Encrypted copies to S3, Azure or WebDAV storage."],
     ] },
     { key: "database", when: (a) => a.where === "k8s", q: "Which database?", cards: [
       ["builtin", "In the cluster", "A PostgreSQL the chart runs, to start."],
@@ -509,7 +509,7 @@
     if (a.login === "sso" && a.size !== "solo") {
       ready.push(line("li", `A client for nightmill in your identity provider, with the redirect address \`${base}/api/v1/login/oidc/callback\`.`, ["Sign-in", "login.html"]));
     }
-    if (a.backups === "s3") ready.push(line("li", "A bucket on S3-compatible storage, and a key that may write to it.", ["Backups", "deployment.html"]));
+    if (a.backups === "s3") ready.push(line("li", "A bucket on S3-compatible storage, an Azure container or a WebDAV folder, and access that may write to it.", ["Backups", "deployment.html"]));
     box.append(el("h4", "2. Have ready"));
     const items = el("ul");
     items.append(...ready);

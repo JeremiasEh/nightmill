@@ -132,7 +132,7 @@ Whoever may use Docker on the host may use all of them.
 | `library.mcp`                               | none                    | [MCP servers](mcp.md) every project may name, besides its own `mcp`                                                                                                                                          |
 | `library.models`                            | any model               | Model `aliases` (such as `default`) and `allowed` models of all projects; also in groups and under `projects`; see [Models](#models)                                                                         |
 | `library.skills.<name>`                     | none                    | A skill of the organization, `description`, `text` and `required`; see [The library](#the-library)                                                                                                           |
-| `backups.copies`                            | none                    | Copies of the backups in S3-compatible storage; see [Copies elsewhere](#copies-elsewhere)                                                                                                                    |
+| `backups.copies`                            | none                    | Copies of the backups in S3-compatible storage, Azure Blob Storage or WebDAV; see [Copies elsewhere](#copies-elsewhere)                                                                                      |
 | `updates.check`                             | `true`                  | Look for new releases twice a day and tell administrators; see [Updates](#updates)                                                                                                                           |
 | `login.oidc`                                | none                    | Login through your own provider; see [Accounts and login](login.md#login-through-openid-connect)                                                                                                             |
 | `http.publicUrl`                            | `http://localhost:7080` | The address people open in their browser; see [API](api.md#reaching-it)                                                                                                                                      |
@@ -413,7 +413,7 @@ docker compose exec -T -e NIGHTMILL_PASSPHRASE server nightmill secret decrypt \
 
 ### Copies elsewhere
 
-The server copies each checked backup to S3-compatible storage, such as AWS S3, Cloudflare R2, Backblaze B2, Hetzner Object Storage, STACKIT Object Storage, Wasabi or MinIO, and keeps the latest 30 there. It looks every 15 minutes, so a new backup is copied soon after it is made. It deletes only its own copies, never other objects in the bucket. Set it up in Setup, under Backups: nightmill writes, lists and deletes a test object before it stores anything, and Setup then shows how the latest copy went. In `nightmill.yaml`:
+The server copies each checked backup to S3-compatible storage, such as AWS S3, Cloudflare R2, Backblaze B2, Hetzner Object Storage, STACKIT Object Storage, Wasabi or MinIO, to [Azure Blob Storage](#azure-blob-storage) or to a [WebDAV folder](#webdav), and keeps the latest 30 there. It looks every 15 minutes, so a new backup is copied soon after it is made. It deletes only its own copies, never other objects in the bucket. Set it up in Setup, under Backups: nightmill writes, lists and deletes a test object before it stores anything, and Setup then shows how the latest copy went. In `nightmill.yaml`:
 
 ```yaml
 backups:
@@ -429,9 +429,34 @@ backups:
 
 The key is in the secrets `s3_access_key_id` and `s3_secret_access_key`, as files in `secrets/server/` or stored in nightmill. Give nightmill a key that may only list, write and delete objects in this bucket (`s3:ListBucket`, `s3:PutObject`, `s3:DeleteObject` on AWS). A copy is one upload of at most 5 GB.
 
+#### Azure Blob Storage
+
+```yaml
+backups:
+  copies:
+    azure:
+      account: acmebackups # or `endpoint:` for another cloud, or Azurite on this host
+      container: nightmill
+      prefix: nightmill/
+```
+
+nightmill reaches the container with a **shared access signature** (SAS) in the secret `azure_sas_token`: in the portal, under the container's Shared access tokens, with the permissions Read, Write, Delete and List, HTTPS only, and an end date you will notice; Setup shows when copies fail. Without an account key, nightmill can do nothing else in the account. A copy is one request of at most 5000 MiB.
+
+#### WebDAV
+
+```yaml
+backups:
+  copies:
+    webdav:
+      url: https://cloud.example.com/remote.php/dav/files/nightmill/backups/
+      user: nightmill
+```
+
+For Nextcloud, ownCloud, a Synology NAS, a Hetzner Storage Box (`https://<user>.your-storagebox.de/backups/`) and other WebDAV servers. The password is in the secret `webdav_password`; use an app password for this alone where the server has them. nightmill creates the last folder of `url` if it is missing, and needs https except on this host. Each copy is one upload, so the server has to take files as large as a backup.
+
 The server encrypts each copy before it leaves, with a key derived from `secrets_key` in `secrets/`, which is not copied: the storage, and whoever reads the bucket, cannot read the database, and a copy that was changed or cut off does not decrypt. Without `secrets_key` the copies are of no use, so keep `secrets/` elsewhere too, apart from the bucket. A copy is named like its backup with `.enc` after it; it is AES-256-GCM in chunks of 64 KiB (the STREAM construction), with a key of its own for each copy, bound to the backup's name.
 
-To restore a copy, download it with any S3 tool, then decrypt it into `backups/` and restore it as above:
+To restore a copy, download it with any S3 tool, Azure's Storage Explorer or `az storage blob download`, or from the WebDAV folder, then decrypt it into `backups/` and restore it as above:
 
 ```sh
 docker compose exec -T server nightmill backup decrypt nightmill-<time>.dump.enc \

@@ -431,12 +431,16 @@ export const setSecret = (name: string, value: string) =>
 export const setUpLogin = (input: { oidc: Record<string, unknown>; clientSecret?: string }) =>
   request<{ version: number }>("PUT", "/setup/login", { body: input });
 
-/** Copies of the backups in S3-compatible storage: `s3` as under `backups.copies.s3` in nightmill.yaml. */
+/** Copies of the backups elsewhere: one of `s3`, `azure` and `webdav`, as under `backups.copies` in nightmill.yaml. */
 export const setUpCopies = (input: {
-  s3: Record<string, unknown>;
+  s3?: Record<string, unknown>;
+  azure?: Record<string, unknown>;
+  webdav?: Record<string, unknown>;
   keep: number;
   accessKeyId?: string;
   secretAccessKey?: string;
+  sasToken?: string;
+  password?: string;
 }) => request<{ version: number }>("PUT", "/setup/backups/copies", { body: input });
 export const stopCopies = () => request<{ version: number }>("DELETE", "/setup/backups/copies");
 export const copyNow = () => request<CopiesView>("POST", "/setup/backups/copies/run");

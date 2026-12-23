@@ -746,7 +746,7 @@ describe("login", () => {
     };
     open("/setup");
     const user = userEvent.setup();
-    await user.click(await screen.findByText("Copy the backups to S3-compatible storage"));
+    await user.click(await screen.findByText("Copy the backups elsewhere"));
     // The storage first: it fills in its address and region.
     expect(screen.queryByLabelText("Address of the storage")).toBeNull();
     await user.click(screen.getByRole("button", { name: /STACKIT/ }));
@@ -773,6 +773,37 @@ describe("login", () => {
       keep: 30,
       accessKeyId: "AKIA1",
       secretAccessKey: "k3y",
+    });
+    cleanup();
+
+    // Azure Blob Storage and WebDAV have fields of their own.
+    open("/setup");
+    await user.click(await screen.findByText("Copy the backups elsewhere"));
+    await user.click(screen.getByRole("button", { name: /Azure Blob Storage/ }));
+    expect(screen.queryByLabelText("Bucket")).toBeNull();
+    await user.type(screen.getByLabelText("Storage account"), "acmebackups");
+    await user.type(screen.getByLabelText("Container"), "nightmill");
+    await user.type(screen.getByLabelText("SAS token"), "sv=1&sig=x");
+    await user.click(screen.getByRole("button", { name: "Check and save" }));
+    await screen.findByRole("status");
+    expect(sent.at(-1)).toEqual({
+      azure: { account: "acmebackups", container: "nightmill", prefix: "nightmill/" },
+      keep: 30,
+      sasToken: "sv=1&sig=x",
+    });
+    cleanup();
+    open("/setup");
+    await user.click(await screen.findByText("Copy the backups elsewhere"));
+    await user.click(screen.getByRole("button", { name: /WebDAV/ }));
+    await user.type(screen.getByLabelText("Address of the folder"), "https://dav.example.com/b/");
+    await user.type(screen.getByLabelText("User"), "mill");
+    await user.type(screen.getByLabelText("Password"), "p w");
+    await user.click(screen.getByRole("button", { name: "Check and save" }));
+    await screen.findByRole("status");
+    expect(sent.at(-1)).toEqual({
+      webdav: { url: "https://dav.example.com/b/", user: "mill" },
+      keep: 30,
+      password: "p w",
     });
     cleanup();
 

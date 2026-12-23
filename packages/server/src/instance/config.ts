@@ -94,6 +94,75 @@ export const S3Copies = z.strictObject({
   pathStyle: z.boolean().default(false),
 });
 
+const Folder = z
+  .string()
+  .max(200)
+  .regex(/^([A-Za-z0-9._-]+\/)*$/, "folders ending in `/`, such as `nightmill/`")
+  .default("nightmill/");
+
+/** An https address, or http on this host. */
+const SafeUrl = z
+  .url({ protocol: /^https?$/ })
+  .refine((text) => {
+    const { protocol, hostname } = new URL(text);
+    return protocol === "https:" || LOCAL.has(hostname);
+  }, "must be an https address")
+  .refine((text) => {
+    const { search, hash, username, password } = new URL(text);
+    return search === "" && hash === "" && username === "" && password === "";
+  }, "without a query, a fragment or a user");
+
+/** Azure Blob Storage for copies of the backups; the SAS token is in the secret `azure_sas_token`. */
+export const AzureCopies = z
+  .strictObject({
+    /** The storage account, such as `acme`: its address is `https://acme.blob.core.windows.net`. */
+    account: z
+      .string()
+      .regex(/^[a-z0-9]{3,24}$/, "a storage account name: 3 to 24 lowercase letters and digits")
+      .optional(),
+    /** Instead of `account`: the address of the blob service, such as for another cloud or Azurite. */
+    endpoint: SafeUrl.optional(),
+    container: z
+      .string()
+      .regex(
+        /^[a-z0-9](?!.*--)[a-z0-9-]{1,61}[a-z0-9]$/,
+        "a container name: lowercase letters, digits and single dashes",
+      ),
+    prefix: Folder,
+  })
+  .refine(({ account, endpoint }) => (account === undefined) !== (endpoint === undefined), {
+    message: "set `account` or `endpoint`",
+  });
+
+/** A folder on a WebDAV server for copies of the backups; the password is in the secret `webdav_password`. */
+export const WebDavCopies = z.strictObject({
+  /** The folder, such as `https://cloud.example.com/remote.php/dav/files/nightmill/backups/`. */
+  url: SafeUrl,
+  user: z
+    .string()
+    .trim()
+    .min(1)
+    .max(200)
+    .regex(/^[^:]+$/, "a user name without `:`"),
+});
+
+/** Where copies of the backups go: one of them. */
+export const COPY_KINDS = ["s3", "azure", "webdav"] as const;
+export type CopyKind = (typeof COPY_KINDS)[number];
+
+/** Copies of the backups elsewhere, in case the disk is lost. */
+export const InstanceCopies = z
+  .strictObject({
+    s3: S3Copies.optional(),
+    azure: AzureCopies.optional(),
+    webdav: WebDavCopies.optional(),
+    /** The latest so many are kept there. */
+    keep: z.int().positive().max(1000).default(30),
+  })
+  .refine((copies) => COPY_KINDS.filter((kind) => copies[kind] !== undefined).length === 1, {
+    message: "set one of `s3`, `azure` or `webdav`",
+  });
+
 const Price = z.number().nonnegative();
 
 const ModelId = z
@@ -262,13 +331,7 @@ export const InstanceConfig = z
     backups: z
       .strictObject({
         /** Copies of the backups elsewhere, in case the disk is lost. */
-        copies: z
-          .strictObject({
-            s3: S3Copies,
-            /** The latest so many are kept there. */
-            keep: z.int().positive().max(1000).default(30),
-          })
-          .optional(),
+        copies: InstanceCopies.optional(),
       })
       .prefault({}),
     /** Whether to ask GitHub for new releases, to tell administrators. It sends nothing about the instance. */

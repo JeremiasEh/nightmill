@@ -670,8 +670,9 @@ function BackupsStep({ scale, copies }: { scale: Answers["scale"]; copies: boole
       </p>
       {copies && (
         <p>
-          You planned copies on S3-compatible storage: set them up under Admin → Setup → Backups,
-          with the bucket and a key that may write to it.
+          You planned copies elsewhere: set them up under Admin → Setup → Backups, with
+          S3-compatible storage, an Azure container or a WebDAV folder, and access that may write
+          there.
         </p>
       )}
       {backups ? (
@@ -682,7 +683,7 @@ function BackupsStep({ scale, copies }: { scale: Answers["scale"]; copies: boole
       <More>
         <p>
           Backups stay on this machine. If its disk can be lost, let nightmill copy them, encrypted,
-          to S3-compatible storage
+          to S3-compatible storage, Azure Blob Storage or a WebDAV folder
           {scale === "company" ? ", which we recommend for a company" : ""}: under Admin → Setup →
           Backups.
         </p>

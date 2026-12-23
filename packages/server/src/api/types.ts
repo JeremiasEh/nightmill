@@ -430,13 +430,25 @@ export interface BackupsView {
   /** How they are set up, without the key: to change it. */
   copiesSettings?:
     | {
-        s3: {
-          endpoint: string;
-          region: string;
-          bucket: string;
-          prefix: string;
-          pathStyle: boolean;
-        };
+        /** One of `s3`, `azure` and `webdav`. */
+        s3?:
+          | {
+              endpoint: string;
+              region: string;
+              bucket: string;
+              prefix: string;
+              pathStyle: boolean;
+            }
+          | undefined;
+        azure?:
+          | {
+              account?: string | undefined;
+              endpoint?: string | undefined;
+              container: string;
+              prefix: string;
+            }
+          | undefined;
+        webdav?: { url: string; user: string } | undefined;
         keep: number;
       }
     | undefined;

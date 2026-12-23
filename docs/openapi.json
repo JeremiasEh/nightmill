@@ -2999,6 +2999,20 @@
                     },
                     "additionalProperties": {}
                   },
+                  "azure": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {}
+                  },
+                  "webdav": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {}
+                  },
                   "keep": {
                     "type": "integer",
                     "exclusiveMinimum": 0,
@@ -3012,9 +3026,17 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 4096
+                  },
+                  "sasToken": {
+                    "type": "string",
+                    "pattern": "^\\??[\\x21-\\x7e]{1,4096}$"
+                  },
+                  "password": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096
                   }
                 },
-                "required": ["s3"],
                 "additionalProperties": false
               }
             }
