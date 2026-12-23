@@ -133,6 +133,7 @@ Whoever may use Docker on the host may use all of them.
 | `library.models`                            | any model               | Model `aliases` (such as `default`) and `allowed` models of all projects; also in groups and under `projects`; see [Models](#models)                                                                         |
 | `library.skills.<name>`                     | none                    | A skill of the organization, `description`, `text` and `required`; see [The library](#the-library)                                                                                                           |
 | `backups.copies`                            | none                    | Copies of the backups in S3-compatible storage, Azure Blob Storage or WebDAV; see [Copies elsewhere](#copies-elsewhere)                                                                                      |
+| `recordings`                                | 7 days, on this server  | How long test [recordings](factory-yaml.md#recordings) stay once the ticket is over, and where; see [Recordings](#recordings)                                                                                |
 | `updates.check`                             | `true`                  | Look for new releases twice a day and tell administrators; see [Updates](#updates)                                                                                                                           |
 | `login.oidc`                                | none                    | Login through your own provider; see [Accounts and login](login.md#login-through-openid-connect)                                                                                                             |
 | `http.publicUrl`                            | `http://localhost:7080` | The address people open in their browser; see [API](api.md#reaching-it)                                                                                                                                      |
@@ -185,7 +186,7 @@ Where a repository has `write: true` (in the web interface: **may change it**), 
 
 ## Settings stored in nightmill
 
-nightmill keeps its settings in its database: `login`, `run`, `orchestrator`, `scm`, `agents`, `prices`, `networks`, `approvers`, `risk`, `projects`, `roles`, `backups`, `library` and `updates`. They are changed in the web interface, with `nightmill config` or through the API, and [backups](#backups) keep them. Only what the server needs before it reaches the database is in `nightmill.yaml`: `database`, the directories, `http`, `logs` and `runner`. So is `run.isolation`: how runs are isolated is part of the host's security. A new installation starts with one agent, `developer` (Claude Code, with OpenCode for other models), and the network profile `npm`.
+nightmill keeps its settings in its database: `login`, `run`, `orchestrator`, `scm`, `agents`, `prices`, `networks`, `approvers`, `risk`, `projects`, `roles`, `backups`, `recordings`, `library` and `updates`. They are changed in the web interface, with `nightmill config` or through the API, and [backups](#backups) keep them. Only what the server needs before it reaches the database is in `nightmill.yaml`: `database`, the directories, `http`, `logs` and `runner`. So is `run.isolation`: how runs are isolated is part of the host's security. A new installation starts with one agent, `developer` (Claude Code, with OpenCode for other models), and the network profile `npm`.
 
 - **What `nightmill.yaml` sets beyond that is stored once**, when the server starts, if nightmill never stored it, such as in an installation from before 0.6; the history names the file as the author. From then on nightmill reads only its own. If the file sets one differently later, the server logs a warning and Settings shows it: change it in nightmill and remove it from the file.
 - **Every change is a new version**, with who made it, when and why: `nightmill config history`, or Settings in the web interface, which also goes back to an earlier version. Nothing is overwritten.
@@ -399,6 +400,25 @@ prices: # US dollars per million tokens
 
 Why updates do not run from the web interface: nightmill would need control of Docker on the host to replace itself, which is control of the host. The server never has it; the update runs on the host, with the rights of the user who installed nightmill. On Kubernetes, update with `helm upgrade` as usual, or let your GitOps tooling do it.
 
+## Recordings
+
+What test suites [record](factory-yaml.md#recordings), such as Playwright's videos of a ticket's screens, is kept for the review page: the latest of each test stage, until **7 days after the ticket is done or cancelled**. An earlier run's recordings of the same stage go as soon as a newer one records. Once an hour, nightmill deletes what is due. Set it up in Setup, under Test recordings, or in `nightmill.yaml`:
+
+```yaml
+recordings:
+  keepDays: 7 # 0: they go as soon as the ticket is over
+  s3: # or azure:, or webdav:, as for the copies of the backups; none: on this server
+    endpoint: https://s3.eu-central-1.amazonaws.com
+    bucket: acme-recordings
+    prefix: recordings/
+```
+
+- **On this server**, without storage elsewhere: in the git copies of the repositories, on the server's disk (the `git` volume).
+- **Elsewhere:** in S3-compatible storage, Azure Blob Storage or a WebDAV folder, set up as for the [copies of the backups](#copies-elsewhere), so that the server's disk does not fill up. Their secrets are their own: `recordings_s3_access_key_id` and `recordings_s3_secret_access_key`, `recordings_azure_sas_token`, or `recordings_webdav_password`. nightmill checks that it may write, list and delete there before it stores the settings. It moves each recording there once its test run ends and deletes it there when it is due. If it cannot reach the storage, the recording stays on this server, and the log says why.
+- **Not encrypted**, so that browsers can play them: give nightmill a bucket or folder for this alone. They go to the browser through nightmill, with the same access as the ticket; the storage itself needs no public access.
+- **Changing where** applies to new recordings: those kept so far stay where they are, and are deleted there when due. Recordings in storage that is no longer set up are left there, and the log says so.
+- **Not in the backups.**
+
 ## Backups
 
 The `backup` service backs up the database every day at 03:00 UTC into `backups/`, and keeps the latest 14. It checks each backup by restoring it into a scratch database; one that does not restore is kept as `.failed`, and the log says so (`docker compose logs backup`). Setup in the web interface shows how the latest went, and warns when it failed or is more than a day old. To change the time and the number, run `NIGHTMILL_BACKUP_AT=02:30 NIGHTMILL_BACKUP_KEEP=30 ./setup.sh`, then `docker compose up -d`; `.env` keeps them for later runs of `setup.sh`.
@@ -407,7 +427,7 @@ The `backup` service backs up the database every day at 03:00 UTC into `backups/
 - **Restore:** `docker compose stop server backup`, then `docker compose run --rm backup restore nightmill-<time>.dump`, then `docker compose start server backup`. The database is backed up first, as `backups/before-restore-<time>.dump`, and replaced only if the backup restores in full. A backup of an older version is migrated when the server starts.
 - **Elsewhere:** let nightmill copy the backups to S3-compatible storage (below), or copy `backups/` to another disk or host yourself. Either way, keep `config/` and `secrets/` elsewhere too: the database alone is not enough, as `secrets/` holds the keys of what it keeps encrypted, and the passwords of the services. Keep these copies as safe as the secrets themselves.
 - **Download the secrets:** under Setup → Backups, **Download the secrets** gives what a new host needs from `secrets/server/` and cannot make again: `secrets_key`, the GitHub App's key, and other secrets kept as files there. See [below](#downloading-the-secrets).
-- **Not in the backup:** the model credential set in the web interface, which only the egress proxy holds (the `egress-state` volume): after a move to another host, set it again under Setup. The run logs (the `logs` volume; copy it if you need them), and the git copies, which are fetched again; with them, the [recordings](factory-yaml.md#recordings) of tickets not yet done.
+- **Not in the backup:** the model credential set in the web interface, which only the egress proxy holds (the `egress-state` volume): after a move to another host, set it again under Setup. The run logs (the `logs` volume; copy it if you need them), and the git copies, which are fetched again; with them, the [recordings](#recordings) kept on this server.
 
 On Kubernetes, see [Backups](kubernetes.md#backups) there.
 

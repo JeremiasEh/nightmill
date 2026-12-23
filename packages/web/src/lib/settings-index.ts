@@ -92,6 +92,13 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
     keywords: "offsite s3 bucket azure blob webdav nextcloud r2 backblaze hetzner minio wasabi",
   },
   {
+    title: "Test recordings",
+    page: "Setup",
+    to: "/setup",
+    hash: "recordings",
+    keywords: "video screenshot playwright review keep days lifetime ttl s3 azure webdav storage",
+  },
+  {
     title: "Sign-in for your team",
     page: "Setup",
     to: "/setup",

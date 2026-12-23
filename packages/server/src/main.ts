@@ -17,9 +17,15 @@ import { Engine } from "./engine/engine.js";
 import { readChanges } from "./factory/changes.js";
 import { startEval } from "./factory/evals.js";
 import { Factory } from "./factory/factory.js";
+import { type RecordingStorage, Recordings } from "./factory/recordings.js";
 import { BackupCopies } from "./instance/backup-copies.js";
 import { listBackups } from "./instance/backups.js";
-import { type InstanceConfig, parseInstanceConfig, readConfigFile } from "./instance/config.js";
+import {
+  hasRecordingStorage,
+  type InstanceConfig,
+  parseInstanceConfig,
+  readConfigFile,
+} from "./instance/config.js";
 import { COPY_SECRETS, copyKind, copyTarget, copyWhere } from "./instance/copy-targets.js";
 import { jsonLogger, openMirror, openPool, openRunLogs, readSecret } from "./instance/instance.js";
 import { ProjectSetup } from "./instance/project-setup.js";
@@ -97,7 +103,16 @@ async function main(): Promise<void> {
     logger,
     version: process.env.NIGHTMILL_VERSION ?? "dev",
   });
+  const recordings = new Recordings({
+    pool,
+    mirror,
+    repoOf: async (projectId) => (await projects.get(projectId)).repo,
+    logger,
+    keepDays: config.recordings.keepDays,
+    storage: await recordingStorage(config, secrets, logger),
+  });
   const factory = new Factory({
+    recordings,
     tracer,
     pool,
     projects,
@@ -198,8 +213,12 @@ async function main(): Promise<void> {
       }),
     readChanges: async (projectId, ticketId, since) =>
       readChanges({ pool, mirror }, await projects.get(projectId), ticketId, since),
-    readRecording: async (projectId, runId, path) =>
-      mirror.recording((await projects.get(projectId)).repo, runId, path),
+    readRecording: async (projectId, runId, file) =>
+      recordings.read((await projects.get(projectId)).repo, runId, file),
+    recordings: async () => ({
+      ...(recordings.where === undefined ? {} : { where: recordings.where }),
+      ...(await recordings.summary()),
+    }),
     publicUrl: config.http.publicUrl,
     settings: store,
     modelAccess: runner.modelAccess,
@@ -252,8 +271,8 @@ async function main(): Promise<void> {
   });
 
   const prune = () =>
-    Promise.all([logs.prune(), accounts.prune()]).catch((error: Error) => {
-      logger.warn("cannot delete old run logs or sessions", { reason: error.message });
+    Promise.all([logs.prune(), accounts.prune(), recordings.prune()]).catch((error: Error) => {
+      logger.warn("cannot delete old run logs, sessions or recordings", { reason: error.message });
     });
   void prune();
   setInterval(prune, 3600 * 1000).unref();
@@ -303,6 +322,32 @@ function kubernetesOf(env: NodeJS.ProcessEnv) {
   const release = env.NIGHTMILL_HELM_RELEASE;
   const deployment = env.NIGHTMILL_SERVER_DEPLOYMENT;
   return namespace && release && deployment ? { namespace, release, deployment } : undefined;
+}
+
+/**
+ * The storage for test recordings, if set up. If its secrets are missing,
+ * the recordings stay on this server, and the log says why.
+ */
+async function recordingStorage(
+  config: InstanceConfig,
+  secrets: SecretStore | undefined,
+  logger: Logger,
+): Promise<RecordingStorage | undefined> {
+  const settings = config.recordings;
+  if (!hasRecordingStorage(settings)) return undefined;
+  const kind = copyKind(settings);
+  const secret = pluginSecrets(config.secretsDirectory, `recordings_${kind}`, secrets);
+  try {
+    const credentials: Record<string, Secret> = {};
+    for (const name of COPY_SECRETS[kind]) credentials[name] = await secret(name);
+    return copyTarget(settings, credentials);
+  } catch (error) {
+    logger.warn("recordings stay on this server", {
+      where: copyWhere(settings),
+      reason: (error as Error).message,
+    });
+    return undefined;
+  }
 }
 
 /** Copies of the backups elsewhere, if set up; without their key, only why not. */

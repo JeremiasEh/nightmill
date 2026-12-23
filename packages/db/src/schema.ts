@@ -392,8 +392,14 @@ export const runs = pgTable(
     input: jsonb("input").$type<RunInput>(),
     /** Location of the full run log, such as `file:<run id>.ndjson`. */
     logUri: text("log_uri"),
-    /** Videos and pictures a command recorded, kept in the mirror; null if it recorded none. */
-    recordings: jsonb("recordings").$type<{ path: string; bytes: number }[]>(),
+    /**
+     * Videos and pictures a command recorded; null if it recorded none, or once
+     * they are gone. `stored`: its name in the storage for recordings; without
+     * it, the file is in the git copy.
+     */
+    recordings: jsonb("recordings").$type<{ path: string; bytes: number; stored?: string }[]>(),
+    /** When the recordings go: set once the ticket is over, or a later run of the stage records. */
+    recordingsExpireAt: timestamp("recordings_expire_at", { withTimezone: true }),
     error: text("error"),
     createdAt: createdAt(),
     startedAt: timestamp("started_at", { withTimezone: true }),
@@ -408,6 +414,9 @@ export const runs = pgTable(
     unique("runs_ticket_id_stage_attempt_key").on(t.ticketId, t.stage, t.attempt),
     unique("runs_id_ticket_id_org_id_key").on(t.id, t.ticketId, t.orgId),
     index("runs_org_id_status_idx").on(t.orgId, t.status),
+    index("runs_recordings_expire_at_idx")
+      .on(t.recordingsExpireAt)
+      .where(sql`${t.recordingsExpireAt} is not null`),
     check("runs_attempt_positive", sql`${t.attempt} >= 1`),
     check(
       "runs_usage_non_negative",

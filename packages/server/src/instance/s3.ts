@@ -52,6 +52,9 @@ export class S3Error extends Error {
 export const MAX_OBJECT_BYTES = 5 * 1024 ** 3;
 const EMPTY_SHA256 = createHash("sha256").digest("hex");
 
+/** Enough for 100 MB at 3 Mbit/s. */
+export const GET_MS = 300_000;
+
 export class S3Bucket {
   readonly #location: S3Location;
   readonly #credentials: S3Credentials;
@@ -113,6 +116,17 @@ export class S3Bucket {
     const bytes = Buffer.from(text);
     const sha256 = createHash("sha256").update(bytes).digest("hex");
     await this.#send("PUT", key, {}, { body: bytes, bytes: bytes.length, sha256 });
+  }
+
+  /** An object's bytes; undefined if it is not there. */
+  async get(key: string): Promise<Buffer | undefined> {
+    try {
+      const response = await this.#send("GET", key, {}, undefined, AbortSignal.timeout(GET_MS));
+      return Buffer.from(await response.arrayBuffer());
+    } catch (error) {
+      if (error instanceof S3Error && error.status === 404) return undefined;
+      throw error;
+    }
   }
 
   /** Deletes an object; one that is not there is no error. */

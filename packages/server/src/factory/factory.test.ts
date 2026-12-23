@@ -44,6 +44,7 @@ import { readChanges } from "./changes.js";
 import { readEvals, readQuality, startEval } from "./evals.js";
 import { branchSegment, Factory, type InputBundles } from "./factory.js";
 import type { Project } from "./projects.js";
+import { type RecordedFile, type RecordingStorage, Recordings } from "./recordings.js";
 import { RunLogs } from "./run-logs.js";
 
 const gitEnv = {
@@ -394,6 +395,7 @@ describe.skipIf(!databaseUrl)("Factory", () => {
     config = factoryConfig("stages:\n  implement: { agent: developer, gate: review }\n"),
     files: Record<string, string> = {},
     budget?: Budget,
+    recordingStorage?: RecordingStorage,
   ) {
     dir = await mkdtemp(path.join(tmpdir(), "nightmill-factory-"));
     const origin = path.join(dir, "origin.git");
@@ -468,6 +470,16 @@ describe.skipIf(!databaseUrl)("Factory", () => {
       logger: silent,
       publicUrl: "https://nightmill.example.com",
       prices: { "a/m": { input: 4, output: 20, cacheRead: 0.2 } },
+      ...(recordingStorage && {
+        recordings: new Recordings({
+          pool: db.pool,
+          mirror,
+          repoOf: async () => project.repo,
+          logger: silent,
+          keepDays: 7,
+          storage: recordingStorage,
+        }),
+      }),
       run: {
         isolation: "gvisor",
         limits: { cpus: 1, memoryMb: 1024, pids: 256, timeoutSeconds: 600 },
@@ -2756,21 +2768,93 @@ stages:
       "test-results",
     );
 
-    // Once the ticket is over, they go.
+    // Only the latest of the stage is kept: the earlier rounds' went.
+    const kept = async () =>
+      (
+        await db.pool.query<{ id: string; days: number | null }>(
+          `select id, extract(epoch from recordings_expire_at - now()) / 86400 as days
+           from runs where ticket_id = $1 and recordings is not null`,
+          [id],
+        )
+      ).rows;
+    await until(kept, (rows) => rows.length === 1);
+    expect((await kept())[0]).toMatchObject({ id: run, days: null });
+
+    // Once the ticket is over, they stay 7 more days, then go.
     await t.submit(id, { type: "ticket.cancelled" });
-    await until(
-      async () =>
-        (
-          await db.pool.query<{ n: number }>(
-            "select count(*)::int as n from runs where ticket_id = $1 and recordings is not null",
-            [id],
-          )
-        ).rows[0]?.n,
-      (n) => n === 0,
+    await until(kept, (rows) => rows[0]?.days !== null);
+    expect(Number((await kept())[0]?.days)).toBeCloseTo(7, 1);
+    expect(
+      await t.mirror.recording(t.project.repo, run, "test-results/cart/shot.png"),
+    ).toBeDefined();
+    await db.pool.query(
+      "update runs set recordings_expire_at = now() - interval '1 minute' where id = $1",
+      [run],
     );
+    expect(await t.factory.recordings.prune()).toBe(1);
+    expect(await kept()).toEqual([]);
     expect(
       await t.mirror.recording(t.project.repo, run, "test-results/cart/shot.png"),
     ).toBeUndefined();
+  });
+
+  it("moves recordings to their storage, and deletes them there when they go", async () => {
+    const objects = new Map<string, Buffer>();
+    const storage: RecordingStorage = {
+      where: "memory://recordings/",
+      put: async (name, source) => void objects.set(name, Buffer.concat([...source.open()])),
+      get: async (name) => objects.get(name),
+      delete: async (name) => void objects.delete(name),
+    };
+    const t = await setUp(
+      commitFile("cart.ts", "cart();\n"),
+      factoryConfig(`suites:
+  e2e:
+    command: |
+      mkdir -p out
+      printf 'a video' > out/cart.webm
+      false
+    recordings: out
+stages:
+  implement: { agent: developer, gate: auto }
+  e2e: { suites: [e2e], gate: auto }
+`),
+      {},
+      undefined,
+      storage,
+    );
+    t.tracker.tickets.push({ externalId: "REC-2", title: "Cart", body: "", labels: [] });
+    await t.poll();
+    await until(
+      () => t.state("REC-2"),
+      (s) => s.phase === "blocked",
+    );
+    const id = await t.ticketId("REC-2");
+    // The suites ran in each round; the storage holds only the latest round's video.
+    await until(
+      async () => objects.size,
+      (size) => size === 1,
+    );
+    const { rows } = await db.pool.query<{ id: string; files: RecordedFile[] }>(
+      "select id, recordings as files from runs where ticket_id = $1 and recordings is not null",
+      [id],
+    );
+    const [only] = rows;
+    expect(only?.files).toEqual([
+      { path: "out/cart.webm", bytes: 7, stored: `recording-${only?.id}-1.webm` },
+    ]);
+    // Not in the git copy any more.
+    expect(
+      await t.mirror.recording(t.project.repo, only?.id as string, "out/cart.webm"),
+    ).toBeUndefined();
+    const file = only?.files[0] as RecordedFile;
+    expect(
+      (await t.factory.recordings.read(t.project.repo, only?.id as string, file))?.toString(),
+    ).toBe("a video");
+
+    await db.pool.query("update runs set recordings_expire_at = now() where ticket_id = $1", [id]);
+    expect(await t.factory.recordings.prune()).toBe(1);
+    expect(objects.size).toBe(0);
   });
 
   it("deploys with the project's other repositories checked out", async () => {

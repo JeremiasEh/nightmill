@@ -18,6 +18,7 @@ import { Backups, useBackups } from "./backups.js";
 import { CodeHosts } from "./code-hosts.js";
 import { ModelAccess, useModelAccessDone } from "./model-access.js";
 import { NewProjectForm, ProjectsInFile } from "./new-project.js";
+import { RecordingsSetup } from "./recordings-setup.js";
 import { SignInSetup } from "./sign-in-setup.js";
 
 /** Why GitHub sent the browser back here, as `?github=`. */
@@ -163,6 +164,9 @@ function Steps() {
           ) : (
             settings.data && <SignInSetup current={oidc} />
           )}
+        </Step>
+        <Step id="recordings" number={backups ? 8 : 7} title="Test recordings (optional)">
+          <RecordingsSetup />
         </Step>
       </ol>
     </>

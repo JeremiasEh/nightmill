@@ -462,6 +462,25 @@ export interface BackupsView {
     | undefined;
 }
 
+/** One of the kinds of storage, as backups and recordings name it; without its secrets. */
+export type StorageSettingsView = Omit<NonNullable<BackupsView["copiesSettings"]>, "keep">;
+
+/** What test suites recorded, kept now. */
+export interface RecordingsSummary {
+  /** Where, if not in the git copies on this server. */
+  where?: string | undefined;
+  runs: number;
+  files: number;
+  bytes: number;
+}
+
+/** Where test recordings are kept, and how long. */
+export interface RecordingsSetupView extends Partial<RecordingsSummary> {
+  settings: StorageSettingsView & { keepDays: number };
+  /** Not where nightmill.yaml sets them, or locks the settings. */
+  changeable: boolean;
+}
+
 /** The organization's library. */
 /** What the library gives: all projects, or those of one project group. */
 export interface LibraryContentView {

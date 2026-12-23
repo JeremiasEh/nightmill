@@ -153,8 +153,8 @@ describe.skipIf(!databaseUrl)("API", () => {
         if (since !== undefined) throw new NoChangesError("there is no such earlier state");
         return { sha: `${projectId} ${ticketId}` } as never;
       },
-      readRecording: async (_projectId, _runId, path) =>
-        path.endsWith("gone.png") ? undefined : Buffer.from(`bytes of ${path}`),
+      readRecording: async (_projectId, _runId, { path, stored }) =>
+        path.endsWith("gone.png") ? undefined : Buffer.from(`bytes of ${stored ?? path}`),
       tasks: async () =>
         [ids.project, ids.otherProject].flatMap((projectId) =>
           config.tasks.map((task) => ({ projectId, task })),
@@ -2528,6 +2528,74 @@ describe.skipIf(!databaseUrl)("API", () => {
       expect(JSON.stringify((await call("GET", "/settings", {}, api)).json())).not.toContain(
         "pa:ss",
       );
+    });
+
+    it("keeps test recordings on this server or in storage elsewhere, as long as set", async () => {
+      await start();
+      const recordings = (body: object) => call("PUT", "/setup/recordings", { body }, api);
+      expect((await call("GET", "/setup/recordings", {}, api)).json()).toMatchObject({
+        settings: { keepDays: 7 },
+        changeable: true,
+      });
+      // Elsewhere: checked, with secrets of their own, apart from those of the backups.
+      expect(
+        (await put({ s3, accessKeyId: "AKIA1", secretAccessKey: "backup key" })).statusCode,
+      ).toBe(200);
+      expect((await recordings({ keepDays: 14, s3 })).json().error).toBe(
+        "enter the access key ID and the secret access key",
+      );
+      const wrong = await recordings({
+        keepDays: 14,
+        s3,
+        accessKeyId: "A",
+        secretAccessKey: "wrong",
+      });
+      expect(wrong.json().error).toBe(
+        "recordings cannot be written there: s3.example.com answered 403 SignatureDoesNotMatch",
+      );
+      const answer = await recordings({
+        keepDays: 14,
+        s3: { ...s3, prefix: "recordings/" },
+        accessKeyId: "AKIA2",
+        secretAccessKey: "video key",
+      });
+      expect(answer.statusCode).toBe(200);
+      expect(checked.at(-1)).toMatchObject({ prefix: "recordings/", accessKeyId: "AKIA2" });
+      expect((await secretStore.get("recordings_s3_secret_access_key"))?.reveal()).toBe(
+        "video key",
+      );
+      expect((await secretStore.get("s3_secret_access_key"))?.reveal()).toBe("backup key");
+      expect(await settingsStore.latest()).toMatchObject({
+        document: {
+          backups: { copies: { s3 } },
+          recordings: { keepDays: 14, s3: { ...s3, prefix: "recordings/" } },
+        },
+        comment: "recordings in s3://acme-backups/recordings/, for 14 days",
+      });
+      // Back on this server: their secrets go, the backups' stay.
+      expect((await recordings({ keepDays: 0 })).statusCode).toBe(200);
+      expect(await secretStore.get("recordings_s3_secret_access_key")).toBeUndefined();
+      expect((await secretStore.get("s3_secret_access_key"))?.reveal()).toBe("backup key");
+      expect((await settingsStore.latest())?.document.recordings).toEqual({ keepDays: 0 });
+      expect((await recordings({ keepDays: -1 })).statusCode).toBe(400);
+      expect(
+        (await recordings({ keepDays: 7, s3, webdav: { url: "https://x.example/", user: "u" } }))
+          .statusCode,
+      ).toBe(400);
+      const as = await login(
+        "rec@example.com",
+        await accounts.add("rec@example.com", "Rec", "reviewer"),
+      );
+      expect(
+        (
+          await call(
+            "PUT",
+            "/setup/recordings",
+            { body: { keepDays: 1 }, headers: { cookie: as.cookie } },
+            api,
+          )
+        ).statusCode,
+      ).toBe(403);
     });
 
     it("leaves copies that nightmill.yaml sets, and key files, alone", async () => {

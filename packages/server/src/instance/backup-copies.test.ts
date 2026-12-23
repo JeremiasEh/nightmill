@@ -24,6 +24,9 @@ class FakeTarget implements CopyTarget {
     for await (const part of source.open()) parts.push(Buffer.from(part));
     this.objects.set(name, Buffer.concat(parts));
   }
+  async get(name: string) {
+    return this.objects.get(name);
+  }
   async delete(name: string) {
     this.objects.delete(name);
   }
@@ -135,17 +138,23 @@ describe("S3Target", () => {
       },
       put: async (key: string) => void calls.push(`put ${key}`),
       putText: async (key: string) => void calls.push(`put ${key}`),
+      get: async (key: string) => {
+        calls.push(`get ${key}`);
+        return Buffer.from("x");
+      },
       delete: async (key: string) => void calls.push(`delete ${key}`),
     };
     const target = new S3Target(bucket, { bucket: "acme" }, "nightmill/");
     expect(target.where).toBe("s3://acme/nightmill/");
     expect(await target.list()).toEqual(["a.dump"]);
     await target.put("b.dump", { bytes: 0, open: () => [] });
+    expect(await target.get("a.dump")).toEqual(Buffer.from("x"));
     await target.delete("a.dump");
     await target.check();
     expect(calls).toEqual([
       "list nightmill/",
       "put nightmill/b.dump",
+      "get nightmill/a.dump",
       "delete nightmill/a.dump",
       "put nightmill/.nightmill-check",
       "list nightmill/",

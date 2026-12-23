@@ -2,9 +2,11 @@ import { Readable } from "node:stream";
 import type { Secret } from "@nightmill/sdk";
 import { type CopyTarget, S3Target } from "./backup-copies.js";
 import { COPY_KINDS, type CopyKind, type InstanceConfig } from "./config.js";
-import { type ObjectSource, S3Bucket, S3Error } from "./s3.js";
+import { GET_MS, type ObjectSource, S3Bucket, S3Error } from "./s3.js";
 
 export type CopiesSettings = NonNullable<InstanceConfig["backups"]["copies"]>;
+/** Where to: one of the kinds of storage, as backups and recordings name it. */
+export type StorageSettings = Pick<CopiesSettings, "s3" | "azure" | "webdav">;
 
 /**
  * Copy targets besides S3: Azure Blob Storage and WebDAV. Like the S3 one,
@@ -34,6 +36,16 @@ function body(source: ObjectSource): ReadableStream<Uint8Array> {
     }
   }
   return Readable.toWeb(Readable.from(bytes())) as ReadableStream<Uint8Array>;
+}
+
+/** The body of what a request fetched; undefined if it is not there. */
+async function fetched(request: () => Promise<Response>): Promise<Buffer | undefined> {
+  try {
+    return Buffer.from(await (await request()).arrayBuffer());
+  } catch (error) {
+    if (error instanceof S3Error && error.status === 404) return undefined;
+    throw error;
+  }
 }
 
 function unescapeXml(text: string): string {
@@ -151,6 +163,12 @@ export class AzureBlobTarget implements CopyTarget {
     });
   }
 
+  async get(name: string): Promise<Buffer | undefined> {
+    return fetched(() =>
+      this.#send(this.#url(name), { method: "GET", signal: AbortSignal.timeout(GET_MS) }),
+    );
+  }
+
   async delete(name: string): Promise<void> {
     await this.#send(this.#url(name), { method: "DELETE" });
   }
@@ -234,6 +252,12 @@ export class WebDavTarget implements CopyTarget {
     });
   }
 
+  async get(name: string): Promise<Buffer | undefined> {
+    return fetched(() =>
+      this.#send(this.#url(name), { method: "GET", signal: AbortSignal.timeout(GET_MS) }),
+    );
+  }
+
   async delete(name: string): Promise<void> {
     await this.#send(this.#url(name), { method: "DELETE" });
   }
@@ -260,12 +284,12 @@ export const COPY_SECRETS = {
 } as const satisfies Record<CopyKind, readonly string[]>;
 
 /** Which kind of target the settings are for. */
-export function copyKind(copies: CopiesSettings): CopyKind {
+export function copyKind(copies: StorageSettings): CopyKind {
   return COPY_KINDS.find((kind) => copies[kind] !== undefined) ?? "s3";
 }
 
 /** For people, before the target exists: such as `s3://bucket/nightmill/`. */
-export function copyWhere(copies: CopiesSettings): string {
+export function copyWhere(copies: StorageSettings): string {
   if (copies.azure !== undefined)
     return `${azureEndpoint(copies.azure)}/${copies.azure.container}/${copies.azure.prefix}`;
   if (copies.webdav !== undefined) return copies.webdav.url;
@@ -277,7 +301,7 @@ function azureEndpoint(azure: NonNullable<CopiesSettings["azure"]>): string {
 }
 
 /** The target the settings describe, with its secrets by their short names. */
-export function copyTarget(copies: CopiesSettings, secrets: Record<string, Secret>): CopyTarget {
+export function copyTarget(copies: StorageSettings, secrets: Record<string, Secret>): CopyTarget {
   const need = (name: string): Secret => {
     const secret = secrets[name];
     if (secret === undefined) throw new Error(`the secret ${copyKind(copies)}_${name} is missing`);

@@ -152,6 +152,19 @@ describe("S3Bucket", () => {
     );
   });
 
+  it("gets an object, and nothing where there is none", async () => {
+    const { calls, bucket } = fake([
+      [200, "video"],
+      [404, "<Error><Code>NoSuchKey</Code></Error>"],
+    ]);
+    expect((await bucket.get("n/v.webm"))?.toString()).toBe("video");
+    expect(await bucket.get("n/gone.webm")).toBeUndefined();
+    expect(calls[0]).toMatchObject({
+      method: "GET",
+      url: "https://s3.example.com/backups/n/v.webm",
+    });
+  });
+
   it("says what the storage answered", async () => {
     const { bucket } = fake([
       [403, "<Error><Code>AccessDenied</Code><Message>Access Denied</Message></Error>"],
