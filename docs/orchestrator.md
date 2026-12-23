@@ -13,17 +13,18 @@ events (`replay`) after a crash.
 
 ## A stage
 
-| Phase        | Ticket status | Means                                                                          |
-| ------------ | ------------- | ------------------------------------------------------------------------------ |
-| `running`    | `running`     | A run of the stage is queued or executing                                      |
-| `publishing` | `running`     | The run's branch is pushed, its change request opened or updated               |
-| `reviewing`  | `running`     | An agent reviews what was published, if the stage has `agentReview`            |
-| `assessing`  | `running`     | An agent rates the risk, if the project has `risk.assess`                      |
-| `gate`       | `waiting`     | Waiting for the gate; `auto` gates pass at once                                |
-| `merging`    | `running`     | All gates passed without a human; nightmill merges once the checks have passed |
-| `question`   | `waiting`     | The agent asked before it worked; waiting for answers                          |
-| `manual`     | `waiting`     | A human does the stage, then approves it                                       |
-| `blocked`    | `waiting`     | Something failed; a human retries or cancels                                   |
+| Phase        | Ticket status | Means                                                                            |
+| ------------ | ------------- | -------------------------------------------------------------------------------- |
+| `running`    | `running`     | A run of the stage is queued or executing                                        |
+| `publishing` | `running`     | The run's branch is pushed, its change request opened or updated                 |
+| `reviewing`  | `running`     | An agent reviews what was published, if the stage has `agentReview`              |
+| `assessing`  | `running`     | An agent rates the risk, if the project has `risk.assess`                        |
+| `gate`       | `waiting`     | Waiting for the gate; `auto` gates pass at once                                  |
+| `merging`    | `running`     | All gates passed without a human; nightmill merges once the checks have passed   |
+| `question`   | `waiting`     | The agent asked before it worked; waiting for answers                            |
+| `manual`     | `waiting`     | A human does the stage, then approves it                                         |
+| `blocked`    | `waiting`     | Something failed; a human retries or cancels                                     |
+| `taken`      | `waiting`     | A developer works on the branch by hand; nightmill waits until they give it back |
 
 ```
             run.succeeded           change.published
@@ -54,6 +55,13 @@ events (`replay`) after a crash.
   that; for a ticket it is a failed run.
 - **A ticket made by a task** has that task as its only stage. If that is a
   command, a failed run blocks it at once: the answer would be the same again.
+- **Taking over** (`ticket.taken`): whoever may decide a stage in which an agent writes the code may take
+  its branch over, once the agent's work is over: at the gate, blocked, or when it asks. The ticket waits in
+  `taken`; nothing is decided, retried or answered meanwhile. Giving it back (`ticket.given_back`) starts a
+  new run of the stage from the branch as the developer left it, with their message as feedback; it does not
+  count as a rework round. Its work is published, reviewed and decided at the gate like any other. If the run
+  changes nothing more, the developer's commits are its result: a run whose branch moved since nightmill
+  published it never ends as "changed nothing".
 - **A held run** (`run.held`) did not fail but may not start yet, because the
   project's budget is used up. The ticket is `blocked`, marked as `held`; it
   does not count as a try, and the factory retries it once there is budget.

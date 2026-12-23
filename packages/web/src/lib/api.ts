@@ -320,7 +320,9 @@ export type TicketAction =
   | ({ type: "decision" } & DecisionInput)
   | ({ type: "answers" } & AnswersInput)
   | { type: "retry" }
-  | { type: "cancel" };
+  | { type: "cancel" }
+  /** Ends a take-over: the agent goes on from the developer's work. */
+  | { type: "give-back"; message: string };
 export const actOn = (id: string, { type, ...body }: TicketAction) =>
   request<TicketDetailView>("POST", `/tickets/${encodeURIComponent(id)}/${type}`, { body });
 

@@ -88,6 +88,10 @@ function describe(event: TicketEventView["event"]): [title: string, detail?: str
       return ["The pull request was closed without merging"];
     case "ticket.retried":
       return ["Tried again"];
+    case "ticket.taken":
+      return [`${event.by} took it over, to work on the branch by hand`];
+    case "ticket.given_back":
+      return ["Given back to the agent", comments(event.feedback)];
     case "ticket.cancelled":
       return ["Cancelled"];
     default:

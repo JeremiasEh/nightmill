@@ -240,6 +240,43 @@ export async function decide(
   );
 }
 
+/** Takes the ticket over: nightmill waits, and says how to get at its branch. */
+export async function take(context: Context, reference: string): Promise<void> {
+  const ticket = await findTicket(context.api, reference);
+  const after = await context.api.post<TicketDetailView>(`/tickets/${ticket.id}/take`);
+  if (context.json) return context.out(JSON.stringify(after, null, 2));
+  const { out, paint } = context;
+  out(`${paint.bold(after.externalId)} is yours: nightmill waits until you give it back.`);
+  const branch = after.change?.branch;
+  out("");
+  if (branch !== undefined) {
+    out(`  git fetch origin ${branch}`);
+    out(`  git switch ${branch}`);
+  } else if (after.change) {
+    out(`  Work on the branch of ${after.change.url}`);
+  }
+  out("");
+  out("Commit and push to that branch. When you are done:");
+  out(`  nightmill give-back ${after.externalId} -m "what you did, and what is left"`);
+}
+
+/** Gives it back: the stage runs again from what was pushed, and goes through its gate. */
+export async function giveBack(
+  context: Context,
+  reference: string,
+  message: string,
+): Promise<void> {
+  const ticket = await findTicket(context.api, reference);
+  if (ticket.phase !== "taken") {
+    throw new UsageError(`nobody has taken ${ticket.externalId} over: it is ${where(ticket)}`);
+  }
+  const after = await context.api.post<TicketView>(`/tickets/${ticket.id}/give-back`, { message });
+  if (context.json) return context.out(JSON.stringify(after, null, 2));
+  context.out(
+    `Given back: the agent goes on from your commits, and ${after.externalId} is ${where(after)}. Do not push to its branch any more.`,
+  );
+}
+
 export async function retry(context: Context, reference: string): Promise<void> {
   const ticket = await findTicket(context.api, reference);
   const after = await context.api.post<TicketView>(`/tickets/${ticket.id}/retry`);

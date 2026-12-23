@@ -2767,7 +2767,7 @@ describe("deciding", () => {
       const status = url.searchParams.get("status")?.split(",") ?? [];
       return [200, { tickets: tickets.filter((t) => status.includes(t.status)), more: false }];
     };
-    for (const action of ["decision", "answers", "retry", "cancel"]) {
+    for (const action of ["decision", "answers", "retry", "cancel", "give-back"]) {
       answers[`POST /tickets/t1/${action}`] = ({ body }) => {
         posted.push({ action, body });
         tickets[0] = { ...(tickets[0] as TicketView), ...after };
@@ -2950,6 +2950,34 @@ describe("deciding", () => {
     expect(posted.map(({ action }) => action)).toEqual(["retry"]);
     await userEvent.click(button("Cancel ticket"));
     await waitFor(() => expect(posted.map(({ action }) => action)).toEqual(["retry", "cancel"]));
+  });
+});
+
+describe("taken over", () => {
+  it("gives a ticket that a developer took over back to the agent, with what they did", async () => {
+    const taken = ticket({
+      status: "waiting",
+      phase: "taken",
+      reason: "Jo works on the branch by hand",
+      may: { decide: true, answer: true },
+    });
+    const posted: unknown[] = [];
+    answers["GET /tickets/t1"] = () => [200, { ...detail(), ...taken }];
+    answers["POST /tickets/t1/give-back"] = ({ body }) => {
+      posted.push(body);
+      return [200, { ...detail(), ...taken, status: "running", phase: "running", reason: null }];
+    };
+    open("/tickets/t1");
+    expect(await screen.findByText("Taken over")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Approve…" })).toBeNull();
+    await userEvent.click(await screen.findByRole("button", { name: "Give back…" }));
+    await userEvent.type(
+      screen.getByLabelText("What did you do, and what is left?"),
+      "Fixed the query",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Give back" }));
+    await waitFor(() => expect(posted).toEqual([{ message: "Fixed the query" }]));
+    await screen.findByText("Working");
   });
 });
 

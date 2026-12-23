@@ -3,7 +3,17 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Api } from "./api.js";
-import { type Context, decide, findTicket, logs, show, tickets, UsageError } from "./commands.js";
+import {
+  type Context,
+  decide,
+  findTicket,
+  giveBack,
+  logs,
+  show,
+  take,
+  tickets,
+  UsageError,
+} from "./commands.js";
 import { loadConfig, normalizeUrl, saveConfig, target } from "./config.js";
 import { painter } from "./format.js";
 import { signIn } from "./login.js";
@@ -269,5 +279,35 @@ describe("the command line", () => {
     });
     expect(lines.at(-1)).toBe("Approved: SHOP-12 is now running at deploy.");
     await expect(decide(given, TICKET, "rejected", " ")).rejects.toThrow("say what to change");
+  });
+
+  it("takes a ticket over, says how to get at its branch, and gives it back", async () => {
+    const taken = {
+      ...ticket,
+      phase: "taken",
+      change: { ...ticket.change, branch: "nightmill/shop-12" },
+    };
+    let current: unknown = ticket;
+    const { fetcher, seen } = fakeNightmill({
+      [`GET /tickets/${TICKET}`]: () => [200, current],
+      [`POST /tickets/${TICKET}/take`]: () => {
+        current = taken;
+        return [200, taken];
+      },
+      [`POST /tickets/${TICKET}/give-back`]: [
+        200,
+        { ...ticket, status: "running", phase: "running", stage: "implement" },
+      ],
+    });
+    const { context: given, lines } = context(fetcher);
+    await expect(giveBack(given, TICKET, "")).rejects.toThrow("nobody has taken SHOP-12 over");
+    await take(given, TICKET);
+    expect(lines).toContain("  git switch nightmill/shop-12");
+    expect(lines.at(-1)).toBe('  nightmill give-back SHOP-12 -m "what you did, and what is left"');
+    await giveBack(given, TICKET, "Fixed it by hand.");
+    expect(seen.at(-1)?.body).toEqual({ message: "Fixed it by hand." });
+    expect(lines.at(-1)).toMatch(
+      /^Given back: the agent goes on from your commits, and SHOP-12 is running at implement\./,
+    );
   });
 });
