@@ -4,7 +4,7 @@ The [orchestrator](orchestrator.md) decides what happens to a ticket. The factor
 
 - the git copy of each repository ([`@nightmill/git`](scm-github.md#the-git-mirror));
 - the [runner](runner.md), on Docker or on [Kubernetes](kubernetes-runner.md);
-- the SCM host, such as [GitHub](scm-github.md) or [GitLab](scm-gitlab.md);
+- the SCM host, such as [GitHub](scm-github.md), [GitLab](scm-gitlab.md) or [Bitbucket](scm-bitbucket.md);
 - the tracker.
 
 ```

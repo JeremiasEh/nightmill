@@ -9,14 +9,15 @@ import { setSecret, settingsQuery, storeSettings } from "../lib/api.js";
 import { useDocs } from "../lib/docs.js";
 import { GitHubApp } from "./setup-steps.js";
 
-type Host = "github" | "gitlab";
+type Host = "github" | "gitlab" | "bitbucket";
 
 interface Scm {
   github?: { appId?: string };
   gitlab?: { url?: string };
+  bitbucket?: object;
 }
 
-/** Where the code lives: choose GitHub, GitLab or both, then connect each. */
+/** Where the code lives: choose GitHub, GitLab, Bitbucket or several, then connect each. */
 export function CodeHosts({ returnTo = "/setup" }: { returnTo?: "/setup" | "/welcome" }) {
   const settings = useQuery(settingsQuery).data;
   const [chosen, setChosen] = useState<Host[]>([]);
@@ -26,12 +27,14 @@ export function CodeHosts({ returnTo = "/setup" }: { returnTo?: "/setup" | "/wel
   const connected = {
     github: scm.github?.appId !== undefined,
     gitlab: scm.gitlab !== undefined,
+    bitbucket: scm.bitbucket !== undefined,
   };
   if (settings.sources.scm === "file") {
     return (
       <p className="flex flex-wrap items-center gap-2">
         {connected.github && <Badge tone="success">GitHub connected</Badge>}
         {connected.gitlab && <Badge tone="success">GitLab connected</Badge>}
+        {connected.bitbucket && <Badge tone="success">Bitbucket connected</Badge>}
         nightmill.yaml sets the code hosts: change them there.
       </p>
     );
@@ -39,7 +42,7 @@ export function CodeHosts({ returnTo = "/setup" }: { returnTo?: "/setup" | "/wel
   return (
     <div className="space-y-4">
       <Picker<Host>
-        legend="Where does your code live? Choose one or both."
+        legend="Where does your code live? Choose one or more."
         chosen={chosen}
         onChange={setChosen}
         options={[
@@ -56,6 +59,13 @@ export function CodeHosts({ returnTo = "/setup" }: { returnTo?: "/setup" | "/wel
             text: "gitlab.com or your own instance, with an access token.",
             brand: "gitlab",
             done: connected.gitlab,
+          },
+          {
+            id: "bitbucket",
+            title: "Bitbucket",
+            text: "Bitbucket Cloud, with an access token.",
+            initials: "BB",
+            done: connected.bitbucket,
           },
         ]}
       />
@@ -95,6 +105,21 @@ export function CodeHosts({ returnTo = "/setup" }: { returnTo?: "/setup" | "/wel
             </p>
           ) : (
             <GitLabForm />
+          )}
+        </section>
+      )}
+      {chosen.includes("bitbucket") && (
+        <section aria-label="Bitbucket" className="space-y-3 rounded-md border p-4">
+          <h3 className="flex items-center gap-2 font-medium">
+            <BrandMark initials="BB" /> Bitbucket
+          </h3>
+          {connected.bitbucket ? (
+            <p>
+              <Badge tone="success">connected</Badge> Bitbucket Cloud. Add its repositories under
+              Projects.
+            </p>
+          ) : (
+            <BitbucketForm />
           )}
         </section>
       )}
@@ -177,6 +202,77 @@ function GitLabForm() {
       )}
       <Button type="submit" disabled={save.isPending}>
         Connect GitLab
+      </Button>
+    </form>
+  );
+}
+
+function BitbucketForm() {
+  const client = useQueryClient();
+  const docs = useDocs();
+  const [token, setToken] = useState("");
+  const save = useMutation({
+    mutationFn: async () => {
+      if (token.trim().length < 20) throw new Error("paste the whole access token");
+      // The token first: storing the settings restarts nightmill, which then reads it.
+      await setSecret("bitbucket_token", token.trim());
+      const current = await client.fetchQuery(settingsQuery);
+      const stored = current.stored;
+      const scm = (stored.scm ?? {}) as Record<string, unknown>;
+      await storeSettings({
+        base: current.version,
+        settings: { ...stored, scm: { ...scm, bitbucket: {} } },
+        comment: "scm: Bitbucket",
+      });
+    },
+    onSuccess: () => {
+      setToken("");
+      return client.invalidateQueries({ queryKey: settingsQuery.queryKey });
+    },
+  });
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    save.mutate();
+  };
+  return (
+    <form onSubmit={submit} className="space-y-3">
+      <div className="space-y-1">
+        <label htmlFor="bitbucket-token" className="block">
+          Access token
+        </label>
+        <Input
+          id="bitbucket-token"
+          type="password"
+          autoComplete="off"
+          spellCheck={false}
+          value={token}
+          onChange={(event) => setToken(event.target.value)}
+          aria-describedby="bitbucket-token-hint"
+        />
+        <p id="bitbucket-token-hint" className="text-muted-foreground text-xs">
+          A repository, project or workspace access token with the scopes Repositories: Write, Pull
+          requests: Write and Pipelines: Read. Stored encrypted; nobody can read it back.{" "}
+          <a
+            href={docs("scm-bitbucket.md#the-token")}
+            target="_blank"
+            rel="noreferrer"
+            className="underline"
+          >
+            More on the token
+          </a>
+          .
+        </p>
+      </div>
+      {save.isError && (
+        <p role="alert" className="text-destructive">
+          {save.error.message}
+        </p>
+      )}
+      {save.isSuccess && (
+        <p role="status">Stored. nightmill restarts to connect, in a few seconds.</p>
+      )}
+      <Button type="submit" disabled={save.isPending}>
+        Connect Bitbucket
       </Button>
     </form>
   );

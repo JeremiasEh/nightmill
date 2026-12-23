@@ -498,6 +498,45 @@ describe("login", () => {
     ]);
   });
 
+  it("connects Bitbucket with an access token, stored before the settings", async () => {
+    const stored = { scm: { gitlab: { url: "https://gitlab.com" } } };
+    answers["GET /settings"] = () => [
+      200,
+      {
+        version: 5,
+        locked: false,
+        fromFile: false,
+        ignored: [],
+        sources: {},
+        settings: stored,
+        stored,
+      },
+    ];
+    const sent: string[] = [];
+    answers["PUT /secrets/bitbucket_token"] = ({ body }) => {
+      sent.push(`secret ${JSON.stringify(body)}`);
+      return [204, undefined];
+    };
+    answers["PUT /settings"] = ({ body }) => {
+      sent.push(`settings ${JSON.stringify(body)}`);
+      return [200, { version: 6 }];
+    };
+    open("/setup");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: /Bitbucket/ }));
+    await user.type(screen.getByLabelText("Access token"), "ATCTT3xFfGN0-0123456789");
+    await user.click(screen.getByRole("button", { name: "Connect Bitbucket" }));
+    await screen.findByText(/nightmill restarts to connect/);
+    expect(sent).toEqual([
+      'secret {"value":"ATCTT3xFfGN0-0123456789"}',
+      `settings ${JSON.stringify({
+        base: 5,
+        settings: { scm: { gitlab: { url: "https://gitlab.com" }, bitbucket: {} } },
+        comment: "scm: Bitbucket",
+      })}`,
+    ]);
+  });
+
   it("tells of a new release on Setup and at the Admin link, with the command to update", async () => {
     answers["GET /settings"] = () => [
       200,

@@ -14,6 +14,9 @@
       "path": "../agent-opencode"
     },
     {
+      "path": "../scm-bitbucket"
+    },
+    {
       "path": "../core"
     },
     {

@@ -29,6 +29,7 @@
     "@nightmill/db": "workspace:*",
     "@nightmill/git": "workspace:*",
     "@nightmill/runner": "workspace:*",
+    "@nightmill/scm-bitbucket": "workspace:*",
     "@nightmill/scm-github": "workspace:*",
     "@nightmill/scm-gitlab": "workspace:*",
     "@nightmill/sdk": "workspace:*",
