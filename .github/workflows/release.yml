@@ -182,9 +182,12 @@ jobs:
           mkdir -p "$RUNNER_TEMP/tap/Formula"
           cp client/nightmill.rb "$RUNNER_TEMP/tap/Formula/nightmill.rb"
           cd "$RUNNER_TEMP/tap"
+          # Also into an empty tap: the formula is a new file then, and there is no branch yet.
+          git add Formula/nightmill.rb
+          git diff --cached --quiet && { echo "The tap has this version already."; exit 0; }
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-            commit -am "nightmill ${GITHUB_REF_NAME#v}" || { echo "The tap has this version already."; exit 0; }
-          git push origin HEAD
+            commit -m "nightmill ${GITHUB_REF_NAME#v}"
+          git push origin HEAD:main
       - name: Publish the release's docs, and its .deb, on the website
         if: ${{ !contains(github.ref_name, '-') }}
         env:
