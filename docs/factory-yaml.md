@@ -257,6 +257,7 @@ architecture:
 
 Each rule forbids relations from the elements on its left to those on its right. An element is picked by its full name, such as `shop.web`, where `*` stands for one part of the name and `**` for any number of parts (`shop.**` is `shop` and everything in it); by its kind, `kind:database`; or by a tag, `#legacy`. Rules look at the relations the model states, not at relations LikeC4 derives for the elements around them. At most 50 rules.
 
+- **A change that breaks a rule never goes on by itself.** Each time a stage's work is published, nightmill checks the model after the change. If the change brings a forbidden relation, the work goes back to that stage with what it broke, as often as failed tests may be fixed. If it is still broken after that, the ticket stops for a human. Relations the model already had before the change do not stop it. A model that cannot be read is no breach; its errors show on the review page.
 - **On the [review page](web.md#review),** nightmill itself checks the model after the change. It shows in red what the change brings that the rules forbid, and separately what the model already had before.
 - **A [verification](#verification) stage** gets the rules as part of its criterion that code and model agree: neither may have a forbidden relation. If one does, the work goes back like any criterion not met.
 

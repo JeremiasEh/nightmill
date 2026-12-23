@@ -21,6 +21,7 @@ import {
   type Question,
   type Replay,
   type Risk,
+  type RuleBreach,
   type RunRef,
   rateRisk,
   relatedTag,
@@ -53,6 +54,7 @@ import {
 } from "@nightmill/sdk";
 import type { Pool } from "pg";
 import { isModelFile } from "../architecture/model.js";
+import { architectureDelta } from "../architecture/read.js";
 import type { CommandContext, CommandHandlers } from "../engine/engine.js";
 import { readLessons } from "../engine/lessons.js";
 import type { Actor, TicketStore } from "../engine/store.js";
@@ -1469,6 +1471,7 @@ export class Factory {
       .then((head) => head && mirror.mergeBase(repo, head, run.resultCommit as string))
       .catch(() => undefined);
     const rated = await this.#assess(context, project, ticket, from, run.resultCommit);
+    const breaches = await this.#breaches(project, from, run.resultCommit);
     // If an agent rates it, that comes as a comment of its own.
     const isFinal = project.config.risk?.assess === undefined;
     const note = rated === undefined || !isFinal ? [] : ["", riskNote(rated.risk)];
@@ -1511,9 +1514,31 @@ export class Factory {
         change: published,
         ...rated,
         ...(given && { theirs: true as const }),
+        ...(breaches.length > 0 && { breaches }),
       },
       SYSTEM,
     );
+  }
+
+  /**
+   * What the change brings into the architecture model that the project's
+   * rules forbid; what the model had before does not count.
+   */
+  async #breaches(
+    { repo, config }: Project,
+    from: string | undefined,
+    sha: string,
+  ): Promise<RuleBreach[]> {
+    const rules = config.architecture?.rules ?? [];
+    if (rules.length === 0 || from === undefined) return [];
+    const changed = await this.#options.mirror.changedFiles(repo, from, sha);
+    const paths = changed.flatMap(({ path, from: was }) =>
+      was === undefined ? [path] : [path, was],
+    );
+    const delta = await architectureDelta(this.#options.mirror, repo, from, sha, paths, rules);
+    return (delta?.breaches ?? [])
+      .filter((breach) => !breach.before)
+      .map(({ before: _, ...breach }) => breach);
   }
 
   /**

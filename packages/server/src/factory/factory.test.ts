@@ -1255,6 +1255,88 @@ stages:
     expect(rows).toEqual([{ input: 11_010, output: 501, cost: 4000 + 10_000 + 2000 + 100 + 50 }]);
   });
 
+  it("sends back a change that breaks the architecture rules, until it is fixed", async () => {
+    const SPEC = "specification {\n  element container\n  element database\n}\n";
+    const model = (web: string) =>
+      `model {\n  web = container 'Web'\n  api = container 'API'\n  db = database 'DB'\n  ${web}\n  api -> db 'stores'\n}\n`;
+    const rules = `architecture:
+  rules:
+    - { deny: "web -> kind:database", because: the web goes through the API }
+stages:
+  implement: { agent: developer, gate: review }
+`;
+    const files = {
+      "architecture/spec.c4": SPEC,
+      "architecture/model.c4": model("web -> api 'calls'"),
+    };
+    let round = 0;
+    const t = await setUp(
+      async (work, task) =>
+        commitFile(
+          "architecture/model.c4",
+          model(++round === 1 ? "web -> db 'reads'" : "web -> api 'calls more'"),
+        )(work, task),
+      factoryConfig(rules),
+      files,
+    );
+    t.tracker.tickets.push({ externalId: "ARCH-RULE-1", title: "Faster", body: "", labels: [] });
+    await t.poll();
+    const state = await until(
+      () => t.state("ARCH-RULE-1"),
+      (s) => s.phase === "gate",
+      90_000,
+    );
+    expect(state.stage).toBe("implement");
+    const [first, second] = t.agent.tasks;
+    expect(first?.feedback).toEqual([]);
+    expect(second?.feedback[0]).toMatchObject({ author: "nightmill's architecture rules" });
+    expect(second?.feedback[0]?.body).toContain(
+      "- `web -> db`: the rule `web -> kind:database` forbids it, because the web goes through the API",
+    );
+  }, 150_000);
+
+  it("stops a change that stays against the architecture rules", async () => {
+    const SPEC = "specification {\n  element container\n  element database\n}\n";
+    const model = (web: string) =>
+      `model {\n  web = container 'Web'\n  api = container 'API'\n  db = database 'DB'\n  ${web}\n  api -> db 'stores'\n}\n`;
+    const rules = `architecture:
+  rules:
+    - { deny: "web -> kind:database", because: the web goes through the API }
+stages:
+  implement: { agent: developer, gate: review }
+`;
+    const files = {
+      "architecture/spec.c4": SPEC,
+      "architecture/model.c4": model("web -> api 'calls'"),
+    };
+    let tries = 0;
+    const stuck = await setUp(
+      async (work, task) =>
+        commitFile("architecture/model.c4", `// try ${++tries}\n${model("web -> db 'reads'")}`)(
+          work,
+          task,
+        ),
+      factoryConfig(rules),
+      files,
+    );
+    stuck.tracker.tickets.push({
+      externalId: "ARCH-RULE-2",
+      title: "Faster",
+      body: "",
+      labels: [],
+    });
+    await stuck.poll();
+    const blocked = await until(
+      () => stuck.state("ARCH-RULE-2"),
+      (s) => s.phase === "blocked",
+      120_000,
+    );
+    expect(blocked.reason).toBe(
+      "the change breaks the architecture rules (`web -> db`) after 2 rounds of fixing",
+    );
+    expect(stuck.agent.tasks).toHaveLength(3);
+  }, 150_000);
+
   it("verifies the acceptance criteria, and sends back what is not met", async () => {
     let version = 0;
     const t = await setUp(
