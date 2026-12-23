@@ -18,8 +18,12 @@ export interface Account {
   /** What all of its roles together may do. */
   permissions: Permissions;
   hasPassword: boolean;
-  /** Set when an API token stands for the account, not a person. */
-  token?: { id: string };
+  /**
+   * Set when an API token stands for the account. `personal`: the person's
+   * own, such as of the command line, acting as them; otherwise the
+   * organization's, not a person.
+   */
+  token?: { id: string; personal?: true };
   /** The identity provider's groups at the session's login; none for passwords and tokens. */
   groups?: readonly string[];
 }
@@ -553,6 +557,51 @@ export class Accounts {
        group by u.id, s.token_sha256, s.groups, m.org_id`,
       [hash, IDLE_DAYS],
     );
+    const account = this.#accountOf(rows);
+    if (account === undefined) return undefined;
+    if (rows[0]?.stale) {
+      await this.#pool.query("update sessions set last_seen_at = now() where token_sha256 = $1", [
+        hash,
+      ]);
+    }
+    return account;
+  }
+
+  /**
+   * The account of a person, with their roles as they are now and `groups`
+   * as the identity provider gave them at a login; undefined once they have
+   * no access.
+   */
+  async byUser(userId: string, groups: readonly string[]): Promise<Account | undefined> {
+    const { rows } = await this.#pool.query<
+      Pick<Account, "id" | "email" | "name" | "hasPassword"> & {
+        orgId: string;
+        roles: string[];
+        groups: string[];
+      }
+    >(
+      `select u.id, u.email, u.display_name as name, m.org_id as "orgId",
+         array_agg(m.role) as roles,
+         exists (select from user_passwords p where p.user_id = u.id) as "hasPassword",
+         $2::text[] || coalesce(array(select g.display_name from scim_group_members sm
+           join scim_groups g on g.id = sm.group_id where sm.user_id = u.id), '{}') as groups
+       from users u
+       join memberships m on m.user_id = u.id
+       where u.id = $1
+       group by u.id, m.org_id`,
+      [userId, [...groups]],
+    );
+    return this.#accountOf(rows);
+  }
+
+  /** An account from its rows, one per organization; undefined without access. */
+  #accountOf(
+    rows: (Pick<Account, "id" | "email" | "name" | "hasPassword"> & {
+      orgId: string;
+      roles: string[];
+      groups: string[];
+    })[],
+  ): Account | undefined {
     const memberships = rows.flatMap(({ orgId, roles }) => {
       const permissions = this.#roles.permissionsOf(roles);
       return permissions.access === undefined
@@ -563,16 +612,10 @@ export class Accounts {
     const row = rows[0];
     const role = permissions.access;
     if (row === undefined || role === undefined) return undefined;
-    const { id, email, name, hasPassword, stale, groups } = row;
+    const { id, email, name, hasPassword, groups } = row;
     const orgIds = memberships.map(({ orgId }) => orgId);
     const roles = [...new Set(memberships.flatMap((each) => each.roles))].sort();
-    const account = { id, email, name, hasPassword, role, roles, permissions, orgIds, groups };
-    if (stale) {
-      await this.#pool.query("update sessions set last_seen_at = now() where token_sha256 = $1", [
-        hash,
-      ]);
-    }
-    return account;
+    return { id, email, name, hasPassword, role, roles, permissions, orgIds, groups };
   }
 
   async logout(token: string): Promise<void> {

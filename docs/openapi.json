@@ -265,6 +265,214 @@
         }
       }
     },
+    "/api/v1/cli/logins": {
+      "post": {
+        "operationId": "postCliLogins",
+        "tags": ["Other"],
+        "summary": "Starts signing in a command line through the browser",
+        "description": "For the `nightmill` command line. Answers the `code` the person confirms at `url`, logged in, and the `id` and `secret` to pick up the token with; it waits 10 minutes.\n\nNeeds no login.\n\nAnswers `{ id, secret, code, url, expiresIn, interval }`.",
+        "x-nightmill-role": null,
+        "x-nightmill-token": false,
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": ["name"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "`{ id, secret, code, url, expiresIn, interval }`",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/cli/logins/{code}": {
+      "get": {
+        "operationId": "getCliLoginsCode",
+        "tags": ["Other"],
+        "summary": "The command line that waits for this code, to confirm it",
+        "description": "Needs the role viewer.\n\nAnswers `{ name, address, expiresAt }`.",
+        "x-nightmill-role": "viewer",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ name, address, expiresAt }`",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "postCliLoginsCode",
+        "tags": ["Other"],
+        "summary": "Confirms or refuses a command line's sign-in, as yourself",
+        "description": "Needs the role viewer.",
+        "x-nightmill-role": "viewer",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "approve": {
+                    "type": "boolean"
+                  }
+                },
+                "required": ["approve"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Done."
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/cli/logins/{id}/token": {
+      "post": {
+        "operationId": "postCliLoginsIdToken",
+        "tags": ["Other"],
+        "summary": "Picks up the token of a sign-in that the person confirmed",
+        "description": "202 while it waits, 403 if it was refused, 404 if there is none. The token is given once, and acts as the person who confirmed it, with their roles, on the routes API tokens reach; it expires after 90 days.\n\nNeeds no login.\n\nAnswers `{ token, email }`.",
+        "x-nightmill-role": null,
+        "x-nightmill-token": false,
+        "security": [],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "secret": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  }
+                },
+                "required": ["secret"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`{ token, email }`",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/costs": {
       "get": {
         "operationId": "getCosts",
@@ -2720,6 +2928,114 @@
         "security": [
           {
             "session": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Done."
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/session/token": {
+      "delete": {
+        "operationId": "deleteSessionToken",
+        "tags": ["Login"],
+        "summary": "Signs out the command line making the request: revokes its own token",
+        "description": "Needs the role viewer; an API token reaches it too.",
+        "x-nightmill-role": "viewer",
+        "x-nightmill-token": true,
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Done."
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/session/tokens": {
+      "get": {
+        "operationId": "getSessionTokens",
+        "tags": ["Login"],
+        "summary": "Your own tokens, such as of the command lines you signed in",
+        "description": "Needs the role viewer.\n\nAnswers `{ tokens: PersonalTokenView[] }`.",
+        "x-nightmill-role": "viewer",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ tokens: PersonalTokenView[] }`",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/session/tokens/{id}": {
+      "delete": {
+        "operationId": "deleteSessionTokensId",
+        "tags": ["Login"],
+        "summary": "Signs out one of your command lines: revokes its token",
+        "description": "Needs the role viewer.",
+        "x-nightmill-role": "viewer",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {

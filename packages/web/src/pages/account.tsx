@@ -4,11 +4,64 @@ import { type FormEvent, useState } from "react";
 import { Button } from "../components/ui/button.js";
 import { Card } from "../components/ui/card.js";
 import { Input } from "../components/ui/input.js";
-import { ApiError, changePassword, rolesQuery, sessionQuery } from "../lib/api.js";
+import {
+  ApiError,
+  changePassword,
+  personalTokensQuery,
+  revokePersonalToken,
+  rolesQuery,
+  sessionQuery,
+} from "../lib/api.js";
+import { formatDateTime } from "../lib/format.js";
 import { decidesText, titleOf } from "./roles-editor.js";
 
 /** The server checks this too. */
 const MIN_LENGTH = 15;
+
+/** The command lines signed in as you, to sign them out. */
+function CommandLines() {
+  const client = useQueryClient();
+  const tokens = useQuery(personalTokensQuery).data?.tokens;
+  const revoke = useMutation({
+    mutationFn: revokePersonalToken,
+    onSuccess: () => client.invalidateQueries({ queryKey: personalTokensQuery.queryKey }),
+  });
+  return (
+    <section aria-labelledby="command-lines" className="mb-6 max-w-xl space-y-2 text-sm">
+      <h2 id="command-lines" className="font-medium">
+        Command line
+      </h2>
+      <p className="text-muted-foreground">
+        Follow runs, decide gates and take over tickets from your terminal: install{" "}
+        <code>nightmill</code>, then run <code>nightmill login {window.location.origin}</code>.
+      </p>
+      {tokens && tokens.length > 0 && (
+        <ul className="divide-y rounded-md border">
+          {tokens.map((token) => (
+            <li key={token.id} className="flex items-center justify-between gap-3 p-2">
+              <span>
+                {token.name.replace(/^cli-/, "")}
+                <span className="block text-muted-foreground text-xs">
+                  Signed in {formatDateTime(token.createdAt)}
+                  {token.lastUsedAt ? `, last used ${formatDateTime(token.lastUsedAt)}` : ""}; until{" "}
+                  {formatDateTime(token.expiresAt)}
+                </span>
+              </span>
+              <Button
+                variant="outline"
+                disabled={revoke.isPending}
+                onClick={() => revoke.mutate(token.id)}
+              >
+                Sign out
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {revoke.isError && <p className="text-destructive">{revoke.error.message}</p>}
+    </section>
+  );
+}
 
 export function AccountPage() {
   const { data: session } = useQuery(sessionQuery);
@@ -61,6 +114,7 @@ export function AccountPage() {
         </Link>
         .
       </p>
+      <CommandLines />
       {session?.hasPassword === false ? (
         <p className="max-w-xl text-muted-foreground text-sm">
           You log in through your organization's login service. Your password and your role are

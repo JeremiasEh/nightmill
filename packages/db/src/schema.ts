@@ -218,12 +218,23 @@ export const apiTokens = pgTable(
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    /**
+     * A personal token, such as of the command line: it acts as this person,
+     * with their roles as they are, and goes with their account. Null: the
+     * organization's, with `role`.
+     */
+    userId: uuid("user_id").references(() => users.id, { onDelete: "cascade" }),
+    /** The identity provider's groups when the person signed it in, as a session keeps them. */
+    groups: text("groups").array().notNull().default(sql`'{}'`),
   },
   (t) => [
-    // A name is free again once its token is revoked.
+    // A name is free again once its token is revoked; personal ones are named per person.
     uniqueIndex("api_tokens_active_name_key")
       .on(t.orgId, t.name)
-      .where(sql`${t.revokedAt} is null`),
+      .where(sql`${t.revokedAt} is null and ${t.userId} is null`),
+    uniqueIndex("api_tokens_active_personal_name_key")
+      .on(t.userId, t.name)
+      .where(sql`${t.revokedAt} is null and ${t.userId} is not null`),
     check("api_tokens_token_sha256_format", sql`${t.tokenSha256} ~ '^[0-9a-f]{64}$'`),
     check("api_tokens_name_format", sql`${t.name} ~ '^[a-z0-9][a-z0-9._-]{0,62}$'`),
     check("api_tokens_role", sql`${t.role} in ('viewer', 'reviewer', 'admin')`),

@@ -384,6 +384,12 @@ export const InstanceConfig = z
           .url({ protocol: /^https?$/ })
           .refine((url) => new URL(url).pathname === "/", "leave out the path")
           .default("http://localhost:7080"),
+        /**
+         * How many reverse proxies in front to believe about the client's
+         * address, in `X-Forwarded-For`; 0 believes none. Only for proxies that
+         * set it themselves, or anyone could claim any address.
+         */
+        trustedProxies: z.int().min(0).max(10).default(0),
       })
       .prefault({}),
     /** Login to the web interface, besides local accounts. */

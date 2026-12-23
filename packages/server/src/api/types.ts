@@ -536,6 +536,16 @@ export interface ApiTokenView {
   lastUsedAt: string | null;
 }
 
+/** One of your own tokens, such as of a command line you signed in; never the token itself. */
+export interface PersonalTokenView {
+  id: string;
+  /** Such as `cli-ada-laptop`. */
+  name: string;
+  createdAt: string;
+  expiresAt: string;
+  lastUsedAt: string | null;
+}
+
 /** A token just made: the only time it is shown. */
 export interface NewApiTokenView extends ApiTokenView {
   token: string;
