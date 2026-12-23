@@ -97,7 +97,9 @@ function InUse({
   const [editing, setEditing] = useState<string>();
   return (
     <Card className="p-4">
-      <h2 className="font-medium">Models in use</h2>
+      <h2 id="prices-in-use" className="font-medium">
+        Models in use
+      </h2>
       <p className="mb-2 text-muted-foreground text-sm">
         Those the projects name, and those runs used in the last 90 days.
       </p>
@@ -208,7 +210,9 @@ function Default({
   const own = Object.hasOwn(view.set, "*/*");
   return (
     <Card className="p-4">
-      <h2 className="font-medium">Default</h2>
+      <h2 id="prices-default" className="font-medium">
+        Default
+      </h2>
       <p className="mb-2 text-sm">
         For models without any other price: {usd(view.default.input)} in, {usd(view.default.output)}{" "}
         out, {usd(view.default.cacheRead)} cache read per million tokens (
@@ -251,7 +255,9 @@ function Own({
     .sort(([a], [b]) => a.localeCompare(b));
   return (
     <Card className="p-4">
-      <h2 className="font-medium">Your prices</h2>
+      <h2 id="prices-yours" className="font-medium">
+        Your prices
+      </h2>
       <p className="mb-2 text-muted-foreground text-sm">
         They come before list prices: for prices of your own agreement, and for your own models. A
         pattern such as <code>ollama/*</code> is for all models that begin so; the longest counts.

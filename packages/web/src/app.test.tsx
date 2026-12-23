@@ -1261,6 +1261,72 @@ describe("account", () => {
   });
 });
 
+describe("settings search", () => {
+  it("finds a setting on another admin page, and leads to its section", async () => {
+    answers["GET /agents"] = () => [
+      200,
+      {
+        agents: [
+          {
+            name: "developer",
+            plugin: "claude-code",
+            credential: "api-key",
+            maxBudgetUsd: null,
+            otherModels: null,
+            settings: [],
+            projects: [],
+          },
+        ],
+        plugins: [],
+        missingImages: [],
+        changeable: true,
+        source: "store",
+      },
+    ];
+    open("/agents");
+    const user = userEvent.setup();
+    const search = await screen.findByRole("combobox", { name: "Search settings" });
+    // `/` starts a search from anywhere on the page.
+    await user.keyboard("/");
+    expect(document.activeElement).toBe(search);
+    await user.type(search, "subscripti");
+    const found = screen.getByRole("listbox", { name: "Settings found" });
+    const options = within(found).getAllByRole("option");
+    expect(options[0]?.textContent).toBe("Model accessSetup");
+    // The agents, too, by their name.
+    await user.clear(search);
+    await user.type(search, "agent developer");
+    expect(await screen.findByRole("option", { name: /Agent developer/ })).toBeTruthy();
+    await user.clear(search);
+    await user.type(search, "nothing like it");
+    expect(screen.getByText("Nothing found for “nothing like it”.")).toBeTruthy();
+
+    await user.clear(search);
+    await user.type(search, "sso");
+    await user.keyboard("{Enter}");
+    // On the Setup page, at the sign-in, which has the focus.
+    await screen.findByRole("heading", { name: "Setup" });
+    await vi.waitFor(() => expect(document.activeElement?.id).toBe("sign-in"));
+    expect(search).toHaveProperty("value", "");
+    expect(screen.queryByRole("listbox")).toBeNull();
+  });
+});
+
+/** The egress proxy with an API key, a subscription and OpenAI, all set up here. */
+const MODEL_ACCESS = {
+  credentials: {
+    anthropic: { name: "anthropic_api_key", source: "sealed" },
+    claude: { name: "claude_oauth_token", source: "sealed" },
+    openai: { name: "openai_api_key", source: "sealed" },
+  },
+  managed: {
+    anthropic: { kind: "anthropic" },
+    claude: { kind: "anthropic", credential: "oauth" },
+    openai: { kind: "openai" },
+  },
+  allowSubscription: true,
+};
+
 describe("people", () => {
   it("shows the company's agents, and adds, changes and removes them", async () => {
     const agents = [
@@ -1293,8 +1359,9 @@ describe("people", () => {
         source: "store",
       },
     ];
+    answers["GET /setup/model"] = () => [200, MODEL_ACCESS];
     const sent: unknown[] = [];
-    for (const name of ["developer", "reviewer", "openai"]) {
+    for (const name of ["developer", "reviewer", "codex"]) {
       answers[`PUT /agents/${name}`] = ({ body }) => {
         sent.push({ name, body });
         return [200, { version: 3, restart: true }];
@@ -1308,7 +1375,9 @@ describe("people", () => {
     open("/agents");
     const user = userEvent.setup();
     const developer = await screen.findByRole("region", { name: "developer" });
-    expect(developer.textContent).toContain("a Claude subscription");
+    expect(developer.textContent).toContain("Agent harnessClaude Code");
+    expect(developer.textContent).toContain("Signs in withClaude subscription");
+    expect(developer.textContent).toContain("not run: Claude models only");
     expect(developer.textContent).toContain("stops at $5");
     expect(developer.textContent).toContain("shop");
     // Used by a project: it stays.
@@ -1318,29 +1387,42 @@ describe("people", () => {
     );
 
     await user.click(within(developer).getByRole("button", { name: "Change" }));
+    // Both are set up: a choice, with what it has chosen.
+    expect(within(developer).getByLabelText<HTMLInputElement>(/Claude subscription/).checked).toBe(
+      true,
+    );
+    // OpenAI is set up, and its models need OpenCode: it says so.
+    expect(developer.textContent).toContain(
+      "Set up under Model access: openai, whose models need it.",
+    );
     const budget = within(developer).getByLabelText("Stops a run at (USD)");
     await user.clear(budget);
-    await user.click(within(developer).getByLabelText(/with OpenCode/));
+    await user.click(within(developer).getByLabelText("Run other models with OpenCode"));
     await user.click(within(developer).getByRole("button", { name: "Save" }));
     expect((await screen.findByRole("status")).textContent).toMatch(/developer changed.*restarts/);
 
-    await user.click(screen.getByRole("button", { name: "Add an agent" }));
-    await user.type(screen.getByLabelText("Name"), "developer");
+    await user.click(screen.getByRole("button", { name: /Add an agent/ }));
+    const name = screen.getByLabelText<HTMLInputElement>("Name");
+    // developer is taken: it suggests one after the harness.
+    expect(name.value).toBe("claude");
+    await user.clear(name);
+    await user.type(name, "developer");
     await user.click(screen.getByRole("button", { name: "Add" }));
     expect((await screen.findByRole("alert")).textContent).toContain("already");
-    await user.clear(screen.getByLabelText("Name"));
-    await user.type(screen.getByLabelText("Name"), "reviewer");
+    await user.clear(name);
+    await user.type(name, "reviewer");
+    await user.click(screen.getByText("Limit per run (optional)"));
     await user.type(screen.getByLabelText("Stops a run at (USD)"), "2");
     await user.click(screen.getByRole("button", { name: "Add" }));
     await screen.findByText(/reviewer added/);
-    // Codex, whose image setup.sh has yet to build.
-    await user.click(screen.getByRole("button", { name: "Add an agent" }));
-    await user.type(screen.getByLabelText("Name"), "openai");
-    await user.selectOptions(screen.getByLabelText("Runs with"), "codex");
+    // Codex, whose image setup.sh has yet to build: named after it, and nothing more to set.
+    await user.click(screen.getByRole("button", { name: /Add an agent/ }));
+    await user.click(screen.getByRole("button", { name: /^Codex/ }));
+    expect(screen.getByLabelText<HTMLInputElement>("Name").value).toBe("codex");
     expect(screen.getByText(/no image for Codex yet/)).toBeTruthy();
     expect(screen.queryByLabelText("Stops a run at (USD)")).toBeNull();
     await user.click(screen.getByRole("button", { name: "Add" }));
-    await screen.findByText(/openai added/);
+    await screen.findByText(/codex added/);
     expect(sent).toEqual([
       {
         name: "developer",
@@ -1348,9 +1430,10 @@ describe("people", () => {
       },
       {
         name: "reviewer",
-        body: { plugin: "claude-code", credential: "api-key", maxBudgetUsd: 2, otherModels: false },
+        // An API key while nobody chose; other models with OpenCode, as OpenAI is set up.
+        body: { plugin: "claude-code", credential: "api-key", maxBudgetUsd: 2, otherModels: true },
       },
-      { name: "openai", body: { plugin: "codex" } },
+      { name: "codex", body: { plugin: "codex" } },
     ]);
 
     vi.spyOn(window, "confirm").mockReturnValue(true);
@@ -1359,6 +1442,44 @@ describe("people", () => {
     await user.click(within(local).getByRole("button", { name: "Remove" }));
     await screen.findByText(/local removed/);
     expect(removed).toBe(true);
+  });
+
+  it("signs a new agent in with the one Claude access set up, without asking", async () => {
+    answers["GET /agents"] = () => [
+      200,
+      { agents: [], plugins: [], missingImages: [], changeable: true, source: "store" },
+    ];
+    answers["GET /setup/model"] = () => [
+      200,
+      {
+        credentials: { claude: { name: "claude_oauth_token", source: "sealed" } },
+        managed: { claude: { kind: "anthropic", credential: "oauth" } },
+      },
+    ];
+    let sent: unknown;
+    answers["PUT /agents/developer"] = ({ body }) => {
+      sent = body;
+      return [200, { version: 3, restart: true }];
+    };
+    open("/agents");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: /Add an agent/ }));
+    expect(
+      screen.getByText(/the one set up under Setup → Model access/).parentElement?.textContent,
+    ).toBe("Claude subscription: the one set up under Setup → Model access.");
+    expect(screen.queryByRole("radio")).toBeNull();
+    // Nothing needs OpenCode: it is off.
+    expect(screen.getByLabelText<HTMLInputElement>("Run other models with OpenCode").checked).toBe(
+      false,
+    );
+    await user.click(screen.getByRole("button", { name: "Add" }));
+    await screen.findByText(/developer added/);
+    expect(sent).toEqual({
+      plugin: "claude-code",
+      credential: "oauth",
+      maxBudgetUsd: null,
+      otherModels: false,
+    });
   });
 
   it("lists the projects with how they work, and changes what nightmill keeps", async () => {

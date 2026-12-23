@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
+import { BrandMark } from "../components/brand.js";
 import { Message } from "../components/message.js";
+import { Picker } from "../components/picker.js";
 import { Button } from "../components/ui/button.js";
 import { Card } from "../components/ui/card.js";
 import { Input } from "../components/ui/input.js";
@@ -9,33 +11,97 @@ import {
   type AgentView,
   agentsQuery,
   changeAgent,
+  type ModelAccessView,
+  modelAccessQuery,
   removeAgent,
   sessionQuery,
 } from "../lib/api.js";
 import { SettingInFile } from "./new-project.js";
 
-const RUNTIMES: Record<string, { label: string; means: string }> = {
+type Harness = AgentChange["plugin"];
+
+/** The agent harnesses nightmill brings: the program that runs a model in the sandbox. */
+const HARNESSES: Record<
+  Harness,
+  { label: string; models: string; brand?: string; initials?: string; name: string }
+> = {
   "claude-code": {
     label: "Claude Code",
-    means: "Anthropic's models, also on Bedrock and Vertex",
+    models: "Claude models: Anthropic API, Claude subscription, Bedrock or Vertex AI.",
+    brand: "claude",
+    name: "claude",
   },
   opencode: {
     label: "OpenCode",
-    means: "every provider: OpenAI, OpenAI-compatible ones such as Ollama, and Anthropic",
+    models: "Models of every provider: OpenAI, your own such as Ollama, and Anthropic.",
+    initials: "OC",
+    name: "opencode",
   },
   codex: {
     label: "Codex",
-    means: "OpenAI's models, and others served with the Responses API",
+    models: "OpenAI's models, and others served with the Responses API.",
+    initials: "AI",
+    name: "codex",
   },
 };
 
-const CREDENTIALS = { "api-key": "an API key", oauth: "a Claude subscription" } as const;
+const harnessOf = (plugin: string) => HARNESSES[plugin as Harness];
+
+type Credential = "api-key" | "oauth";
+
+const CREDENTIALS: Record<Credential, { title: string; text: string }> = {
+  "api-key": { title: "Anthropic API key", text: "Paid per use." },
+  oauth: { title: "Claude subscription", text: "A Pro or Max plan." },
+};
 
 const NAME = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
 
+/** The kinds of providers Claude Code runs itself; the others need OpenCode. */
+const CLAUDE_KINDS = new Set(["anthropic", "bedrock", "vertex"]);
+
 /**
- * The company's coding agents: which runtime each is, its limits, and which
- * projects work with it. A project's factory.yaml names them under `agent`.
+ * What the egress proxy has for Claude Code to sign in with: an Anthropic API
+ * key, a Claude subscription, or both. Bedrock and Vertex need neither.
+ */
+function claudeAccess(view: ModelAccessView): Credential[] {
+  const found = new Set<Credential>();
+  for (const [provider, credential] of Object.entries(view.credentials)) {
+    if (credential.source === "missing") continue;
+    const managed = view.managed?.[provider];
+    if (managed !== undefined) {
+      if (managed.kind === "anthropic") found.add(managed.credential ?? "api-key");
+    } else if (credential.name.endsWith("_oauth_token")) found.add("oauth");
+    else if (provider === "anthropic") found.add("api-key");
+  }
+  return (["api-key", "oauth"] as const).filter((credential) => found.has(credential));
+}
+
+/** The providers whose models Claude Code cannot run, such as OpenAI or your own. */
+function otherProviders(view: ModelAccessView): string[] {
+  const names = new Set([...Object.keys(view.credentials), ...Object.keys(view.managed ?? {})]);
+  return [...names]
+    .filter((name) => {
+      const kind = view.managed?.[name]?.kind;
+      return kind === undefined
+        ? !CLAUDE_KINDS.has(name) && name !== "claude"
+        : !CLAUDE_KINDS.has(kind);
+    })
+    .sort();
+}
+
+/** A name for a new agent that is free: `developer` first, then after its harness. */
+function suggestName(harness: Harness, taken: readonly string[]): string {
+  if (!taken.includes("developer")) return "developer";
+  const base = HARNESSES[harness].name;
+  if (!taken.includes(base)) return base;
+  let number = 2;
+  while (taken.includes(`${base}-${number}`)) number++;
+  return `${base}-${number}`;
+}
+
+/**
+ * The company's coding agents: which harness each runs with, how it signs in,
+ * and which projects work with it. A project's factory.yaml names them under `agent`.
  */
 export function AgentsPage() {
   const { data: session } = useQuery(sessionQuery);
@@ -51,9 +117,10 @@ export function AgentsPage() {
       <title>Agents · nightmill</title>
       <h1 className="font-semibold text-xl">Agents</h1>
       <p className="mt-1 mb-4 max-w-2xl text-muted-foreground text-sm">
-        The coding agents your projects may work with. A project's <code>factory.yaml</code> names
-        one for each stage; only these can be named. Which models they may use is set under Library
-        → Models.
+        The coding agents your projects work with. Each runs with an <em>agent harness</em>: the
+        program that runs the model in the sandbox, reads and changes the code, and runs commands. A
+        project's <code>factory.yaml</code> names an agent for each stage. Which models they may use
+        is set under Library → Models.
       </p>
       {agents.isError && <Message error>Cannot load the agents: {agents.error.message}</Message>}
       {saved && (
@@ -73,40 +140,44 @@ export function AgentsPage() {
             </Card>
           )}
           {view.agents.length === 0 && <p>No agent yet.</p>}
-          {view.agents.map((agent) => (
-            <AgentCard
-              key={agent.name}
-              agent={agent}
-              changeable={view.changeable}
-              missingImages={view.missingImages ?? []}
-              last={view.agents.length === 1}
-              onSaved={setSaved}
-            />
-          ))}
-          {view.changeable &&
-            (adding ? (
-              <Card className="p-4 text-sm">
-                <h2 className="mb-2 font-medium text-base">A new agent</h2>
-                <AgentForm
-                  taken={view.agents.map((agent) => agent.name)}
-                  missingImages={view.missingImages ?? []}
-                  onDone={(done) => {
-                    setAdding(false);
-                    if (done) setSaved(done);
-                  }}
-                />
-              </Card>
-            ) : (
-              <Button
-                variant="outline"
+          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+            {view.agents.map((agent) => (
+              <AgentCard
+                key={agent.name}
+                agent={agent}
+                changeable={view.changeable}
+                missingImages={view.missingImages ?? []}
+                last={view.agents.length === 1}
+                onSaved={setSaved}
+              />
+            ))}
+            {view.changeable && !adding && (
+              <button
+                id="add-agent"
+                type="button"
                 onClick={() => {
                   setSaved(undefined);
                   setAdding(true);
                 }}
+                className="flex min-h-28 items-center justify-center rounded-md border border-dashed p-4 text-muted-foreground text-sm hover:bg-muted hover:text-foreground"
               >
-                Add an agent
-              </Button>
-            ))}
+                + Add an agent
+              </button>
+            )}
+          </div>
+          {view.changeable && adding && (
+            <Card id="add-agent" className="max-w-3xl p-4 text-sm">
+              <h2 className="mb-2 font-medium text-base">A new agent</h2>
+              <AgentForm
+                taken={view.agents.map((agent) => agent.name)}
+                missingImages={view.missingImages ?? []}
+                onDone={(done) => {
+                  setAdding(false);
+                  if (done) setSaved(done);
+                }}
+              />
+            </Card>
+          )}
         </div>
       )}
     </>
@@ -135,7 +206,7 @@ function AgentCard({
       await client.invalidateQueries({ queryKey: agentsQuery.queryKey });
     },
   });
-  const runtime = RUNTIMES[agent.plugin];
+  const harness = harnessOf(agent.plugin);
   // Why it cannot go, if it cannot.
   const kept =
     agent.projects.length > 0
@@ -145,28 +216,17 @@ function AgentCard({
         : undefined;
 
   return (
-    <Card aria-labelledby={`agent-${agent.name}`} role="region" className="p-4 text-sm">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 id={`agent-${agent.name}`} className="font-medium text-base">
+    <Card
+      id={`agent-${agent.name}`}
+      aria-labelledby={`agent-${agent.name}-title`}
+      role="region"
+      className={editing ? "p-4 text-sm md:col-span-full" : "flex flex-col p-4 text-sm"}
+    >
+      <div className="flex items-start gap-3">
+        <BrandMark brand={harness?.brand} initials={harness?.initials} className="mt-0.5" />
+        <h2 id={`agent-${agent.name}-title`} className="min-w-0 flex-1 font-medium text-base">
           {agent.name}
         </h2>
-        {changeable && !editing && (
-          <div className="flex gap-2">
-            <Button variant="outline" onClick={() => setEditing(true)}>
-              Change
-            </Button>
-            <Button
-              variant="ghost"
-              disabled={kept !== undefined || remove.isPending}
-              title={kept}
-              onClick={() => {
-                if (window.confirm(`Remove the agent ${agent.name}?`)) remove.mutate();
-              }}
-            >
-              Remove
-            </Button>
-          </div>
-        )}
       </div>
       {remove.isError && (
         <p role="alert" className="mt-2 text-destructive">
@@ -184,51 +244,75 @@ function AgentCard({
           }}
         />
       ) : (
-        <dl className="mt-2 grid gap-x-4 gap-y-1 sm:grid-cols-[10rem_1fr]">
-          <dt className="text-muted-foreground">Runs with</dt>
-          <dd>
-            {runtime ? `${runtime.label}: ${runtime.means}` : agent.plugin}
-            {agent.otherModels &&
-              `; other models with ${RUNTIMES[agent.otherModels]?.label ?? agent.otherModels}`}
-          </dd>
-          {agent.credential && (
-            <>
-              <dt className="text-muted-foreground">Signs in with</dt>
-              <dd>{CREDENTIALS[agent.credential]}</dd>
-            </>
+        <>
+          <dl className="mt-3 grid flex-1 grid-cols-[7rem_1fr] content-start gap-x-3 gap-y-1">
+            <dt className="text-muted-foreground">Agent harness</dt>
+            <dd>{harness?.label ?? agent.plugin}</dd>
+            {agent.credential && (
+              <>
+                <dt className="text-muted-foreground">Signs in with</dt>
+                <dd>{CREDENTIALS[agent.credential].title}</dd>
+              </>
+            )}
+            {agent.plugin === "claude-code" && (
+              <>
+                <dt className="text-muted-foreground">Other models</dt>
+                <dd>
+                  {agent.otherModels
+                    ? `run with ${harnessOf(agent.otherModels)?.label ?? agent.otherModels}`
+                    : "not run: Claude models only"}
+                </dd>
+                <dt className="text-muted-foreground">Per run</dt>
+                <dd>
+                  {agent.maxBudgetUsd === null
+                    ? "no limit of its own"
+                    : `stops at $${agent.maxBudgetUsd}`}
+                </dd>
+              </>
+            )}
+            <dt className="text-muted-foreground">Projects</dt>
+            <dd>{agent.projects.length > 0 ? agent.projects.join(", ") : "none yet"}</dd>
+            {agent.settings.length > 0 && (
+              <>
+                <dt className="text-muted-foreground">Also set</dt>
+                <dd>
+                  {agent.settings.map((setting) => (
+                    <code key={setting} className="mr-2">
+                      {setting}
+                    </code>
+                  ))}
+                  <span className="text-muted-foreground">(under Settings)</span>
+                </dd>
+              </>
+            )}
+          </dl>
+          {changeable && (
+            <div className="mt-3 flex gap-2">
+              <Button variant="outline" onClick={() => setEditing(true)}>
+                Change
+              </Button>
+              <Button
+                variant="ghost"
+                disabled={kept !== undefined || remove.isPending}
+                title={kept}
+                onClick={() => {
+                  if (window.confirm(`Remove the agent ${agent.name}?`)) remove.mutate();
+                }}
+              >
+                Remove
+              </Button>
+            </div>
           )}
-          {agent.plugin === "claude-code" && (
-            <>
-              <dt className="text-muted-foreground">Per run</dt>
-              <dd>
-                {agent.maxBudgetUsd === null
-                  ? "no limit of its own; the project's budget counts"
-                  : `stops at $${agent.maxBudgetUsd}`}
-              </dd>
-            </>
-          )}
-          <dt className="text-muted-foreground">Projects</dt>
-          <dd>{agent.projects.length > 0 ? agent.projects.join(", ") : "none yet"}</dd>
-          {agent.settings.length > 0 && (
-            <>
-              <dt className="text-muted-foreground">Also set</dt>
-              <dd>
-                {agent.settings.map((setting) => (
-                  <code key={setting} className="mr-2">
-                    {setting}
-                  </code>
-                ))}
-                <span className="text-muted-foreground">(under Settings)</span>
-              </dd>
-            </>
-          )}
-        </dl>
+        </>
       )}
     </Card>
   );
 }
 
-/** Adds an agent, or changes one: its runtime and, for Claude Code, its limits. */
+/**
+ * Adds an agent, or changes one: its harness and, for Claude Code, how it
+ * signs in, whether other models run with OpenCode, and a limit per run.
+ */
 function AgentForm({
   agent,
   taken,
@@ -237,128 +321,224 @@ function AgentForm({
 }: {
   agent?: AgentView;
   taken: string[];
-  /** Runtimes whose image the deployment has not built yet. */
+  /** Harnesses whose image the deployment has not built yet. */
   missingImages: string[];
   onDone: (saved: string | undefined) => void;
 }) {
   const client = useQueryClient();
-  const [plugin, setPlugin] = useState(agent?.plugin ?? "claude-code");
+  const access = useQuery(modelAccessQuery).data;
+  const [plugin, setPlugin] = useState<Harness>(
+    (agent?.plugin as Harness | undefined) ?? "claude-code",
+  );
+  const [name, setName] = useState(agent?.name ?? suggestName("claude-code", taken));
+  const [named, setNamed] = useState(agent !== undefined);
+  const available = access === undefined ? undefined : claudeAccess(access);
+  const others = access === undefined ? [] : otherProviders(access);
+  const [credential, setCredential] = useState<Credential | undefined>(
+    agent?.credential ?? undefined,
+  );
+  const [otherModels, setOtherModels] = useState<boolean | undefined>(
+    agent ? agent.otherModels !== null : undefined,
+  );
   const [problem, setProblem] = useState<string>();
   const save = useMutation({
-    mutationFn: ({ name, change }: { name: string; change: AgentChange }) =>
-      changeAgent(name, change),
-    onSuccess: async (_, { name }) => {
-      onDone(`${name} ${agent ? "changed" : "added"}.`);
+    mutationFn: ({ name: saved, change }: { name: string; change: AgentChange }) =>
+      changeAgent(saved, change),
+    onSuccess: async (_, { name: saved }) => {
+      onDone(`${saved} ${agent ? "changed" : "added"}.`);
       await client.invalidateQueries({ queryKey: agentsQuery.queryKey });
     },
   });
   const id = (field: string) => `agent-${agent?.name ?? "new"}-${field}`;
+  // The one there is, unless it was chosen otherwise; an API key where there is none.
+  const signsIn: Credential =
+    credential ?? (available?.length === 1 ? (available[0] as Credential) : "api-key");
+  // Other models run with OpenCode by default where there are providers that need it.
+  const passesOn = otherModels ?? others.length > 0;
+  const choose = (chosen: Harness) => {
+    setPlugin(chosen);
+    if (!named) setName(suggestName(chosen, taken));
+  };
+
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const data = new FormData(event.currentTarget);
-    const name = agent?.name ?? String(data.get("name") ?? "").trim();
-    if (!NAME.test(name)) {
+    const trimmed = name.trim();
+    if (!NAME.test(trimmed)) {
       setProblem("Use lower case letters, digits and single dashes, such as code-review.");
       return;
     }
-    if (taken.includes(name)) {
-      setProblem(`There is an agent ${name} already.`);
+    if (taken.includes(trimmed)) {
+      setProblem(`There is an agent ${trimmed} already.`);
       return;
     }
     setProblem(undefined);
     if (plugin !== "claude-code") {
-      save.mutate({ name, change: { plugin: plugin as AgentChange["plugin"] } });
+      save.mutate({ name: trimmed, change: { plugin } });
       return;
     }
-    const budget = String(data.get("maxBudgetUsd") ?? "").trim();
+    const budget = String(new FormData(event.currentTarget).get("maxBudgetUsd") ?? "").trim();
     save.mutate({
-      name,
+      name: trimmed,
       change: {
         plugin: "claude-code",
-        credential: data.get("credential") === "oauth" ? "oauth" : "api-key",
+        credential: signsIn,
         maxBudgetUsd: budget === "" ? null : Number(budget),
-        otherModels: data.get("otherModels") === "on",
+        otherModels: passesOn,
       },
     });
   };
-  const row = "grid items-center gap-2 sm:grid-cols-[12rem_1fr]";
+  // A choice only where there is one: both set up, or what it has is not set up.
+  const credentialChoice =
+    available === undefined ||
+    available.length > 1 ||
+    (agent?.credential != null && available.length > 0 && !available.includes(agent.credential));
 
   return (
-    <form onSubmit={submit} className="mt-3 max-w-2xl space-y-3">
+    <form onSubmit={submit} className="mt-3 max-w-3xl space-y-5">
+      <Picker
+        legend="Agent harness"
+        multiple={false}
+        chosen={[plugin]}
+        onChange={(chosen) => {
+          const [first] = chosen;
+          if (first !== undefined) choose(first);
+        }}
+        options={(Object.keys(HARNESSES) as Harness[]).map((value) => ({
+          id: value,
+          title: HARNESSES[value].label,
+          text: `${HARNESSES[value].models}${missingImages.includes(value) ? " Its image is built by setup.sh." : ""}`,
+          brand: HARNESSES[value].brand,
+          initials: HARNESSES[value].initials,
+        }))}
+      />
+
       {!agent && (
-        <div className={row}>
+        <div className="grid items-center gap-2 sm:grid-cols-[10rem_1fr]">
           <label htmlFor={id("name")}>Name</label>
-          <Input id={id("name")} name="name" placeholder="developer" autoComplete="off" required />
+          <div>
+            <Input
+              id={id("name")}
+              name="name"
+              value={name}
+              onChange={(event) => {
+                setName(event.target.value);
+                setNamed(true);
+              }}
+              autoComplete="off"
+              required
+            />
+            <p className="mt-1 text-muted-foreground text-xs">
+              How a project's <code>factory.yaml</code> names it, as{" "}
+              <code>agent: {name || "…"}</code>.
+            </p>
+          </div>
         </div>
       )}
-      <div className={row}>
-        <label htmlFor={id("plugin")}>Runs with</label>
-        <select
-          id={id("plugin")}
-          value={plugin}
-          onChange={(event) => setPlugin(event.target.value)}
-          className="rounded-md border bg-card px-2 py-1"
-        >
-          {Object.entries(RUNTIMES).map(([value, { label, means }]) => (
-            <option key={value} value={value}>
-              {label}: {means}
-              {missingImages.includes(value) ? " (its image is built by setup.sh)" : ""}
-            </option>
-          ))}
-        </select>
-      </div>
+
       {plugin === "claude-code" ? (
         <>
-          <div className={row}>
-            <label htmlFor={id("credential")}>Signs in with</label>
-            <select
-              id={id("credential")}
-              name="credential"
-              defaultValue={agent?.credential ?? "api-key"}
-              className="rounded-md border bg-card px-2 py-1"
-            >
-              <option value="api-key">{CREDENTIALS["api-key"]}</option>
-              <option value="oauth">{CREDENTIALS.oauth}</option>
-            </select>
-          </div>
-          <div className={row}>
-            <label htmlFor={id("budget")}>Stops a run at (USD)</label>
-            <Input
-              id={id("budget")}
-              name="maxBudgetUsd"
-              type="number"
-              min="0.01"
-              step="0.01"
-              defaultValue={agent?.maxBudgetUsd ?? ""}
-              placeholder="no limit of its own"
-            />
-          </div>
-          <label className="inline-flex items-center gap-2">
-            <input
-              type="checkbox"
-              name="otherModels"
-              defaultChecked={agent ? agent.otherModels !== null : false}
-            />
-            Runs other models, such as OpenAI's or your own, with OpenCode
-          </label>
+          <fieldset className="space-y-2">
+            <legend className="mb-1 font-medium">Signs in with</legend>
+            {credentialChoice ? (
+              <div className="grid gap-2 sm:grid-cols-2">
+                {(["api-key", "oauth"] as const).map((value) => (
+                  <label
+                    key={value}
+                    className={`flex cursor-pointer gap-3 rounded-md border p-3 hover:bg-muted ${signsIn === value ? "border-primary" : ""}`}
+                  >
+                    <input
+                      type="radio"
+                      name="credential"
+                      value={value}
+                      checked={signsIn === value}
+                      onChange={() => setCredential(value)}
+                    />
+                    <span>
+                      <span className="block font-medium">{CREDENTIALS[value].title}</span>
+                      <span className="block text-muted-foreground text-xs">
+                        {CREDENTIALS[value].text}
+                        {available !== undefined &&
+                          !available.includes(value) &&
+                          " Not set up yet."}
+                      </span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+            ) : available?.length === 1 ? (
+              <p>
+                {CREDENTIALS[signsIn].title}
+                <span className="text-muted-foreground">
+                  : the one set up under Setup → Model access.
+                </span>
+              </p>
+            ) : (
+              <p className="text-muted-foreground">
+                Neither an Anthropic API key nor a Claude subscription is set up under Setup → Model
+                access. On Amazon Bedrock or Vertex AI it needs neither; otherwise add one there,
+                and this agent signs in with it.
+              </p>
+            )}
+          </fieldset>
+
+          <fieldset className="space-y-2">
+            <legend className="mb-1 font-medium">Models other than Claude</legend>
+            <p className="text-muted-foreground">
+              Claude Code runs only Claude models. If a project picks another model, such as
+              OpenAI's GPT or one you run yourself with Ollama, this agent can hand those runs to
+              the OpenCode harness. Its Claude models stay with Claude Code.
+              {others.length > 0 &&
+                ` Set up under Model access: ${others.join(", ")}, whose models need it.`}
+            </p>
+            <label className="inline-flex items-center gap-2">
+              <input
+                type="checkbox"
+                name="otherModels"
+                checked={passesOn}
+                onChange={(event) => setOtherModels(event.target.checked)}
+              />
+              Run other models with OpenCode
+            </label>
+            {!passesOn && (
+              <p className="text-muted-foreground text-xs">
+                A stage with this agent and a model that is not Claude then fails, saying so.
+              </p>
+            )}
+          </fieldset>
+
+          <details className="rounded-md border px-3 py-2" open={agent?.maxBudgetUsd != null}>
+            <summary className="cursor-pointer">Limit per run (optional)</summary>
+            <div className="mt-2 grid items-center gap-2 sm:grid-cols-[10rem_1fr]">
+              <label htmlFor={id("budget")}>Stops a run at (USD)</label>
+              <Input
+                id={id("budget")}
+                name="maxBudgetUsd"
+                type="number"
+                min="0.01"
+                step="0.01"
+                defaultValue={agent?.maxBudgetUsd ?? ""}
+                placeholder="no limit of its own; the project's budget counts"
+              />
+            </div>
+          </details>
         </>
       ) : (
         <p className="text-muted-foreground">
-          {RUNTIMES[plugin]?.label ?? plugin} has no limits of its own: the egress proxy holds the
-          credentials, and the project's budget counts.
+          {HARNESSES[plugin].label} needs nothing more: the egress proxy holds the credentials of
+          the providers set up under Model access, and the project's budget counts.
         </p>
       )}
       {missingImages.includes(plugin) && agent?.plugin !== plugin && (
         <p className="text-muted-foreground">
-          This deployment has no image for {RUNTIMES[plugin]?.label ?? plugin} yet. After saving,
-          run <code>./setup.sh</code> in <code>deploy/</code> again: it builds the image once an
-          agent uses it. In Kubernetes, set its image in the chart's values.
+          This deployment has no image for {HARNESSES[plugin].label} yet. After saving, run{" "}
+          <code>./setup.sh</code> in <code>deploy/</code> again: it builds the image once an agent
+          uses it. In Kubernetes, set its image in the chart's values.
         </p>
       )}
       {agent && agent.plugin !== plugin && agent.settings.length > 0 && (
         <p className="text-muted-foreground">
-          Its other settings ({agent.settings.join(", ")}) are for {RUNTIMES[agent.plugin]?.label}{" "}
-          and go.
+          Its other settings ({agent.settings.join(", ")}) are for{" "}
+          {harnessOf(agent.plugin)?.label ?? agent.plugin} and go.
         </p>
       )}
       {(problem ?? (save.isError && save.error.message)) && (

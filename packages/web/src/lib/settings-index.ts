@@ -1,0 +1,277 @@
+/** The pages the settings search leads to. */
+export type SettingPage =
+  | "/setup"
+  | "/projects"
+  | "/agents"
+  | "/people"
+  | "/settings"
+  | "/library"
+  | "/prices"
+  | "/audit"
+  | "/account";
+
+/** One place to change something, as the settings search finds it. */
+export interface SettingEntry {
+  title: string;
+  /** The page it is on, as its tab says. */
+  page: string;
+  to: SettingPage;
+  /** The id of its section on the page; the page itself without. */
+  hash?: string;
+  /** Other words people look for it with. */
+  keywords: string;
+}
+
+/**
+ * Every place an administrator changes something. Each `hash` is the id of a
+ * section on its page; a test checks that the page has it.
+ */
+export const SETTINGS_INDEX: readonly SettingEntry[] = [
+  {
+    title: "Setup",
+    page: "Setup",
+    to: "/setup",
+    keywords: "getting started guide checklist onboarding update version",
+  },
+  {
+    title: "Code hosts",
+    page: "Setup",
+    to: "/setup",
+    hash: "code-hosts",
+    keywords: "repositories scm git your code connect",
+  },
+  {
+    title: "GitHub App",
+    page: "Setup",
+    to: "/setup",
+    hash: "github",
+    keywords: "github app install organization private key webhook",
+  },
+  {
+    title: "GitLab",
+    page: "Setup",
+    to: "/setup",
+    hash: "gitlab",
+    keywords: "gitlab access token self-managed url",
+  },
+  {
+    title: "Bitbucket",
+    page: "Setup",
+    to: "/setup",
+    hash: "bitbucket",
+    keywords: "bitbucket cloud access token atlassian",
+  },
+  {
+    title: "Model access",
+    page: "Setup",
+    to: "/setup",
+    hash: "model-access",
+    keywords:
+      "model providers api key anthropic claude subscription oauth token openai gpt amazon bedrock aws google vertex ai ollama vllm litellm own model egress proxy credentials",
+  },
+  {
+    title: "Add a project",
+    page: "Setup",
+    to: "/setup",
+    hash: "add-project",
+    keywords: "new project repository connect",
+  },
+  {
+    title: "Backups",
+    page: "Setup",
+    to: "/setup",
+    hash: "backups",
+    keywords: "backup database restore schedule keep",
+  },
+  {
+    title: "Backup copies elsewhere",
+    page: "Setup",
+    to: "/setup",
+    hash: "backup-copies",
+    keywords: "offsite s3 bucket azure blob webdav nextcloud r2 backblaze hetzner minio wasabi",
+  },
+  {
+    title: "Sign-in for your team",
+    page: "Setup",
+    to: "/setup",
+    hash: "sign-in",
+    keywords:
+      "single sign-on sso oidc openid identity provider okta keycloak auth0 entra azure ad google groups login",
+  },
+  {
+    title: "Projects",
+    page: "Projects",
+    to: "/projects",
+    keywords:
+      "project settings budget tracker issues jira linear other repositories several repositories retention keep logs remove archive coding agents per project",
+  },
+  {
+    title: "Agents",
+    page: "Agents",
+    to: "/agents",
+    keywords:
+      "coding agents agent harness claude code opencode codex signs in subscription api key other models limit per run budget",
+  },
+  {
+    title: "Add an agent",
+    page: "Agents",
+    to: "/agents",
+    hash: "add-agent",
+    keywords: "new agent harness claude code opencode codex",
+  },
+  {
+    title: "People",
+    page: "People",
+    to: "/people",
+    keywords: "users team members accounts roles invite password reset log out",
+  },
+  {
+    title: "Add someone",
+    page: "People",
+    to: "/people",
+    hash: "add-person",
+    keywords: "invite user new account e-mail email",
+  },
+  {
+    title: "Roles",
+    page: "People",
+    to: "/people",
+    hash: "roles-heading",
+    keywords: "permissions approvers reviewer architect admin who decides",
+  },
+  {
+    title: "API tokens",
+    page: "People",
+    to: "/people",
+    hash: "api-tokens",
+    keywords: "token automation ci scripts mcp access",
+  },
+  {
+    title: "Where settings come from",
+    page: "Settings",
+    to: "/settings",
+    hash: "settings-sources",
+    keywords:
+      "nightmill.yaml configuration as code file stored default orchestrator rounds run runner sandbox limits networks updates",
+  },
+  {
+    title: "Settings as YAML",
+    page: "Settings",
+    to: "/settings",
+    hash: "settings-yaml",
+    keywords: "download upload export import nightmill.yaml config apply",
+  },
+  {
+    title: "Settings history",
+    page: "Settings",
+    to: "/settings",
+    hash: "settings-history",
+    keywords: "versions roll back undo restore earlier changes",
+  },
+  {
+    title: "Principles",
+    page: "Library",
+    to: "/library",
+    hash: "principles-title",
+    keywords: "coding guidelines rules conventions instructions project groups",
+  },
+  {
+    title: "Skills",
+    page: "Library",
+    to: "/library",
+    hash: "skills-title",
+    keywords: "agent skills instructions how to",
+  },
+  {
+    title: "Minimum rules for every project",
+    page: "Library",
+    to: "/library",
+    hash: "minimum-title",
+    keywords: "risk auto approve merge human review required floor policy",
+  },
+  {
+    title: "Models",
+    page: "Library",
+    to: "/library",
+    hash: "models-title",
+    keywords: "default model aliases allowed models limit which models",
+  },
+  {
+    title: "Models per project",
+    page: "Library",
+    to: "/library",
+    hash: "project-models-title",
+    keywords: "project model override",
+  },
+  {
+    title: "MCP servers",
+    page: "Library",
+    to: "/library",
+    hash: "mcp-title",
+    keywords: "mcp tools servers model context protocol",
+  },
+  {
+    title: "Model prices",
+    page: "Prices",
+    to: "/prices",
+    hash: "prices-in-use",
+    keywords: "cost price per token usd money",
+  },
+  {
+    title: "Your prices",
+    page: "Prices",
+    to: "/prices",
+    hash: "prices-yours",
+    keywords: "custom price contract discount",
+  },
+  {
+    title: "Audit log",
+    page: "Audit log",
+    to: "/audit",
+    keywords: "history who changed what security events log",
+  },
+  {
+    title: "Change your password",
+    page: "Your account",
+    to: "/account",
+    hash: "change-password",
+    keywords: "password account my",
+  },
+];
+
+/** Lower case, without accents, so that "cafe" finds "Café". */
+const fold = (text: string) =>
+  text
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .toLowerCase();
+
+/**
+ * The entries that have every word of `query`, the best first: those whose
+ * title starts with it, then those whose title has it, then by their other words.
+ */
+export function searchSettings<T extends SettingEntry>(
+  entries: readonly T[],
+  query: string,
+  limit = 8,
+): T[] {
+  const words = fold(query).split(/\s+/).filter(Boolean);
+  if (words.length === 0) return [];
+  const scored: { entry: T; score: number; index: number }[] = [];
+  entries.forEach((entry, index) => {
+    const title = fold(entry.title);
+    const all = `${title} ${fold(entry.page)} ${fold(entry.keywords)}`;
+    if (!words.every((word) => all.includes(word))) return;
+    const whole = words.join(" ");
+    const score = title.startsWith(whole)
+      ? 0
+      : title.includes(whole)
+        ? 1
+        : words.every((word) => title.includes(word))
+          ? 2
+          : 3;
+    scored.push({ entry, score, index });
+  });
+  scored.sort((a, b) => a.score - b.score || a.index - b.index);
+  return scored.slice(0, limit).map(({ entry }) => entry);
+}

@@ -40,7 +40,9 @@ export function BackupCopies({ view, now }: { view: BackupsView; now: number }) 
   const latest = copies.copies[0];
   return (
     <div className="space-y-2">
-      <h3 className="font-medium">Copies elsewhere</h3>
+      <h3 id="backup-copies" className="font-medium">
+        Copies elsewhere
+      </h3>
       {copies.error !== undefined ? (
         <p role="alert" className="text-destructive">
           The backups could not be copied to <code>{copies.where}</code>
