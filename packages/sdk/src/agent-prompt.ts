@@ -61,14 +61,20 @@ export function buildPrompt(task: AgentTask, organizationPrinciples: string[] = 
         "",
         "This project has more repositories than this one. Each is a tag in this git repository, at the head of its default branch, or of this ticket's work there. Read them where it helps, such as for an API this code calls.",
         "",
-        ...related.map(({ name, repository, tag, write }) =>
-          write && !task.readOnly
-            ? `- \`${name}\` (${repository}): tag \`${tag}\`. You may change it where the ticket needs it: \`git worktree add -B nightmill/write/${name} ${task.workspace}/.git/repos/${name} ${tag}\`, then work and **commit** in \`${task.workspace}/.git/repos/${name}\`. Its commits become a pull request there, merged together with this repository's; what you do not commit there is thrown away.`
-            : `- \`${name}\` (${repository}): tag \`${tag}\`. Look at it with \`git show ${tag}:<path>\` or \`git grep <text> ${tag}\`, or check it out with \`git worktree add --detach /tmp/repos/${name} ${tag}\`. Do not change it.`,
+        ...related.map(({ name, repository, tag, write, base }) =>
+          base !== undefined
+            ? `- \`${name}\` (${repository}): tag \`${tag}\`, with this ticket's work there, which goes into a pull request of its own, merged together with this repository's. That work is \`git diff ${base} ${tag}\`. Look at it with \`git show ${tag}:<path>\`, or check it out with \`git worktree add --detach /tmp/repos/${name} ${tag}\`. Do not change it.`
+            : write && !task.readOnly
+              ? `- \`${name}\` (${repository}): tag \`${tag}\`. You may change it where the ticket needs it: \`git worktree add -B nightmill/write/${name} ${task.workspace}/.git/repos/${name} ${tag}\`, then work and **commit** in \`${task.workspace}/.git/repos/${name}\`. Its commits become a pull request there, merged together with this repository's; what you do not commit there is thrown away.`
+              : `- \`${name}\` (${repository}): tag \`${tag}\`. Look at it with \`git show ${tag}:<path>\` or \`git grep <text> ${tag}\`, or check it out with \`git worktree add --detach /tmp/repos/${name} ${tag}\`. Do not change it.`,
         ),
+        "",
+        `A file in one of them is named with the repository's name and a colon, such as \`${related[0]?.name}:src/index.ts\`, in remarks too.`,
         ...(related.some(({ write }) => write) && !task.readOnly
           ? ["", "The rest of your work stays in this repository."]
-          : ["", "Your work stays in this repository."]),
+          : task.readOnly
+            ? []
+            : ["", "Your work stays in this repository."]),
       ].join("\n"),
     );
   }

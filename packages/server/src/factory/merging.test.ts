@@ -181,5 +181,40 @@ describe("mergeApproved", () => {
         reason: "not merged: a review is required (the pull requests in `lib` are merged already)",
       });
     });
+
+    it("merges none while one conflicts, and says where", async () => {
+      const log: string[] = [];
+      const lib = other("lib", host("open", "c".repeat(40), log, "lib"));
+      const result = await mergeApproved(
+        host("open", change.sha, log, "main"),
+        repo,
+        change,
+        rules,
+        0,
+        async (where) => (where === lib ? { target: "main" } : undefined),
+        [lib],
+      );
+      expect(result).toEqual({
+        state: "conflict",
+        reason: "not merged: the pull request in `lib` conflicts with `main`",
+        target: "main",
+        repository: "lib",
+      });
+      const own = await mergeApproved(
+        host("open", change.sha, log, "main"),
+        repo,
+        change,
+        rules,
+        0,
+        async (where) => (where === undefined ? { target: "main" } : undefined),
+        [lib],
+      );
+      expect(own).toEqual({
+        state: "conflict",
+        reason: "not merged: it conflicts with `main`",
+        target: "main",
+      });
+      expect(log).toEqual([]);
+    });
   });
 });

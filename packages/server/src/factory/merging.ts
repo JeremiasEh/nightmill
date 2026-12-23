@@ -12,8 +12,11 @@ export type MergeResult =
   /** It may still be merged: look again later. */
   | { state: "waiting"; for: string }
   | { state: "refused"; reason: string }
-  /** It conflicts with `target`, the branch it is to be merged into. */
-  | { state: "conflict"; reason: string; target: string };
+  /**
+   * It conflicts with `target`, the branch it is to be merged into; in the
+   * project's other repository `repository`, if set.
+   */
+  | { state: "conflict"; reason: string; target: string; repository?: string };
 
 /** A change request of the ticket in one of the project's other repositories, where it is. */
 export interface RelatedTarget {
@@ -71,8 +74,11 @@ export async function mergeApproved(
   rules: RiskRules | undefined,
   /** How long ago it was approved. */
   elapsedMs: number,
-  /** Whether the change conflicts with its target branch, as the host says it has to be merged. */
-  conflicts: () => Promise<{ target: string } | undefined>,
+  /**
+   * Whether the change conflicts with its target branch, as the host says it
+   * has to be merged; with `other`, its change request there.
+   */
+  conflicts: (other?: RelatedTarget) => Promise<{ target: string } | undefined>,
   related: readonly RelatedTarget[] = [],
 ): Promise<MergeResult> {
   const { state, headSha } = await scm.getChangeRequest(repo, change.id);
@@ -101,6 +107,23 @@ export async function mergeApproved(
     const where = ` in \`${other.change.name}\``;
     const result = await checked(other.scm, other.repo, other.change.sha, rules, elapsedMs, where);
     if (result !== undefined) return result;
+  }
+  // Before any is merged: one that conflicts would leave the others merged alone.
+  if (open.length > 0) {
+    for (const other of open) {
+      const conflict = await conflicts(other);
+      if (conflict === undefined) continue;
+      const reason = `not merged: the pull request in \`${other.change.name}\` conflicts with \`${conflict.target}\``;
+      return { state: "conflict", reason, ...conflict, repository: other.change.name };
+    }
+    const conflict = await conflicts();
+    if (conflict !== undefined) {
+      return {
+        state: "conflict",
+        reason: `not merged: it conflicts with \`${conflict.target}\``,
+        ...conflict,
+      };
+    }
   }
 
   for (const other of open) {

@@ -1,6 +1,6 @@
 import type { TicketEventView } from "@nightmill/server/api";
 import { formatDateTime } from "../lib/format.js";
-import { ExternalLink } from "./external-link.js";
+import { ChangeLinks } from "./change-links.js";
 
 export function History({ events }: { events: readonly TicketEventView[] }) {
   return (
@@ -11,7 +11,9 @@ export function History({ events }: { events: readonly TicketEventView[] }) {
           <li key={id} className="border-l-2 pl-3">
             <p>{title}</p>
             {event.type === "change.published" && event.change && (
-              <ExternalLink href={event.change.url}>Pull request #{event.change.id}</ExternalLink>
+              <p className="flex flex-wrap gap-x-3">
+                <ChangeLinks change={event.change} />
+              </p>
             )}
             {detail && (
               <p className="whitespace-pre-wrap break-words text-muted-foreground">{detail}</p>

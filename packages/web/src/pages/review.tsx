@@ -69,39 +69,57 @@ function Review({ ticket, error }: { ticket: TicketDetailView; error: Error | nu
   );
 }
 
-/** The ticket's pull requests in the project's other repositories. */
-function Together({ related }: { related: Changes["related"] }) {
+/** The ticket's pull requests in the project's other repositories, with their files. */
+function Together({
+  related,
+  remarks,
+}: {
+  related: Changes["related"];
+  remarks: AgentReviewData["feedback"];
+}) {
   return (
-    <section aria-labelledby="together" className="space-y-2">
+    <section aria-labelledby="together" className="space-y-3">
       <h2 id="together" className="font-medium">
         Goes together with
       </h2>
       <p className="text-muted-foreground text-sm">
-        Pull requests in the project's other repositories. nightmill merges them together with this
-        one, the others first; review them there.
+        The ticket's work in the project's other repositories, each a pull request of its own.
+        nightmill merges them together with this one, the others first. Comment on them there.
       </p>
-      {related.map(({ name, url, files }) => (
-        <Card key={name} className="p-3 text-sm">
-          <p>
-            <span className="font-medium">{name}</span>:{" "}
-            <ExternalLink href={url}>{url}</ExternalLink>
-          </p>
-          {files.length > 0 && (
-            <ul className="mt-1 font-mono text-xs">
-              {files.map(({ path, added, deleted }) => (
-                <li key={path}>
-                  {path}{" "}
-                  <span className="text-muted-foreground">
-                    +{added} −{deleted}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Card>
-      ))}
+      {related.map(({ name, url, files }) => {
+        const sum = (of: "added" | "deleted") => files.reduce((all, file) => all + file[of], 0);
+        return (
+          <section key={name} aria-label={name} className="space-y-3">
+            <p className="text-sm">
+              <span className="font-medium">{name}</span>:{" "}
+              <ExternalLink href={url}>{url}</ExternalLink>{" "}
+              <span className="text-muted-foreground">
+                {files.length} {files.length === 1 ? "file" : "files"}, +{sum("added")} −
+                {sum("deleted")}
+              </span>
+            </p>
+            {files.map((file) => {
+              const named = { ...file, path: relatedPath(name, file.path) };
+              return (
+                <FileDiff
+                  key={named.path}
+                  file={named}
+                  remarks={remarks.filter(({ path }) => path === named.path)}
+                  // Comments on them go to their own pull request.
+                  drafts={undefined}
+                />
+              );
+            })}
+          </section>
+        );
+      })}
     </section>
   );
+}
+
+/** How a file in the project's other repository `name` is named, as nightmill does. */
+function relatedPath(name: string, path: string): string {
+  return `${name}:${path}`;
 }
 
 function Work({
@@ -120,7 +138,12 @@ function Work({
   const decides = (ticket.may?.decide ?? false) && ticket.phase === "gate";
   const seen = files.filter(({ quiet }) => quiet === null);
   const quiet = files.filter((file) => file.quiet !== null);
-  const paths = new Set(files.map(({ path }) => path));
+  const paths = new Set([
+    ...files.map(({ path }) => path),
+    ...changes.related.flatMap(({ name, files: theirs }) =>
+      theirs.map(({ path }) => relatedPath(name, path)),
+    ),
+  ]);
   const list = (some: Changes["files"]) =>
     some.map((file) => (
       <FileDiff
@@ -152,7 +175,6 @@ function Work({
         />
       )}
       {architecture && <Architecture delta={architecture} />}
-      {changes.related.length > 0 && <Together related={changes.related} />}
       <section aria-labelledby="changes" className="space-y-3">
         <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
           <h2 id="changes" className="font-medium">
@@ -178,6 +200,9 @@ function Work({
           </div>
         )}
       </section>
+      {changes.related.length > 0 && (
+        <Together related={changes.related} remarks={review?.feedback ?? []} />
+      )}
       {outdated && (
         <Card role="status" className="flex flex-wrap items-center gap-3 p-3 text-sm">
           There is newer work than this.

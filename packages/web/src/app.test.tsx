@@ -2461,7 +2461,12 @@ describe("ticket", () => {
       detail({
         status: "waiting",
         phase: "gate",
-        change: { id: "7", url: "https://example.com/pull/7", sha: "a" },
+        change: {
+          id: "7",
+          url: "https://example.com/pull/7",
+          sha: "a",
+          related: [{ name: "lib", id: "3", url: "https://example.com/lib/pull/3", sha: "b" }],
+        },
         runs: [run({ status: "failed", error: "timeout" }), run({ id: "r2", attempt: 2 })],
         history: [
           {
@@ -2491,6 +2496,9 @@ describe("ticket", () => {
     expect(screen.getAllByText("7m 5s")).toHaveLength(2);
     const link = screen.getByRole("link", { name: "Pull request #7" });
     expect(link.getAttribute("href")).toBe("https://example.com/pull/7");
+    // And the one in another repository that goes with it.
+    const lib = screen.getByRole("link", { name: "lib #3" });
+    expect(lib.getAttribute("href")).toBe("https://example.com/lib/pull/3");
 
     await userEvent.click(screen.getByRole("link", { name: "implementation #1" }));
     await screen.findByText("first run");
@@ -3096,9 +3104,30 @@ describe("review", () => {
           {
             name: "lib",
             url: "https://example.com/lib/pull/3",
-            files: [{ path: "src/lib.ts", added: 4, deleted: 1 }],
+            files: [
+              {
+                path: "src/lib.ts",
+                from: null,
+                added: 4,
+                deleted: 1,
+                removed: false,
+                risks: [{ level: "high", text: "touches login" }],
+                notes: [],
+                binary: false,
+                quiet: null,
+                hunks: [
+                  { title: "", lines: [{ kind: "added", new: 1, text: "export const v = 2;" }] },
+                ],
+                cut: 0,
+              },
+            ],
           },
         ],
+        review: {
+          approved: true,
+          feedback: [{ author: "agent", path: "lib:src/lib.ts", body: "Bump the major version." }],
+          criteria: [],
+        },
       }),
     ];
     open("/tickets/t1/review");
@@ -3106,7 +3135,17 @@ describe("review", () => {
     expect(
       within(section).getByRole("link", { name: "https://example.com/lib/pull/3" }),
     ).toBeTruthy();
-    expect(section.textContent).toContain("src/lib.ts +4 −1");
+    expect(
+      screen.getByText("3 files, +905 −3 in 2 repositories; 1 most likely not worth a look"),
+    ).toBeTruthy();
+    const lib = within(section).getByRole("region", { name: "lib" });
+    expect(lib.textContent).toContain("1 file, +4 −1");
+    expect(lib.textContent).toContain("lib:src/lib.ts");
+    expect(lib.textContent).toContain("export const v = 2;");
+    expect(lib.textContent).toContain("touches login");
+    // The agent review's remark on it is shown at the file, not among the others.
+    expect(lib.textContent).toContain("Bump the major version.");
+    expect(screen.getAllByText("Bump the major version.")).toHaveLength(1);
   });
 
   it("shows which tests check each criterion of a verification", async () => {
