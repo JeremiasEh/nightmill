@@ -406,7 +406,7 @@ function AgentForm({
         options={(Object.keys(HARNESSES) as Harness[]).map((value) => ({
           id: value,
           title: HARNESSES[value].label,
-          text: `${HARNESSES[value].models}${missingImages.includes(value) ? " Its image is built by setup.sh." : ""}`,
+          text: `${HARNESSES[value].models}${missingImages.includes(value) ? " setup.sh fetches its image." : ""}`,
           brand: HARNESSES[value].brand,
           initials: HARNESSES[value].initials,
         }))}
@@ -531,7 +531,7 @@ function AgentForm({
       {missingImages.includes(plugin) && agent?.plugin !== plugin && (
         <p className="text-muted-foreground">
           This deployment has no image for {HARNESSES[plugin].label} yet. After saving, run{" "}
-          <code>./setup.sh</code> in <code>deploy/</code> again: it builds the image once an agent
+          <code>./setup.sh</code> in <code>deploy/</code> again: it fetches the image once an agent
           uses it. In Kubernetes, set its image in the chart's values.
         </p>
       )}
