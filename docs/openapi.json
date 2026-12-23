@@ -50,9 +50,7 @@
     "/api/v1/agents": {
       "get": {
         "operationId": "getAgents",
-        "tags": [
-          "Other"
-        ],
+        "tags": ["Other"],
         "summary": "The company's coding agents, their limits, and the projects that use each",
         "description": "Needs the role admin.\n\nAnswers `{ agents, plugins, missingImages, changeable, source }`.",
         "x-nightmill-role": "admin",
@@ -87,9 +85,7 @@
     "/api/v1/agents/{name}": {
       "put": {
         "operationId": "putAgentsName",
-        "tags": [
-          "Other"
-        ],
+        "tags": ["Other"],
         "summary": "Adds or changes a coding agent",
         "description": "Its runtime and, for Claude Code, the credential kind, the budget per run and OpenCode for other models. Its other settings stay. The server restarts to apply it.\n\nNeeds the role admin.\n\nAnswers `{ version, restart }`.",
         "x-nightmill-role": "admin",
@@ -118,18 +114,11 @@
                 "properties": {
                   "plugin": {
                     "type": "string",
-                    "enum": [
-                      "claude-code",
-                      "opencode",
-                      "codex"
-                    ]
+                    "enum": ["claude-code", "opencode", "codex"]
                   },
                   "credential": {
                     "type": "string",
-                    "enum": [
-                      "api-key",
-                      "oauth"
-                    ]
+                    "enum": ["api-key", "oauth"]
                   },
                   "maxBudgetUsd": {
                     "anyOf": [
@@ -147,9 +136,7 @@
                     "type": "boolean"
                   }
                 },
-                "required": [
-                  "plugin"
-                ],
+                "required": ["plugin"],
                 "additionalProperties": false
               }
             }
@@ -178,9 +165,7 @@
       },
       "delete": {
         "operationId": "deleteAgentsName",
-        "tags": [
-          "Other"
-        ],
+        "tags": ["Other"],
         "summary": "Removes a coding agent no project and no risk rating uses",
         "description": "Needs the role admin.\n\nAnswers `{ version, restart }`.",
         "x-nightmill-role": "admin",
@@ -225,9 +210,7 @@
     "/api/v1/audit": {
       "get": {
         "operationId": "getAudit",
-        "tags": [
-          "People"
-        ],
+        "tags": ["People"],
         "summary": "The audit log, newest first",
         "description": "Needs the role admin.\n\nAnswers `{ events: AuditEventView[], more }`.",
         "x-nightmill-role": "admin",
@@ -285,9 +268,7 @@
     "/api/v1/costs": {
       "get": {
         "operationId": "getCosts",
-        "tags": [
-          "Projects"
-        ],
+        "tags": ["Projects"],
         "summary": "Cost and tokens by project, stage and model",
         "description": "Needs the role viewer; an API token reaches it too.\n\nAnswers `{ costs: CostView[] }`.",
         "x-nightmill-role": "viewer",
@@ -308,11 +289,7 @@
             "schema": {
               "default": "month",
               "type": "string",
-              "enum": [
-                "day",
-                "month",
-                "all"
-              ]
+              "enum": ["day", "month", "all"]
             }
           }
         ],
@@ -341,9 +318,7 @@
     "/api/v1/health": {
       "get": {
         "operationId": "getHealth",
-        "tags": [
-          "Server"
-        ],
+        "tags": ["Server"],
         "summary": "Says that the server runs",
         "description": "Needs no login.\n\nAnswers `{ status: \"ok\" }`.",
         "x-nightmill-role": null,
@@ -374,9 +349,7 @@
     "/api/v1/hooks/{scm}": {
       "post": {
         "operationId": "postHooksScm",
-        "tags": [
-          "Webhooks"
-        ],
+        "tags": ["Webhooks"],
         "summary": "Takes a webhook delivery of an SCM host",
         "description": "Such as GitHub's or GitLab's; checked by the host's signature or token.\n\nNeeds no login.\n\nAnswers `{ accepted: true }`.",
         "x-nightmill-role": null,
@@ -426,9 +399,7 @@
     "/api/v1/hooks/sentry/{slug}": {
       "post": {
         "operationId": "postHooksSentrySlug",
-        "tags": [
-          "Webhooks"
-        ],
+        "tags": ["Webhooks"],
         "summary": "Takes an alert from Sentry's integration",
         "description": "Checked by the integration's signature; starts the project's `alert` tasks.\n\nNeeds no login.\n\nAnswers `{ tickets: TicketView[] }`, those it started.",
         "x-nightmill-role": null,
@@ -478,9 +449,7 @@
     "/api/v1/library": {
       "get": {
         "operationId": "getLibrary",
-        "tags": [
-          "Library"
-        ],
+        "tags": ["Library"],
         "summary": "The organization's library",
         "description": "Needs the role viewer.\n\nAnswers LibraryView.",
         "x-nightmill-role": "viewer",
@@ -515,9 +484,7 @@
     "/api/v1/library/{kind}/{name}": {
       "put": {
         "operationId": "putLibraryKindName",
-        "tags": [
-          "Library"
-        ],
+        "tags": ["Library"],
         "summary": "Adds or changes a principle or skill",
         "description": "`kind` is `principles` or `skills`; a skill also has a `description`.\n\nNeeds the role admin.\n\nAnswers `{ version }`.",
         "x-nightmill-role": "admin",
@@ -568,11 +535,7 @@
                         "maxLength": 1024
                       }
                     },
-                    "required": [
-                      "text",
-                      "required",
-                      "description"
-                    ],
+                    "required": ["text", "required", "description"],
                     "additionalProperties": false
                   },
                   {
@@ -587,10 +550,7 @@
                         "type": "boolean"
                       }
                     },
-                    "required": [
-                      "text",
-                      "required"
-                    ],
+                    "required": ["text", "required"],
                     "additionalProperties": false
                   }
                 ]
@@ -621,9 +581,7 @@
       },
       "delete": {
         "operationId": "deleteLibraryKindName",
-        "tags": [
-          "Library"
-        ],
+        "tags": ["Library"],
         "summary": "Removes a principle or skill",
         "description": "Needs the role admin.\n\nAnswers `{ version }`.",
         "x-nightmill-role": "admin",
@@ -676,9 +634,7 @@
     "/api/v1/library/groups/{group}": {
       "put": {
         "operationId": "putLibraryGroupsGroup",
-        "tags": [
-          "Library"
-        ],
+        "tags": ["Library"],
         "summary": "Adds or changes a project group",
         "description": "Needs the role admin.\n\nAnswers `{ version }`.",
         "x-nightmill-role": "admin",
@@ -717,9 +673,7 @@
                     }
                   }
                 },
-                "required": [
-                  "projects"
-                ],
+                "required": ["projects"],
                 "additionalProperties": false
               }
             }
@@ -748,9 +702,7 @@
       },
       "delete": {
         "operationId": "deleteLibraryGroupsGroup",
-        "tags": [
-          "Library"
-        ],
+        "tags": ["Library"],
         "summary": "Removes a project group, with all of its part",
         "description": "Needs the role admin.\n\nAnswers `{ version }`.",
         "x-nightmill-role": "admin",
@@ -795,9 +747,7 @@
     "/api/v1/library/groups/{group}/{kind}/{name}": {
       "put": {
         "operationId": "putLibraryGroupsGroupKindName",
-        "tags": [
-          "Library"
-        ],
+        "tags": ["Library"],
         "summary": "Adds or changes a principle or skill for a project group",
         "description": "`kind` is `principles` or `skills`; a skill also has a `description`.\n\nNeeds the role admin.\n\nAnswers `{ version }`.",
         "x-nightmill-role": "admin",
@@ -856,11 +806,7 @@
                         "maxLength": 1024
                       }
                     },
-                    "required": [
-                      "text",
-                      "required",
-                      "description"
-                    ],
+                    "required": ["text", "required", "description"],
                     "additionalProperties": false
                   },
                   {
@@ -875,10 +821,7 @@
                         "type": "boolean"
                       }
                     },
-                    "required": [
-                      "text",
-                      "required"
-                    ],
+                    "required": ["text", "required"],
                     "additionalProperties": false
                   }
                 ]
@@ -909,9 +852,7 @@
       },
       "delete": {
         "operationId": "deleteLibraryGroupsGroupKindName",
-        "tags": [
-          "Library"
-        ],
+        "tags": ["Library"],
         "summary": "Removes a principle or skill for a project group",
         "description": "Needs the role admin.\n\nAnswers `{ version }`.",
         "x-nightmill-role": "admin",
@@ -972,9 +913,7 @@
     "/api/v1/library/groups/{group}/mcp": {
       "put": {
         "operationId": "putLibraryGroupsGroupMcp",
-        "tags": [
-          "Library"
-        ],
+        "tags": ["Library"],
         "summary": "Sets the MCP servers projects may name for a project group",
         "description": "Needs the role admin.\n\nAnswers `{ version }`.",
         "x-nightmill-role": "admin",
@@ -1010,9 +949,7 @@
                     }
                   }
                 },
-                "required": [
-                  "servers"
-                ],
+                "required": ["servers"],
                 "additionalProperties": false
               }
             }
@@ -1043,9 +980,7 @@
     "/api/v1/library/groups/{group}/minimum": {
       "put": {
         "operationId": "putLibraryGroupsGroupMinimum",
-        "tags": [
-          "Library"
-        ],
+        "tags": ["Library"],
         "summary": "Sets the minimum gates for a project group",
         "description": "Needs the role admin.\n\nAnswers `{ version }`.",
         "x-nightmill-role": "admin",
@@ -1074,28 +1009,17 @@
                 "properties": {
                   "gate": {
                     "type": "string",
-                    "enum": [
-                      "auto",
-                      "review"
-                    ]
+                    "enum": ["auto", "review"]
                   },
                   "autoApprove": {
                     "type": "string",
-                    "enum": [
-                      "none",
-                      "low",
-                      "medium"
-                    ]
+                    "enum": ["none", "low", "medium"]
                   },
                   "autoMerge": {
                     "type": "boolean"
                   }
                 },
-                "required": [
-                  "gate",
-                  "autoApprove",
-                  "autoMerge"
-                ],
+                "required": ["gate", "autoApprove", "autoMerge"],
                 "additionalProperties": false
               }
             }
@@ -1126,9 +1050,7 @@
     "/api/v1/library/groups/{group}/models": {
       "put": {
         "operationId": "putLibraryGroupsGroupModels",
-        "tags": [
-          "Library"
-        ],
+        "tags": ["Library"],
         "summary": "Sets which models may be used, and how much they may cost for a project group",
         "description": "Needs the role admin.\n\nAnswers `{ version }`.",
         "x-nightmill-role": "admin",
@@ -1207,9 +1129,7 @@
     "/api/v1/library/mcp": {
       "put": {
         "operationId": "putLibraryMcp",
-        "tags": [
-          "Library"
-        ],
+        "tags": ["Library"],
         "summary": "Sets the MCP servers projects may name",
         "description": "Needs the role admin.\n\nAnswers `{ version }`.",
         "x-nightmill-role": "admin",
@@ -1235,9 +1155,7 @@
                     }
                   }
                 },
-                "required": [
-                  "servers"
-                ],
+                "required": ["servers"],
                 "additionalProperties": false
               }
             }
@@ -1268,9 +1186,7 @@
     "/api/v1/library/minimum": {
       "put": {
         "operationId": "putLibraryMinimum",
-        "tags": [
-          "Library"
-        ],
+        "tags": ["Library"],
         "summary": "Sets the minimum gates",
         "description": "Needs the role admin.\n\nAnswers `{ version }`.",
         "x-nightmill-role": "admin",
@@ -1289,28 +1205,17 @@
                 "properties": {
                   "gate": {
                     "type": "string",
-                    "enum": [
-                      "auto",
-                      "review"
-                    ]
+                    "enum": ["auto", "review"]
                   },
                   "autoApprove": {
                     "type": "string",
-                    "enum": [
-                      "none",
-                      "low",
-                      "medium"
-                    ]
+                    "enum": ["none", "low", "medium"]
                   },
                   "autoMerge": {
                     "type": "boolean"
                   }
                 },
-                "required": [
-                  "gate",
-                  "autoApprove",
-                  "autoMerge"
-                ],
+                "required": ["gate", "autoApprove", "autoMerge"],
                 "additionalProperties": false
               }
             }
@@ -1341,9 +1246,7 @@
     "/api/v1/library/models": {
       "put": {
         "operationId": "putLibraryModels",
-        "tags": [
-          "Library"
-        ],
+        "tags": ["Library"],
         "summary": "Sets which models may be used, and how much they may cost",
         "description": "Needs the role admin.\n\nAnswers `{ version }`.",
         "x-nightmill-role": "admin",
@@ -1412,9 +1315,7 @@
     "/api/v1/login": {
       "get": {
         "operationId": "getLogin",
-        "tags": [
-          "Login"
-        ],
+        "tags": ["Login"],
         "summary": "Whether one can log in at a provider, and whether setup is open",
         "description": "Needs no login.\n\nAnswers LoginView.",
         "x-nightmill-role": null,
@@ -1445,9 +1346,7 @@
     "/api/v1/login/oidc": {
       "get": {
         "operationId": "getLoginOidc",
-        "tags": [
-          "Login"
-        ],
+        "tags": ["Login"],
         "summary": "Sends the browser to the identity provider",
         "description": "Needs no login.",
         "x-nightmill-role": null,
@@ -1473,9 +1372,7 @@
     "/api/v1/login/oidc/callback": {
       "get": {
         "operationId": "getLoginOidcCallback",
-        "tags": [
-          "Login"
-        ],
+        "tags": ["Login"],
         "summary": "Where the identity provider sends the browser back",
         "description": "Needs no login.",
         "x-nightmill-role": null,
@@ -1501,9 +1398,7 @@
     "/api/v1/metrics": {
       "get": {
         "operationId": "getMetrics",
-        "tags": [
-          "Server"
-        ],
+        "tags": ["Server"],
         "summary": "Numbers for Prometheus",
         "description": "In Prometheus' text format; see docs/observability.md.\n\nNeeds the role viewer; an API token reaches it too.\n\nAnswers text.",
         "x-nightmill-role": "viewer",
@@ -1541,9 +1436,7 @@
     "/api/v1/onboarding": {
       "get": {
         "operationId": "getOnboarding",
-        "tags": [
-          "Setup"
-        ],
+        "tags": ["Setup"],
         "summary": "Where the guided setup is",
         "description": "Needs the role admin.\n\nAnswers OnboardingView.",
         "x-nightmill-role": "admin",
@@ -1576,9 +1469,7 @@
       },
       "put": {
         "operationId": "putOnboarding",
-        "tags": [
-          "Setup"
-        ],
+        "tags": ["Setup"],
         "summary": "Stores the guided setup's answers and step",
         "description": "Needs the role admin.\n\nAnswers OnboardingView.",
         "x-nightmill-role": "admin",
@@ -1600,35 +1491,19 @@
                     "properties": {
                       "scale": {
                         "type": "string",
-                        "enum": [
-                          "solo",
-                          "team",
-                          "company"
-                        ]
+                        "enum": ["solo", "team", "company"]
                       },
                       "codeHost": {
                         "type": "string",
-                        "enum": [
-                          "github",
-                          "gitlab",
-                          "bitbucket"
-                        ]
+                        "enum": ["github", "gitlab", "bitbucket"]
                       },
                       "autonomy": {
                         "type": "string",
-                        "enum": [
-                          "none",
-                          "low",
-                          "medium"
-                        ]
+                        "enum": ["none", "low", "medium"]
                       },
                       "preset": {
                         "type": "string",
-                        "enum": [
-                          "direct",
-                          "story",
-                          "architecture"
-                        ]
+                        "enum": ["direct", "story", "architecture"]
                       },
                       "monthUsd": {
                         "type": "number",
@@ -1637,36 +1512,19 @@
                       },
                       "models": {
                         "type": "string",
-                        "enum": [
-                          "anthropic",
-                          "claude",
-                          "openai",
-                          "bedrock",
-                          "vertex",
-                          "own"
-                        ]
+                        "enum": ["anthropic", "claude", "openai", "bedrock", "vertex", "own"]
                       },
                       "tickets": {
                         "type": "string",
-                        "enum": [
-                          "issues",
-                          "jira",
-                          "git"
-                        ]
+                        "enum": ["issues", "jira", "git"]
                       },
                       "signIn": {
                         "type": "string",
-                        "enum": [
-                          "password",
-                          "sso"
-                        ]
+                        "enum": ["password", "sso"]
                       },
                       "backups": {
                         "type": "string",
-                        "enum": [
-                          "local",
-                          "s3"
-                        ]
+                        "enum": ["local", "s3"]
                       },
                       "planned": {
                         "type": "boolean"
@@ -1711,9 +1569,7 @@
                     "type": "boolean"
                   }
                 },
-                "required": [
-                  "answers"
-                ],
+                "required": ["answers"],
                 "additionalProperties": false
               }
             }
@@ -1744,9 +1600,7 @@
     "/api/v1/openapi.json": {
       "get": {
         "operationId": "getOpenapi.json",
-        "tags": [
-          "Other"
-        ],
+        "tags": ["Other"],
         "summary": "This description of the API",
         "description": "Needs the role viewer; an API token reaches it too.\n\nAnswers OpenAPI 3.1.",
         "x-nightmill-role": "viewer",
@@ -1784,9 +1638,7 @@
     "/api/v1/password": {
       "post": {
         "operationId": "postPassword",
-        "tags": [
-          "Login"
-        ],
+        "tags": ["Login"],
         "summary": "Changes one's password, and ends one's other sessions",
         "description": "Needs the role viewer.",
         "x-nightmill-role": "viewer",
@@ -1814,10 +1666,7 @@
                     "maxLength": 200
                   }
                 },
-                "required": [
-                  "current",
-                  "password"
-                ],
+                "required": ["current", "password"],
                 "additionalProperties": false
               }
             }
@@ -1843,9 +1692,7 @@
     "/api/v1/prices": {
       "get": {
         "operationId": "getPrices",
-        "tags": [
-          "Projects"
-        ],
+        "tags": ["Projects"],
         "summary": "Model prices: those set, the list, the default, and those in use",
         "description": "Needs the role viewer.\n\nAnswers PricesView.",
         "x-nightmill-role": "viewer",
@@ -1878,9 +1725,7 @@
       },
       "put": {
         "operationId": "putPrices",
-        "tags": [
-          "Projects"
-        ],
+        "tags": ["Projects"],
         "summary": "Sets or removes the price of a model",
         "description": "Needs the role admin.\n\nAnswers `{ version }`.",
         "x-nightmill-role": "admin",
@@ -1933,10 +1778,7 @@
                             "maximum": 100000
                           }
                         },
-                        "required": [
-                          "input",
-                          "output"
-                        ],
+                        "required": ["input", "output"],
                         "additionalProperties": false
                       },
                       {
@@ -1945,10 +1787,7 @@
                     ]
                   }
                 },
-                "required": [
-                  "model",
-                  "price"
-                ],
+                "required": ["model", "price"],
                 "additionalProperties": false
               }
             }
@@ -1979,9 +1818,7 @@
     "/api/v1/projects": {
       "get": {
         "operationId": "getProjects",
-        "tags": [
-          "Projects"
-        ],
+        "tags": ["Projects"],
         "summary": "Projects with their cost, tickets and budgets",
         "description": "Needs the role viewer; an API token reaches it too.\n\nAnswers `{ projects: ProjectView[] }`.",
         "x-nightmill-role": "viewer",
@@ -2017,9 +1854,7 @@
       },
       "post": {
         "operationId": "postProjects",
-        "tags": [
-          "Projects"
-        ],
+        "tags": ["Projects"],
         "summary": "Adds a project, and proposes its factory.yaml as a pull request",
         "description": "Needs the role admin.\n\nAnswers `{ slug, pullRequest }`.",
         "x-nightmill-role": "admin",
@@ -2057,26 +1892,15 @@
                   },
                   "tracker": {
                     "type": "string",
-                    "enum": [
-                      "github",
-                      "git"
-                    ]
+                    "enum": ["github", "git"]
                   },
                   "preset": {
                     "type": "string",
-                    "enum": [
-                      "direct",
-                      "story",
-                      "architecture"
-                    ]
+                    "enum": ["direct", "story", "architecture"]
                   },
                   "autonomy": {
                     "type": "string",
-                    "enum": [
-                      "none",
-                      "low",
-                      "medium"
-                    ]
+                    "enum": ["none", "low", "medium"]
                   },
                   "monthUsd": {
                     "type": "number",
@@ -2084,14 +1908,7 @@
                     "maximum": 1000000
                   }
                 },
-                "required": [
-                  "repository",
-                  "scm",
-                  "slug",
-                  "tracker",
-                  "preset",
-                  "autonomy"
-                ],
+                "required": ["repository", "scm", "slug", "tracker", "preset", "autonomy"],
                 "additionalProperties": false
               }
             }
@@ -2122,9 +1939,7 @@
     "/api/v1/projects/{slug}/alerts": {
       "post": {
         "operationId": "postProjectsSlugAlerts",
-        "tags": [
-          "Projects"
-        ],
+        "tags": ["Projects"],
         "summary": "Starts the project's alert tasks",
         "description": "Takes Alertmanager's, Sentry's or a plain format; see docs/tasks.md.\n\nNeeds the role reviewer in the project; an API token reaches it too.\n\nAnswers `{ tickets: TicketView[] }`, those it started.",
         "x-nightmill-role": "reviewer",
@@ -2181,9 +1996,7 @@
     "/api/v1/projects/{slug}/evals": {
       "post": {
         "operationId": "postProjectsSlugEvals",
-        "tags": [
-          "Projects"
-        ],
+        "tags": ["Projects"],
         "summary": "Repeats runs, to compare a model or prompt",
         "description": "Needs the role admin in the project; an API token reaches it too.\n\nAnswers `{ eval }`.",
         "x-nightmill-role": "admin",
@@ -2238,9 +2051,7 @@
                             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                           }
                         },
-                        "required": [
-                          "id"
-                        ],
+                        "required": ["id"],
                         "additionalProperties": false
                       },
                       {
@@ -2252,9 +2063,7 @@
                             "maximum": 20
                           }
                         },
-                        "required": [
-                          "last"
-                        ],
+                        "required": ["last"],
                         "additionalProperties": false
                       }
                     ]
@@ -2264,10 +2073,7 @@
                     "type": "boolean"
                   }
                 },
-                "required": [
-                  "stage",
-                  "runs"
-                ],
+                "required": ["stage", "runs"],
                 "additionalProperties": false
               }
             }
@@ -2298,9 +2104,7 @@
     "/api/v1/projects/{slug}/models": {
       "put": {
         "operationId": "putProjectsSlugModels",
-        "tags": [
-          "Projects"
-        ],
+        "tags": ["Projects"],
         "summary": "Sets which models a project may use",
         "description": "Needs the role admin.\n\nAnswers `{ version }`.",
         "x-nightmill-role": "admin",
@@ -2379,9 +2183,7 @@
     "/api/v1/projects/{slug}/tasks/{name}/start": {
       "post": {
         "operationId": "postProjectsSlugTasksNameStart",
-        "tags": [
-          "Projects"
-        ],
+        "tags": ["Projects"],
         "summary": "Starts a task now",
         "description": "409 while its last ticket is open, if it needs a pull request, or if there is nothing to learn from.\n\nNeeds the role admin in the project; an API token reaches it too.\n\nAnswers TicketView, of the ticket it started.",
         "x-nightmill-role": "admin",
@@ -2437,9 +2239,7 @@
     "/api/v1/quality": {
       "get": {
         "operationId": "getQuality",
-        "tags": [
-          "Projects"
-        ],
+        "tags": ["Projects"],
         "summary": "How the work of each stage was received, and the latest comparisons",
         "description": "Needs the role viewer; an API token reaches it too.\n\nAnswers `{ quality, evals }`.",
         "x-nightmill-role": "viewer",
@@ -2477,9 +2277,7 @@
     "/api/v1/roles": {
       "get": {
         "operationId": "getRoles",
-        "tags": [
-          "Other"
-        ],
+        "tags": ["Other"],
         "summary": "The roles there are: what each may reach, and which gates it decides",
         "description": "Needs the role viewer.\n\nAnswers RolesView.",
         "x-nightmill-role": "viewer",
@@ -2512,9 +2310,7 @@
       },
       "put": {
         "operationId": "putRoles",
-        "tags": [
-          "Other"
-        ],
+        "tags": ["Other"],
         "summary": "Sets the company roles as a whole",
         "description": "viewer, reviewer and admin stay as they are. 409 for a role people still have that is left out, or if nobody would be an administrator.\n\nNeeds the role admin.\n\nAnswers `{ version }`.",
         "x-nightmill-role": "admin",
@@ -2551,11 +2347,7 @@
                         },
                         "access": {
                           "type": "string",
-                          "enum": [
-                            "viewer",
-                            "reviewer",
-                            "admin"
-                          ]
+                          "enum": ["viewer", "reviewer", "admin"]
                         },
                         "gates": {
                           "default": [],
@@ -2576,17 +2368,12 @@
                           "type": "boolean"
                         }
                       },
-                      "required": [
-                        "title",
-                        "access"
-                      ],
+                      "required": ["title", "access"],
                       "additionalProperties": false
                     }
                   }
                 },
-                "required": [
-                  "roles"
-                ],
+                "required": ["roles"],
                 "additionalProperties": false
               }
             }
@@ -2617,9 +2404,7 @@
     "/api/v1/runs/{id}/log": {
       "get": {
         "operationId": "getRunsIdLog",
-        "tags": [
-          "Tickets"
-        ],
+        "tags": ["Tickets"],
         "summary": "What the agent did in a run",
         "description": "Needs the role viewer; an API token reaches it too.\n\nAnswers RunLogView.",
         "x-nightmill-role": "viewer",
@@ -2678,9 +2463,7 @@
     "/api/v1/secrets": {
       "get": {
         "operationId": "getSecrets",
-        "tags": [
-          "Settings"
-        ],
+        "tags": ["Settings"],
         "summary": "Secrets stored in nightmill, and who set them when; never the value",
         "description": "Needs the role admin.\n\nAnswers `{ available, secrets }`.",
         "x-nightmill-role": "admin",
@@ -2715,9 +2498,7 @@
     "/api/v1/secrets/{name}": {
       "put": {
         "operationId": "putSecretsName",
-        "tags": [
-          "Settings"
-        ],
+        "tags": ["Settings"],
         "summary": "Stores a secret; the server restarts to use it",
         "description": "Needs the role admin.",
         "x-nightmill-role": "admin",
@@ -2750,9 +2531,7 @@
                     "maxLength": 32768
                   }
                 },
-                "required": [
-                  "value"
-                ],
+                "required": ["value"],
                 "additionalProperties": false
               }
             }
@@ -2776,9 +2555,7 @@
       },
       "delete": {
         "operationId": "deleteSecretsName",
-        "tags": [
-          "Settings"
-        ],
+        "tags": ["Settings"],
         "summary": "Removes a stored secret",
         "description": "Needs the role admin.",
         "x-nightmill-role": "admin",
@@ -2818,9 +2595,7 @@
     "/api/v1/session": {
       "post": {
         "operationId": "postSession",
-        "tags": [
-          "Login"
-        ],
+        "tags": ["Login"],
         "summary": "Logs in, and sets the session cookie",
         "description": "Needs no login.\n\nAnswers SessionView.",
         "x-nightmill-role": null,
@@ -2844,10 +2619,7 @@
                     "maxLength": 200
                   }
                 },
-                "required": [
-                  "email",
-                  "password"
-                ],
+                "required": ["email", "password"],
                 "additionalProperties": false
               }
             }
@@ -2876,9 +2648,7 @@
       },
       "get": {
         "operationId": "getSession",
-        "tags": [
-          "Login"
-        ],
+        "tags": ["Login"],
         "summary": "Who is logged in, and their role",
         "description": "Needs the role viewer; an API token reaches it too.\n\nAnswers SessionView.",
         "x-nightmill-role": "viewer",
@@ -2914,9 +2684,7 @@
       },
       "delete": {
         "operationId": "deleteSession",
-        "tags": [
-          "Login"
-        ],
+        "tags": ["Login"],
         "summary": "Logs out",
         "description": "Needs the role viewer.",
         "x-nightmill-role": "viewer",
@@ -2946,9 +2714,7 @@
     "/api/v1/settings": {
       "get": {
         "operationId": "getSettings",
-        "tags": [
-          "Settings"
-        ],
+        "tags": ["Settings"],
         "summary": "The settings that count, where each comes from, and the stored ones",
         "description": "Needs the role admin.\n\nAnswers SettingsView.",
         "x-nightmill-role": "admin",
@@ -2981,9 +2747,7 @@
       },
       "put": {
         "operationId": "putSettings",
-        "tags": [
-          "Settings"
-        ],
+        "tags": ["Settings"],
         "summary": "Stores settings as a new version; the server restarts to use them",
         "description": "409 if `base` is not the latest version.\n\nNeeds the role admin.\n\nAnswers `{ version }`.",
         "x-nightmill-role": "admin",
@@ -3018,10 +2782,7 @@
                     "maxLength": 500
                   }
                 },
-                "required": [
-                  "base",
-                  "settings"
-                ],
+                "required": ["base", "settings"],
                 "additionalProperties": false
               }
             }
@@ -3052,9 +2813,7 @@
     "/api/v1/settings/versions": {
       "get": {
         "operationId": "getSettingsVersions",
-        "tags": [
-          "Settings"
-        ],
+        "tags": ["Settings"],
         "summary": "Every stored version of the settings, newest first",
         "description": "Needs the role admin.\n\nAnswers `{ versions: SettingsVersionView[] }`.",
         "x-nightmill-role": "admin",
@@ -3089,9 +2848,7 @@
     "/api/v1/setup": {
       "post": {
         "operationId": "postSetup",
-        "tags": [
-          "Setup"
-        ],
+        "tags": ["Setup"],
         "summary": "Creates the first administrator, with the code setup.sh printed",
         "description": "Needs no login.\n\nAnswers SessionView.",
         "x-nightmill-role": null,
@@ -3124,12 +2881,7 @@
                     "maxLength": 200
                   }
                 },
-                "required": [
-                  "code",
-                  "name",
-                  "email",
-                  "password"
-                ],
+                "required": ["code", "name", "email", "password"],
                 "additionalProperties": false
               }
             }
@@ -3160,9 +2912,7 @@
     "/api/v1/setup/backups": {
       "get": {
         "operationId": "getSetupBackups",
-        "tags": [
-          "Setup"
-        ],
+        "tags": ["Setup"],
         "summary": "The deployment's backups and their copies",
         "description": "Needs the role admin.\n\nAnswers BackupsView.",
         "x-nightmill-role": "admin",
@@ -3197,9 +2947,7 @@
     "/api/v1/setup/backups/copies": {
       "put": {
         "operationId": "putSetupBackupsCopies",
-        "tags": [
-          "Setup"
-        ],
+        "tags": ["Setup"],
         "summary": "Sets up encrypted copies of the backups in S3-compatible storage",
         "description": "Checks first that the storage takes them.\n\nNeeds the role admin.\n\nAnswers `{ version }`.",
         "x-nightmill-role": "admin",
@@ -3238,9 +2986,7 @@
                     "maxLength": 4096
                   }
                 },
-                "required": [
-                  "s3"
-                ],
+                "required": ["s3"],
                 "additionalProperties": false
               }
             }
@@ -3269,9 +3015,7 @@
       },
       "delete": {
         "operationId": "deleteSetupBackupsCopies",
-        "tags": [
-          "Setup"
-        ],
+        "tags": ["Setup"],
         "summary": "Stops the copies, and removes their stored key; the copies stay",
         "description": "Needs the role admin.\n\nAnswers `{ version }`.",
         "x-nightmill-role": "admin",
@@ -3306,9 +3050,7 @@
     "/api/v1/setup/backups/copies/run": {
       "post": {
         "operationId": "postSetupBackupsCopiesRun",
-        "tags": [
-          "Setup"
-        ],
+        "tags": ["Setup"],
         "summary": "Copies the backups now",
         "description": "Needs the role admin.\n\nAnswers CopiesView.",
         "x-nightmill-role": "admin",
@@ -3343,9 +3085,7 @@
     "/api/v1/setup/backups/secrets": {
       "post": {
         "operationId": "postSetupBackupsSecrets",
-        "tags": [
-          "Setup"
-        ],
+        "tags": ["Setup"],
         "summary": "Downloads the secrets a new host needs, encrypted with a passphrase",
         "description": "Only with a session of an account with a password, given again. The passphrase has at least 16 characters. Logged in the audit log. Decrypt with `nightmill secret decrypt`.\n\nNeeds the role admin.\n\nAnswers A file, `nightmill-secrets-<time>.json`.",
         "x-nightmill-role": "admin",
@@ -3372,10 +3112,7 @@
                     "maxLength": 1024
                   }
                 },
-                "required": [
-                  "password",
-                  "passphrase"
-                ],
+                "required": ["password", "passphrase"],
                 "additionalProperties": false
               }
             }
@@ -3406,9 +3143,7 @@
     "/api/v1/setup/github": {
       "post": {
         "operationId": "postSetupGithub",
-        "tags": [
-          "Setup"
-        ],
+        "tags": ["Setup"],
         "summary": "Starts creating the GitHub App",
         "description": "Answers where to send the browser, with the app's manifest.\n\nNeeds the role admin.\n\nAnswers `{ action, manifest }`.",
         "x-nightmill-role": "admin",
@@ -3445,10 +3180,7 @@
                   "returnTo": {
                     "default": "/setup",
                     "type": "string",
-                    "enum": [
-                      "/setup",
-                      "/welcome"
-                    ]
+                    "enum": ["/setup", "/welcome"]
                   }
                 },
                 "additionalProperties": false
@@ -3481,9 +3213,7 @@
     "/api/v1/setup/github/callback": {
       "get": {
         "operationId": "getSetupGithubCallback",
-        "tags": [
-          "Setup"
-        ],
+        "tags": ["Setup"],
         "summary": "Where GitHub sends the browser back after creating the app",
         "description": "Needs no login.",
         "x-nightmill-role": null,
@@ -3529,9 +3259,7 @@
     "/api/v1/setup/login": {
       "put": {
         "operationId": "putSetupLogin",
-        "tags": [
-          "Setup"
-        ],
+        "tags": ["Setup"],
         "summary": "Sets up sign-in through OpenID Connect",
         "description": "Checks first that the provider answers.\n\nNeeds the role admin.\n\nAnswers `{ version }`.",
         "x-nightmill-role": "admin",
@@ -3561,9 +3289,7 @@
                     "maxLength": 4096
                   }
                 },
-                "required": [
-                  "oidc"
-                ],
+                "required": ["oidc"],
                 "additionalProperties": false
               }
             }
@@ -3594,9 +3320,7 @@
     "/api/v1/setup/model": {
       "get": {
         "operationId": "getSetupModel",
-        "tags": [
-          "Setup"
-        ],
+        "tags": ["Setup"],
         "summary": "The egress proxy's model providers and credentials",
         "description": "Needs the role admin.\n\nAnswers `{ sealingKey, credentials, managed? }`.",
         "x-nightmill-role": "admin",
@@ -3631,9 +3355,7 @@
     "/api/v1/setup/model/{name}": {
       "put": {
         "operationId": "putSetupModelName",
-        "tags": [
-          "Setup"
-        ],
+        "tags": ["Setup"],
         "summary": "Sets a model credential, sealed in the browser for the egress proxy",
         "description": "Needs the role admin.",
         "x-nightmill-role": "admin",
@@ -3680,18 +3402,11 @@
                         "maxLength": 65536
                       }
                     },
-                    "required": [
-                      "v",
-                      "key",
-                      "nonce",
-                      "data"
-                    ],
+                    "required": ["v", "key", "nonce", "data"],
                     "additionalProperties": false
                   }
                 },
-                "required": [
-                  "sealed"
-                ],
+                "required": ["sealed"],
                 "additionalProperties": false
               }
             }
@@ -3717,9 +3432,7 @@
     "/api/v1/setup/model/providers/{name}": {
       "put": {
         "operationId": "putSetupModelProvidersName",
-        "tags": [
-          "Setup"
-        ],
+        "tags": ["Setup"],
         "summary": "Adds or changes a model provider",
         "description": "Needs the role admin.",
         "x-nightmill-role": "admin",
@@ -3751,9 +3464,7 @@
                     "maxLength": 40
                   }
                 },
-                "required": [
-                  "kind"
-                ],
+                "required": ["kind"],
                 "additionalProperties": {
                   "anyOf": [
                     {
@@ -3787,9 +3498,7 @@
       },
       "delete": {
         "operationId": "deleteSetupModelProvidersName",
-        "tags": [
-          "Setup"
-        ],
+        "tags": ["Setup"],
         "summary": "Removes a model provider, and its credential",
         "description": "Needs the role admin.",
         "x-nightmill-role": "admin",
@@ -3829,9 +3538,7 @@
     "/api/v1/setup/model/providers/{name}/models": {
       "get": {
         "operationId": "getSetupModelProvidersNameModels",
-        "tags": [
-          "Setup"
-        ],
+        "tags": ["Setup"],
         "summary": "The models a provider lists",
         "description": "Needs the role admin.\n\nAnswers `{ models: string[] }`.",
         "x-nightmill-role": "admin",
@@ -3876,9 +3583,7 @@
     "/api/v1/setup/projects": {
       "get": {
         "operationId": "getSetupProjects",
-        "tags": [
-          "Setup"
-        ],
+        "tags": ["Setup"],
         "summary": "The projects, with what nightmill keeps of them and their pipelines",
         "description": "Needs the role admin.\n\nAnswers ProjectsSettingsView.",
         "x-nightmill-role": "admin",
@@ -3913,9 +3618,7 @@
     "/api/v1/setup/projects/{slug}": {
       "put": {
         "operationId": "putSetupProjectsSlug",
-        "tags": [
-          "Setup"
-        ],
+        "tags": ["Setup"],
         "summary": "Changes a project's name, tickets, budget or roles",
         "description": "Only what nightmill keeps; its factory.yaml is in the repository. 409 where nightmill.yaml sets the projects. The server restarts to apply it.\n\nNeeds the role admin.\n\nAnswers `{ restart: true }`.",
         "x-nightmill-role": "admin",
@@ -3955,10 +3658,7 @@
                   },
                   "tracker": {
                     "type": "string",
-                    "enum": [
-                      "git",
-                      "issues"
-                    ]
+                    "enum": ["git", "issues"]
                   },
                   "budget": {
                     "anyOf": [
@@ -4026,9 +3726,7 @@
       },
       "delete": {
         "operationId": "deleteSetupProjectsSlug",
-        "tags": [
-          "Setup"
-        ],
+        "tags": ["Setup"],
         "summary": "Removes a project: nightmill works on it no more",
         "description": "Its tickets, runs and costs stay, and continue if it is added again; the repository is left as it is. Refused while nightmill works on one of its tickets. The server restarts to apply it.\n\nNeeds the role admin.\n\nAnswers `{ restart }`.",
         "x-nightmill-role": "admin",
@@ -4073,9 +3771,7 @@
     "/api/v1/setup/projects/{slug}/factory": {
       "post": {
         "operationId": "postSetupProjectsSlugFactory",
-        "tags": [
-          "Setup"
-        ],
+        "tags": ["Setup"],
         "summary": "Proposes a change of a project's factory.yaml as a pull request",
         "description": "Gates and models of the stages it defines itself, and risk.autoApprove and risk.autoMerge. Checked as nightmill reads the file; it takes effect once merged.\n\nNeeds the role admin.\n\nAnswers `{ pullRequest, changes }`.",
         "x-nightmill-role": "admin",
@@ -4113,11 +3809,7 @@
                       "properties": {
                         "gate": {
                           "type": "string",
-                          "enum": [
-                            "auto",
-                            "review",
-                            "manual"
-                          ]
+                          "enum": ["auto", "review", "manual"]
                         },
                         "model": {
                           "anyOf": [
@@ -4139,11 +3831,7 @@
                           },
                           "additionalProperties": {
                             "type": "string",
-                            "enum": [
-                              "auto",
-                              "review",
-                              "manual"
-                            ]
+                            "enum": ["auto", "review", "manual"]
                           }
                         }
                       },
@@ -4155,11 +3843,7 @@
                     "properties": {
                       "autoApprove": {
                         "type": "string",
-                        "enum": [
-                          "none",
-                          "low",
-                          "medium"
-                        ]
+                        "enum": ["none", "low", "medium"]
                       },
                       "autoMerge": {
                         "type": "boolean"
@@ -4198,9 +3882,7 @@
     "/api/v1/setup/repositories": {
       "get": {
         "operationId": "getSetupRepositories",
-        "tags": [
-          "Setup"
-        ],
+        "tags": ["Setup"],
         "summary": "Repositories the code hosts let nightmill work on",
         "description": "Needs the role admin.\n\nAnswers `{ repositories: RepositoryChoiceView[] }`.",
         "x-nightmill-role": "admin",
@@ -4235,9 +3917,7 @@
     "/api/v1/setup/updates": {
       "get": {
         "operationId": "getSetupUpdates",
-        "tags": [
-          "Setup"
-        ],
+        "tags": ["Setup"],
         "summary": "This version, and the latest release",
         "description": "Needs the role admin.\n\nAnswers UpdatesView.",
         "x-nightmill-role": "admin",
@@ -4272,9 +3952,7 @@
     "/api/v1/tasks": {
       "get": {
         "operationId": "getTasks",
-        "tags": [
-          "Projects"
-        ],
+        "tags": ["Projects"],
         "summary": "The tasks of all projects, when they are due, and their last ticket",
         "description": "Needs the role viewer; an API token reaches it too.\n\nAnswers `{ tasks: TaskView[] }`.",
         "x-nightmill-role": "viewer",
@@ -4312,9 +3990,7 @@
     "/api/v1/tickets": {
       "get": {
         "operationId": "getTickets",
-        "tags": [
-          "Tickets"
-        ],
+        "tags": ["Tickets"],
         "summary": "Tickets, latest change first, with what there is to decide",
         "description": "Waiting tickets have `may`: whether the account may decide their gate or answer their agent now.\n\nNeeds the role viewer; an API token reaches it too.\n\nAnswers `{ tickets: TicketView[] }`.",
         "x-nightmill-role": "viewer",
@@ -4382,9 +4058,7 @@
     "/api/v1/tickets/{id}": {
       "get": {
         "operationId": "getTicketsId",
-        "tags": [
-          "Tickets"
-        ],
+        "tags": ["Tickets"],
         "summary": "A ticket with its pull request, runs, history and pipeline",
         "description": "Each stage has the kind of its `gate`; `may` says whether the account may decide the gate or answer the agent now.\n\nNeeds the role viewer; an API token reaches it too.\n\nAnswers TicketDetailView.",
         "x-nightmill-role": "viewer",
@@ -4432,9 +4106,7 @@
     "/api/v1/tickets/{id}/answers": {
       "post": {
         "operationId": "postTicketsIdAnswers",
-        "tags": [
-          "Tickets"
-        ],
+        "tags": ["Tickets"],
         "summary": "Answers what the agent asks",
         "description": "Needs the role reviewer in the project; an API token reaches it too.\n\nAnswers TicketDetailView.",
         "x-nightmill-role": "reviewer",
@@ -4483,11 +4155,7 @@
                     }
                   }
                 },
-                "required": [
-                  "stage",
-                  "attempt",
-                  "answers"
-                ],
+                "required": ["stage", "attempt", "answers"],
                 "additionalProperties": false
               }
             }
@@ -4518,9 +4186,7 @@
     "/api/v1/tickets/{id}/cancel": {
       "post": {
         "operationId": "postTicketsIdCancel",
-        "tags": [
-          "Tickets"
-        ],
+        "tags": ["Tickets"],
         "summary": "Stops working on a ticket",
         "description": "Needs the role admin in the project; an API token reaches it too.\n\nAnswers TicketDetailView.",
         "x-nightmill-role": "admin",
@@ -4568,9 +4234,7 @@
     "/api/v1/tickets/{id}/changes": {
       "get": {
         "operationId": "getTicketsIdChanges",
-        "tags": [
-          "Tickets"
-        ],
+        "tags": ["Tickets"],
         "summary": "What the agent changed, riskiest files first",
         "description": "Needs the role viewer; an API token reaches it too.\n\nAnswers Changes, as in factory/changes.ts.",
         "x-nightmill-role": "viewer",
@@ -4627,9 +4291,7 @@
     "/api/v1/tickets/{id}/decision": {
       "post": {
         "operationId": "postTicketsIdDecision",
-        "tags": [
-          "Tickets"
-        ],
+        "tags": ["Tickets"],
         "summary": "Decides a gate",
         "description": "409 if the ticket has moved on since the run named.\n\nNeeds the role reviewer in the project; an API token reaches it too.\n\nAnswers TicketDetailView.",
         "x-nightmill-role": "reviewer",
@@ -4670,10 +4332,7 @@
                   },
                   "decision": {
                     "type": "string",
-                    "enum": [
-                      "approved",
-                      "rejected"
-                    ]
+                    "enum": ["approved", "rejected"]
                   },
                   "comment": {
                     "default": "",
@@ -4703,19 +4362,12 @@
                           "maxLength": 4000
                         }
                       },
-                      "required": [
-                        "path",
-                        "body"
-                      ],
+                      "required": ["path", "body"],
                       "additionalProperties": false
                     }
                   }
                 },
-                "required": [
-                  "stage",
-                  "attempt",
-                  "decision"
-                ],
+                "required": ["stage", "attempt", "decision"],
                 "additionalProperties": false
               }
             }
@@ -4746,9 +4398,7 @@
     "/api/v1/tickets/{id}/retry": {
       "post": {
         "operationId": "postTicketsIdRetry",
-        "tags": [
-          "Tickets"
-        ],
+        "tags": ["Tickets"],
         "summary": "Runs a blocked stage again",
         "description": "Needs the role admin in the project; an API token reaches it too.\n\nAnswers TicketDetailView.",
         "x-nightmill-role": "admin",
@@ -4796,9 +4446,7 @@
     "/api/v1/tokens": {
       "get": {
         "operationId": "getTokens",
-        "tags": [
-          "People"
-        ],
+        "tags": ["People"],
         "summary": "API tokens that can still be used; never the token",
         "description": "Needs the role admin.\n\nAnswers `{ tokens: ApiTokenView[] }`.",
         "x-nightmill-role": "admin",
@@ -4831,9 +4479,7 @@
       },
       "post": {
         "operationId": "postTokens",
-        "tags": [
-          "People"
-        ],
+        "tags": ["People"],
         "summary": "Makes an API token, shown only now",
         "description": "Needs the role admin.\n\nAnswers NewApiTokenView.",
         "x-nightmill-role": "admin",
@@ -4856,11 +4502,7 @@
                   },
                   "role": {
                     "type": "string",
-                    "enum": [
-                      "viewer",
-                      "reviewer",
-                      "admin"
-                    ]
+                    "enum": ["viewer", "reviewer", "admin"]
                   },
                   "days": {
                     "type": "integer",
@@ -4868,11 +4510,7 @@
                     "maximum": 366
                   }
                 },
-                "required": [
-                  "name",
-                  "role",
-                  "days"
-                ],
+                "required": ["name", "role", "days"],
                 "additionalProperties": false
               }
             }
@@ -4903,9 +4541,7 @@
     "/api/v1/tokens/{name}": {
       "delete": {
         "operationId": "deleteTokensName",
-        "tags": [
-          "People"
-        ],
+        "tags": ["People"],
         "summary": "Revokes an API token at once",
         "description": "Needs the role admin.",
         "x-nightmill-role": "admin",
@@ -4945,9 +4581,7 @@
     "/api/v1/users": {
       "get": {
         "operationId": "getUsers",
-        "tags": [
-          "People"
-        ],
+        "tags": ["People"],
         "summary": "The accounts",
         "description": "Needs the role admin.\n\nAnswers `{ users: UserView[] }`.",
         "x-nightmill-role": "admin",
@@ -4980,9 +4614,7 @@
       },
       "post": {
         "operationId": "postUsers",
-        "tags": [
-          "People"
-        ],
+        "tags": ["People"],
         "summary": "Adds an account, with a password shown only now",
         "description": "Needs the role admin.\n\nAnswers NewPasswordView.",
         "x-nightmill-role": "admin",
@@ -5014,10 +4646,7 @@
                     "pattern": "^[a-z][a-z0-9-]{0,39}$"
                   }
                 },
-                "required": [
-                  "email",
-                  "role"
-                ],
+                "required": ["email", "role"],
                 "additionalProperties": false
               }
             }
@@ -5048,9 +4677,7 @@
     "/api/v1/users/{email}": {
       "delete": {
         "operationId": "deleteUsersEmail",
-        "tags": [
-          "People"
-        ],
+        "tags": ["People"],
         "summary": "Takes away an account's access",
         "description": "Not one's own; at least one administrator stays.\n\nNeeds the role admin.",
         "x-nightmill-role": "admin",
@@ -5090,9 +4717,7 @@
     "/api/v1/users/{email}/password": {
       "post": {
         "operationId": "postUsersEmailPassword",
-        "tags": [
-          "People"
-        ],
+        "tags": ["People"],
         "summary": "Sets a new password, shown once, and logs the account out everywhere",
         "description": "Needs the role admin.\n\nAnswers NewPasswordView.",
         "x-nightmill-role": "admin",
@@ -5137,9 +4762,7 @@
     "/api/v1/users/{email}/role": {
       "put": {
         "operationId": "putUsersEmailRole",
-        "tags": [
-          "People"
-        ],
+        "tags": ["People"],
         "summary": "Changes an account's role",
         "description": "Not for one's own account, nor for those the provider decides about.\n\nNeeds the role admin.",
         "x-nightmill-role": "admin",
@@ -5171,9 +4794,7 @@
                     "pattern": "^[a-z][a-z0-9-]{0,39}$"
                   }
                 },
-                "required": [
-                  "role"
-                ],
+                "required": ["role"],
                 "additionalProperties": false
               }
             }
@@ -5219,9 +4840,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "error"
-        ]
+        "required": ["error"]
       }
     }
   }
