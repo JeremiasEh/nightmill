@@ -6,6 +6,7 @@ export type SettingPage =
   | "/people"
   | "/settings"
   | "/library"
+  | "/models"
   | "/prices"
   | "/audit"
   | "/account";
@@ -191,15 +192,15 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
   },
   {
     title: "Models",
-    page: "Library",
-    to: "/library",
-    hash: "models-title",
-    keywords: "default model aliases allowed models limit which models",
+    page: "Models",
+    to: "/models",
+    keywords:
+      "default model aliases allowed models limit which models gpt claude opus sonnet haiku openai fast",
   },
   {
     title: "Models per project",
-    page: "Library",
-    to: "/library",
+    page: "Models",
+    to: "/models",
     hash: "project-models-title",
     keywords: "project model override",
   },

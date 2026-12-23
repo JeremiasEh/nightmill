@@ -120,7 +120,7 @@ export function AgentsPage() {
         The coding agents your projects work with. Each runs with an <em>agent harness</em>: the
         program that runs the model in the sandbox, reads and changes the code, and runs commands. A
         project's <code>factory.yaml</code> names an agent for each stage. Which models they may use
-        is set under Library → Models.
+        is set under Models.
       </p>
       {agents.isError && <Message error>Cannot load the agents: {agents.error.message}</Message>}
       {saved && (

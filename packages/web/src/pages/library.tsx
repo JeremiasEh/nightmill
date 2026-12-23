@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { createContext, type FormEvent, useContext, useState } from "react";
 import { Message } from "../components/message.js";
-import { ModelRulesForm } from "../components/model-rules.js";
 import { Badge } from "../components/ui/badge.js";
 import { Button } from "../components/ui/button.js";
 import { Card } from "../components/ui/card.js";
@@ -18,9 +18,8 @@ import {
   setLibraryGroup,
   setLibraryMcp,
   setLibraryMinimum,
-  setLibraryModels,
-  setProjectModels,
 } from "../lib/api.js";
+import { ModelsSection } from "./models.js";
 
 interface Entry {
   name: string;
@@ -143,18 +142,21 @@ export function LibraryPage() {
               onRemoved={() => setScope(undefined)}
             />
           )}
-          <ModelsSection
-            models={content.models}
-            inherited={group ? library.data.models : undefined}
-            changeable={changeable}
-          />
-          {!group && (
-            <ProjectModelsSection
-              projects={library.data.projects}
-              own={library.data.projectModels}
+          {group ? (
+            <ModelsSection
+              group={group.name}
+              models={content.models}
               inherited={library.data.models}
               changeable={changeable}
             />
+          ) : (
+            <p className="mb-8 max-w-2xl text-muted-foreground text-sm">
+              The models projects may use, and their default models, are set under{" "}
+              <Link to="/models" className="underline">
+                Admin → Models
+              </Link>
+              ; a project group can narrow them here.
+            </p>
           )}
           <Section kind="principles" entries={content.principles} changeable={changeable} />
           <Section kind="skills" entries={content.skills} changeable={changeable} />
@@ -558,118 +560,6 @@ function MinimumSection({
           </ul>
         </div>
       )}
-    </section>
-  );
-}
-
-/** The model aliases and allowed models of all projects, or of a project group. */
-function ModelsSection({
-  models,
-  inherited,
-  changeable,
-}: {
-  models: LibraryView["models"];
-  /** What all projects get, for a group. */
-  inherited: LibraryView["models"] | undefined;
-  changeable: boolean;
-}) {
-  const group = useContext(Scope);
-  const client = useQueryClient();
-  const save = useMutation({
-    mutationFn: (value: LibraryView["models"]) => setLibraryModels(value, group),
-    onSuccess: () => client.invalidateQueries({ queryKey: ["library"] }),
-  });
-  return (
-    <section className="mb-8" aria-labelledby="models-title">
-      <h2 id="models-title" className="font-semibold text-lg">
-        Models
-      </h2>
-      <p className="mt-1 mb-3 max-w-2xl text-muted-foreground text-sm">
-        {group
-          ? `The models of the projects in ${group}: its aliases come before those of all projects, and its allowed models replace theirs. A project in several groups may use only what each allows.`
-          : "The models every project uses, unless its factory.yaml names others, and the models it may use at all. Change them here, and all projects follow."}{" "}
-        A model of a provider other than Anthropic runs with OpenCode, by itself.
-      </p>
-      <Card className="p-4">
-        <ModelRulesForm
-          id={group ? `models-${group}` : "models"}
-          key={JSON.stringify(models)}
-          value={models}
-          {...(inherited && { inherited })}
-          changeable={changeable}
-          onSave={(value) => save.mutate(value)}
-          saving={save.isPending}
-          error={save.error?.message}
-        />
-      </Card>
-    </section>
-  );
-}
-
-/** Models for one project, which come before the library's. */
-function ProjectModelsSection({
-  projects,
-  own,
-  inherited,
-  changeable,
-}: {
-  projects: string[];
-  own: LibraryView["projectModels"];
-  inherited: LibraryView["models"];
-  changeable: boolean;
-}) {
-  const client = useQueryClient();
-  const [project, setProject] = useState<string>("");
-  const save = useMutation({
-    mutationFn: (value: LibraryView["models"]) => setProjectModels(project, value),
-    onSuccess: () => client.invalidateQueries({ queryKey: ["library"] }),
-  });
-  if (projects.length === 0) return null;
-  const adjusted = Object.keys(own).sort();
-  return (
-    <section className="mb-8" aria-labelledby="project-models-title">
-      <h2 id="project-models-title" className="font-semibold text-lg">
-        Models of one project
-      </h2>
-      <p className="mt-1 mb-3 max-w-2xl text-muted-foreground text-sm">
-        For a project that needs others: its aliases come first, and its allowed models replace all
-        others. Leave everything empty to let it follow the library again.
-        {adjusted.length > 0 && ` Own models now: ${adjusted.join(", ")}.`}
-      </p>
-      <Card className="space-y-4 p-4">
-        <div className="space-y-1">
-          <label htmlFor="project-models-project" className="block text-sm">
-            Project
-          </label>
-          <select
-            id="project-models-project"
-            value={project}
-            onChange={(event) => setProject(event.target.value)}
-            className="h-9 rounded-md border bg-background px-2 text-sm"
-          >
-            <option value="">Choose a project</option>
-            {projects.map((slug) => (
-              <option key={slug} value={slug}>
-                {slug}
-                {own[slug] ? " (own models)" : ""}
-              </option>
-            ))}
-          </select>
-        </div>
-        {project !== "" && (
-          <ModelRulesForm
-            id={`project-${project}`}
-            key={`${project} ${JSON.stringify(own[project])}`}
-            value={own[project] ?? { aliases: {}, allowed: [] }}
-            inherited={inherited}
-            changeable={changeable}
-            submitLabel={`Save the models of ${project}`}
-            onSave={(value) => save.mutate(value)}
-            saving={save.isPending}
-            error={save.error?.message}
-          />
-        )}
-      </Card>
     </section>
   );
 }

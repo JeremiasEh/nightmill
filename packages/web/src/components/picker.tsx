@@ -54,7 +54,7 @@ export function Picker<T extends string>({
               disabled={blocked}
               onClick={() => toggle(option.id)}
               className={cn(
-                "flex items-start gap-3 rounded-md border p-3 text-left hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-transparent",
+                "flex min-w-0 items-start gap-3 rounded-md border p-3 text-left hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-transparent",
                 on && "border-primary bg-primary/5 ring-1 ring-primary",
               )}
             >
@@ -64,7 +64,8 @@ export function Picker<T extends string>({
                   {option.title}
                   {option.done && <Badge tone="success">set up</Badge>}
                 </span>
-                <span className="block text-muted-foreground text-xs">
+                {/* Long addresses, such as a storage's, break anywhere rather than overflow. */}
+                <span className="block text-muted-foreground text-xs [overflow-wrap:anywhere]">
                   {option.blocked ?? option.text}
                 </span>
               </span>

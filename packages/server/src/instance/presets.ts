@@ -83,7 +83,7 @@ export function projectFiles(options: {
   ];
   if (model === undefined) {
     lines.push(
-      "# The company's models (Library → Models). Your own: models: { default: <provider>/<model> }",
+      "# The company's models (Admin → Models). Your own: models: { default: <provider>/<model> }",
     );
   } else {
     lines.push("models:", `  default: ${model}`);

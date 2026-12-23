@@ -699,9 +699,9 @@ describe("login", () => {
     };
 
     expect(await step(null)).toBeNull(); // as on Kubernetes
-    expect(await step([])).toMatch(/^5\. BackupsNo backup yet/);
+    expect(await step([])).toMatch(/^6\. BackupsNo backup yet/);
     const good = await step([backup(2), backup(26 + 2)]);
-    expect(good).toMatch(/^5\. Backupsdone.*The latest: 2h ago, 68 KB/);
+    expect(good).toMatch(/^6\. Backupsdone.*The latest: 2h ago, 68 KB/);
     expect(await step([backup(27)])).toMatch(
       /is from 1d ago\. Do backups still run\? Their log: docker compose logs backup/,
     );
@@ -831,7 +831,7 @@ describe("login", () => {
     open("/setup");
     const failing = (await screen.findByText(/could not be copied/)).closest("li");
     expect(failing?.textContent).toContain("s3://acme-backups/nightmill/");
-    expect(failing?.textContent).not.toMatch(/^5\. Backupsdone/);
+    expect(failing?.textContent).not.toMatch(/^6\. Backupsdone/);
     cleanup();
     answers["GET /setup/backups"] = () => [
       200,
@@ -839,7 +839,7 @@ describe("login", () => {
     ];
     open("/setup");
     const fine = (await screen.findByText(/Copied to/)).closest("li");
-    expect(fine?.textContent).toMatch(/^5\. Backupsdone/);
+    expect(fine?.textContent).toMatch(/^6\. Backupsdone/);
     expect(fine?.textContent).toContain("the latest 1 of 30 are kept there");
     await user.click(screen.getByRole("button", { name: "Copy now" }));
     await waitFor(() => expect(runs).toBe(1));
@@ -1654,6 +1654,11 @@ describe("people", () => {
     // An agent's stage is never done by hand.
     expect(within(story).queryByRole("option", { name: "a person does it" })).toBeNull();
     await user.selectOptions(within(story).getByLabelText("Gate"), "auto");
+    // Its model is chosen among those allowed: here, Claude's through the provider set up.
+    const model = within(story).getByLabelText("Model");
+    expect(model.tagName).toBe("SELECT");
+    expect(model).toHaveProperty("value", "anthropic/claude-opus-5-5");
+    expect(within(model).getByRole("option", { name: "anthropic/claude-sonnet-5-5" })).toBeTruthy();
     await user.selectOptions(within(shop).getByLabelText("Gate of production"), "review");
     await user.click(within(shop).getByLabelText(/Merges by itself/));
     await user.click(within(shop).getByRole("button", { name: "Propose as a pull request" }));
@@ -2208,38 +2213,69 @@ describe("audit log", () => {
       projectModels = { shop: body };
       return [200, { version: 3 }];
     };
-    open("/library");
+    open("/models");
     const user = userEvent.setup();
-    // The models OpenAI lists, to choose from; Claude's by name.
-    await waitFor(() =>
-      expect(
-        [...document.querySelectorAll("#models-models option")].map(
-          (option) => (option as HTMLOptionElement).value,
-        ),
-      ).toEqual(expect.arrayContaining(["openai/gpt-5.6", "anthropic/claude-opus-5-5", "openai/"])),
-    );
+    // Each provider set up, with its models to tick: those OpenAI lists, Claude's by name.
+    const openai = await screen.findByRole("group", { name: /^openai/ });
+    await within(openai).findByRole("checkbox", { name: "Allow openai/gpt-5.6" });
+    const anthropic = screen.getByRole("group", { name: /^anthropic/ });
+    expect(within(anthropic).getByText("no limit yet")).toBeTruthy();
     await user.click(await screen.findByRole("button", { name: /Use Claude's/ }));
-    await user.type(screen.getByLabelText("Allowed models"), "anthropic/*, openai/*");
+    await user.click(
+      within(anthropic).getByRole("checkbox", { name: "Allow anthropic/claude-opus-5-5" }),
+    );
+    // The fast model is not allowed yet: saving says so.
+    await user.click(screen.getByRole("button", { name: "Save the models" }));
+    expect(screen.getByRole("alert").textContent).toBe(
+      "fast: anthropic/claude-haiku-5-5 is not among the allowed models; tick it first",
+    );
+    await user.click(
+      within(anthropic).getByRole("checkbox", { name: "Allow anthropic/claude-haiku-5-5" }),
+    );
+    await user.click(within(openai).getByLabelText(/Every model of openai/));
+    expect(within(openai).queryByRole("checkbox", { name: "Allow openai/gpt-5.6" })).toBeNull();
+    // A model it does not list, by name.
+    await user.type(within(anthropic).getByLabelText("Another model of anthropic"), "claude-x-1");
+    await user.click(within(anthropic).getByRole("button", { name: "Add" }));
+    expect(
+      within(anthropic).getByRole("checkbox", { name: "Allow anthropic/claude-x-1" }),
+    ).toHaveProperty("checked", true);
+    expect(within(anthropic).getByText("3 allowed")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Save the models" }));
     await waitFor(() =>
       expect(sent.at(-1)).toEqual({
         aliases: { default: "anthropic/claude-opus-5-5", fast: "anthropic/claude-haiku-5-5" },
-        allowed: ["anthropic/*", "openai/*"],
+        allowed: [
+          "anthropic/claude-opus-5-5",
+          "anthropic/claude-haiku-5-5",
+          "openai/*",
+          "anthropic/claude-x-1",
+        ],
       }),
     );
 
-    // One project with OpenAI's model: OpenCode will run it.
+    // One project with OpenAI's model, chosen among those allowed for all.
     await user.selectOptions(screen.getByLabelText("Project"), "shop");
     const own = screen.getByRole("button", { name: "Save the models of shop" }).closest("form");
     if (own === null) throw new Error("no form");
-    await user.type(within(own).getByLabelText("Model for default"), "openai/gpt-x");
-    await user.type(within(own).getByLabelText("Allowed models"), "openai/gpt-*-wrong");
-    await user.click(within(own).getByRole("button", { name: "Save the models of shop" }));
-    expect(within(own).getByRole("alert").textContent).toContain("openai/gpt-*-wrong");
-    await user.clear(within(own).getByLabelText("Allowed models"));
+    const choices = [...within(own).getByLabelText("Model for default").querySelectorAll("option")];
+    expect(choices.map((option) => option.value)).toEqual([
+      "",
+      "anthropic/claude-opus-5-5",
+      "anthropic/claude-haiku-5-5",
+      "anthropic/claude-x-1",
+      "openai/gpt-5.6",
+      "openai/gpt-5.6-luna",
+    ]);
+    expect(choices[0]?.textContent).toBe("as for all projects: anthropic/claude-opus-5-5");
+    await user.selectOptions(within(own).getByLabelText("Model for default"), "openai/gpt-5.6");
+    await user.click(within(own).getByRole("checkbox", { name: "Allow openai/gpt-5.6" }));
     await user.click(within(own).getByRole("button", { name: "Save the models of shop" }));
     await waitFor(() =>
-      expect(sent.at(-1)).toEqual({ aliases: { default: "openai/gpt-x" }, allowed: [] }),
+      expect(sent.at(-1)).toEqual({
+        aliases: { default: "openai/gpt-5.6" },
+        allowed: ["openai/gpt-5.6"],
+      }),
     );
   });
 
@@ -2959,10 +2995,17 @@ describe("quality", () => {
       evals.push(comparison);
       return [200, comparison];
     };
+    // The models to compare with are those of the providers set up.
+    answers["GET /setup/model"] = () => [
+      200,
+      { credentials: { a: { name: "a", source: "file" } } },
+    ];
+    answers["GET /setup/model/providers/a/models"] = () => [200, { models: ["one", "two"] }];
     open("/quality");
     expect(await screen.findByText("75%")).toBeTruthy();
     const user = userEvent.setup();
-    await user.type(screen.getByLabelText("Model"), "a/two");
+    await waitFor(() => expect(screen.getByRole("option", { name: "a/two" })).toBeTruthy());
+    await user.selectOptions(screen.getByLabelText("Model"), "a/two");
     await user.click(screen.getByRole("button", { name: "Start" }));
     const result = within(await screen.findByRole("region", { name: /with a\/two/ }));
     expect(result.getByText("Changes requested (2)")).toBeTruthy();

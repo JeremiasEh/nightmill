@@ -463,7 +463,7 @@ function Field({
       </label>
       <Input id={id} name={id} aria-describedby={hint ? `${id}-hint` : undefined} {...input} />
       {hint && (
-        <p id={`${id}-hint`} className="text-muted-foreground text-xs">
+        <p id={`${id}-hint`} className="text-muted-foreground text-xs [overflow-wrap:anywhere]">
           {hint}
         </p>
       )}
