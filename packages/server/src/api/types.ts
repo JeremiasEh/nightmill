@@ -235,6 +235,8 @@ export interface TicketDetailView extends TicketView {
   history: TicketEventView[];
   /** Its stages in order, with the environments of deploy stages; null if the project is gone. */
   pipeline?: PipelineStepView[] | null;
+  /** Where it can be looked at: environments it was deployed to that name an address. */
+  previews?: { stage: string; environment: string; url: string }[];
 }
 
 export interface PipelineStepView {

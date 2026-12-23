@@ -2509,6 +2509,43 @@ describe("deciding", () => {
     expect(posted).toEqual([]);
   });
 
+  it("approves low-risk changes together, and says which it could not", async () => {
+    const low = { level: "low" as const, reasons: [] };
+    const change = { id: "7", url: "https://example.com/pull/7", sha: "c".repeat(40) };
+    const may = { decide: true, answer: false };
+    const tickets = [
+      gate({ id: "t1", title: "Fix a typo", risk: low, change, may }),
+      gate({ id: "t2", title: "Rename a variable", risk: low, change, may }),
+      gate({ id: "t3", title: "Leave out", risk: low, change, may }),
+      // Not offered: medium risk, and one that may not be decided by this account.
+      gate({ id: "t4", title: "Risky", risk: { level: "medium", reasons: [] }, change, may }),
+      gate({
+        id: "t5",
+        title: "Not mine",
+        risk: low,
+        change,
+        may: { decide: false, answer: false },
+      }),
+    ];
+    answers["GET /tickets"] = () => [200, { tickets, more: false }];
+    const posted: string[] = [];
+    for (const id of ["t1", "t2", "t3"]) {
+      answers[`POST /tickets/${id}/decision`] = ({ body }) => {
+        posted.push(
+          `${id} ${(body as { decision: string; attempt: number }).decision} ${(body as { attempt: number }).attempt}`,
+        );
+        return id === "t2" ? [409, { error: "it has moved on" }] : [200, detail({ id })];
+      };
+    }
+    open("/inbox");
+    const card = await screen.findByText("3 low-risk changes wait for you");
+    const batch = within(card.closest("div") as HTMLElement);
+    await userEvent.click(batch.getByRole("checkbox", { name: /Leave out/ }));
+    await userEvent.click(batch.getByRole("button", { name: "Approve 2" }));
+    await waitFor(() => expect(posted).toEqual(["t1 approved 2", "t2 approved 2"]));
+    expect(await screen.findByText("Rename a variable: it has moved on")).toBeTruthy();
+  });
+
   it("shows why the server refused", async () => {
     serve([gate()]);
     answers["POST /tickets/t1/decision"] = () => [403, { error: "only the approvers may" }];
@@ -2759,6 +2796,41 @@ describe("review", () => {
     sessionStorage.clear();
     answers["GET /tickets/t1"] = () => [200, detail(atGate)];
     answers["GET /tickets/t1/changes"] = () => [200, changes()];
+  });
+
+  it("sums the change up first, with where to look at it", async () => {
+    answers["GET /tickets/t1"] = () => [
+      200,
+      detail({
+        ...atGate,
+        summary: "Added a login form with validation. Also tidied the styles.",
+        risk: { level: "low", reasons: [{ level: "low", text: "only styles", paths: [] }] },
+        pipeline: [
+          { name: "implementation", kind: "agent", environments: [], gate: "code" },
+          { name: "preview", kind: "deploy", environments: ["pr"], gate: "deploy" },
+        ],
+        stage: "preview",
+        runs: [
+          run({ stage: "implementation", status: "succeeded" }),
+          run({ stage: "preview.pr", status: "succeeded" }),
+        ],
+        previews: [
+          { stage: "preview", environment: "pr", url: "https://0001-cart.preview.example.com" },
+        ],
+      }),
+    ];
+    open("/tickets/t1/review");
+    const brief = within(
+      await screen
+        .findByRole("heading", { name: "In short" })
+        .then((h) => h.closest("div") as HTMLElement),
+    );
+    expect(brief.getByText("Added a login form with validation.")).toBeTruthy();
+    expect(brief.getByText("2 files, +901 −2; 1 most likely not worth a look")).toBeTruthy();
+    expect(brief.getByText("low: only styles")).toBeTruthy();
+    expect(brief.getByText("implementation ✓ · preview ✓")).toBeTruthy();
+    expect(brief.getByText("0 of 1 acceptance criteria met")).toBeTruthy();
+    expect(brief.getByRole("link", { name: "https://0001-cart.preview.example.com" })).toBeTruthy();
   });
 
   it("shows what the change does to the architecture, before and after", async () => {

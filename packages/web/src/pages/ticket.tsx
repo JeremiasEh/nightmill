@@ -88,6 +88,15 @@ function Ticket({ ticket, error }: { ticket: TicketDetailView; error: Error | nu
         )}
       </p>
       <Pipeline ticket={ticket} />
+      {(ticket.previews ?? []).length > 0 && (
+        <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+          {(ticket.previews ?? []).map(({ environment, url }) => (
+            <ExternalLink key={environment} href={url}>
+              Preview on {environment}
+            </ExternalLink>
+          ))}
+        </p>
+      )}
       {error && <Message error>Not up to date: {error.message}</Message>}
       {ticket.reason && (
         <Card className="mt-4 whitespace-pre-wrap break-words p-3 text-sm">{ticket.reason}</Card>

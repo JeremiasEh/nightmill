@@ -104,6 +104,7 @@ stages:
       staging:
         command: ./scripts/deploy-preview.sh
         check: curl -fsS https://staging.example.com/health
+        url: https://<ticket>.staging.example.com/
         network: staging
         gate: auto
       production: { gate: manual, approvers: [role:ops] }
@@ -111,6 +112,7 @@ stages:
 
 - **`command` deploys, `check` checks**, such as smoke tests against the environment. Both are shell scripts that run in the project's [sandbox](project-images.md) at the ticket's branch, without a model, like the [tests](#tests). The deployment counts only if both exit with 0; the output is in the run's log, a run called `<stage>.<environment>`.
 - **Then the environment's gate** decides: `auto` goes on to the next environment, `review` and `manual` wait for its approvers. After the last environment, the next stage follows; as the last stage with an `auto` gate and `risk.autoMerge`, nightmill merges.
+- **`url` is where reviewers look at it**, once the deployment and its check succeeded: a link on the ticket's page and on the [review page](web.md#review). `<ticket>` stands for the ticket, as in its branch name, for an environment per ticket such as a preview; leave it out for one shared address. Only `http` and `https` addresses are accepted.
 - **An environment without `command` and `check`** is deployed by a human, who approves it when it is done.
 - **A failed deployment or check** stops the ticket for a human: it may be the code or the environment. A retry deploys to that environment again.
 - **They get no credentials.** The scripts run the ticket's code, which an agent wrote, with the stage's and the environment's `network` and nothing else. So for now nightmill deploys only where that is enough: an environment in a network that the profile opens, a preview that needs no key, and checks against what is deployed. To deploy with credentials, let the pipeline of your CI deploy what nightmill merged.

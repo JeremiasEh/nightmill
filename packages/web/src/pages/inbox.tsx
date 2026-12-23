@@ -2,6 +2,7 @@ import type { TicketView } from "@nightmill/server/api";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
+import { approvableTogether, BatchApproval } from "../components/batch-approval.js";
 import { ExternalLink } from "../components/external-link.js";
 import { Message } from "../components/message.js";
 import { RiskBadge, RiskReasons } from "../components/risk.js";
@@ -42,6 +43,7 @@ export function InboxPage() {
       {data?.more && <Message>There are more than these.</Message>}
       {data && tickets.length === 0 && <Message>Nothing waits for you.</Message>}
       {!data && !error && <Message>Loading…</Message>}
+      <BatchApproval tickets={approvableTogether(waiting.filter(({ id }) => !held.has(id)))} />
       <ul className="max-w-4xl space-y-3">
         {tickets.map((ticket) => (
           <li key={ticket.id}>

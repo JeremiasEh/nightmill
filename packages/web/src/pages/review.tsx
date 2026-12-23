@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { Architecture } from "../components/architecture.js";
+import { Brief } from "../components/brief.js";
 import { ExternalLink } from "../components/external-link.js";
 import { FileDiff } from "../components/file-diff.js";
 import { Message } from "../components/message.js";
@@ -98,6 +99,7 @@ function Work({
   const sum = (of: "added" | "deleted") => files.reduce((all, file) => all + file[of], 0);
   return (
     <div className="mt-4 max-w-6xl space-y-6">
+      <Brief ticket={ticket} changes={changes} />
       {ticket.reason && (
         <Card className="whitespace-pre-wrap break-words p-3 text-sm">{ticket.reason}</Card>
       )}
