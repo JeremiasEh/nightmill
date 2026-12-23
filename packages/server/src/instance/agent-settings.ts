@@ -1,11 +1,23 @@
 import { ClaudeCodeSettings } from "@nightmill/agent-claude-code";
+import { CodexSettings } from "@nightmill/agent-codex";
 import { OpenCodeSettings } from "@nightmill/agent-opencode";
 import { z } from "zod";
 import type { InstanceConfig } from "./config.js";
 
 /** The agent runtimes nightmill brings. */
-export const AGENT_PLUGINS = ["claude-code", "opencode"] as const;
+export const AGENT_PLUGINS = ["claude-code", "opencode", "codex"] as const;
 export type AgentPlugin = (typeof AGENT_PLUGINS)[number];
+
+/** The environment variables with the ids of the agent images the deployment builds. */
+export const AGENT_IMAGES: Record<AgentPlugin, string> = {
+  "claude-code": "NIGHTMILL_CLAUDE_CODE_IMAGE",
+  opencode: "NIGHTMILL_OPENCODE_IMAGE",
+  codex: "NIGHTMILL_CODEX_IMAGE",
+};
+
+/** The runtimes whose image the deployment does not have (yet). */
+export const missingImages = (env: Record<string, string | undefined> = process.env) =>
+  AGENT_PLUGINS.filter((plugin) => !env[AGENT_IMAGES[plugin]]);
 
 /**
  * What the web interface sets of a company's agent. Its other settings, such
@@ -45,8 +57,18 @@ export class AgentSettingsError extends Error {
 }
 
 type Stored = Record<string, unknown>;
+const TITLES: Record<AgentPlugin, string> = {
+  "claude-code": "Claude Code",
+  opencode: "OpenCode",
+  codex: "Codex",
+};
+const SCHEMAS = {
+  "claude-code": ClaudeCodeSettings,
+  opencode: OpenCodeSettings,
+  codex: CodexSettings,
+};
 const SHOWN = new Set(["credential", "maxBudgetUsd"]);
-/** What both runtimes take, and so stays when an agent changes its runtime. */
+/** What all runtimes take, and so stays when an agent changes its runtime. */
 const SHARED = ["home", "gitAuthor"];
 /** Only to check the settings: the deployment passes the real image. */
 const IMAGE = `sha256:${"0".repeat(64)}`;
@@ -98,11 +120,11 @@ export function changeAgent(stored: unknown, name: string, change: AgentChange):
     else if (change.maxBudgetUsd !== undefined) settings.maxBudgetUsd = change.maxBudgetUsd;
   } else if (change.credential !== undefined || typeof change.maxBudgetUsd === "number") {
     throw new AgentSettingsError(
-      "OpenCode has no credential or budget of its own: the egress proxy holds the credentials, and the project's budget counts",
+      `${TITLES[change.plugin]} has no credential or budget of its own: the egress proxy holds the credentials, and the project's budget counts`,
       "invalid",
     );
   }
-  const schema = change.plugin === "claude-code" ? ClaudeCodeSettings : OpenCodeSettings;
+  const schema = SCHEMAS[change.plugin];
   const checked = schema.safeParse({ ...settings, image: IMAGE });
   if (!checked.success) {
     const problem = checked.error.issues[0];
@@ -121,7 +143,10 @@ export function changeAgent(stored: unknown, name: string, change: AgentChange):
         ? (same && before.otherModels) || { plugin: "opencode" }
         : undefined;
   if (change.otherModels && change.plugin !== "claude-code") {
-    throw new AgentSettingsError("OpenCode runs all models itself", "invalid");
+    throw new AgentSettingsError(
+      `only Claude Code passes other models on; ${TITLES[change.plugin]} runs its own`,
+      "invalid",
+    );
   }
   if (other !== undefined) agent.otherModels = other;
   agents[name] = agent;

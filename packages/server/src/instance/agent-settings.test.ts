@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { agentsView, changeAgent, removeAgent } from "./agent-settings.js";
+import { agentsView, changeAgent, missingImages, removeAgent } from "./agent-settings.js";
 import { InstanceConfig } from "./config.js";
 
 const STORED = {
@@ -66,6 +66,9 @@ describe("the company's agents", () => {
     expect(changeAgent(STORED, "developer", { plugin: "opencode" }).developer).toEqual({
       plugin: "opencode",
     });
+    expect(changeAgent(STORED, "developer", { plugin: "codex" }).developer).toEqual({
+      plugin: "codex",
+    });
     expect(changeAgent({}, "reviewer", { plugin: "claude-code", maxBudgetUsd: 2 })).toEqual({
       reviewer: { plugin: "claude-code", with: { maxBudgetUsd: 2 } },
     });
@@ -76,13 +79,22 @@ describe("the company's agents", () => {
       /OpenCode has no credential or budget/,
     );
     expect(() => changeAgent(STORED, "local", { plugin: "opencode", otherModels: true })).toThrow(
-      "OpenCode runs all models itself",
+      "only Claude Code passes other models on; OpenCode runs its own",
+    );
+    expect(() => changeAgent(STORED, "local", { plugin: "codex", credential: "oauth" })).toThrow(
+      /Codex has no credential or budget/,
     );
     expect(() =>
       changeAgent({ x: { plugin: "claude-code", with: { colour: "red" } } }, "x", {
         plugin: "claude-code",
       }),
     ).toThrow(/^x: /);
+  });
+
+  it("names the runtimes whose image the deployment has not built", () => {
+    expect(
+      missingImages({ NIGHTMILL_CLAUDE_CODE_IMAGE: "sha256:1", NIGHTMILL_OPENCODE_IMAGE: "" }),
+    ).toEqual(["opencode", "codex"]);
   });
 
   it("removes an agent nobody uses", () => {

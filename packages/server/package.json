@@ -24,6 +24,7 @@
     "@fastify/cookie": "^11.1.5",
     "@likec4/language-services": "1.62.0",
     "@nightmill/agent-claude-code": "workspace:*",
+    "@nightmill/agent-codex": "workspace:*",
     "@nightmill/agent-opencode": "workspace:*",
     "@nightmill/core": "workspace:*",
     "@nightmill/db": "workspace:*",

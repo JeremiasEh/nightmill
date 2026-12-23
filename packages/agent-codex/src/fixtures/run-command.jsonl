@@ -1,0 +1,7 @@
+{"type":"thread.started","thread_id":"01a2a0c5-0315-7d42-aa11-6a63a5742648"}
+{"type":"item.completed","item":{"id":"item_0","type":"error","message":"Model metadata for `qwen` not found. Defaulting to fallback metadata; this can degrade performance and cause issues.","severity":"warning"}}
+{"type":"turn.started"}
+{"type":"item.started","item":{"id":"item_1","type":"command_execution","command":"/bin/sh -lc 'echo hi > hi.txt && cat hi.txt && exit 3'","aggregated_output":"","exit_code":null,"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_1","type":"command_execution","command":"/bin/sh -lc 'echo hi > hi.txt && cat hi.txt && exit 3'","aggregated_output":"hi\n","exit_code":3,"status":"failed"}}
+{"type":"item.completed","item":{"id":"item_2","type":"agent_message","text":"Created hi.txt.\n\nIt says hi."}}
+{"type":"turn.completed","usage":{"input_tokens":2000,"cached_input_tokens":400,"cache_write_input_tokens":0,"output_tokens":100,"reasoning_output_tokens":20}}

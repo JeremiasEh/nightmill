@@ -71,6 +71,7 @@ spec:
             - { name: NIGHTMILL_CONFIG, value: /etc/nightmill/nightmill.yaml }
             - { name: NIGHTMILL_CLAUDE_CODE_IMAGE, value: {{ .Values.images.agentClaudeCode | quote }} }
             - { name: NIGHTMILL_OPENCODE_IMAGE, value: {{ .Values.images.agentOpenCode | default "" | quote }} }
+            - { name: NIGHTMILL_CODEX_IMAGE, value: {{ .Values.images.agentCodex | default "" | quote }} }
             # So that the web interface can name the commands for this installation.
             - { name: NIGHTMILL_KUBERNETES_NAMESPACE, value: {{ .Release.Namespace | quote }} }
             - { name: NIGHTMILL_HELM_RELEASE, value: {{ .Release.Name | quote }} }

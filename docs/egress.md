@@ -93,7 +93,7 @@ The `openai` plugin speaks to any API in OpenAI's form: OpenAI itself, Ollama, v
 - `upstream` is the API's base URL, usually ending in `/v1`. Agents reach it as `modelEndpoint("ollama")`, and ask for `/chat/completions` or `/responses` below it.
 - `credential: none` is for a server in your own network that asks for no key. `http://` needs `allowHttp: true`, for a server in the same Docker network; the proxy does not check where an `upstream` points, so name only servers you run.
 - Tokens are counted from the `usage` of an answer, also of a stream, if the agent asks for it (`stream_options.include_usage`) or the server sends it anyway. Otherwise the output is estimated, and the input is not known.
-- Claude Code only speaks Anthropic's API; for such models, use [OpenCode](agent-opencode.md).
+- Claude Code only speaks Anthropic's API; for such models, use [OpenCode](agent-opencode.md), or [Codex](agent-codex.md) where the API serves `/responses`.
 
 ### Amazon Bedrock
 
