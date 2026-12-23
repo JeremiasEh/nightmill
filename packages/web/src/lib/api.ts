@@ -206,6 +206,8 @@ export interface ProjectChange {
   tracker?: "git" | "issues";
   budget?: { dayUsd?: number; monthUsd?: number } | null;
   roles?: Record<string, string[]>;
+  /** All its other repositories, by a short name; empty takes them away. */
+  repositories?: Record<string, { repository: string; scm?: string }>;
 }
 export const changeProject = (slug: string, change: ProjectChange) =>
   request<{ restart: true }>("PUT", `/setup/projects/${encodeURIComponent(slug)}`, {

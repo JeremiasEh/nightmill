@@ -1426,7 +1426,12 @@ describe("people", () => {
       repository: "github.com/acme/blog",
       url: "https://github.com/acme/blog",
       repositories: [
-        { name: "api", repository: "github.com/acme/api", url: "https://github.com/acme/api" },
+        {
+          name: "api",
+          repository: "github.com/acme/api",
+          url: "https://github.com/acme/api",
+          scm: null,
+        },
       ],
       tracker: { plugin: "jira", settings: true, issues: "github" },
       budget: null,
@@ -1437,6 +1442,14 @@ describe("people", () => {
     answers["GET /setup/projects"] = () => [
       200,
       { projects: [project, blog], changeable: true, source: "store" },
+    ];
+    answers["GET /setup/repositories"] = () => [
+      200,
+      {
+        repositories: [
+          { scm: "gitlab", repository: "gitlab.com/acme/design", private: true, project: null },
+        ],
+      },
     ];
     const sent: unknown[] = [];
     answers["PUT /setup/projects/shop"] = ({ body }) => {
@@ -1477,6 +1490,13 @@ describe("people", () => {
       within(shop).getByLabelText("Product owner"),
       "group:product, user:po@example.com",
     );
+    // Other repositories: picked from what nightmill reaches, it is on that host.
+    await user.click(within(shop).getByRole("button", { name: "Add a repository" }));
+    await user.type(within(shop).getByLabelText("Name of repository 1"), "design");
+    await user.type(within(shop).getByLabelText("Repository 1"), "gitlab.com/acme/design");
+    await user.click(within(shop).getByRole("button", { name: "Add a repository" }));
+    await user.type(within(shop).getByLabelText("Name of repository 2"), "api");
+    await user.type(within(shop).getByLabelText("Repository 2"), "https://github.com/acme/api.git");
     await user.click(within(shop).getByRole("button", { name: "Save" }));
     expect((await within(shop).findByRole("status")).textContent).toMatch(/restarts/);
     expect(sent).toEqual([
@@ -1491,6 +1511,10 @@ describe("people", () => {
           operations: [],
           viewer: [],
           reviewer: [],
+        },
+        repositories: {
+          design: { repository: "gitlab.com/acme/design", scm: "gitlab" },
+          api: { repository: "github.com/acme/api" },
         },
       },
     ]);

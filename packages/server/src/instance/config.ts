@@ -196,10 +196,22 @@ export const ModelRules = z.strictObject({
 export type ModelRules = z.infer<typeof ModelRules>;
 
 /** `<host>/<path>`, such as `github.com/acme/shop`. */
-const RepositoryPath = z
+export const RepositoryPath = z
   .string()
   .regex(/^[a-z0-9.-]+(\/[A-Za-z0-9_][A-Za-z0-9_.-]*){2,}$/, "use `<host>/<owner>/<name>`")
   .refine((value) => !value.endsWith(".git"), "leave out `.git`");
+
+/** The project's other repositories, by a short name. */
+export const OtherRepositories = z
+  .record(
+    Name,
+    z.strictObject({
+      repository: RepositoryPath,
+      /** Name under `scm`. Default: the project's. */
+      scm: z.string().optional(),
+    }),
+  )
+  .refine((entries) => Object.keys(entries).length <= 10, "at most 10");
 
 const ProjectConfig = z.strictObject({
   slug: Name,
@@ -211,17 +223,7 @@ const ProjectConfig = z.strictObject({
    * The project's other repositories, by a short name: its agents read them
    * at the head of their default branch, and change only `repository`.
    */
-  repositories: z
-    .record(
-      Name,
-      z.strictObject({
-        repository: RepositoryPath,
-        /** Name under `scm`. Default: the project's. */
-        scm: z.string().optional(),
-      }),
-    )
-    .refine((entries) => Object.keys(entries).length <= 10, "at most 10")
-    .default({}),
+  repositories: OtherRepositories.default({}),
   tracker: z
     .strictObject({ plugin: z.string(), with: PluginSettings.default({}) })
     .default({ plugin: "git", with: {} }),

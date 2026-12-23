@@ -9,7 +9,13 @@ import type { GitMirror } from "@nightmill/git";
 import type { Logger, RepoRef, ScmHost } from "@nightmill/sdk";
 import { z } from "zod";
 import type { ProjectSettingsView, ProjectsSettingsView } from "../api/types.js";
-import { type InstanceConfig, modelsFor, type RawConfig, RoleRules } from "./config.js";
+import {
+  type InstanceConfig,
+  modelsFor,
+  OtherRepositories,
+  type RawConfig,
+  RoleRules,
+} from "./config.js";
 import { editFactory, type FactoryChange, FactoryEditError } from "./factory-edit.js";
 import { AUTONOMY, type Autonomy, PRESETS, type Preset, projectFiles } from "./presets.js";
 import { factoryOptions } from "./projects.js";
@@ -65,6 +71,8 @@ export const ProjectChange = z.strictObject({
     .optional(),
   /** Who gets which role in this project, besides their own; empty takes them away. */
   roles: RoleRules.optional(),
+  /** All its other repositories, by a short name; empty takes them away. */
+  repositories: OtherRepositories.optional(),
 });
 export type ProjectChange = z.infer<typeof ProjectChange>;
 
@@ -114,6 +122,7 @@ export class ProjectSetup {
             name,
             repository: other.repository,
             url: `https://${other.repository}`,
+            scm: other.scm !== undefined && other.scm !== scm ? other.scm : null,
           })),
           tracker: {
             plugin: project.tracker.plugin,
@@ -188,6 +197,19 @@ export class ProjectSetup {
       );
       if (Object.keys(roles).length === 0) delete next.roles;
       else next.roles = roles;
+    }
+    if (change.repositories !== undefined) {
+      const entries = Object.entries(change.repositories);
+      const own = configured.scm ?? Object.keys(config.scm)[0];
+      if (entries.length === 0) delete next.repositories;
+      else {
+        next.repositories = Object.fromEntries(
+          entries.map(([name, { repository, scm }]) => [
+            name,
+            { repository, ...(scm !== undefined && scm !== own && { scm }) },
+          ]),
+        );
+      }
     }
     const changed = [...projects];
     changed[index] = next;

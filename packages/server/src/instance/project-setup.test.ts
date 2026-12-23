@@ -341,6 +341,43 @@ describe.skipIf(!databaseUrl)("changing a project from the web interface", () =>
     expect((await settings.history())[0]?.comment).toBe("project shop changed");
   });
 
+  it("sets the other repositories its agents read, checked like the file", async () => {
+    const { projects, settings } = await setup();
+    const stored = async () =>
+      ((await settings.latest())?.document.projects as Record<string, unknown>[] | undefined)?.[0];
+    await projects.update(
+      "shop",
+      {
+        repositories: {
+          api: { repository: "github.com/acme/orders-api", scm: "github" },
+          design: { repository: "github.com/acme/design" },
+        },
+      },
+      author,
+    );
+    // The project's own code host is not written out.
+    expect((await stored())?.repositories).toEqual({
+      api: { repository: "github.com/acme/orders-api" },
+      design: { repository: "github.com/acme/design" },
+    });
+    await expect(
+      projects.update(
+        "shop",
+        { repositories: { self: { repository: "github.com/acme/shop" } } },
+        author,
+      ),
+    ).rejects.toThrow(/is the project's already/);
+    await expect(
+      projects.update(
+        "shop",
+        { repositories: { api: { repository: "github.com/acme/api", scm: "nowhere" } } },
+        author,
+      ),
+    ).rejects.toThrow(/name one of the hosts under `scm`/);
+    await projects.update("shop", { repositories: {} }, author);
+    expect(await stored()).not.toHaveProperty("repositories");
+  });
+
   it("goes back to the defaults when emptied", async () => {
     const { projects, settings } = await setup();
     await projects.update("shop", { tracker: "git", budget: null, name: "" }, author);
