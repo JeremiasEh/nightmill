@@ -721,6 +721,37 @@ describe("login", () => {
     expect(onKubernetes).not.toContain("docker compose");
   });
 
+  it("lets a person sign in a command line after comparing its code", async () => {
+    answers["GET /cli/logins/KDPQ-7XMR"] = () => [
+      200,
+      {
+        name: "cli-ada-laptop",
+        address: "203.0.113.5",
+        expiresAt: new Date(Date.now() + 600_000).toISOString(),
+      },
+    ];
+    const decided: unknown[] = [];
+    answers["POST /cli/logins/KDPQ-7XMR"] = ({ body }) => {
+      decided.push(body);
+      return [204, undefined];
+    };
+    open("/cli-login?code=KDPQ-7XMR");
+    const user = userEvent.setup();
+    const asking = (await screen.findByText(/wants to act as you/)).textContent;
+    expect(asking).toContain("ada-laptop");
+    expect(asking).toContain("203.0.113.5");
+    expect(screen.getByText("KDPQ-7XMR")).toBeDefined();
+    await user.click(screen.getByRole("button", { name: "Allow" }));
+    expect((await screen.findByRole("status")).textContent).toContain("is signed in");
+    expect(decided).toEqual([{ approve: true }]);
+    cleanup();
+
+    open("/cli-login?code=ZZZZ-ZZZZ");
+    expect((await screen.findByText(/No command line waits for this code/)).textContent).toContain(
+      "nightmill login",
+    );
+  });
+
   it("keeps test recordings where and as long as an administrator says", async () => {
     answers["GET /settings"] = () => [
       200,

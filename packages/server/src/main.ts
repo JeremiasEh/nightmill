@@ -220,6 +220,7 @@ async function main(): Promise<void> {
       ...(await recordings.summary()),
     }),
     publicUrl: config.http.publicUrl,
+    trustedProxies: config.http.trustedProxies,
     settings: store,
     modelAccess: runner.modelAccess,
     projectSetup: new ProjectSetup({

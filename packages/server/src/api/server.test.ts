@@ -1724,6 +1724,139 @@ describe.skipIf(!databaseUrl)("API", () => {
       );
     });
 
+    it("sign in a command line through the browser, as the person who confirms it", async () => {
+      const started = await call("POST", "/cli/logins", {
+        body: { name: "Ada's Laptop" },
+        headers: { cookie: "" },
+      });
+      expect(started.statusCode).toBe(201);
+      const { id, secret, code, url } = started.json();
+      expect(code).toMatch(/^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+      expect(url).toBe(`http://${HOST}/cli-login?code=${code}`);
+      const poll = (given = secret) =>
+        call("POST", `/cli/logins/${id}/token`, {
+          body: { secret: given },
+          headers: { cookie: "" },
+        });
+      expect((await poll()).statusCode).toBe(202);
+      expect((await poll("not the secret")).statusCode).toBe(404);
+      // Only someone logged in sees and confirms it.
+      expect(
+        (await call("GET", `/cli/logins/${code}`, { headers: { cookie: "" } })).statusCode,
+      ).toBe(401);
+      expect((await call("GET", `/cli/logins/${code}`)).json()).toMatchObject({
+        name: "cli-ada-s-laptop",
+      });
+      expect(
+        (await call("POST", `/cli/logins/${code}`, { body: { approve: true } })).statusCode,
+      ).toBe(204);
+      // Once.
+      expect(
+        (await call("POST", `/cli/logins/${code}`, { body: { approve: true } })).statusCode,
+      ).toBe(404);
+      const picked = await poll();
+      expect(picked.statusCode).toBe(200);
+      const { token, email } = picked.json();
+      expect(email).toBe("Jo@example.com");
+      expect((await poll()).statusCode).toBe(404);
+
+      // It acts as the person: their name, their role.
+      expect((await call("GET", "/session", { headers: bearer(token) })).json()).toMatchObject({
+        user: expect.objectContaining({ email: "Jo@example.com" }),
+        role: "admin",
+      });
+      const ticketId = await ticket();
+      expect(
+        (await call("POST", `/tickets/${ticketId}/cancel`, { headers: bearer(token) })).statusCode,
+      ).toBe(200);
+      const history = (await call("GET", `/tickets/${ticketId}`)).json().history as {
+        actor: { name: string };
+      }[];
+      expect(history.at(-1)?.actor.name).toBe("Jo");
+      // Only where tokens go: never managing nightmill, nor signing in more command lines.
+      for (const [method, path] of [
+        ["GET", "/users"],
+        ["GET", "/settings"],
+        ["GET", "/session/tokens"],
+        ["POST", "/cli/logins/ABCD-EFGH"],
+      ] as const) {
+        expect((await call(method, path, { headers: bearer(token) })).statusCode, path).toBe(403);
+      }
+      // Theirs to see and revoke, not the organization's.
+      const mine = (await call("GET", "/session/tokens")).json().tokens;
+      expect(mine).toEqual([expect.objectContaining({ name: "cli-ada-s-laptop" })]);
+      expect((await call("GET", "/tokens")).json().tokens).not.toContainEqual(
+        expect.objectContaining({ name: "cli-ada-s-laptop" }),
+      );
+      // Signing out with itself.
+      expect((await call("DELETE", "/session/token", { headers: bearer(token) })).statusCode).toBe(
+        204,
+      );
+      expect((await call("GET", "/session", { headers: bearer(token) })).statusCode).toBe(401);
+    });
+
+    it("say where a sign-in comes from, through a proxy only if trusted", async () => {
+      const from = async (api: FastifyInstance) => {
+        const { code } = (
+          await call(
+            "POST",
+            "/cli/logins",
+            { body: { name: "box" }, headers: { cookie: "", "x-forwarded-for": "203.0.113.5" } },
+            api,
+          )
+        ).json();
+        return (await call("GET", `/cli/logins/${code}`, {}, api)).json().address;
+      };
+      expect(await from(app)).toBe("127.0.0.1");
+      const behindProxy = await createApi({ ...options, trustedProxies: 1 });
+      try {
+        expect(await from(behindProxy)).toBe("203.0.113.5");
+      } finally {
+        await behindProxy.close();
+      }
+    });
+
+    it("of a person follow their roles, and can be refused or revoked", async () => {
+      const email = "cli-person@example.com";
+      const person = await login(email, await accounts.add(email, "Cli Person", "reviewer"));
+      const signIn = async (approve: boolean) => {
+        const { id, secret, code } = (
+          await call("POST", "/cli/logins", { body: { name: "box" }, headers: { cookie: "" } })
+        ).json();
+        await call("POST", `/cli/logins/${code}`, {
+          body: { approve },
+          headers: { cookie: person.cookie },
+        });
+        return call("POST", `/cli/logins/${id}/token`, {
+          body: { secret },
+          headers: { cookie: "" },
+        });
+      };
+      expect((await signIn(false)).statusCode).toBe(403);
+      const token = (await signIn(true)).json().token as string;
+      expect((await call("GET", "/session", { headers: bearer(token) })).json().role).toBe(
+        "reviewer",
+      );
+      expect(
+        (await call("PUT", `/users/${email}/role`, { body: { role: "viewer" } })).statusCode,
+      ).toBe(204);
+      expect((await call("GET", "/session", { headers: bearer(token) })).json().role).toBe(
+        "viewer",
+      );
+      // Signing in again on the same computer replaces it.
+      const again = (await signIn(true)).json().token as string;
+      expect((await call("GET", "/session", { headers: bearer(token) })).statusCode).toBe(401);
+      const [only] = (
+        await call("GET", "/session/tokens", { headers: { cookie: person.cookie } })
+      ).json().tokens;
+      expect((await call("DELETE", `/session/tokens/${only.id}`)).statusCode).toBe(404); // not the admin's
+      expect(
+        (await call("DELETE", `/session/tokens/${only.id}`, { headers: { cookie: person.cookie } }))
+          .statusCode,
+      ).toBe(204);
+      expect((await call("GET", "/session", { headers: bearer(again) })).statusCode).toBe(401);
+    });
+
     it("are refused when wrong, revoked or expired, and never fall back to the cookie", async () => {
       const make = async (name: string) =>
         (await call("POST", "/tokens", { body: { name, role: "admin", days: 1 } })).json()

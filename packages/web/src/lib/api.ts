@@ -15,6 +15,7 @@ import type {
   NewApiTokenView,
   NewPasswordView,
   OnboardingView,
+  PersonalTokenView,
   PricesView,
   ProjectSettingsView,
   ProjectsSettingsView,
@@ -119,6 +120,28 @@ export const setUpRecordings = (input: {
   sasToken?: string;
   password?: string;
 }) => request<{ version: number }>("PUT", "/setup/recordings", { body: input });
+export const cliLoginQuery = (code: string) =>
+  queryOptions({
+    queryKey: ["cli-login", code],
+    queryFn: ({ signal }) =>
+      request<{ name: string; address: string; expiresAt: string }>(
+        "GET",
+        `/cli/logins/${encodeURIComponent(code)}`,
+        {
+          signal,
+        },
+      ),
+    retry: false,
+  });
+export const decideCliLogin = (code: string, approve: boolean) =>
+  request<void>("POST", `/cli/logins/${encodeURIComponent(code)}`, { body: { approve } });
+export const personalTokensQuery = queryOptions({
+  queryKey: ["personal-tokens"],
+  queryFn: ({ signal }) =>
+    request<{ tokens: PersonalTokenView[] }>("GET", "/session/tokens", { signal }),
+});
+export const revokePersonalToken = (id: string) =>
+  request<void>("DELETE", `/session/tokens/${encodeURIComponent(id)}`);
 export const onboardingQuery = queryOptions({
   queryKey: ["onboarding"],
   queryFn: ({ signal }) => request<OnboardingView>("GET", "/onboarding", { signal }),

@@ -97,6 +97,7 @@ import {
 import { type Account, AccountError, type Accounts, BusyError } from "./accounts.js";
 import { type Alert, alertCause, MAX_ALERTS, readAlerts, sentrySigned } from "./alerts.js";
 import { type Actor, audit, readAudit } from "./audit.js";
+import { CliLogins, CliLoginsBusy } from "./cli-logins.js";
 import { HttpMetrics, readMetrics } from "./metrics.js";
 import { LoginError, Oidc, type OidcSettings } from "./oidc.js";
 import { Onboarding, OnboardingUpdate } from "./onboarding.js";
@@ -257,6 +258,8 @@ export interface ApiOptions {
   checkCopies?: (copies: StorageSettings, secrets: Record<string, Secret>) => Promise<void>;
   /** The address people open in their browser. */
   publicUrl: string;
+  /** Reverse proxies in front whose `X-Forwarded-For` tells the client's address. */
+  trustedProxies?: number;
   logger: Logger;
 }
 
@@ -367,6 +370,28 @@ const RecordingsSetup = CopiesSetup.omit({ keep: true }).extend({
   keepDays: z.int().min(0).max(3650),
 });
 
+/** Days a command line stays signed in. */
+const CLI_TOKEN_DAYS = 90;
+const CliLoginStart = z.strictObject({
+  /** The computer, such as `ada-laptop`; it names the token. */
+  name: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .transform((text) =>
+      text
+        .replace(/[^a-z0-9._-]+/g, "-")
+        .replace(/^[^a-z0-9]+/, "")
+        .slice(0, 50),
+    )
+    .pipe(z.string().min(1, "a name for the computer"))
+    .transform((text) => `cli-${text}`),
+});
+const CliLoginId = z.strictObject({ id: z.string().regex(/^[A-Za-z0-9_-]{22}$/) });
+const CliLoginPoll = z.strictObject({ secret: z.string().min(1).max(100) });
+const CliLoginCode = z.strictObject({ code: z.string().regex(/^[A-Za-z0-9]{4}-?[A-Za-z0-9]{4}$/) });
+const CliLoginDecision = z.strictObject({ approve: z.boolean() });
+
 const LoginSetup = z.strictObject({
   /** As under `login.oidc` in nightmill.yaml. */
   oidc: z.record(z.string(), z.unknown()),
@@ -447,6 +472,7 @@ export const TOKEN_ROUTES: ReadonlySet<string> = new Set([
   "POST /api/v1/tickets/:id/answers",
   "POST /api/v1/tickets/:id/retry",
   "POST /api/v1/tickets/:id/cancel",
+  "DELETE /api/v1/session/token",
 ]);
 const FirstAdmin = z.strictObject({
   code: z.string().max(100),
@@ -618,7 +644,8 @@ function parseUrl(text: string): URL | undefined {
  */
 export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
   const { pool, store, accounts, logs, agent, logger } = options;
-  const tokens = new ApiTokens(pool);
+  const tokens = new ApiTokens(pool, accounts);
+  const cliLogins = new CliLogins();
   const http = new HttpMetrics();
 
   /**
@@ -627,7 +654,10 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
    */
   const permissionsIn = (account: Account, slug: string): Permissions => {
     const rules = options.projectRoles?.()[slug];
-    if (rules === undefined || account.token !== undefined) return account.permissions;
+    // A personal token acts as the person; the organization's have only their own.
+    if (rules === undefined || (account.token !== undefined && !account.token.personal)) {
+      return account.permissions;
+    }
     const given = rolesFor(rules, { email: account.email, groups: account.groups ?? [] });
     return together(account.permissions, accounts.roles.permissionsOf(given));
   };
@@ -653,7 +683,12 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
   const cookieName = secure ? "__Host-nightmill" : "nightmill";
   const cookieOptions = { path: "/", httpOnly: true, sameSite: "strict", secure } as const;
 
-  const app = fastify({ logger: false, bodyLimit: 64 * 1024 });
+  const app = fastify({
+    logger: false,
+    bodyLimit: 64 * 1024,
+    // The nearest so many hops, as a number does for proxy-addr.
+    trustProxy: (_address: string, hop: number) => hop < (options.trustedProxies ?? 0),
+  });
   const routes = collectRoutes(app);
   await app.register(cookie);
   app.removeContentTypeParser("text/plain"); // JSON only
@@ -1457,6 +1492,84 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
 
   // API tokens: only administrators make them, and only while logged in, as
   // no token may make tokens (it is not among TOKEN_ROUTES).
+  // Signing in a command line through the browser: the command line starts and polls,
+  // the person confirms on nightmill's page, logged in.
+  app.post("/api/v1/cli/logins", { config: { public: true } }, async (request, reply) => {
+    const { name } = parse(CliLoginStart, request.body);
+    try {
+      const started = cliLogins.start(name, request.ip);
+      const url = new URL("/cli-login", publicUrl);
+      url.searchParams.set("code", started.code);
+      return reply.code(201).send({ ...started, url: url.href, interval: 2 });
+    } catch (error) {
+      if (error instanceof CliLoginsBusy) throw new ApiError(429, error.message);
+      throw error;
+    }
+  });
+  app.post("/api/v1/cli/logins/:id/token", { config: { public: true } }, async (request, reply) => {
+    const { id } = parse(CliLoginId, request.params);
+    const { secret } = parse(CliLoginPoll, request.body);
+    const result = cliLogins.poll(id, secret);
+    if (result.state === "pending") return reply.code(202).send({ state: "pending" });
+    if (result.state === "denied")
+      throw new ApiError(403, "the sign-in was refused in the browser");
+    if (result.state === "gone") throw new ApiError(404, "no such sign-in waits: start again");
+    return { token: result.token, email: result.email };
+  });
+  app.get("/api/v1/cli/logins/:code", async (request) => {
+    const { code } = parse(CliLoginCode, request.params);
+    const found = cliLogins.find(code);
+    if (found === undefined) throw new ApiError(404, "no sign-in waits for this code; start again");
+    return found;
+  });
+  app.post("/api/v1/cli/logins/:code", { config: { role: "viewer" } }, async (request, reply) => {
+    const { code } = parse(CliLoginCode, request.params);
+    const { approve } = parse(CliLoginDecision, request.body);
+    const account = accountOf(request);
+    const decided = await cliLogins.decide(
+      code,
+      approve
+        ? {
+            approve: async (name) => {
+              const { token } = await tokens.createPersonal(
+                { name, days: CLI_TOKEN_DAYS },
+                account,
+              );
+              logger.info("command line signed in", { userId: account.id, name });
+              return { token, email: account.email };
+            },
+          }
+        : "deny",
+    );
+    if (!decided) throw new ApiError(404, "no sign-in waits for this code; start again");
+    return reply.code(204).send();
+  });
+
+  // A person's own tokens, such as of the command lines they signed in.
+  app.get("/api/v1/session/tokens", async (request) => ({
+    tokens: await tokens.listPersonal(accountOf(request).id),
+  }));
+  app.delete(
+    "/api/v1/session/tokens/:id",
+    { config: { role: "viewer" } },
+    async (request, reply) => {
+      const { id } = parse(Id, request.params);
+      if (!(await tokens.revokePersonal(id, accountOf(request).id, actorOf(request)))) {
+        throw new ApiError(404, "no such token of yours");
+      }
+      return reply.code(204).send();
+    },
+  );
+  // Signing out a command line: its token, with itself.
+  app.delete("/api/v1/session/token", { config: { role: "viewer" } }, async (request, reply) => {
+    const account = accountOf(request);
+    if (account.token?.personal !== true) {
+      throw new ApiError(400, "only a personal token signs itself out");
+    }
+    await tokens.revokePersonal(account.token.id, account.id, actorOf(request));
+    return reply.code(204).send();
+  });
+
   app.get("/api/v1/tokens", { config: { role: "admin" } }, async (request) => ({
     tokens: await tokens.list(accountOf(request).orgIds),
   }));
@@ -2903,6 +3016,42 @@ export const ROUTE_DOCS: Readonly<Record<string, RouteDoc>> = {
     answer: "NewApiTokenView",
   },
   "DELETE /api/v1/tokens/:name": { summary: "Revokes an API token at once", status: 204 },
+  "POST /api/v1/cli/logins": {
+    summary: "Starts signing in a command line through the browser",
+    description:
+      "For the `nightmill` command line. Answers the `code` the person confirms at `url`, logged in, and the `id` and `secret` to pick up the token with; it waits 10 minutes.",
+    body: CliLoginStart,
+    answer: "`{ id, secret, code, url, expiresIn, interval }`",
+    status: 201,
+  },
+  "POST /api/v1/cli/logins/:id/token": {
+    summary: "Picks up the token of a sign-in that the person confirmed",
+    description:
+      "202 while it waits, 403 if it was refused, 404 if there is none. The token is given once, and acts as the person who confirmed it, with their roles, on the routes API tokens reach; it expires after 90 days.",
+    body: CliLoginPoll,
+    answer: "`{ token, email }`",
+  },
+  "GET /api/v1/cli/logins/:code": {
+    summary: "The command line that waits for this code, to confirm it",
+    answer: "`{ name, address, expiresAt }`",
+  },
+  "POST /api/v1/cli/logins/:code": {
+    summary: "Confirms or refuses a command line's sign-in, as yourself",
+    body: CliLoginDecision,
+    status: 204,
+  },
+  "GET /api/v1/session/tokens": {
+    summary: "Your own tokens, such as of the command lines you signed in",
+    answer: "`{ tokens: PersonalTokenView[] }`",
+  },
+  "DELETE /api/v1/session/tokens/:id": {
+    summary: "Signs out one of your command lines: revokes its token",
+    status: 204,
+  },
+  "DELETE /api/v1/session/token": {
+    summary: "Signs out the command line making the request: revokes its own token",
+    status: 204,
+  },
   "GET /api/v1/users": { summary: "The accounts", answer: "`{ users: UserView[] }`" },
   "GET /api/v1/roles": {
     summary: "The roles there are: what each may reach, and which gates it decides",
