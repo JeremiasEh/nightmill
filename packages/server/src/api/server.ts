@@ -13,6 +13,7 @@ import {
   type TicketEvent,
   type TicketState,
 } from "@nightmill/core";
+import { recordingType } from "@nightmill/git";
 import { appManifest, convertManifest, newAppUrl } from "@nightmill/scm-github";
 import {
   type Logger,
@@ -204,6 +205,8 @@ export interface ApiOptions {
   startEval: (projectId: string, input: EvalInput, userId: string) => Promise<{ eval: string }>;
   /** A ticket's changes for its review. Throws `NoChangesError` if there are none. */
   readChanges: (projectId: string, ticketId: string, since?: string) => Promise<Changes>;
+  /** A file a run of the project recorded, if it is still kept. */
+  readRecording?: (projectId: string, runId: string, path: string) => Promise<Buffer | undefined>;
   /** The settings stored in nightmill; without it, they cannot be read or changed here. */
   settings?: SettingsStore | undefined;
   /** Adds projects from the web interface. */
@@ -379,6 +382,7 @@ class ApiError extends Error {
 }
 
 const Id = z.object({ id: z.uuid() });
+const RecordingParams = z.object({ id: z.uuid(), run: z.uuid(), "*": z.string().min(1).max(1000) });
 /** Spaces around a password come from copying it, and are never part of one. */
 const Password = z.string().trim().min(1).max(200);
 const Login = z.strictObject({ email: z.string().trim().min(1).max(320), password: Password });
@@ -2428,6 +2432,31 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       if (error instanceof NoChangesError) throw new ApiError(404, error.message);
       throw error;
     }
+  });
+
+  // What a run recorded, such as a video of its tests: only videos and pictures, never run.
+  app.get("/api/v1/tickets/:id/recordings/:run/*", async (request, reply) => {
+    const { run, "*": file } = parse(RecordingParams, request.params);
+    const { id } = await ticketOf(request);
+    const { rows } = await pool.query<{ project: string; files: { path: string }[] | null }>(
+      `select t.project_id as project, r.recordings as files from runs r
+       join tickets t on t.id = r.ticket_id where r.id = $1 and r.ticket_id = $2`,
+      [run, id],
+    );
+    const found = rows[0];
+    const type = recordingType(file);
+    if (found?.files?.some(({ path }) => path === file) !== true || type === undefined) {
+      throw new ApiError(404, "no such recording");
+    }
+    const bytes = await options.readRecording?.(found.project, run, file);
+    if (bytes === undefined) throw new ApiError(404, "the recording is no longer kept");
+    return reply
+      .header("content-type", type)
+      .header("content-disposition", "inline")
+      .header("x-content-type-options", "nosniff")
+      .header("content-security-policy", "default-src 'none'; sandbox")
+      .header("cache-control", "private, max-age=3600")
+      .send(bytes);
   });
 
   app.get("/api/v1/runs/:id/log", async (request) => {

@@ -1,1 +1,8 @@
-export { GitError, GitMirror, type GitMirrorOptions } from "./mirror.js";
+export {
+  GitError,
+  GitMirror,
+  type GitMirrorOptions,
+  RECORDING_LIMITS,
+  RECORDING_TYPES,
+  recordingType,
+} from "./mirror.js";

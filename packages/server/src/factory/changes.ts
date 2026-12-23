@@ -16,7 +16,7 @@ import {
   riskRules,
   saysGenerated,
 } from "@nightmill/core";
-import type { GitMirror } from "@nightmill/git";
+import { type GitMirror, recordingType } from "@nightmill/git";
 import type { RepoRef } from "@nightmill/sdk";
 import type { Pool } from "pg";
 import { type ArchitectureDelta, isModelFile } from "../architecture/model.js";
@@ -74,6 +74,19 @@ export interface Changes {
   architecture: ArchitectureDelta | null;
   /** Its pull requests in the project's other repositories, merged together with it. */
   related: RelatedChangesView[];
+  /** What the latest run of each stage that records recorded, such as videos of its tests. */
+  recordings: RecordingsView[];
+}
+
+/** The videos and pictures a run recorded, to be fetched one by one. */
+export interface RecordingsView {
+  run: string;
+  stage: string;
+  attempt: number;
+  /** Whether the run failed: then they show how. */
+  failed: boolean;
+  at: string;
+  files: { path: string; bytes: number; type: string }[];
 }
 
 /** There is nothing to show, for a reason that is worth telling. */
@@ -276,6 +289,19 @@ export async function readChanges(
       ? undefined
       : (rounds.find(({ sha: commit }) => commit === since)?.related ?? []);
   const elsewhere = await relatedChanges(mirror, project, current.related ?? [], then, budget);
+  const recorded = await pool.query<{
+    run: string;
+    stage: string;
+    attempt: number;
+    status: string;
+    at: Date;
+    files: { path: string; bytes: number }[];
+  }>(
+    `select distinct on (stage) id as run, stage, attempt, status, created_at as at, recordings as files
+     from runs where ticket_id = $1 and recordings is not null
+     order by stage, created_at desc`,
+    [ticketId],
+  );
   const changed = [
     ...all.flatMap(({ path, from: was }) => (was === undefined ? [path] : [path, was])),
     ...elsewhere.changed,
@@ -304,6 +330,19 @@ export async function readChanges(
     files,
     review: review === undefined ? null : { ...review, criteria: review.criteria ?? [] },
     related: elsewhere.views,
+    recordings: recorded.rows
+      .sort((a, b) => b.at.getTime() - a.at.getTime())
+      .map(({ run, stage, attempt, status, at, files }) => ({
+        run,
+        stage,
+        attempt,
+        failed: status === "failed",
+        at: at.toISOString(),
+        files: files.flatMap(({ path, bytes }) => {
+          const type = recordingType(path);
+          return type === undefined ? [] : [{ path, bytes, type }];
+        }),
+      })),
     architecture: await architectureDelta(
       mirror,
       repo,

@@ -392,6 +392,8 @@ export const runs = pgTable(
     input: jsonb("input").$type<RunInput>(),
     /** Location of the full run log, such as `file:<run id>.ndjson`. */
     logUri: text("log_uri"),
+    /** Videos and pictures a command recorded, kept in the mirror; null if it recorded none. */
+    recordings: jsonb("recordings").$type<{ path: string; bytes: number }[]>(),
     error: text("error"),
     createdAt: createdAt(),
     startedAt: timestamp("started_at", { withTimezone: true }),

@@ -133,7 +133,7 @@ export interface TestStage extends StageBase {
    * What runs them, once `suites` in `factory.yaml` gives each a command; until
    * then a human runs the tests and approves.
    */
-  run?: { command: string; network: string[] };
+  run?: { command: string; network: string[]; recordings?: string[] };
 }
 
 /** Deploys to environments in order. The stage's own gate is unused; each environment has one. */
@@ -176,6 +176,8 @@ export interface CommandStage {
   network: string[];
   /** It runs at the ticket's branch, as the suites of a test stage do. */
   atBranch?: true;
+  /** Folders whose videos and pictures nightmill keeps at its end, also when it fails. */
+  recordings?: string[];
 }
 
 export type Stage = AgentStage | TestStage | DeployStage | ManualStage | CommandStage;
@@ -210,7 +212,10 @@ export interface FactoryConfig {
   tasks: Task[];
   principles: string[];
   /** Test suites by name, as `suites` in `factory.yaml` defines them. */
-  suites: Record<string, { description?: string; command: string; network: string[] }>;
+  suites: Record<
+    string,
+    { description?: string; command: string; network: string[]; recordings?: string }
+  >;
   /** `org://<name>`: skills of the organization's library. */
   skills: string[];
 }
@@ -316,9 +321,13 @@ function normalizeStage(input: ValidInput, name: string, stage: ValidStage): Sta
       const found = input.suites?.[suite];
       return found === undefined ? [] : [{ name: suite, ...found }];
     });
+    const recordings = [
+      ...new Set(defined.flatMap((suite) => (suite.recordings ? [suite.recordings] : []))),
+    ];
     const run = defined.length === stage.suites.length && {
       command: suitesScript(defined),
       network: [...new Set([...base.network, ...defined.flatMap((suite) => list(suite.network))])],
+      ...(recordings.length > 0 && { recordings }),
     };
     return { ...withGate, kind: "tests", suites: stage.suites, ...(run && { run }) };
   }
@@ -476,6 +485,7 @@ function normalizeOwn(input: ValidInput, defaults: FactoryDefaults): FactoryConf
           ...optional("description", suite.description),
           command: suite.command,
           network: list(suite.network),
+          ...optional("recordings", suite.recordings),
         },
       ]),
     ),

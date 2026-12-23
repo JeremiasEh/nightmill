@@ -291,7 +291,11 @@ class FakeRunner implements Runner, ImageBuilder {
           for (const line of stdout.split("\n").filter(Boolean)) {
             yield { type: "output", stream: "stdout", line };
           }
-          yield { type: "end", reason: "exited", exitCode: status ?? 1 };
+          // As the collect step does, also after a command that failed: the branch as it left it.
+          const output = path.join(dir, `out-${spec.runId}.bundle`);
+          git(work, "bundle", "create", "--quiet", output, `refs/heads/${spec.workspace.branch}`);
+          const resultBundle = await bundles.writeResult(spec.runId, await readFile(output));
+          yield { type: "end", reason: "exited", exitCode: status ?? 1, resultBundle };
           return;
         }
         if (agent.ends !== undefined) {
@@ -2707,6 +2711,66 @@ stages:
     });
     expect(blocked.reason).toContain("deploying good");
     expect(blocked.reason).toContain("nightmill: step check staging failed");
+  });
+
+  it("keeps what the tests recorded for the review, also when they fail, until the ticket is over", async () => {
+    const t = await setUp(
+      commitFile("cart.ts", "cart();\n"),
+      factoryConfig(`suites:
+  e2e:
+    command: |
+      mkdir -p test-results/cart
+      printf 'a picture' > test-results/cart/shot.png
+      printf 'a log' > test-results/notes.txt
+      echo "the cart test failed"
+      false
+    recordings: test-results
+stages:
+  implement: { agent: developer, gate: auto }
+  e2e: { suites: [e2e], gate: auto }
+`),
+    );
+    t.tracker.tickets.push({ externalId: "REC-1", title: "Cart", body: "", labels: [] });
+    await t.poll();
+    await until(
+      () => t.state("REC-1"),
+      (s) => s.phase === "blocked",
+    );
+    const id = await t.ticketId("REC-1");
+    const { recordings } = await readChanges({ pool: db.pool, mirror: t.mirror }, t.project, id);
+    // The latest run of the suites, which failed: its picture, not its log.
+    expect(recordings).toMatchObject([
+      {
+        stage: "e2e",
+        failed: true,
+        files: [{ path: "test-results/cart/shot.png", bytes: 9, type: "image/png" }],
+      },
+    ]);
+    const run = recordings[0]?.run as string;
+    expect(
+      (await t.mirror.recording(t.project.repo, run, "test-results/cart/shot.png"))?.toString(),
+    ).toBe("a picture");
+    expect(await t.mirror.recording(t.project.repo, run, "test-results/notes.txt")).toBeUndefined();
+    // Never in the ticket's branch.
+    expect(git(t.origin, "ls-tree", "-r", "--name-only", "nightmill/rec-1")).not.toContain(
+      "test-results",
+    );
+
+    // Once the ticket is over, they go.
+    await t.submit(id, { type: "ticket.cancelled" });
+    await until(
+      async () =>
+        (
+          await db.pool.query<{ n: number }>(
+            "select count(*)::int as n from runs where ticket_id = $1 and recordings is not null",
+            [id],
+          )
+        ).rows[0]?.n,
+      (n) => n === 0,
+    );
+    expect(
+      await t.mirror.recording(t.project.repo, run, "test-results/cart/shot.png"),
+    ).toBeUndefined();
   });
 
   it("deploys with the project's other repositories checked out", async () => {

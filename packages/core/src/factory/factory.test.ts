@@ -92,6 +92,29 @@ describe("the example from examples/factory.yaml", () => {
     ]);
   });
 
+  it("keeps the folders the suites record to, for the run of their stage", () => {
+    const parsed = parseFactoryYaml(`version: 1
+suites:
+  unit: { command: pnpm test }
+  e2e: { command: pnpm e2e, recordings: test-results/ }
+  shots: { command: pnpm shots, recordings: test-results/ }
+stages:
+  tests: { suites: [unit, e2e, shots], gate: auto }
+`);
+    expect(parsed.ok && stage(parsed.config, "tests", "tests").run?.recordings).toEqual([
+      "test-results/",
+    ]);
+    for (const folder of ["/abs", "../up", "a/../../b", "a b"]) {
+      const bad = parseFactoryYaml(`version: 1
+suites:
+  e2e: { command: pnpm e2e, recordings: "${folder}" }
+stages:
+  tests: { suites: [e2e], gate: auto }
+`);
+      expect(bad.ok, folder).toBe(false);
+    }
+  });
+
   it("gives each deploy environment its own gate, in rollout order", () => {
     const deploy: DeployStage = stage(config, "deploy", "deploy");
     expect(deploy.environments).toEqual([

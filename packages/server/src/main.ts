@@ -198,6 +198,8 @@ async function main(): Promise<void> {
       }),
     readChanges: async (projectId, ticketId, since) =>
       readChanges({ pool, mirror }, await projects.get(projectId), ticketId, since),
+    readRecording: async (projectId, runId, path) =>
+      mirror.recording((await projects.get(projectId)).repo, runId, path),
     publicUrl: config.http.publicUrl,
     settings: store,
     modelAccess: runner.modelAccess,
