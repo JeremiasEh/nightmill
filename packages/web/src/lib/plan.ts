@@ -9,7 +9,7 @@ type Answers = OnboardingView["answers"];
  */
 const KNOWN = {
   size: ["solo", "team", "company"],
-  code: ["github", "gitlab"],
+  code: ["github", "gitlab", "bitbucket"],
   models: ["anthropic", "claude", "openai", "bedrock", "vertex", "own"],
   tickets: ["issues", "jira", "linear", "git"],
   login: ["password", "sso"],

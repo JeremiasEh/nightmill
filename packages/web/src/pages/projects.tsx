@@ -40,11 +40,11 @@ const TRACKERS: Record<string, string> = {
   linear: "Linear issues with the label nightmill",
 };
 
-/** Where a file of the repository is shown, on GitHub or GitLab. */
+/** Where a file of the repository is shown, on GitHub, GitLab or Bitbucket. */
 function fileUrl(project: ProjectSettingsView, path: string) {
-  return project.scm === "gitlab"
-    ? `${project.url}/-/blob/HEAD/${path}`
-    : `${project.url}/blob/HEAD/${path}`;
+  if (project.scm === "gitlab") return `${project.url}/-/blob/HEAD/${path}`;
+  if (project.scm === "bitbucket") return `${project.url}/src/HEAD/${path}`;
+  return `${project.url}/blob/HEAD/${path}`;
 }
 
 /** The projects, with what nightmill keeps of each and how each works. */

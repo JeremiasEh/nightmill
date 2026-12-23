@@ -22,7 +22,7 @@ export const ONBOARDING_STEPS = [
 export const OnboardingAnswers = z.strictObject({
   /** Who nightmill is for: it decides which steps are shown. */
   scale: z.enum(["solo", "team", "company"]).optional(),
-  codeHost: z.enum(["github", "gitlab"]).optional(),
+  codeHost: z.enum(["github", "gitlab", "bitbucket"]).optional(),
   /** Taken over as the first project's choices. */
   autonomy: z.enum(["none", "low", "medium"]).optional(),
   preset: z.enum(["direct", "story", "architecture"]).optional(),

@@ -17,6 +17,9 @@
       "path": "packages/agent-codex"
     },
     {
+      "path": "packages/scm-bitbucket"
+    },
+    {
       "path": "packages/tracker-linear"
     },
     {

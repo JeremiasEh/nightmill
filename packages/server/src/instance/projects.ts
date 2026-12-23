@@ -10,6 +10,7 @@ import {
   type Task,
 } from "@nightmill/core";
 import type { GitMirror } from "@nightmill/git";
+import bitbucketPlugin from "@nightmill/scm-bitbucket";
 import githubPlugin, { githubIssuesPlugin } from "@nightmill/scm-github";
 import gitlabPlugin, { gitlabIssuesPlugin } from "@nightmill/scm-gitlab";
 import {
@@ -67,6 +68,7 @@ export function builtinPlugins(): PluginRegistry {
   plugins.register(linearPlugin);
   plugins.register(gitlabPlugin);
   plugins.register(gitlabIssuesPlugin);
+  plugins.register(bitbucketPlugin);
   return plugins;
 }
 

@@ -55,10 +55,10 @@ function Steps() {
   const projects = useQuery(projectsQuery).data?.projects;
   const returned = GITHUB_RETURNS[new URLSearchParams(window.location.search).get("github") ?? ""];
   const scm = settings.data?.settings.scm as
-    | { github?: { appId?: string }; gitlab?: unknown }
+    | { github?: { appId?: string }; gitlab?: unknown; bitbucket?: unknown }
     | undefined;
   const github = scm?.github;
-  const gitlab = scm?.gitlab;
+  const gitlab = scm?.gitlab ?? scm?.bitbucket;
   const modelDone = useModelAccessDone();
   const backups = useBackups();
   const oidc = (settings.data?.settings.login as { oidc?: Record<string, unknown> } | undefined)
