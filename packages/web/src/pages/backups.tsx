@@ -144,7 +144,7 @@ export function Backups({
       <SecretsDownload kubernetes={view.kubernetes !== undefined} />
       <details>
         <summary className="cursor-pointer">Restoring a backup</summary>
-        <pre className="mt-2 overflow-x-auto rounded bg-muted p-2 text-xs">
+        <pre className="relative mt-2 overflow-x-auto rounded bg-muted p-2 text-xs">
           {commands.restore(latest?.name ?? "nightmill-<time>.dump")}
         </pre>
         <p className="mt-2 text-muted-foreground">{commands.restoreNote}</p>

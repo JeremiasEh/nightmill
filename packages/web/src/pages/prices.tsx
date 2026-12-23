@@ -104,34 +104,36 @@ function InUse({
       {view.used.length === 0 ? (
         <p className="text-sm">No project uses a model yet.</p>
       ) : (
-        <table className="w-full text-sm">
-          <thead className="text-left text-muted-foreground">
-            <tr>
-              <th className="py-1 font-normal">Model</th>
-              <th className="py-1 font-normal">Projects</th>
-              <th className="py-1 text-right font-normal">Runs</th>
-              <th className="py-1 text-right font-normal">In</th>
-              <th className="py-1 text-right font-normal">Out</th>
-              <th className="py-1 text-right font-normal">Cache read</th>
-              <th className="py-1 pl-3 font-normal">Price</th>
-            </tr>
-          </thead>
-          <tbody>
-            {view.used.map((used) => (
-              <UsedRow
-                key={used.model}
-                used={used}
-                changeable={changeable}
-                editing={editing === used.model}
-                onEdit={() => setEditing(editing === used.model ? undefined : used.model)}
-                onSaved={(version) => {
-                  setEditing(undefined);
-                  onSaved(version);
-                }}
-              />
-            ))}
-          </tbody>
-        </table>
+        <div className="relative overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="text-left text-muted-foreground">
+              <tr>
+                <th className="py-1 font-normal">Model</th>
+                <th className="py-1 font-normal">Projects</th>
+                <th className="py-1 text-right font-normal">Runs</th>
+                <th className="py-1 text-right font-normal">In</th>
+                <th className="py-1 text-right font-normal">Out</th>
+                <th className="py-1 text-right font-normal">Cache read</th>
+                <th className="py-1 pl-3 font-normal">Price</th>
+              </tr>
+            </thead>
+            <tbody>
+              {view.used.map((used) => (
+                <UsedRow
+                  key={used.model}
+                  used={used}
+                  changeable={changeable}
+                  editing={editing === used.model}
+                  onEdit={() => setEditing(editing === used.model ? undefined : used.model)}
+                  onSaved={(version) => {
+                    setEditing(undefined);
+                    onSaved(version);
+                  }}
+                />
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </Card>
   );
@@ -316,28 +318,30 @@ function ListPrices({ view }: { view: PricesView }) {
         By the model's name, through whichever provider. Where they are from is on each; compare
         them with the providers' pages from time to time.
       </p>
-      <table className="mt-2 w-full">
-        <thead className="text-left text-muted-foreground">
-          <tr>
-            <th className="py-1 font-normal">Model</th>
-            <th className="py-1 text-right font-normal">In</th>
-            <th className="py-1 text-right font-normal">Out</th>
-            <th className="py-1 text-right font-normal">Cache read</th>
-            <th className="py-1 text-right font-normal">Cache write</th>
-          </tr>
-        </thead>
-        <tbody>
-          {view.list.map((listed) => (
-            <tr key={listed.model} className="border-t" title={listed.source}>
-              <td className="py-1 font-mono text-xs">{listed.model}</td>
-              <td className="py-1 text-right">{usd(listed.input)}</td>
-              <td className="py-1 text-right">{usd(listed.output)}</td>
-              <td className="py-1 text-right">{usd(listed.cacheRead)}</td>
-              <td className="py-1 text-right">{usd(listed.cacheWrite)}</td>
+      <div className="relative overflow-x-auto">
+        <table className="mt-2 w-full">
+          <thead className="text-left text-muted-foreground">
+            <tr>
+              <th className="py-1 font-normal">Model</th>
+              <th className="py-1 text-right font-normal">In</th>
+              <th className="py-1 text-right font-normal">Out</th>
+              <th className="py-1 text-right font-normal">Cache read</th>
+              <th className="py-1 text-right font-normal">Cache write</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {view.list.map((listed) => (
+              <tr key={listed.model} className="border-t" title={listed.source}>
+                <td className="py-1 font-mono text-xs">{listed.model}</td>
+                <td className="py-1 text-right">{usd(listed.input)}</td>
+                <td className="py-1 text-right">{usd(listed.output)}</td>
+                <td className="py-1 text-right">{usd(listed.cacheRead)}</td>
+                <td className="py-1 text-right">{usd(listed.cacheWrite)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </details>
   );
 }

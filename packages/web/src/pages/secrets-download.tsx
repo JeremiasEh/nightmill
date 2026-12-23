@@ -131,7 +131,7 @@ export function SecretsDownload({ kubernetes }: { kubernetes: boolean }) {
             shows.
           </p>
         ) : (
-          <pre className="overflow-x-auto rounded bg-muted p-2 text-xs">
+          <pre className="relative overflow-x-auto rounded bg-muted p-2 text-xs">
             {`read -rs NIGHTMILL_PASSPHRASE && export NIGHTMILL_PASSPHRASE
 docker compose exec -T -e NIGHTMILL_PASSPHRASE server nightmill secret decrypt \\
   < nightmill-secrets-<time>.json | tar -x -C secrets/server

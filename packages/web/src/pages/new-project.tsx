@@ -349,7 +349,7 @@ export function SettingInFile({ setting, children }: { setting: string; children
   return (
     <div className="space-y-2">
       <p>{children}</p>
-      <pre className="overflow-x-auto rounded bg-muted p-2 text-xs">
+      <pre className="relative overflow-x-auto rounded bg-muted p-2 text-xs">
         docker compose exec server nightmill config move {setting}
       </pre>
       <p>

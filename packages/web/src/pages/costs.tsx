@@ -115,7 +115,7 @@ function CostTable({ costs }: { costs: readonly CostView[] }) {
   const tokens = cn(figure, "hidden sm:table-cell");
   const total = costs.reduce((sum, { costMicroUsd }) => sum + costMicroUsd, 0);
   return (
-    <Card className="overflow-x-auto">
+    <Card className="relative overflow-x-auto">
       <table className="w-full text-sm">
         <thead className="border-b text-muted-foreground text-xs">
           <tr>

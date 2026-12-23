@@ -85,7 +85,7 @@ function Audit() {
       {log.isError && <Message error>Cannot read the audit log: {log.error.message}</Message>}
       {log.isSuccess && events.length === 0 && <Message>Nothing has happened yet.</Message>}
       {events.length > 0 && (
-        <Card className="max-w-4xl overflow-x-auto">
+        <Card className="relative max-w-4xl overflow-x-auto">
           <table className="w-full text-sm">
             <tbody>
               {events.map((event) => (

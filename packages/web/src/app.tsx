@@ -249,8 +249,9 @@ function Layout() {
   return (
     <>
       <header className="border-b bg-card">
-        <div className="mx-auto flex h-14 max-w-[100rem] items-center justify-between gap-4 px-4">
-          <nav className="flex items-center gap-3 text-sm sm:gap-5">
+        <div className="mx-auto flex h-14 max-w-[100rem] items-center justify-between gap-3 px-4">
+          {/* On a phone the links scroll sideways rather than squeeze. */}
+          <nav className="-my-2 flex min-w-0 items-center gap-3 overflow-x-auto whitespace-nowrap py-2 text-sm sm:gap-5">
             <span className="hidden font-semibold text-base sm:inline">nightmill</span>
             <NavLink to="/">Board</NavLink>
             <NavLink to="/inbox">
@@ -260,12 +261,24 @@ function Layout() {
             <NavLink to="/quality">Quality</NavLink>
             <NavLink to="/costs">Costs</NavLink>
             {session.data.role === "admin" && <AdminLink />}
+            <NavLink to="/account" className="md:hidden" title="Your account">
+              Account
+            </NavLink>
           </nav>
-          <div className="flex min-w-0 items-center gap-3 text-sm">
-            <NavLink to="/account" className="truncate" title="Your account">
+          <div className="flex shrink-0 items-center gap-3 text-sm">
+            <NavLink
+              to="/account"
+              className="hidden max-w-40 truncate md:inline"
+              title="Your account"
+            >
               {session.data.user.name}
             </NavLink>
-            <Button variant="ghost" onClick={() => leave.mutate()} disabled={leave.isPending}>
+            <Button
+              variant="ghost"
+              className="whitespace-nowrap px-2"
+              onClick={() => leave.mutate()}
+              disabled={leave.isPending}
+            >
               Log out
             </Button>
           </div>
@@ -344,7 +357,10 @@ function AdminLink() {
 function AdminNav() {
   if (!useAdminPage()) return null;
   return (
-    <nav aria-label="Admin" className="mb-4 flex gap-4 border-b text-sm">
+    <nav
+      aria-label="Admin"
+      className="mb-4 flex gap-4 overflow-x-auto whitespace-nowrap border-b text-sm"
+    >
       {ADMIN_PAGES.map(({ to, label }) => (
         <Link
           key={to}
