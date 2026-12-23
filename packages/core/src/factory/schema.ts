@@ -106,6 +106,65 @@ const Environment = z
           "Shell script run after `command`, such as smoke tests against the environment; " +
           "the deployment counts only if it exits with 0.",
       }),
+    canary: z
+      .object({
+        command: z
+          .string()
+          .trim()
+          .min(1)
+          .meta({
+            description:
+              "Shell script that deploys the ticket's branch to a part of the environment first, " +
+              "such as 10% of the traffic or one instance.",
+          }),
+        check: z
+          .string()
+          .trim()
+          .min(1)
+          .meta({
+            description:
+              "Shell script run again and again while the canary is watched, such as a health or " +
+              "error-rate query; the first time it fails, the rollout stops.",
+          }),
+        watch: z
+          .int()
+          .min(1)
+          .max(120)
+          .meta({
+            description:
+              "Minutes to watch the canary before `command` rolls out to all of the environment. " +
+              "The whole deployment has to fit into the run's time limit.",
+          }),
+        every: z.int().min(10).max(3600).optional().meta({
+          description: "Seconds between two runs of `check`. Default: 60.",
+        }),
+      })
+      .strict()
+      .optional()
+      .meta({
+        description:
+          "Deploy to a part of the environment first and watch it, before `command` deploys to all " +
+          "of it. Needs `command`.",
+      }),
+    after: z
+      .union([z.string().trim().min(1), z.array(z.string().trim().min(1)).min(1).max(10)])
+      .optional()
+      .meta({
+        description:
+          "Shell scripts run once the deployment and its `check` succeeded, in their order, such " +
+          "as purging a cache or announcing the release. If one fails, the run fails, but nothing " +
+          "is rolled back.",
+      }),
+    rollback: z
+      .string()
+      .trim()
+      .min(1)
+      .optional()
+      .meta({
+        description:
+          "Shell script run when the canary, `command` or `check` fails, to bring the environment " +
+          "back to what it was. Needs `command`.",
+      }),
     network: NetworkProfiles.optional().meta({
       description: "Network profiles the scripts may use, besides the stage's.",
     }),
@@ -690,6 +749,26 @@ function checkStage(
       issue("environments", "needs at least one environment");
     }
     for (const [env, settings] of Object.entries(stage.environments)) {
+      for (const field of ["canary", "rollback"] as const) {
+        if (settings[field] !== undefined && settings.command === undefined) {
+          ctx.addIssue({
+            code: "custom",
+            path: [...path, "environments", env, field],
+            message: `\`${field}\` needs a \`command\` that deploys`,
+          });
+        }
+      }
+      if (
+        settings.after !== undefined &&
+        settings.command === undefined &&
+        settings.check === undefined
+      ) {
+        ctx.addIssue({
+          code: "custom",
+          path: [...path, "environments", env, "after"],
+          message: "`after` follows a `command` or `check`",
+        });
+      }
       if (settings.approvers !== undefined && (settings.gate ?? "review") === "auto") {
         ctx.addIssue({
           code: "custom",

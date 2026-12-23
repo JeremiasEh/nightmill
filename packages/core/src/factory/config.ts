@@ -258,14 +258,9 @@ function normalizeStage(input: ValidInput, name: string, stage: ValidStage): Sta
       ...base,
       kind: "deploy",
       environments: Object.entries(stage.environments).map(([envName, env]) => {
-        const steps = [
-          ...(env.command === undefined
-            ? []
-            : [{ name: `deploy to ${envName}`, command: env.command }]),
-          ...(env.check === undefined ? [] : [{ name: `check ${envName}`, command: env.check }]),
-        ];
-        const run = steps.length > 0 && {
-          command: suitesScript(steps, "step"),
+        const script = deployScript(envName, env);
+        const run = script !== undefined && {
+          command: script,
           network: [...new Set([...base.network, ...list(env.network)])],
         };
         return {
@@ -474,6 +469,97 @@ function normalizeOwn(input: ValidInput, defaults: FactoryDefaults): FactoryConf
     ),
     skills: input.skills ?? [],
   };
+}
+
+/** What an environment's run does, as the schema takes it. */
+interface DeploySteps {
+  command?: string | undefined;
+  check?: string | undefined;
+  canary?:
+    | { command: string; check: string; watch: number; every?: number | undefined }
+    | undefined;
+  after?: string | string[] | undefined;
+  rollback?: string | undefined;
+}
+
+/**
+ * The script that deploys to an environment: the canary and its watch, the
+ * rollout, its check and what comes after, each a step of its own in the log.
+ * When the canary, the rollout or the check fails, `rollback` runs first.
+ * Undefined if a human deploys.
+ */
+export function deployScript(environment: string, steps: DeploySteps): string | undefined {
+  const plain = [
+    ...(steps.command === undefined
+      ? []
+      : [{ name: `deploy to ${environment}`, command: steps.command }]),
+    ...(steps.check === undefined ? [] : [{ name: `check ${environment}`, command: steps.check }]),
+  ];
+  if (plain.length === 0) return undefined;
+  const after = list(steps.after);
+  if (steps.canary === undefined && after.length === 0 && steps.rollback === undefined) {
+    return suitesScript(plain, "step");
+  }
+  const rollback = steps.rollback?.trim();
+  const failed = (name: string, rolls: boolean) =>
+    `if [ "$status" -ne 0 ]; then echo "nightmill: step ${name} failed";${
+      rolls && rollback !== undefined
+        ? ' nightmill_failed="$status"; nightmill_rollback; exit "$nightmill_failed";'
+        : ' exit "$status";'
+    } fi`;
+  const run = (command: string) => [
+    "set +e",
+    "(",
+    "set -e",
+    command.trim(),
+    ")",
+    "status=$?",
+    "set -e",
+  ];
+  const step = (name: string, command: string, rolls: boolean) =>
+    [`echo "nightmill: step ${name}"`, ...run(command), failed(name, rolls)].join("\n");
+  const parts: string[] = [];
+  if (rollback !== undefined) {
+    parts.push(
+      [
+        "nightmill_rollback() {",
+        `echo "nightmill: rolling back ${environment}"`,
+        ...run(rollback),
+        `if [ "$status" -ne 0 ]; then echo "nightmill: rolling back ${environment} failed"; else echo "nightmill: rolled back ${environment}"; fi`,
+        "}",
+      ].join("\n"),
+    );
+  }
+  const { canary } = steps;
+  if (canary !== undefined) {
+    const watch = `watch the canary of ${environment}`;
+    parts.push(
+      step(`canary of ${environment}`, canary.command, true),
+      [
+        `echo "nightmill: step ${watch} for ${canary.watch} minutes"`,
+        `nightmill_end=$(( $(date +%s) + ${canary.watch * 60} ))`,
+        "while :; do",
+        ...run(canary.check),
+        failed(watch, true),
+        'if [ "$(date +%s)" -ge "$nightmill_end" ]; then break; fi',
+        `sleep ${canary.every ?? 60}`,
+        "done",
+        `echo "nightmill: the canary of ${environment} held"`,
+      ].join("\n"),
+    );
+  }
+  for (const { name, command } of plain) parts.push(step(name, command, true));
+  after.forEach((command, index) => {
+    parts.push(
+      step(
+        after.length === 1 ? `after ${environment}` : `after ${environment} (${index + 1})`,
+        command,
+        false,
+      ),
+    );
+  });
+  parts.push(`echo "nightmill: all steps passed"`);
+  return parts.join("\n");
 }
 
 /**

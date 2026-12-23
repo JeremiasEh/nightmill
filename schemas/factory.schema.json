@@ -430,6 +430,63 @@
                   "type": "string",
                   "minLength": 1
                 },
+                "canary": {
+                  "description": "Deploy to a part of the environment first and watch it, before `command` deploys to all of it. Needs `command`.",
+                  "type": "object",
+                  "properties": {
+                    "command": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "Shell script that deploys the ticket's branch to a part of the environment first, such as 10% of the traffic or one instance."
+                    },
+                    "check": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "Shell script run again and again while the canary is watched, such as a health or error-rate query; the first time it fails, the rollout stops."
+                    },
+                    "watch": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 120,
+                      "description": "Minutes to watch the canary before `command` rolls out to all of the environment. The whole deployment has to fit into the run's time limit."
+                    },
+                    "every": {
+                      "description": "Seconds between two runs of `check`. Default: 60.",
+                      "type": "integer",
+                      "minimum": 10,
+                      "maximum": 3600
+                    }
+                  },
+                  "required": [
+                    "command",
+                    "check",
+                    "watch"
+                  ],
+                  "additionalProperties": false
+                },
+                "after": {
+                  "description": "Shell scripts run once the deployment and its `check` succeeded, in their order, such as purging a cache or announcing the release. If one fails, the run fails, but nothing is rolled back.",
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    {
+                      "minItems": 1,
+                      "maxItems": 10,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    }
+                  ]
+                },
+                "rollback": {
+                  "description": "Shell script run when the canary, `command` or `check` fails, to bring the environment back to what it was. Needs `command`.",
+                  "type": "string",
+                  "minLength": 1
+                },
                 "network": {
                   "description": "Network profiles the scripts may use, besides the stage's.",
                   "anyOf": [

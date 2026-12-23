@@ -115,7 +115,34 @@ stages:
 - **`url` is where reviewers look at it**, once the deployment and its check succeeded: a link on the ticket's page and on the [review page](web.md#review). `<ticket>` stands for the ticket, as in its branch name, for an environment per ticket such as a preview; leave it out for one shared address. Only `http` and `https` addresses are accepted.
 - **An environment without `command` and `check`** is deployed by a human, who approves it when it is done.
 - **A failed deployment or check** stops the ticket for a human: it may be the code or the environment. A retry deploys to that environment again.
+- **Canary, rollback and what comes after:** see [below](#canary-rollback-and-after).
 - **They get no credentials.** The scripts run the ticket's code, which an agent wrote, with the stage's and the environment's `network` and nothing else. So for now nightmill deploys only where that is enough: an environment in a network that the profile opens, a preview that needs no key, and checks against what is deployed. To deploy with credentials, let the pipeline of your CI deploy what nightmill merged.
+
+### Canary, rollback and after
+
+An environment can deploy to a part of itself first and watch it, roll back what failed, and run steps once the deployment is checked:
+
+```yaml
+production:
+  canary:
+    command: ./scripts/deploy.sh production --weight 10 # a part first, such as 10% of the traffic
+    check: ./scripts/error-rate-below.sh 1% # again and again while it is watched
+    watch: 15 # minutes
+    every: 60 # seconds between two checks; the default
+  command: ./scripts/deploy.sh production --weight 100
+  check: ./scripts/smoke.sh https://example.com
+  rollback: ./scripts/deploy.sh production --undo
+  after: [./scripts/purge-cdn.sh, ./scripts/announce.sh]
+  network: production
+  gate: auto
+```
+
+1. `canary.command` deploys to a part of the environment. Then `canary.check` runs every `every` seconds for `watch` minutes; the first time it fails, the rollout stops.
+2. If the canary held, `command` deploys to all of it, and `check` checks it, as without a canary.
+3. If the canary, its check, `command` or `check` fails, `rollback` runs, and the run fails with what failed first: the ticket stops for a human, as any failed deployment does.
+4. Once all of that succeeded, the scripts of `after` run, in their order. If one of them fails, the run fails too, but nothing is rolled back: the deployment itself is good.
+
+All of it is one run, and each step shows in its log. It has to fit into the run's time limit, `run.timeoutSeconds` (an hour by default); a run that is cut off at its limit does not roll back. `canary` and `rollback` need a `command`; `after` needs a `command` or a `check`. What a canary is, and how to roll back, is up to your scripts: nightmill runs them in this order.
 
 ## Verification
 
