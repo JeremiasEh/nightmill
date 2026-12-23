@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { runMigrations } from "@nightmill/db";
 import { DirectoryBundleStore } from "@nightmill/runner";
 import { RemoteRunner } from "@nightmill/runner/client";
-import type { Logger } from "@nightmill/sdk";
+import type { Logger, Secret } from "@nightmill/sdk";
 import type { Pool } from "pg";
 import { Accounts } from "./api/accounts.js";
 import { Oidc } from "./api/oidc.js";
@@ -17,13 +17,13 @@ import { Engine } from "./engine/engine.js";
 import { readChanges } from "./factory/changes.js";
 import { startEval } from "./factory/evals.js";
 import { Factory } from "./factory/factory.js";
-import { BackupCopies, S3Target } from "./instance/backup-copies.js";
+import { BackupCopies } from "./instance/backup-copies.js";
 import { listBackups } from "./instance/backups.js";
 import { type InstanceConfig, parseInstanceConfig, readConfigFile } from "./instance/config.js";
+import { COPY_SECRETS, copyKind, copyTarget, copyWhere } from "./instance/copy-targets.js";
 import { jsonLogger, openMirror, openPool, openRunLogs, readSecret } from "./instance/instance.js";
 import { ProjectSetup } from "./instance/project-setup.js";
 import { ConfiguredProjects } from "./instance/projects.js";
-import { S3Bucket } from "./instance/s3.js";
 import { pluginSecrets, readSecretsKey, SecretStore } from "./instance/secrets.js";
 import { readSecretFiles } from "./instance/secrets-export.js";
 import { SettingsStore, withoutSettings } from "./instance/settings.js";
@@ -311,8 +311,9 @@ async function startCopies(
 ): Promise<Pick<BackupCopies, "status" | "run"> | undefined> {
   const settings = config.backups.copies;
   if (settings === undefined) return undefined;
-  const { s3, keep } = settings;
-  const secret = pluginSecrets(config.secretsDirectory, "s3", secrets);
+  const { keep } = settings;
+  const kind = copyKind(settings);
+  const secret = pluginSecrets(config.secretsDirectory, kind, secrets);
   try {
     const secretsKey = await readSecretsKey(config.secretsDirectory);
     if (secretsKey === undefined) {
@@ -320,13 +321,11 @@ async function startCopies(
         "the copies are encrypted with secrets_key, which is missing: run ./setup.sh",
       );
     }
-    const credentials = {
-      accessKeyId: (await secret("access_key_id")).reveal(),
-      secretAccessKey: await secret("secret_access_key"),
-    };
+    const credentials: Record<string, Secret> = {};
+    for (const name of COPY_SECRETS[kind]) credentials[name] = await secret(name);
     const copies = new BackupCopies({
       directory: config.backupDirectory,
-      target: new S3Target(new S3Bucket(s3, credentials), s3, s3.prefix),
+      target: copyTarget(settings, credentials),
       keep,
       secretsKey,
       logger,
@@ -336,7 +335,7 @@ async function startCopies(
   } catch (error) {
     const reason = (error as Error).message;
     logger.warn("backups are not copied", { reason });
-    const status = { where: `s3://${s3.bucket}/${s3.prefix}`, keep, copies: [], error: reason };
+    const status = { where: copyWhere(settings), keep, copies: [], error: reason };
     return { status: () => status, run: async () => status };
   }
 }

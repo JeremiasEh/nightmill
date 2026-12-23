@@ -2348,9 +2348,13 @@ describe.skipIf(!databaseUrl)("API", () => {
             return status;
           },
         },
-        checkCopies: async (s3, credentials) => {
-          checked.push({ ...s3, accessKeyId: credentials.accessKeyId });
-          if (credentials.secretAccessKey.reveal() === "wrong") {
+        checkCopies: async (copies, given) => {
+          checked.push(
+            copies.s3
+              ? { ...copies.s3, accessKeyId: given.access_key_id?.reveal() }
+              : { ...copies, secrets: Object.keys(given) },
+          );
+          if (Object.values(given).some((secret) => secret.reveal() === "wrong")) {
             throw new S3Error("s3.example.com answered 403 SignatureDoesNotMatch", 403);
           }
         },
@@ -2439,6 +2443,58 @@ describe.skipIf(!databaseUrl)("API", () => {
       ).toBe(400);
       expect(await secretStore.list()).toEqual([]);
       expect(await settingsStore.latest()).toBeUndefined();
+    });
+
+    it("copies to Azure Blob Storage or WebDAV instead, with their own secrets", async () => {
+      await start();
+      expect((await put({ s3, accessKeyId: "AKIA1", secretAccessKey: "k3y" })).statusCode).toBe(
+        200,
+      );
+      const azure = { account: "acmebackups", container: "nightmill" };
+      expect((await put({ azure })).json().error).toBe("enter the SAS token");
+      expect((await put({ azure, sasToken: "?sv=2024&sig=abc" })).statusCode).toBe(200);
+      expect(checked.at(-1)).toEqual({
+        azure: { ...azure, prefix: "nightmill/" },
+        keep: 30,
+        secrets: ["sas_token"],
+      });
+      // Stored without the `?`; the S3 key is gone.
+      expect((await secretStore.get("azure_sas_token"))?.reveal()).toBe("sv=2024&sig=abc");
+      expect(await secretStore.list()).toEqual([
+        expect.objectContaining({ name: "azure_sas_token" }),
+      ]);
+      expect((await settingsStore.latest())?.comment).toBe(
+        "copies of the backups to https://acmebackups.blob.core.windows.net/nightmill/nightmill/",
+      );
+      // The stored token, for another folder.
+      expect((await put({ azure: { ...azure, prefix: "mill/" } })).statusCode).toBe(200);
+
+      const webdav = {
+        url: "https://cloud.example.com/remote.php/dav/files/mill/backups/",
+        user: "mill",
+      };
+      expect((await put({ webdav, password: "pa:ss word" })).statusCode).toBe(200);
+      expect((await secretStore.get("webdav_password"))?.reveal()).toBe("pa:ss word");
+      expect((await call("GET", "/setup/backups", {}, api)).json().copiesSettings).toEqual({
+        webdav,
+        keep: 30,
+      });
+      // One kind at a time, over https, with names they accept.
+      expect((await put({ s3, webdav, password: "p" })).json().error).toBe(
+        "set one of s3, azure or webdav",
+      );
+      expect(
+        (await put({ webdav: { ...webdav, url: "http://cloud.example.com/" } })).statusCode,
+      ).toBe(400);
+      expect((await put({ azure: { container: "nightmill" }, sasToken: "s" })).statusCode).toBe(
+        400,
+      );
+      expect(
+        (await put({ azure: { ...azure, container: "No_Container" }, sasToken: "s" })).statusCode,
+      ).toBe(400);
+      expect(JSON.stringify((await call("GET", "/settings", {}, api)).json())).not.toContain(
+        "pa:ss",
+      );
     });
 
     it("leaves copies that nightmill.yaml sets, and key files, alone", async () => {

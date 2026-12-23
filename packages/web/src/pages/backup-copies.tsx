@@ -91,6 +91,8 @@ export function BackupCopies({ view, now }: { view: BackupsView; now: number }) 
 
 interface Storage {
   id: string;
+  /** What it speaks: S3 unless it says otherwise. */
+  kind?: "azure" | "webdav";
   title: string;
   brand?: string;
   initials?: string;
@@ -176,7 +178,27 @@ const STORAGES: readonly Storage[] = [
     region: "us-east-1",
     host: /^$/,
   },
+  {
+    id: "azure",
+    kind: "azure",
+    title: "Azure Blob Storage",
+    initials: "AZ",
+    example: "A container, with a SAS token",
+    region: "",
+    host: /^$/,
+  },
+  {
+    id: "webdav",
+    kind: "webdav",
+    title: "WebDAV",
+    brand: "folder",
+    example: "Nextcloud, ownCloud, Synology, a storage box",
+    region: "",
+    host: /^$/,
+  },
 ];
+
+const S3_STORAGES = STORAGES.filter((each) => each.kind === undefined);
 
 /** Which storage stored settings are for, by the endpoint's host; Other when unknown. */
 function storageOf(endpoint: string | undefined): Storage | undefined {
@@ -187,7 +209,14 @@ function storageOf(endpoint: string | undefined): Storage | undefined {
   } catch {
     return STORAGES.at(-1);
   }
-  return STORAGES.find((each) => each.host.test(host)) ?? STORAGES.at(-1);
+  return S3_STORAGES.find((each) => each.host.test(host)) ?? S3_STORAGES.at(-1);
+}
+
+/** Which storage stored settings are for. */
+function storedStorage(settings: BackupsView["copiesSettings"]): Storage | undefined {
+  if (settings?.azure) return STORAGES.find((each) => each.id === "azure");
+  if (settings?.webdav) return STORAGES.find((each) => each.id === "webdav");
+  return storageOf(settings?.s3?.endpoint);
 }
 
 function CopiesForm({
@@ -198,20 +227,49 @@ function CopiesForm({
   onCancel: (() => void) | undefined;
 }) {
   const save = useMutation({ mutationFn: setUpCopies });
-  const s3 = settings?.s3;
   const [chosen, setChosen] = useState<string[]>(() => {
-    const known = storageOf(s3?.endpoint);
+    const known = storedStorage(settings);
     return known ? [known.id] : [];
   });
   const storage = STORAGES.find((each) => each.id === chosen[0]);
   // Stored settings stay as they are, for the storage they are for.
-  const current =
-    storage !== undefined && storageOf(s3?.endpoint)?.id === storage.id ? s3 : undefined;
+  const stored = storage !== undefined && storedStorage(settings)?.id === storage.id;
+  const current = stored ? settings?.s3 : undefined;
+  const azure = stored ? settings?.azure : undefined;
+  const webdav = stored ? settings?.webdav : undefined;
+  // Its secret is stored: it may be left empty to keep it. One S3 key serves every S3 storage.
+  const keepsSecret = stored;
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
     const field = (name: string) => String(data.get(name) ?? "").trim();
+    const keep = Number(field("keep") || 30);
+    if (storage?.kind === "azure") {
+      const address = field("account");
+      const sasToken = field("sasToken");
+      save.mutate({
+        azure: {
+          ...(address.includes("://")
+            ? { endpoint: address.replace(/\/+$/, "") }
+            : { account: address }),
+          container: field("container"),
+          prefix: field("prefix"),
+        },
+        keep,
+        ...(sasToken ? { sasToken } : {}),
+      });
+      return;
+    }
+    if (storage?.kind === "webdav") {
+      const password = String(data.get("password") ?? "");
+      save.mutate({
+        webdav: { url: field("url"), user: field("user") },
+        keep,
+        ...(password ? { password } : {}),
+      });
+      return;
+    }
     const accessKeyId = field("accessKeyId");
     const secretAccessKey = field("secretAccessKey");
     save.mutate({
@@ -222,7 +280,7 @@ function CopiesForm({
         prefix: field("prefix"),
         pathStyle: data.get("pathStyle") === "on",
       },
-      keep: Number(field("keep") || 30),
+      keep,
       ...(accessKeyId || secretAccessKey ? { accessKeyId, secretAccessKey } : {}),
     });
   };
@@ -237,14 +295,14 @@ function CopiesForm({
 
   return (
     <details open={settings !== undefined} className="space-y-4">
-      <summary className="cursor-pointer">Copy the backups to S3-compatible storage</summary>
+      <summary className="cursor-pointer">Copy the backups elsewhere</summary>
       <form onSubmit={submit} className="mt-3 space-y-4">
         <p className="text-muted-foreground">
           nightmill copies each checked backup there, such as to AWS S3, Cloudflare R2, Backblaze
-          B2, Hetzner, STACKIT Object Storage, Wasabi or MinIO, and keeps the latest. Give it a key
-          that may only list, write and delete in this bucket. The copies are encrypted with the key
-          in <code>secrets/</code>, which is not copied: the storage cannot read them, and without
-          that key nobody can. Keep it elsewhere, too.
+          B2, Hetzner, STACKIT Object Storage, Wasabi, MinIO, Azure Blob Storage or a WebDAV folder,
+          and keeps the latest. Give it access that may only list, write and delete there. The
+          copies are encrypted with the key in <code>secrets/</code>, which is not copied: the
+          storage cannot read them, and without that key nobody can. Keep it elsewhere, too.
         </p>
         <Picker
           legend="Where to?"
@@ -259,7 +317,54 @@ function CopiesForm({
             initials: each.initials,
           }))}
         />
-        {storage && (
+        {storage?.kind === "azure" && (
+          <div key={storage.id} className="space-y-4">
+            <Field
+              id="account"
+              label="Storage account"
+              hint="Its name, such as acme; or the address of the blob service, for another cloud."
+              defaultValue={azure?.account ?? azure?.endpoint}
+              required
+            />
+            <Field id="container" label="Container" defaultValue={azure?.container} required />
+            <Field
+              id="prefix"
+              label="Folder in the container"
+              hint="Ends with /; empty for the container's top."
+              defaultValue={azure?.prefix ?? "nightmill/"}
+            />
+            <Field
+              id="sasToken"
+              label="SAS token"
+              hint={`For the container, allowing read, write, delete and list, with an end date you will notice. Kept encrypted; nobody can read it back.${keepsSecret ? " Empty: keep the stored one." : ""}`}
+              type="password"
+              autoComplete="off"
+              required={!keepsSecret}
+            />
+          </div>
+        )}
+        {storage?.kind === "webdav" && (
+          <div key={storage.id} className="space-y-4">
+            <Field
+              id="url"
+              label="Address of the folder"
+              hint="Such as https://cloud.example.com/remote.php/dav/files/nightmill/backups/ for Nextcloud. nightmill creates the last folder if it is missing."
+              defaultValue={webdav?.url}
+              type="url"
+              required
+            />
+            <Field id="user" label="User" defaultValue={webdav?.user} required autoComplete="off" />
+            <Field
+              id="password"
+              label="Password"
+              hint={`Best an app password for this alone. Kept encrypted; nobody can read it back.${keepsSecret ? " Empty: keep the stored one." : ""}`}
+              type="password"
+              autoComplete="off"
+              required={!keepsSecret}
+            />
+          </div>
+        )}
+        {storage && storage.kind === undefined && (
           <div key={storage.id} className="space-y-4">
             <Field
               id="endpoint"
@@ -295,9 +400,9 @@ function CopiesForm({
             <Field
               id="accessKeyId"
               label="Access key ID"
-              hint={settings ? "Empty, with the secret below: keep the stored key." : undefined}
+              hint={settings?.s3 ? "Empty, with the secret below: keep the stored key." : undefined}
               autoComplete="off"
-              required={settings === undefined}
+              required={settings?.s3 === undefined}
             />
             <Field
               id="secretAccessKey"
@@ -305,17 +410,19 @@ function CopiesForm({
               hint="Kept encrypted; nobody can read it back."
               type="password"
               autoComplete="off"
-              required={settings === undefined}
-            />
-            <Field
-              id="keep"
-              label="Copies to keep"
-              defaultValue={String(settings?.keep ?? 30)}
-              type="number"
-              min={1}
-              max={1000}
+              required={settings?.s3 === undefined}
             />
           </div>
+        )}
+        {storage && (
+          <Field
+            id="keep"
+            label="Copies to keep"
+            defaultValue={String(settings?.keep ?? 30)}
+            type="number"
+            min={1}
+            max={1000}
+          />
         )}
         {save.isError && (
           <p role="alert" className="text-destructive">

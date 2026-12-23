@@ -49,15 +49,23 @@ import {
   missingImages,
   removeAgent,
 } from "../instance/agent-settings.js";
-import { type BackupCopies, S3Target } from "../instance/backup-copies.js";
+import type { BackupCopies } from "../instance/backup-copies.js";
 import {
   BuiltinStages,
+  COPY_KINDS,
+  type CopyKind,
+  InstanceCopies,
   type LibraryContent,
   OidcConfig,
   RoleDefinitionInput,
-  S3Copies,
   SETTINGS_KEYS,
 } from "../instance/config.js";
+import {
+  COPY_SECRETS,
+  type CopiesSettings,
+  copyTarget,
+  copyWhere,
+} from "../instance/copy-targets.js";
 import { FactoryChange } from "../instance/factory-edit.js";
 import {
   NewProject,
@@ -65,7 +73,7 @@ import {
   type ProjectSetup,
   ProjectSetupError,
 } from "../instance/project-setup.js";
-import { S3Bucket, type S3Credentials, S3Error } from "../instance/s3.js";
+import { S3Error } from "../instance/s3.js";
 import { type SecretStore, SecretStoreError } from "../instance/secrets.js";
 import {
   checkPassphrase,
@@ -233,7 +241,8 @@ export interface ApiOptions {
   /** The files of the secrets directory that a new host needs; see `secrets-export.ts`. */
   secretFiles?: (() => Promise<SecretFile[]>) | undefined;
   /** For tests: whether copies can be written where they are to go. */
-  checkCopies?: (settings: S3CopiesSettings, credentials: S3Credentials) => Promise<void>;
+  /** Throws unless copies can be written there; the storage is reached by default. */
+  checkCopies?: (copies: CopiesSettings, secrets: Record<string, Secret>) => Promise<void>;
   /** The address people open in their browser. */
   publicUrl: string;
   logger: Logger;
@@ -258,7 +267,6 @@ const SealedCredential = z.strictObject({
     data: z.string().max(64 * 1024),
   }),
 });
-type S3CopiesSettings = z.infer<typeof S3Copies>;
 type LibraryKind = "principles" | "skills";
 const KIND_NAMES: Record<LibraryKind, string> = { principles: "principle", skills: "skill" };
 // Not strict: under a project group the path has its name, too.
@@ -310,18 +318,39 @@ const GroupInput = z.strictObject({
 });
 const SkillInput = PrincipleInput.extend({ description: z.string().trim().min(1).max(1024) });
 const CopiesSetup = z.strictObject({
-  /** As under `backups.copies.s3` in nightmill.yaml. */
-  s3: z.record(z.string(), z.unknown()),
+  /** One of them, as under `backups.copies` in nightmill.yaml. */
+  s3: z.record(z.string(), z.unknown()).optional(),
+  azure: z.record(z.string(), z.unknown()).optional(),
+  webdav: z.record(z.string(), z.unknown()).optional(),
   keep: z.int().positive().max(1000).optional(),
-  /** Both, or neither to keep the stored ones. */
+  /** S3: both, or neither to keep the stored ones. */
   accessKeyId: z
     .string()
     .trim()
     .regex(/^[\x21-\x7e]{1,256}$/, "an access key ID has no spaces")
     .optional(),
   secretAccessKey: z.string().trim().min(1).max(4096).optional(),
+  /** Azure: the container's shared access signature; left out to keep the stored one. */
+  sasToken: z
+    .string()
+    .trim()
+    .regex(/^\??[\x21-\x7e]{1,4096}$/, "a SAS token has no spaces")
+    .optional(),
+  /** WebDAV: left out to keep the stored one. */
+  password: z.string().min(1).max(4096).optional(),
 });
-const S3_SECRETS = { accessKeyId: "s3_access_key_id", secretAccessKey: "s3_secret_access_key" };
+/** What each kind's secrets are called in the request. */
+const COPY_FIELDS = {
+  s3: { access_key_id: "accessKeyId", secret_access_key: "secretAccessKey" },
+  azure: { sas_token: "sasToken" },
+  webdav: { password: "password" },
+} as const satisfies Record<CopyKind, Record<string, keyof z.infer<typeof CopiesSetup>>>;
+const COPY_MISSING = {
+  s3: "enter the access key ID and the secret access key",
+  azure: "enter the SAS token",
+  webdav: "enter the password",
+} as const satisfies Record<CopyKind, string>;
+
 const LoginSetup = z.strictObject({
   /** As under `login.oidc` in nightmill.yaml. */
   oidc: z.record(z.string(), z.unknown()),
@@ -1989,8 +2018,8 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
     };
     const checkCopies =
       options.checkCopies ??
-      ((s3: S3CopiesSettings, credentials: S3Credentials) =>
-        new S3Target(new S3Bucket(s3, credentials), s3, s3.prefix).check());
+      ((copies: CopiesSettings, given: Record<string, Secret>) =>
+        copyTarget(copies, given).check());
     app.put("/api/v1/setup/backups/copies", { config: { role: "admin" } }, async (request) => {
       const body = parse(CopiesSetup, request.body);
       await copiesChangeable();
@@ -2000,58 +2029,73 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
           "copies are encrypted with secrets_key, which is missing: run ./setup.sh",
         );
       }
-      const s3 = parse(S3Copies, body.s3);
-      const given = body.accessKeyId !== undefined || body.secretAccessKey !== undefined;
-      let credentials: S3Credentials;
-      if (given) {
-        if (body.accessKeyId === undefined || body.secretAccessKey === undefined) {
+      const kinds = COPY_KINDS.filter((each) => body[each] !== undefined);
+      if (kinds.length !== 1) throw new ApiError(400, "set one of s3, azure or webdav");
+      const kind = kinds[0] as CopyKind;
+      const copies = parse(InstanceCopies, { [kind]: body[kind], keep: body.keep });
+      // Every secret of the kind, or none of them to keep the stored ones.
+      const fields = Object.entries(COPY_FIELDS[kind]) as [string, keyof typeof body][];
+      const given = fields.filter(([, field]) => body[field] !== undefined);
+      const credentials: Record<string, Secret> = {};
+      if (given.length > 0) {
+        if (given.length !== fields.length) {
           throw new ApiError(400, "enter both the access key ID and the secret access key");
         }
-        if (!secrets.store.available) {
-          throw new ApiError(409, "secrets cannot be stored without secrets_key: run ./setup.sh");
-        }
-        for (const name of Object.values(S3_SECRETS)) {
-          if (await secrets.isFile(name)) {
-            throw new ApiError(409, `the file ${name} exists and would win over this secret`);
+        for (const [name] of fields) {
+          if (await secrets.isFile(`${kind}_${name}`)) {
+            throw new ApiError(
+              409,
+              `the file ${kind}_${name} exists and would win over this secret`,
+            );
           }
         }
-        credentials = {
-          accessKeyId: body.accessKeyId,
-          secretAccessKey: new Secret(body.secretAccessKey),
-        };
-      } else {
-        const accessKeyId = await secrets.read?.(S3_SECRETS.accessKeyId);
-        const secretAccessKey = await secrets.read?.(S3_SECRETS.secretAccessKey);
-        if (accessKeyId === undefined || secretAccessKey === undefined) {
-          throw new ApiError(400, "enter the access key ID and the secret access key");
+        for (const [name, field] of fields) {
+          const value = String(body[field]);
+          credentials[name] = new Secret(name === "sas_token" ? value.replace(/^\?/, "") : value);
         }
-        credentials = { accessKeyId: accessKeyId.reveal(), secretAccessKey };
+      } else {
+        for (const [name] of fields) {
+          const stored = await secrets.read?.(`${kind}_${name}`);
+          if (stored === undefined) throw new ApiError(400, COPY_MISSING[kind]);
+          credentials[name] = stored;
+        }
       }
       try {
-        await checkCopies(s3, credentials);
+        await checkCopies(copies, credentials);
       } catch (error) {
         if (!(error instanceof S3Error)) throw error;
         throw new ApiError(400, `copies cannot be written there: ${error.message}`);
       }
       const author = { id: accountOf(request).id, name: accountOf(request).email };
-      if (given) {
-        await secrets.store.set(S3_SECRETS.accessKeyId, credentials.accessKeyId, author);
-        await secrets.store.set(
-          S3_SECRETS.secretAccessKey,
-          credentials.secretAccessKey.reveal(),
-          author,
-        );
+      if (given.length > 0) {
+        for (const [name, secret] of Object.entries(credentials)) {
+          await secrets.store.set(`${kind}_${name}`, secret.reveal(), author);
+        }
+      }
+      // The secrets of another kind of storage are of no use any more.
+      for (const other of COPY_KINDS) {
+        if (other === kind) continue;
+        for (const name of COPY_SECRETS[other])
+          await secrets.store.remove(`${other}_${name}`, author);
       }
       const latest = await settings.latest();
-      const copies = { s3: body.s3, ...(body.keep === undefined ? {} : { keep: body.keep }) };
+      const stored = {
+        [kind]: body[kind],
+        ...(body.keep === undefined ? {} : { keep: body.keep }),
+      };
       try {
         const version = await settings.write({
           base: latest?.version ?? 0,
-          document: { ...(latest?.document ?? {}), backups: { copies } },
+          document: { ...(latest?.document ?? {}), backups: { copies: stored } },
           author,
-          comment: `copies of the backups to s3://${s3.bucket}/${s3.prefix}`,
+          comment: `copies of the backups to ${copyWhere(copies)}`,
         });
-        logger.info("copies of the backups set up", { bucket: s3.bucket, userId: author.id });
+        logger.info("copies of the backups set up", {
+          kind,
+          where: copyWhere(copies),
+          userId: author.id,
+          ...(copies.s3 && { bucket: copies.s3.bucket }),
+        });
         return { version };
       } catch (error) {
         if (!(error instanceof SettingsError)) throw error;
@@ -2063,7 +2107,10 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       const latest = await settings.latest();
       const { backups: _, ...document } = latest?.document ?? {};
       const author = { id: accountOf(request).id, name: accountOf(request).email };
-      for (const name of Object.values(S3_SECRETS)) await secrets.store.remove(name, author);
+      for (const kind of COPY_KINDS) {
+        for (const name of COPY_SECRETS[kind])
+          await secrets.store.remove(`${kind}_${name}`, author);
+      }
       try {
         const version = await settings.write({
           base: latest?.version ?? 0,
