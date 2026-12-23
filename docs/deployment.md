@@ -128,7 +128,7 @@ Whoever may use Docker on the host may use all of them.
 | `run.timeoutSeconds`                        | `3600`                  | Time limit of a run, at most three hours                                                                                                                                                                     |
 | `library.principles.<name>`                 | none                    | A principle of the organization, `text` and `required`; see [The library](#the-library)                                                                                                                      |
 | `library.groups.<name>`                     | none                    | A [project group](#project-groups): `description`, `projects`, and its own principles, skills, `mcp` and `minimum`                                                                                           |
-| `library.minimum`                           | allows all              | What no project goes below: `gate`, `autoApprove`, `autoMerge`; see [Minimum gates](#minimum-gates)                                                                                                          |
+| `library.minimum`                           | allows all              | What no project goes below: `gate`, `autoApprove`, `autoMerge`, `stages`; see [Minimum gates](#minimum-gates)                                                                                                |
 | `library.mcp`                               | none                    | [MCP servers](mcp.md) every project may name, besides its own `mcp`                                                                                                                                          |
 | `library.models`                            | any model               | Model `aliases` (such as `default`) and `allowed` models of all projects; also in groups and under `projects`; see [Models](#models)                                                                         |
 | `library.skills.<name>`                     | none                    | A skill of the organization, `description`, `text` and `required`; see [The library](#the-library)                                                                                                           |
@@ -246,9 +246,11 @@ library:
     gate: review # `auto` gates count as `review`, also those of deploys and tasks
     autoApprove: low # the most risk a project approves by itself: none, low or medium
     autoMerge: false # no project merges by itself
+    stages: [security-review] # built-in stages every pipeline has
 ```
 
 - A stricter setting in `factory.yaml` stays as it is.
+- Each of the [built-in stages](factory-yaml.md#built-in-stages) under `stages` that a pipeline does not use yet is added right after its last stage that changes code, with that stage's agent and model and an `auto` gate (raised by `gate: review`). A pipeline in which no stage changes code gets none. Admin → Library offers them as checkboxes.
 - `nightmill check` and Admin → Library list what the minimum changes in each project, for example `implementation: the gate auto counts as review`.
 - In a [task](tasks.md) that nobody watches, what would now wait for a human ends its ticket instead.
 - Paths that must always count as high risk go under `risk.critical` here; a project's own `critical` paths add to them, and cannot take them away.

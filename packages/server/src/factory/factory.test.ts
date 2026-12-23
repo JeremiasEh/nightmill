@@ -1311,6 +1311,47 @@ stages:
     );
   });
 
+  it("runs a built-in stage with nightmill's instructions, and sends back what it finds", async () => {
+    let version = 0;
+    const t = await setUp(
+      async (work, task) => commitFile("feature.txt", `v${++version}\n`)(work, task),
+      factoryConfig(`stages:
+  implement: { agent: developer, gate: auto }
+  security: { agent: developer, uses: security-review, gate: review }
+`),
+      { "architecture/model.c4": "model {}\n" },
+    );
+    const answer = (verdict: string, comments: unknown[] = []) =>
+      `Checked.\n\n\`\`\`json\n${JSON.stringify({ verdict, comments })}\n\`\`\``;
+    const finding = { path: "feature.txt", line: 1, body: "This logs the token." };
+    t.agent.answers = [answer("request_changes", [finding]), answer("approve")];
+    t.tracker.tickets.push({
+      externalId: "BUILTIN-1",
+      title: "Feature",
+      body: "Do it.",
+      labels: [],
+    });
+    await t.poll();
+    const state = await until(
+      () => t.state("BUILTIN-1"),
+      (s) => s.stage === "security" && s.phase === "gate",
+    );
+    expect(state.reason).toBe("Security review: nothing has to change");
+    const [, check, rework] = t.agent.tasks;
+    expect(check).toMatchObject({ stage: "security", readOnly: true });
+    expect(check?.prompt).toContain("# Review the work of another agent");
+    expect(check?.prompt).toContain("Check the change for security problems it brings in");
+    // Its own concern only: not the architecture model.
+    expect(check?.prompt).not.toContain("architecture model");
+    expect(rework?.stage).toBe("implement");
+    expect(rework?.feedback).toEqual([
+      expect.objectContaining({ path: "feature.txt", body: "This logs the token." }),
+    ]);
+    const comments = t.scm.comments.map(({ body }) => body).join("\n");
+    expect(comments).toContain("Security review: an agent checked");
+    expect(comments).toContain("asks for changes, so the work goes back");
+  });
+
   it("has an agent review the work, send it back once, and then asks a human", async () => {
     let version = 0;
     const t = await setUp(

@@ -3,6 +3,7 @@ import {
   type AgentStage,
   assessName,
   assessRisk,
+  BUILTIN_STAGES,
   type Cause,
   type ChangeSize,
   type CommandStage,
@@ -456,7 +457,8 @@ export class Factory {
     }
     found ??= { criteria: acceptanceCriteria(body), from: "from the ticket" };
     // A verification also checks that the code has not left the architecture model behind.
-    const drift = stage.verifies ? await this.#driftCriterion(project, head) : undefined;
+    const drift =
+      stage.verifies && !stage.uses ? await this.#driftCriterion(project, head) : undefined;
     if (drift !== undefined) {
       const from =
         found.criteria.length === 0
@@ -738,7 +740,12 @@ export class Factory {
           prompt = reviewPrompt({
             assignment: prompt,
             instructions:
-              instructions ?? (verifies ? DEFAULT_VERIFY_PROMPT : DEFAULT_REVIEW_PROMPT),
+              instructions ??
+              (verifies
+                ? stage.uses
+                  ? BUILTIN_STAGES[stage.uses].instructions
+                  : DEFAULT_VERIFY_PROMPT
+                : DEFAULT_REVIEW_PROMPT),
             base: start,
           });
         } else {
@@ -1045,7 +1052,20 @@ export class Factory {
       (stage) => stage.name === ref.stage && stage.kind === "agent" && stage.verifies,
     );
     if (verification !== undefined) {
-      await this.#finishReview(context, project, ticket, runId, ref, base, result.summary, true);
+      const check =
+        verification.kind === "agent" && verification.uses
+          ? BUILTIN_STAGES[verification.uses].title
+          : undefined;
+      await this.#finishReview(
+        context,
+        project,
+        ticket,
+        runId,
+        ref,
+        base,
+        result.summary,
+        check ?? true,
+      );
       return;
     }
     if (this.#assessedStage(project, ticket, ref.stage) !== undefined) {
@@ -1143,8 +1163,11 @@ export class Factory {
     ref: RunRef,
     sha: string,
     answer: string,
-    /** Of a stage that verifies the acceptance criteria, rather than an agent review. */
-    verification?: true,
+    /**
+     * Of a stage that verifies the acceptance criteria, rather than an agent
+     * review; or the title of the built-in stage that checked.
+     */
+    verification?: true | string,
   ): Promise<void> {
     const verdict = parseVerdict(answer);
     if (verdict === undefined) {
@@ -1152,7 +1175,11 @@ export class Factory {
       await this.#finish(context, runId, ref, { ok: false, reason });
       return;
     }
-    const review = { ...verdict, ...(verification && { verification }) };
+    const review = {
+      ...verdict,
+      ...(verification === true && { verification }),
+      ...(typeof verification === "string" && { check: verification }),
+    };
     await this.#say(context, project, ticket, reviewComment(sha, review));
     await this.#finish(context, runId, ref, { ok: true, summary: answer, review });
   }

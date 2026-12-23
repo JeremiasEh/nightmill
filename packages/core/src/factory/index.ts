@@ -1,4 +1,10 @@
 export {
+  applyRequiredStages,
+  BUILTIN_STAGE_NAMES,
+  BUILTIN_STAGES,
+  type BuiltinStage,
+} from "./builtin-stages.js";
+export {
   type AgentReview,
   type AgentStage,
   assessName,

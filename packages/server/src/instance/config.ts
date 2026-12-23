@@ -1,9 +1,20 @@
 import { readFile } from "node:fs/promises";
-import { DEFAULT_OPTIONS, GATE_KINDS, RiskInput } from "@nightmill/core";
+import {
+  BUILTIN_STAGE_NAMES,
+  type BuiltinStage,
+  DEFAULT_OPTIONS,
+  GATE_KINDS,
+  RiskInput,
+} from "@nightmill/core";
 import { ISOLATIONS, isEgressHost } from "@nightmill/sdk";
 import { parse } from "yaml";
 import { z } from "zod";
 import { BUILT_IN_ROLES, DEFAULT_ROLES, ROLE_NAME, ROLES } from "../api/roles.js";
+
+export const BuiltinStages = z
+  .array(z.enum(BUILTIN_STAGE_NAMES as [BuiltinStage, ...BuiltinStage[]]))
+  .max(BUILTIN_STAGE_NAMES.length)
+  .refine((names) => new Set(names).size === names.length, "names one twice");
 
 const Name = z
   .string()
@@ -219,6 +230,11 @@ const LIBRARY = {
       autoApprove: z.enum(["none", "low", "medium"]).default("medium"),
       /** `false`: no project merges by itself. */
       autoMerge: z.boolean().default(true),
+      /**
+       * nightmill's built-in stages each pipeline has: added after the last
+       * stage that changes code, where the pipeline does not use them yet.
+       */
+      stages: BuiltinStages.default([]),
     })
     .prefault({}),
 };
@@ -527,6 +543,7 @@ export function libraryFor(
         approve[Math.min(...parts.map((part) => approve.indexOf(part.minimum.autoApprove)))] ??
         "none",
       autoMerge: parts.every((part) => part.minimum.autoMerge),
+      stages: [...new Set(parts.flatMap((part) => part.minimum.stages))],
     },
   };
 }

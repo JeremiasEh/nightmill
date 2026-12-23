@@ -28,6 +28,7 @@
  */
 
 import type { TicketStatus } from "../domain.js";
+import { BUILTIN_STAGES } from "../factory/builtin-stages.js";
 import {
   assessName,
   type DeployStage,
@@ -176,6 +177,8 @@ export type TicketEvent =
         criteria?: Criterion[];
         /** From a stage that verifies the acceptance criteria. */
         verification?: true;
+        /** From a built-in stage that checks one concern: its title. */
+        check?: string;
       };
       /** Of a run that rates the risk: the result. */
       risk?: Risk;
@@ -584,7 +587,19 @@ function notVerified(
   before: TicketState,
   review: { feedback: Feedback[]; criteria?: Criterion[] },
   options: OrchestratorOptions,
+  /** The title of the built-in stage that checked, if it was one: it looks at its own concern. */
+  check?: string,
 ): Transition {
+  if (check !== undefined) {
+    return sendBack(
+      config,
+      before,
+      review.feedback,
+      `the ${check.toLowerCase()} found problems`,
+      undefined,
+      options,
+    );
+  }
   const unmet = (review.criteria ?? []).filter(({ met }) => met !== "yes").length;
   const summary = unmetCriteria(`Stage \`${before.stage}\``, review.criteria, VERIFIER);
   const what = `the verification found ${unmet === 0 ? "problems" : `${unmet} acceptance criteria not met`}`;
@@ -748,11 +763,17 @@ export function decide(
       if (stage?.kind === "tests") return passed(config, state, stage, "the tests passed");
       if (stage?.kind === "deploy") return deployed(config, state, stage);
       if (stage?.kind === "agent" && stage.verifies) {
+        const check = stage.uses && BUILTIN_STAGES[stage.uses].title;
         if (event.review === undefined) {
-          return askHuman(config, state, "the verification gave no verdict");
+          return askHuman(config, state, `the ${check ?? "verification"} gave no verdict`);
         }
-        if (!event.review.approved) return notVerified(config, state, event.review, options);
-        return passed(config, state, stage, "the acceptance criteria are met");
+        if (!event.review.approved) return notVerified(config, state, event.review, options, check);
+        return passed(
+          config,
+          state,
+          stage,
+          check ? `${check}: nothing has to change` : "the acceptance criteria are met",
+        );
       }
       if (event.unchanged) return advance(config, state);
       const after: TicketState = { ...state, phase: "publishing" };

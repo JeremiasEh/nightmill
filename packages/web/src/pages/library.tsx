@@ -162,6 +162,7 @@ export function LibraryPage() {
           <MinimumSection
             minimum={content.minimum}
             limited={group ? [] : library.data.limited}
+            builtinStages={library.data.builtinStages}
             changeable={changeable}
           />
         </Scope.Provider>
@@ -431,10 +432,12 @@ const AUTO_APPROVE = {
 function MinimumSection({
   minimum,
   limited,
+  builtinStages,
   changeable,
 }: {
   minimum: LibraryView["minimum"];
   limited: LibraryView["limited"];
+  builtinStages: LibraryView["builtinStages"];
   changeable: boolean;
 }) {
   const group = useContext(Scope);
@@ -450,6 +453,9 @@ function MinimumSection({
       gate: data.get("review") === "on" ? "review" : "auto",
       autoApprove: String(data.get("autoApprove")) as LibraryView["minimum"]["autoApprove"],
       autoMerge: data.get("autoMerge") === "on",
+      stages: builtinStages
+        .map(({ name }) => name)
+        .filter((name) => data.get(`stage-${name}`) === "on"),
     });
   };
   return (
@@ -504,6 +510,26 @@ function MinimumSection({
               />
               <span>Projects may merge by themselves what passed their last gate.</span>
             </label>
+            <fieldset className="space-y-2">
+              <legend className="text-sm">Built-in stages every pipeline has</legend>
+              <p className="text-muted-foreground text-sm">
+                An agent checks the work for one concern and sends back what has to be fixed. Each
+                goes after the last stage that changes code, unless the pipeline has it already.
+              </p>
+              {builtinStages.map(({ name, title, description }) => (
+                <label key={name} className="flex items-start gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    name={`stage-${name}`}
+                    defaultChecked={minimum.stages.includes(name)}
+                    className="mt-1"
+                  />
+                  <span>
+                    {title}: {description} <code>{name}</code>
+                  </span>
+                </label>
+              ))}
+            </fieldset>
           </fieldset>
           {save.isError && (
             <p role="alert" className="text-destructive text-sm">

@@ -64,6 +64,8 @@ export interface Changes {
     criteria: Criterion[];
     /** From a stage that verifies the acceptance criteria, rather than an agent review. */
     verification?: true;
+    /** From a built-in stage that checks one concern: its title. */
+    check?: string;
   } | null;
   /** What the whole change does to the architecture model; null if it changes no model file. */
   architecture: ArchitectureDelta | null;
@@ -201,20 +203,22 @@ export async function readChanges(
     left -= used;
   }
 
-  // The agent review of this state, or a verification of it, whichever came last.
+  // The agent review of this state, or a verification or built-in check of it, whichever came last.
   const reviews = await pool.query<{
     review: {
       approved: boolean;
       feedback: Feedback[];
       criteria?: Criterion[];
       verification?: true;
+      check?: string;
     };
   }>(
     `select payload->'event'->'review' as review from ticket_events
      where ticket_id = $1 and type = 'run.succeeded' and payload->'event' ? 'review'
        and not payload ? 'ignored'
        and ((stage = $2 and (payload->'event'->>'attempt')::int = $3)
-         or (coalesce((payload->'event'->'review'->>'verification')::boolean, false)
+         or ((coalesce((payload->'event'->'review'->>'verification')::boolean, false)
+             or payload->'event'->'review' ? 'check')
            and created_at >= $4))
      order by id desc limit 1`,
     [ticketId, reviewName(current.stage), current.attempt, current.at],

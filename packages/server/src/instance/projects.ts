@@ -480,5 +480,6 @@ export function minimumOf(settings: LibraryContent["minimum"]): Minimum {
     ...(settings.gate === "review" && { gate: "review" as const }),
     ...(settings.autoApprove !== "medium" && { autoApprove: settings.autoApprove }),
     ...(!settings.autoMerge && { autoMerge: false as const }),
+    ...(settings.stages.length > 0 && { stages: settings.stages }),
   };
 }
