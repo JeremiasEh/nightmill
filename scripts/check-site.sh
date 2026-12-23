@@ -21,11 +21,16 @@ grep -q 'http-equiv="Content-Security-Policy" content="default-src '"'"'none'"'"
   fail "index.html must keep its Content-Security-Policy"
 echo "check-site: ok ($size bytes)"
 if [ -n "$docs" ]; then
-  outside "$docs"/*
-  if grep -nE '<script' "$docs"/*.html; then fail "the documentation pages have no scripts"; fi
-  for page in "$docs"/*.html; do
+  # Every version's pages, in subdirectories too.
+  mapfile -t files < <(find "$docs" -type f)
+  outside "${files[@]}"
+  if grep -lE '<script' "${files[@]}"; then fail "the documentation pages have no scripts"; fi
+  pages=0
+  for page in "${files[@]}"; do
+    case $page in *.html) ;; *) continue ;; esac
+    pages=$((pages + 1))
     grep -q 'http-equiv="Content-Security-Policy" content="default-src '"'"'none'"'"';' "$page" ||
       fail "$page has no Content-Security-Policy"
   done
-  echo "check-site: docs ok ($(ls "$docs"/*.html | wc -l) pages, $(cat "$docs"/* | wc -c) bytes)"
+  echo "check-site: docs ok ($pages pages, $(cat "${files[@]}" | wc -c) bytes)"
 fi

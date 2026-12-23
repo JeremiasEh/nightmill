@@ -1746,7 +1746,7 @@ describe("settings", () => {
       (await screen.findByRole("link", { name: "reference of nightmill.yaml" })).getAttribute(
         "href",
       ),
-    ).toBe("https://github.com/JeremiasEh/nightmill/blob/v0.4.0/docs/deployment.md#nightmillyaml");
+    ).toBe("https://nightmill.io/docs/0.4/deployment.html#nightmillyaml");
     await user.click(await screen.findByRole("button", { name: "Download" }));
     await waitFor(() => expect(downloads).toEqual(["login:\n  sessionHours: 8\n"]));
     expect(names).toEqual(["nightmill-settings-2.yaml"]);

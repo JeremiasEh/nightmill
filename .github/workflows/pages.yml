@@ -1,5 +1,6 @@
 # Publishes the website with GitHub Pages when it changes on main: the landing
-# page in site/, and docs/ rendered as pages under /docs/. Nothing happens until
+# page in site/, and the docs of each release and of main rendered as pages
+# under /docs/; a release starts it too (release.yml). Nothing happens until
 # Pages is turned on for the repository (Settings → Pages → Source: GitHub Actions).
 name: Website
 
@@ -11,6 +12,7 @@ on:
       - docs/**
       - scripts/check-site.sh
       - scripts/build-docs.mjs
+      - scripts/build-site.sh
       - scripts/docs.css
       - pnpm-lock.yaml
       - .github/workflows/pages.yml
@@ -35,12 +37,14 @@ jobs:
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the release tags, for each release's docs
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
       - run: pnpm install --frozen-lockfile
-      - run: cp -R site _site && node scripts/build-docs.mjs _site/docs
+      - run: scripts/build-site.sh _site
       - run: scripts/check-site.sh _site/docs
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1

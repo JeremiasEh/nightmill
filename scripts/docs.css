@@ -376,3 +376,60 @@ td code {
     padding-top: 20px;
   }
 }
+
+/* The version menu in the header, and the note above old or unreleased docs. */
+.versions {
+  position: relative;
+}
+.versions summary {
+  cursor: pointer;
+  list-style: none;
+  color: var(--dim);
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.versions summary::-webkit-details-marker {
+  display: none;
+}
+.versions summary::after {
+  content: "";
+  display: inline-block;
+  margin-left: 6px;
+  vertical-align: middle;
+  border: 4px solid transparent;
+  border-top-color: currentColor;
+  border-bottom: 0;
+}
+.versions[open] summary {
+  color: var(--text);
+}
+.versions ul {
+  position: absolute;
+  top: 30px;
+  left: 0;
+  min-width: 140px;
+  margin: 0;
+  padding: 6px 0;
+  list-style: none;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.versions li a {
+  display: block;
+  padding: 4px 12px;
+  color: var(--text);
+}
+.versions li a[aria-current] {
+  color: var(--accent);
+}
+.note {
+  padding: 10px 14px;
+  margin: 0 0 24px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--accent);
+  border-radius: 0 8px 8px 0;
+  font-size: 14px;
+}

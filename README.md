@@ -4,9 +4,11 @@
 through a configurable pipeline of AI coding agents — from requirements to a reviewed pull request
 and, eventually, to production. Humans step in exactly where you decide: per project, or per ticket.
 
-> **Status: early, but it works.** nightmill turns tickets into reviewed pull requests on GitHub,
-> with Claude Code as the agent, and works on its own repository. Configuration may still change
-> between versions, and testing and deploying are not automated yet.
+**Website and docs: [nightmill.io](https://nightmill.io)**
+
+> **Status: early, but it works.** nightmill turns tickets into reviewed pull requests on GitHub
+> or GitLab, with Claude Code or OpenCode as the agent, runs the tests, checks the acceptance
+> criteria and works on its own repository. Configuration may still change between versions.
 
 ## Try it
 
@@ -64,7 +66,7 @@ pnpm lint && pnpm typecheck && pnpm build && pnpm test
 
 ## Documentation
 
-Also on the website, easier to read: [jeremiaseh.github.io/nightmill/docs](https://jeremiaseh.github.io/nightmill/docs/). The pages are built from `docs/` by `scripts/build-docs.mjs`.
+Also on the website, easier to read: [nightmill.io/docs](https://nightmill.io/docs/), for each release. The pages are built from `docs/` by `scripts/build-site.sh`.
 
 - [factory.yaml](docs/factory-yaml.md) — the pipeline definition, with an
   [example](examples/factory.yaml) and a [JSON Schema](schemas/factory.schema.json) for editors

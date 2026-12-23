@@ -33,7 +33,8 @@ import { SignInSetup } from "./sign-in-setup.js";
 
 type Answers = OnboardingView["answers"];
 
-const DOCS = "https://github.com/JeremiasEh/nightmill/blob/main/docs";
+/** The docs of the latest release: the setup runs before anyone looks at versions. */
+const DOCS = "https://nightmill.io/docs";
 
 /** Kept for this browser tab only: "later" should not lock anyone out for good. */
 export const GUIDE_LATER = "nightmill.guide.later";
@@ -402,7 +403,7 @@ function Models({ suggested }: { suggested: Answers["models"] }) {
         <p className="text-muted-foreground">
           A subscription works once the operator allows it in the egress proxy (
           <code>allowSubscription</code>) and the agent signs in with it: under Admin → Agents.{" "}
-          <ExternalLink href={`${DOCS}/deployment.md#using-a-claude-subscription`}>
+          <ExternalLink href={`${DOCS}/deployment.html#using-a-claude-subscription`}>
             How
           </ExternalLink>
         </p>
@@ -424,7 +425,7 @@ function Models({ suggested }: { suggested: Answers["models"] }) {
         <p>
           The key of your own model works only with the address you give: if someone changes the
           address, the key is not sent there. More in{" "}
-          <ExternalLink href={`${DOCS}/egress.md#model-providers`}>model providers</ExternalLink>.
+          <ExternalLink href={`${DOCS}/egress.html#model-providers`}>model providers</ExternalLink>.
         </p>
       </More>
     </>
@@ -650,7 +651,7 @@ function SignIn() {
         <p>
           Your identity provider can also create and remove accounts through SCIM, so that someone
           who leaves loses access at once:{" "}
-          <ExternalLink href={`${DOCS}/login.md#provisioning-with-scim`}>SCIM</ExternalLink>.
+          <ExternalLink href={`${DOCS}/login.html#provisioning-with-scim`}>SCIM</ExternalLink>.
         </p>
         <p>Password login stays, for the day the provider is down.</p>
       </More>
@@ -714,7 +715,7 @@ function Project({ answers, codeDone }: { answers: Answers; codeDone: boolean })
       {answers.tickets === "jira" && (
         <p>
           Tickets from Jira: connect Jira under Admin → Settings first, then choose its project for
-          this repository there. <ExternalLink href={`${DOCS}/tracker-jira.md`}>How</ExternalLink>
+          this repository there. <ExternalLink href={`${DOCS}/tracker-jira.html`}>How</ExternalLink>
         </p>
       )}
       <NewProjectForm
@@ -739,7 +740,7 @@ function Project({ answers, codeDone }: { answers: Answers; codeDone: boolean })
             <p>
               Once the pull request with factory.yaml is merged, add a Markdown file under{" "}
               <code>.nightmill/tickets/</code> with a <code>title</code>:{" "}
-              <ExternalLink href={`${DOCS}/tracker-git.md`}>how a ticket looks</ExternalLink>.
+              <ExternalLink href={`${DOCS}/tracker-git.html`}>how a ticket looks</ExternalLink>.
             </p>
           )}
           <p>It appears on the board within a minute, and the agent starts.</p>

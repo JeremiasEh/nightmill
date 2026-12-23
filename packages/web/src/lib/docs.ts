@@ -1,17 +1,26 @@
 import { useQuery } from "@tanstack/react-query";
 import { updatesQuery } from "./api.js";
 
-const REPOSITORY = "https://github.com/JeremiasEh/nightmill/blob";
+const SITE = "https://nightmill.io/docs";
 
-/** Where the documentation of a version is: a release's own, else that of `main`. */
-export const docsBase = (version: string | undefined) =>
-  `${REPOSITORY}/${version && /^\d+\.\d+\.\d+/.test(version) ? `v${version}` : "main"}/docs`;
+/**
+ * Where the documentation of a version is, on nightmill's website: a release's
+ * own (by its minor version, such as `0.6`), else that of `main`.
+ */
+export const docsBase = (version: string | undefined) => {
+  const release = version?.match(/^(\d+\.\d+)\.\d+$/);
+  return `${SITE}/${release ? release[1] : "main"}`;
+};
+
+/** A page of the docs, written as its file (`login.md#roles`), as its address on the website. */
+export const docsPage = (base: string, page: string) =>
+  `${base}/${page.replace(/\.md(?=#|$)/, ".html")}`;
 
 /** Links into the documentation of the version that runs, such as `docs("login.md#roles")`. */
 export function useDocs(): (page: string) => string {
   const version = useQuery(updatesQuery).data?.current;
   const base = docsBase(version);
-  return (page) => `${base}/${page}`;
+  return (page) => docsPage(base, page);
 }
 
 /** Where each setting of `nightmill.yaml` is explained. */
