@@ -60,7 +60,7 @@ import {
 } from "@nightmill/sdk";
 import type { Pool } from "pg";
 import { isModelFile } from "../architecture/model.js";
-import { architectureDelta } from "../architecture/read.js";
+import { architectureDelta, type ModelElsewhere } from "../architecture/read.js";
 import type { CommandContext, CommandHandlers } from "../engine/engine.js";
 import { readLessons } from "../engine/lessons.js";
 import type { Actor, TicketStore } from "../engine/store.js";
@@ -477,11 +477,30 @@ export class Factory {
     return found.criteria.length > 0 ? criteriaNote(found.criteria, found.from) : "";
   }
 
-  /** That code and architecture model agree, if the repository has a model. */
+  /**
+   * That code and architecture model agree, if the project has a model: in its
+   * repository, or in one of its others, named `<name>:<folder>`.
+   */
   async #driftCriterion(project: Project, head: string): Promise<string | undefined> {
-    const files = (await this.#options.mirror.files(project.repo, head)).filter(isModelFile);
+    const { mirror } = this.#options;
+    const files = (await mirror.files(project.repo, head)).filter(isModelFile);
+    for (const { name, repo, scm } of project.related ?? []) {
+      const theirs = await scm
+        .defaultBranch(repo)
+        .then((branch) => mirror.head(repo, branch))
+        .catch(() => undefined);
+      if (theirs === undefined) continue;
+      const found = (await mirror.files(repo, theirs)).filter(isModelFile);
+      files.push(...found.map((file) => `${name}:${file}`));
+    }
     if (files.length === 0) return undefined;
-    const folders = [...new Set(files.map((file) => file.replace(/[^/]*$/, "") || "./"))];
+    const folders = [
+      ...new Set(
+        files
+          .map((file) => file.replace(/[^/:]*$/, "") || "./")
+          .map((f) => (f.endsWith(":") ? `${f}./` : f)),
+      ),
+    ];
     const where = folders
       .slice(0, 3)
       .map((folder) => `\`${folder}\``)
@@ -1598,7 +1617,7 @@ export class Factory {
       branch,
       await this.#assess(context, project, ticket, from, run.resultCommit),
     );
-    const breaches = await this.#breaches(project, from, run.resultCommit);
+    const breaches = await this.#breaches(project, from, run.resultCommit, run.id, branch);
     // If an agent rates it, that comes as a comment of its own.
     const isFinal = project.config.risk?.assess === undefined;
     const note = rated === undefined || !isFinal ? [] : ["", riskNote(rated.risk)];
@@ -1794,17 +1813,44 @@ export class Factory {
    * rules forbid; what the model had before does not count.
    */
   async #breaches(
-    { repo, config }: Project,
+    project: Project,
     from: string | undefined,
     sha: string,
+    runId: string,
+    branch: string,
   ): Promise<RuleBreach[]> {
+    const { repo, config } = project;
     const rules = config.architecture?.rules ?? [];
     if (rules.length === 0 || from === undefined) return [];
-    const changed = await this.#options.mirror.changedFiles(repo, from, sha);
-    const paths = changed.flatMap(({ path, from: was }) =>
-      was === undefined ? [path] : [path, was],
-    );
-    const delta = await architectureDelta(this.#options.mirror, repo, from, sha, paths, rules);
+    const { mirror } = this.#options;
+    const named = (name: string | undefined, files: readonly ChangedFile[]) =>
+      files.flatMap(({ path, from: was }) =>
+        [path, ...(was === undefined ? [] : [was])].map((each) =>
+          name === undefined ? each : `${name}:${each}`,
+        ),
+      );
+    const paths = named(undefined, await mirror.changedFiles(repo, from, sha));
+    // The model is also that of the other repositories, with the run's work where it changed them.
+    const others: ModelElsewhere[] = [];
+    for (const { name, repo: theirs, scm, write } of project.related ?? []) {
+      // One that cannot be read now is left out of the model, rather than stopping the publication.
+      const head = await scm
+        .defaultBranch(theirs)
+        .then((main) => mirror.head(theirs, main))
+        .catch(() => undefined);
+      if (head === undefined) continue;
+      const work = write
+        ? ((await mirror.result(theirs, runId)) ?? (await mirror.head(theirs, branch)))
+        : undefined;
+      if (work === undefined || work === head) {
+        others.push({ name, repo: theirs, base: head, sha: head });
+        continue;
+      }
+      const base = await mirror.mergeBase(theirs, head, work);
+      others.push({ name, repo: theirs, base, sha: work });
+      paths.push(...named(name, await mirror.changedFiles(theirs, base, work)));
+    }
+    const delta = await architectureDelta(mirror, repo, from, sha, paths, rules, others);
     return (delta?.breaches ?? [])
       .filter((breach) => !breach.before)
       .map(({ before: _, ...breach }) => breach);

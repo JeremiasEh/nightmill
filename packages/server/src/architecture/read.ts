@@ -91,6 +91,35 @@ async function sourcesAt(mirror: GitMirror, repo: RepoRef, commit: string) {
   return Object.fromEntries(paths.map((path, index) => [path, texts[index] ?? ""]));
 }
 
+/**
+ * Another of the project's repositories, whose model files are part of the
+ * project's model: before and after the change there. Its files are read
+ * under `repos/<name>/`, as one model with those of the project's own.
+ */
+export interface ModelElsewhere {
+  name: string;
+  repo: RepoRef;
+  base: string;
+  sha: string;
+}
+
+/** The model files of the project's repository and of the others, at one side of the change. */
+async function sourcesOf(
+  mirror: GitMirror,
+  repo: RepoRef,
+  commit: string,
+  others: readonly ModelElsewhere[],
+  side: "base" | "sha",
+): Promise<Record<string, string>> {
+  const sources = { ...(await sourcesAt(mirror, repo, commit)) };
+  for (const other of others) {
+    const theirs = await sourcesAt(mirror, other.repo, other[side]);
+    for (const [path, text] of Object.entries(theirs))
+      sources[`repos/${other.name}/${path}`] = text;
+  }
+  return sources;
+}
+
 /** What the model after the change breaks of the rules, and whether it did before. */
 function breachesOf(
   rules: readonly ArchitectureRule[],
@@ -114,7 +143,9 @@ const CACHED = 32;
 
 /**
  * What a change does to the project's architecture model, if it changes any
- * of its files; null if it does not. Kept for the last few changes asked for.
+ * of its files; null if it does not. The model is that of the project's
+ * repository and of the `others`, where the project has more; their changed
+ * files are named `<name>:<path>`. Kept for the last few changes asked for.
  */
 export function architectureDelta(
   mirror: GitMirror,
@@ -123,15 +154,17 @@ export function architectureDelta(
   sha: string,
   changed: readonly string[],
   rules: readonly ArchitectureRule[] = [],
+  others: readonly ModelElsewhere[] = [],
 ): Promise<ArchitectureDelta> | null {
   if (!changed.some(isModelFile)) return null;
-  const key = `${repo.host}/${repo.path}:${base}..${sha}:${JSON.stringify(rules)}`;
+  const elsewhere = others.map(({ name, base: from, sha: to }) => `${name}:${from}..${to}`);
+  const key = `${repo.host}/${repo.path}:${base}..${sha}:${elsewhere.join(",")}:${JSON.stringify(rules)}`;
   const known = cache.get(key);
   if (known !== undefined) return known;
   const delta = (async (): Promise<ArchitectureDelta> => {
     // One after the other, so that only one worker takes memory.
-    const before = await readModel(await sourcesAt(mirror, repo, base));
-    const after = await readModel(await sourcesAt(mirror, repo, sha));
+    const before = await readModel(await sourcesOf(mirror, repo, base, others, "base"));
+    const after = await readModel(await sourcesOf(mirror, repo, sha, others, "sha"));
     const breaches = breachesOf(rules, before, after);
     if (before.elements.length === 0 && before.errors.length > 0) {
       // Compared with nothing, all would look new.

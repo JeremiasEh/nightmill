@@ -19,8 +19,8 @@ import {
 import type { GitMirror } from "@nightmill/git";
 import type { RepoRef } from "@nightmill/sdk";
 import type { Pool } from "pg";
-import type { ArchitectureDelta } from "../architecture/model.js";
-import { architectureDelta } from "../architecture/read.js";
+import { type ArchitectureDelta, isModelFile } from "../architecture/model.js";
+import { architectureDelta, type ModelElsewhere } from "../architecture/read.js";
 import type { Project } from "./projects.js";
 
 /** A published state of the work. */
@@ -101,6 +101,8 @@ export interface RelatedChangesView {
   url: string;
   /** Its files, as those of the project's repository; empty if nightmill cannot tell. */
   files: FileChange[];
+  /** If set, `files` are only what is new since this commit there; none if nothing is. */
+  since: string | null;
 }
 
 /** Leaves out what is beyond `limit` lines, and says how many those are. */
@@ -269,6 +271,26 @@ export async function readChanges(
     [ticketId, reviewName(current.stage), current.attempt, current.at],
   );
   const review = reviews.rows[0]?.review;
+  const then =
+    since === undefined
+      ? undefined
+      : (rounds.find(({ sha: commit }) => commit === since)?.related ?? []);
+  const elsewhere = await relatedChanges(mirror, project, current.related ?? [], then, budget);
+  const changed = [
+    ...all.flatMap(({ path, from: was }) => (was === undefined ? [path] : [path, was])),
+    ...elsewhere.changed,
+  ];
+  // The model is also that of the repositories the ticket did not change, as they are.
+  const models = [...elsewhere.models];
+  if (changed.some(isModelFile)) {
+    for (const { name, repo: theirs, scm: host } of elsewhere.idle) {
+      const head = await host
+        .defaultBranch(theirs)
+        .then((branch) => mirror.head(theirs, branch))
+        .catch(() => undefined);
+      if (head !== undefined) models.push({ name, repo: theirs, base: head, sha: head });
+    }
+  }
   return {
     sha,
     url: current.url,
@@ -281,45 +303,92 @@ export async function readChanges(
     since: since ?? null,
     files,
     review: review === undefined ? null : { ...review, criteria: review.criteria ?? [] },
-    related: await relatedChanges(mirror, project, current.related ?? [], budget),
+    related: elsewhere.views,
     architecture: await architectureDelta(
       mirror,
       repo,
       base,
       sha,
-      all.flatMap(({ path, from: was }) => (was === undefined ? [path] : [path, was])),
+      changed,
       config.architecture?.rules,
+      models,
     ),
   };
 }
 
-/** What each of the ticket's pull requests in the other repositories changes, from where it started. */
+/**
+ * What each of the ticket's pull requests in the other repositories changes,
+ * from where it started, or only what is new since their state in an earlier
+ * round (`then`). Also where each of the project's other repositories is,
+ * before and after the change, for the architecture model.
+ */
 async function relatedChanges(
   mirror: GitMirror,
   project: Project,
   related: readonly RelatedChange[],
+  then: readonly RelatedChange[] | undefined,
   budget: { left: number },
-): Promise<RelatedChangesView[]> {
+): Promise<{
+  views: RelatedChangesView[];
+  models: ModelElsewhere[];
+  changed: string[];
+  /** The other repositories the ticket did not change. */
+  idle: NonNullable<Project["related"]>;
+}> {
+  const idle: NonNullable<Project["related"]> = [];
   const views: RelatedChangesView[] = [];
+  const models: ModelElsewhere[] = [];
+  const changed: string[] = [];
   // One after the other: they share what is left of the lines to show.
-  for (const { name, url, sha } of related) {
-    const where = project.related?.find((other) => other.name === name);
+  for (const where of project.related ?? []) {
+    const change = related.find(({ name }) => name === where.name);
     let files: FileChange[] = [];
+    let since: string | null = null;
     try {
-      if (where !== undefined && (await mirror.hasCommit(where.repo, sha))) {
-        const head = await mirror.head(where.repo, await where.scm.defaultBranch(where.repo));
-        if (head !== undefined) {
-          const base = await mirror.mergeBase(where.repo, head, sha);
-          const all = await mirror.changedFiles(where.repo, base, sha);
-          const { reasons } = assessRisk(all, riskRules(project.config), []);
-          const change = { base, from: base, sha, all, listed: all, reasons };
-          files = await fileChanges(mirror, where.repo, change, budget);
-        }
+      if (change === undefined || !(await mirror.hasCommit(where.repo, change.sha))) {
+        // Where it is matters only for the model: looked up if that changes.
+        idle.push(where);
+        if (change !== undefined) views.push({ name: change.name, url: change.url, files, since });
+        continue;
+      }
+      const head = await mirror.head(where.repo, await where.scm.defaultBranch(where.repo));
+      const { sha } = change;
+      if (head !== undefined) {
+        const base = await mirror.mergeBase(where.repo, head, sha);
+        const all = await mirror.changedFiles(where.repo, base, sha);
+        models.push({ name: where.name, repo: where.repo, base, sha });
+        changed.push(
+          ...all.flatMap(({ path, from }) =>
+            [path, ...(from === undefined ? [] : [from])].map((each) => `${where.name}:${each}`),
+          ),
+        );
+        const earlier = then?.find(({ name }) => name === where.name)?.sha;
+        const known = earlier !== undefined && (await mirror.hasCommit(where.repo, earlier));
+        since = known ? earlier : null;
+        const from = since ?? base;
+        const listed =
+          since === null
+            ? all
+            : since === sha
+              ? []
+              : await mirror.changedFiles(where.repo, from, sha);
+        const { reasons } = assessRisk(all, riskRules(project.config), []);
+        files = await fileChanges(
+          mirror,
+          where.repo,
+          { base, from, sha, all, listed, reasons },
+          budget,
+        );
       }
     } catch {
       // The link is still there to look.
     }
-    views.push({ name, url, files });
+    if (change !== undefined) views.push({ name: change.name, url: change.url, files, since });
   }
-  return views;
+  // A repository the project no longer names: its pull request is still the ticket's.
+  for (const { name, url } of related) {
+    if (!views.some((view) => view.name === name))
+      views.push({ name, url, files: [], since: null });
+  }
+  return { views, models, changed, idle };
 }

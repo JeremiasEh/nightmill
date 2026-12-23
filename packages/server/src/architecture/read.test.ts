@@ -226,4 +226,49 @@ describe("architecture models", () => {
     const plain = await architectureDelta(mirror, repo, "base", "head", ["arch/model.c4"]);
     expect(plain).not.toHaveProperty("breaches");
   });
+
+  it("are one with the model files of the project's other repositories", async () => {
+    const commits: Record<string, Record<string, string>> = {
+      main: { "arch/spec.c4": SPEC, "arch/model.c4": SHOP },
+      "pay-base": { "README.md": "pay" },
+      "pay-head": {
+        "arch/pay.c4": `model {
+  extend shop {
+    pay = container 'Payments'
+  }
+  customer -> shop.pay 'pays'
+}`,
+      },
+    };
+    const mirror = {
+      files: async (_repo: unknown, commit: string) => Object.keys(commits[commit] ?? {}),
+      readFile: async (_repo: unknown, commit: string, path: string) => commits[commit]?.[path],
+    } as unknown as Parameters<typeof architectureDelta>[0];
+    const repo = { host: "example.com", path: "acme/shop" };
+    const pay = { host: "example.com", path: "acme/pay" };
+    const rules = [
+      { deny: "customer -> shop.**", source: "customer", target: "shop.**", because: "web" },
+    ];
+    const others = [{ name: "pay", repo: pay, base: "pay-base", sha: "pay-head" }];
+    // Only the other repository changed its model: the project's model changes with it.
+    const delta = await architectureDelta(
+      mirror,
+      repo,
+      "main",
+      "main",
+      ["pay:arch/pay.c4"],
+      rules,
+      others,
+    );
+    expect(delta?.errors).toEqual([]);
+    expect(delta?.elements).toEqual([expect.objectContaining({ id: "shop.pay", change: "added" })]);
+    expect(delta?.breaches).toEqual([
+      expect.objectContaining({ relation: "customer -> shop.web", before: true }),
+      expect.objectContaining({ relation: "customer -> shop.pay", before: false }),
+    ]);
+    // A change of none of the model files changes nothing of it.
+    expect(architectureDelta(mirror, repo, "main", "main", ["pay:README.md"], rules, others)).toBe(
+      null,
+    );
+  });
 });

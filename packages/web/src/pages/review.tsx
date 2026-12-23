@@ -73,9 +73,12 @@ function Review({ ticket, error }: { ticket: TicketDetailView; error: Error | nu
 function Together({
   related,
   remarks,
+  onlyNew,
 }: {
   related: Changes["related"];
   remarks: AgentReviewData["feedback"];
+  /** Whether only what is new since an earlier run is shown. */
+  onlyNew: boolean;
 }) {
   return (
     <section aria-labelledby="together" className="space-y-3">
@@ -86,16 +89,24 @@ function Together({
         The ticket's work in the project's other repositories, each a pull request of its own.
         nightmill merges them together with this one, the others first. Comment on them there.
       </p>
-      {related.map(({ name, url, files }) => {
+      {related.map(({ name, url, files, since }) => {
         const sum = (of: "added" | "deleted") => files.reduce((all, file) => all + file[of], 0);
+        const what = !onlyNew
+          ? ""
+          : since === null
+            ? "all of it, as it was not there then: "
+            : files.length === 0
+              ? "nothing new since then"
+              : "new since then: ";
         return (
           <section key={name} aria-label={name} className="space-y-3">
             <p className="text-sm">
               <span className="font-medium">{name}</span>:{" "}
               <ExternalLink href={url}>{url}</ExternalLink>{" "}
               <span className="text-muted-foreground">
-                {files.length} {files.length === 1 ? "file" : "files"}, +{sum("added")} −
-                {sum("deleted")}
+                {what}
+                {(!onlyNew || since === null || files.length > 0) &&
+                  `${files.length} ${files.length === 1 ? "file" : "files"}, +${sum("added")} −${sum("deleted")}`}
               </span>
             </p>
             {files.map((file) => {
@@ -201,7 +212,11 @@ function Work({
         )}
       </section>
       {changes.related.length > 0 && (
-        <Together related={changes.related} remarks={review?.feedback ?? []} />
+        <Together
+          related={changes.related}
+          remarks={review?.feedback ?? []}
+          onlyNew={changes.since !== null}
+        />
       )}
       {outdated && (
         <Card role="status" className="flex flex-wrap items-center gap-3 p-3 text-sm">

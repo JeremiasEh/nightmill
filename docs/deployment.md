@@ -164,7 +164,9 @@ In the web interface, set them under Projects → **Change**; a repository picke
 
 Before each agent run, nightmill fetches each one and gives the run its default branch's head as a tag in the working copy, `nightmill/repos/<name>`, with its history. The agent is told so, and reads it with `git show` or a worktree. The tags never reach the project's own repository.
 
-[Test suites](factory-yaml.md#tests) get them too, checked out at `.git/repos/<name>` in the working copy; `NIGHTMILL_REPOS` names that folder. A file there is named with the repository's name and a colon, such as `api:openapi.yaml`, wherever nightmill names one: in risk reasons, review remarks and the agent's feedback.
+[Test suites](factory-yaml.md#tests) and the steps of a [deploy stage](factory-yaml.md#deploy) get them too, checked out at `.git/repos/<name>` in the working copy, with the ticket's work where it changed one; `NIGHTMILL_REPOS` names that folder. A file there is named with the repository's name and a colon, such as `api:openapi.yaml`, wherever nightmill names one: in risk reasons, review remarks and the agent's feedback.
+
+The project's [architecture model](factory-yaml.md#architecture) is one model of the LikeC4 files of all its repositories: another repository can hold its own part, such as its containers with `extend`. The review page draws what the change does to all of it, the [architecture rules](factory-yaml.md#architecture-rules) apply to all of it, and a verification checks that each repository's code agrees with its part.
 
 nightmill needs read access to them with the same code host as for the project: for GitHub, install the app on them as well. They are fetched again for every run, so a large repository makes each run start later. Name only repositories you trust like the project's own: an agent may act on what it reads there.
 
