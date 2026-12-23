@@ -61,7 +61,7 @@ function People({ you }: { you: string }) {
       {handover && <PasswordHandover {...handover} onDone={() => setHandover(undefined)} />}
       {users.isError && <Message error>Cannot load the accounts: {users.error.message}</Message>}
       {users.data && (
-        <Card className="mb-6 overflow-x-auto">
+        <Card className="relative mb-6 overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="text-left text-muted-foreground">
               <tr>
@@ -142,7 +142,7 @@ function Tokens() {
       {tokens.isError && <Message error>Cannot load the tokens: {tokens.error.message}</Message>}
       {revoke.isError && <Message error>{revoke.error.message}</Message>}
       {tokens.data && tokens.data.tokens.length > 0 && (
-        <Card className="mb-4 overflow-x-auto">
+        <Card className="relative mb-4 overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="text-left text-muted-foreground">
               <tr>

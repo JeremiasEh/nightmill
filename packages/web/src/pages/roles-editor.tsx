@@ -111,7 +111,7 @@ export function RolesEditor() {
           onCancel={() => setEditing(undefined)}
         />
       ) : (
-        <Card className="overflow-x-auto">
+        <Card className="relative overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="text-left text-muted-foreground">
               <tr>

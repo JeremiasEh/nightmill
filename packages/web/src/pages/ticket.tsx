@@ -155,7 +155,7 @@ function RunTable({
 }) {
   const cell = "px-3 py-2 text-left whitespace-nowrap";
   return (
-    <Card className="overflow-x-auto">
+    <Card className="relative overflow-x-auto">
       <table className="w-full text-sm">
         <thead className="border-b text-muted-foreground text-xs">
           <tr>

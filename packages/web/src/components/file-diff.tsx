@@ -149,75 +149,78 @@ export function FileDiff({
           {thread(...general)}
           {form(0)}
           {hunks.length > 0 && (
-            <table className="w-full table-fixed border-collapse font-mono text-xs leading-5">
-              <caption className="sr-only">Changes in {path}</caption>
-              <colgroup>
-                <col className="w-12" />
-                <col className="w-12" />
-                <col />
-              </colgroup>
-              <tbody>
-                {hunks.map((hunk) => {
-                  const first = hunk.lines[0];
-                  return (
-                    <Fragment key={`${first?.old} ${first?.new}`}>
-                      <tr className="bg-muted text-muted-foreground">
-                        <td colSpan={3} className="break-all px-3 py-0.5">
-                          … {visible(hunk.title)}
-                        </td>
-                      </tr>
-                      {hunk.lines.map((line) => {
-                        const number = line.new;
-                        const said = remarks.filter((remark) => remark.line === number);
-                        const own = mine.filter((draft) => draft.line === number);
-                        const more =
-                          number !== undefined &&
-                          (said.length + own.length > 0 || writing === number);
-                        return (
-                          <Fragment key={`${line.old} ${line.new}`}>
-                            <tr className={ROW[line.kind]}>
-                              <td className="select-none px-2 text-right align-top text-muted-foreground">
-                                {line.old}
-                              </td>
-                              <td className="select-none px-2 text-right align-top text-muted-foreground">
-                                {drafts && !drafts.full && number !== undefined ? (
-                                  <button
-                                    type="button"
-                                    // Hundreds of stops would be in the way; the file has a button, too.
-                                    tabIndex={-1}
-                                    aria-label={`Comment on line ${number}`}
-                                    onClick={() => setWriting(number)}
-                                    className="cursor-pointer hover:text-primary hover:underline"
-                                  >
-                                    {number}
-                                  </button>
-                                ) : (
-                                  number
-                                )}
-                              </td>
-                              <td className="whitespace-pre-wrap break-all pr-3 align-top">
-                                <span className="select-none text-muted-foreground">
-                                  {SIGN[line.kind]}{" "}
-                                </span>
-                                {visible(line.text)}
-                              </td>
-                            </tr>
-                            {more && (
-                              <tr>
-                                <td colSpan={3} className="font-sans">
-                                  {thread(said, own)}
-                                  {form(number)}
+            // On a phone, long lines scroll sideways instead of breaking inside words.
+            <div className="relative overflow-x-auto">
+              <table className="w-full table-fixed border-collapse font-mono text-xs leading-5 max-sm:w-max max-sm:min-w-full max-sm:table-auto">
+                <caption className="sr-only">Changes in {path}</caption>
+                <colgroup>
+                  <col className="w-12" />
+                  <col className="w-12" />
+                  <col />
+                </colgroup>
+                <tbody>
+                  {hunks.map((hunk) => {
+                    const first = hunk.lines[0];
+                    return (
+                      <Fragment key={`${first?.old} ${first?.new}`}>
+                        <tr className="bg-muted text-muted-foreground">
+                          <td colSpan={3} className="break-all px-3 py-0.5">
+                            … {visible(hunk.title)}
+                          </td>
+                        </tr>
+                        {hunk.lines.map((line) => {
+                          const number = line.new;
+                          const said = remarks.filter((remark) => remark.line === number);
+                          const own = mine.filter((draft) => draft.line === number);
+                          const more =
+                            number !== undefined &&
+                            (said.length + own.length > 0 || writing === number);
+                          return (
+                            <Fragment key={`${line.old} ${line.new}`}>
+                              <tr className={ROW[line.kind]}>
+                                <td className="select-none px-2 text-right align-top text-muted-foreground">
+                                  {line.old}
+                                </td>
+                                <td className="select-none px-2 text-right align-top text-muted-foreground">
+                                  {drafts && !drafts.full && number !== undefined ? (
+                                    <button
+                                      type="button"
+                                      // Hundreds of stops would be in the way; the file has a button, too.
+                                      tabIndex={-1}
+                                      aria-label={`Comment on line ${number}`}
+                                      onClick={() => setWriting(number)}
+                                      className="cursor-pointer hover:text-primary hover:underline"
+                                    >
+                                      {number}
+                                    </button>
+                                  ) : (
+                                    number
+                                  )}
+                                </td>
+                                <td className="whitespace-pre-wrap break-all pr-3 align-top max-sm:whitespace-pre max-sm:break-normal">
+                                  <span className="select-none text-muted-foreground">
+                                    {SIGN[line.kind]}{" "}
+                                  </span>
+                                  {visible(line.text)}
                                 </td>
                               </tr>
-                            )}
-                          </Fragment>
-                        );
-                      })}
-                    </Fragment>
-                  );
-                })}
-              </tbody>
-            </table>
+                              {more && (
+                                <tr>
+                                  <td colSpan={3} className="font-sans">
+                                    {thread(said, own)}
+                                    {form(number)}
+                                  </td>
+                                </tr>
+                              )}
+                            </Fragment>
+                          );
+                        })}
+                      </Fragment>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           )}
           {binary && <Note>Not a text file. Look at it in the pull request.</Note>}
           {cut > 0 && <Note>{cut} more lines are not shown here. See the pull request.</Note>}
