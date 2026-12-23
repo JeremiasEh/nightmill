@@ -6,6 +6,9 @@
 /** Files of a LikeC4 model. Its config files are left out: they can run code. */
 export const isModelFile = (path: string) => /\.(c4|likec4)$/i.test(path);
 
+/** A layout of a view that someone arranged by hand in LikeC4: `.likec4/<view>.likec4.snap`. */
+export const isLayoutFile = (path: string) => /(^|\/)\.likec4\/[^/]+\.likec4\.snap$/.test(path);
+
 export interface ModelElement {
   /** Its full name, such as `shop.api`. */
   id: string;
@@ -59,6 +62,12 @@ export interface ModelView {
   height: number;
   nodes: ViewNode[];
   edges: ViewEdge[];
+  /**
+   * `manual`: laid out as someone arranged it by hand. `outdated`: such a
+   * layout exists but no longer fits the model, which would leave out what
+   * is new, so the view is laid out automatically. Absent: automatically.
+   */
+  layout?: "manual" | "outdated";
 }
 
 export interface ArchitectureModel {

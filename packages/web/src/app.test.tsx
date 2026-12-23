@@ -3002,8 +3002,11 @@ describe("review", () => {
             {
               id: "index",
               title: "Landscape",
-              before: view([node("shop", 0), node("old", 200)], []),
-              after: view([node("shop", 0), node("pay", 200)], [edge("shop", "pay")]),
+              before: { ...view([node("shop", 0), node("old", 200)], []), layout: "manual" },
+              after: {
+                ...view([node("shop", 0), node("pay", 200)], [edge("shop", "pay")]),
+                layout: "outdated",
+              },
             },
           ],
           errors: ["model.c4:3: Could not resolve reference"],
@@ -3015,6 +3018,10 @@ describe("review", () => {
     expect(within(section).getByText("2 added, 1 changed, 1 removed")).toBeTruthy();
     expect(within(section).getByText("technology: none → Node")).toBeTruthy();
     expect(within(section).getByText("model.c4:3: Could not resolve reference")).toBeTruthy();
+    expect(within(section).getByText("Before, as arranged by hand")).toBeTruthy();
+    expect(
+      within(section).getByText(/After: laid out automatically, because the layout/),
+    ).toBeTruthy();
     const marks = (name: string) =>
       [...within(section).getByRole("img", { name }).querySelectorAll("[data-change]")].map(
         (element) =>

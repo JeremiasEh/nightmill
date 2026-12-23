@@ -8,6 +8,7 @@
  */
 import { parentPort, workerData } from "node:worker_threads";
 import { fromSources } from "@likec4/language-services";
+import JSON5 from "json5";
 
 /** What `read.ts` turns into an `ArchitectureModel`. */
 export interface RawModel {
@@ -53,8 +54,27 @@ export interface RawModel {
       relations: string[];
       points: [number, number][];
     }[];
+    layout?: "manual" | "outdated";
   }[];
   errors: string[];
+}
+
+const LAYOUT = /(^|\/)\.likec4\/([^/]+)\.likec4\.snap$/;
+
+/** The layouts arranged by hand, by view; those that cannot be read are left out. */
+function layoutsOf(sources: Record<string, string>) {
+  const layouts: Record<string, unknown> = {};
+  for (const [path, text] of Object.entries(sources)) {
+    const view = LAYOUT.exec(path)?.[2];
+    if (view === undefined || view in layouts) continue;
+    try {
+      const layout: unknown = JSON5.parse(text);
+      if (layout && typeof layout === "object") layouts[view] = layout;
+    } catch {
+      // Drawn automatically instead.
+    }
+  }
+  return layouts;
 }
 
 const text = (value: unknown): string | null => {
@@ -67,7 +87,9 @@ const text = (value: unknown): string | null => {
   return null;
 };
 
-async function read(sources: Record<string, string>): Promise<RawModel> {
+async function read(files: Record<string, string>): Promise<RawModel> {
+  const layouts = layoutsOf(files);
+  const sources = Object.fromEntries(Object.entries(files).filter(([path]) => !LAYOUT.test(path)));
   const likec4 = await fromSources(sources, { printErrors: false });
   try {
     const errors = likec4
@@ -77,7 +99,15 @@ async function read(sources: Record<string, string>): Promise<RawModel> {
         return `${file}:${range.start.line + 1}: ${message}`;
       })
       .slice(0, 20);
-    const model = await likec4.layoutedModel();
+    const automatic = await likec4.layoutedModel();
+    // LikeC4 applies layouts arranged by hand when its model is made with them.
+    const model =
+      Object.keys(layouts).length === 0
+        ? automatic
+        : (automatic.constructor as unknown as { create(data: unknown): typeof automatic }).create({
+            ...automatic.$data,
+            manualLayouts: layouts,
+          });
     const elements = [...model.elements()].map(({ id, kind, title, $element }) => ({
       id,
       kind,
@@ -97,15 +127,22 @@ async function read(sources: Record<string, string>): Promise<RawModel> {
     }));
     const views = [...model.views()]
       .filter((view) => view.$view._type === "element")
-      .map(({ $view }) => {
+      .map((each) => {
+        // A layout that no longer fits leaves out what is new: then it is not used.
+        const manual = each.$manual === null ? undefined : each.$layouted;
+        const fits = manual !== undefined && (manual.drifts ?? []).length === 0;
+        const $view = fits ? manual : each.$view;
+        // Arranged by hand, a view may reach into negative coordinates.
+        const dx = Math.min(0, $view.bounds.x);
+        const dy = Math.min(0, $view.bounds.y);
         const elementOf = new Map(
           $view.nodes.map((node) => [node.id, String(node.modelRef ?? node.id)]),
         );
         return {
           id: $view.id,
           title: text($view.title) ?? $view.id,
-          width: $view.bounds.x + $view.bounds.width,
-          height: $view.bounds.y + $view.bounds.height,
+          width: $view.bounds.x + $view.bounds.width - dx,
+          height: $view.bounds.y + $view.bounds.height - dy,
           nodes: $view.nodes.map((node) => ({
             id: node.id,
             element: elementOf.get(node.id) ?? node.id,
@@ -113,8 +150,8 @@ async function read(sources: Record<string, string>): Promise<RawModel> {
             title: node.title,
             kind: node.kind,
             technology: text(node.technology),
-            x: node.x,
-            y: node.y,
+            x: node.x - dx,
+            y: node.y - dy,
             width: node.width,
             height: node.height,
           })),
@@ -123,8 +160,11 @@ async function read(sources: Record<string, string>): Promise<RawModel> {
             target: elementOf.get(edge.target) ?? edge.target,
             label: text(edge.label),
             relations: [...edge.relations],
-            points: edge.points.map(([x, y]) => [x, y] as [number, number]),
+            points: edge.points.map(([x, y]) => [x - dx, y - dy] as [number, number]),
           })),
+          ...(manual === undefined
+            ? {}
+            : { layout: fits ? ("manual" as const) : ("outdated" as const) }),
         };
       });
     return { elements, relations, views, errors };

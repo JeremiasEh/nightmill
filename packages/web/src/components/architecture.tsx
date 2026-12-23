@@ -158,7 +158,12 @@ function Diagram({
   const pad = 16;
   return (
     <Card className="overflow-hidden p-2">
-      <p className="mb-1 text-muted-foreground text-xs">{label}</p>
+      <p className="mb-1 text-muted-foreground text-xs">
+        {label}
+        {view.layout === "manual" && ", as arranged by hand"}
+        {view.layout === "outdated" &&
+          ": laid out automatically, because the layout arranged by hand no longer shows all of it"}
+      </p>
       <svg
         role="img"
         aria-label={`${view.title}, ${label.toLowerCase()}`}

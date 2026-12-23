@@ -422,6 +422,9 @@ importers:
       jiti:
         specifier: ^2.7.0
         version: 2.7.0
+      json5:
+        specifier: 2.2.3
+        version: 2.2.3
       openid-client:
         specifier: ^6.9.1
         version: 6.9.1
