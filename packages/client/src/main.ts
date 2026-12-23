@@ -1,0 +1,200 @@
+import { readFileSync } from "node:fs";
+import { setTimeout as sleep } from "node:timers/promises";
+import { parseArgs } from "node:util";
+import { Api, ApiError } from "./api.js";
+import {
+  type Context,
+  cancel,
+  changes,
+  decide,
+  findTicket,
+  logs,
+  retry,
+  show,
+  tickets,
+  UsageError,
+} from "./commands.js";
+import { configPath, loadConfig, normalizeUrl, saveConfig, target } from "./config.js";
+import { painter } from "./format.js";
+import { openBrowser, signIn } from "./login.js";
+import type { SessionView } from "./types.js";
+
+export const HELP = `nightmill: follow nightmill's tickets and runs, and decide its gates.
+
+  nightmill login <address>           sign in through the browser, as yourself
+  nightmill logout                    sign out this computer
+  nightmill whoami                    who you are signed in as, and where
+
+  nightmill tickets [--project p] [--status s | --all]
+                                      tickets that are open, running or waiting
+  nightmill show <ticket>             where a ticket stands, and its runs
+  nightmill logs <ticket|run> [--stage s] [--attempt n] [-f]
+                                      what a run did; -f follows it as it goes
+  nightmill changes <ticket>          the files its pull request changes
+  nightmill open <ticket>             the ticket's page in the browser
+
+  nightmill approve <ticket> [-m comment]
+  nightmill request-changes <ticket> -m "what to change"
+  nightmill retry <ticket>            run a blocked stage again
+  nightmill cancel <ticket>           stop working on a ticket
+
+A ticket is its id in the tracker, such as SHOP-12, or <project>/SHOP-12.
+--json prints what nightmill answers, for scripts. NIGHTMILL_URL and
+NIGHTMILL_TOKEN, such as an API token in CI, win over the sign-in.
+
+On the server, docker compose exec server nightmill <command> manages
+nightmill itself: check, config, user, secret, backup.`;
+
+/** The version the package says it is. */
+function version(): string {
+  try {
+    const file = new URL("../package.json", import.meta.url);
+    return (JSON.parse(readFileSync(file, "utf8")) as { version?: string }).version ?? "dev";
+  } catch {
+    return "dev";
+  }
+}
+
+/** Commands of the server's own command line: they run there, not here. */
+const SERVER_COMMANDS = new Set(["check", "config", "user", "secret", "backup", "validate"]);
+
+export async function main(argv: string[], env: NodeJS.ProcessEnv = process.env): Promise<number> {
+  const out = (text: string) => process.stdout.write(`${text}\n`);
+  const fail = (text: string) => process.stderr.write(`nightmill: ${text}\n`);
+  const paint = painter(process.stdout, env);
+  const { values, positionals } = parseArgs({
+    args: argv,
+    allowPositionals: true,
+    strict: true,
+    options: {
+      project: { type: "string" },
+      status: { type: "string" },
+      all: { type: "boolean" },
+      stage: { type: "string" },
+      attempt: { type: "string" },
+      follow: { type: "boolean", short: "f" },
+      message: { type: "string", short: "m" },
+      json: { type: "boolean" },
+      "no-browser": { type: "boolean" },
+      help: { type: "boolean", short: "h" },
+      version: { type: "boolean", short: "v" },
+    },
+  });
+  const [command, reference] = positionals;
+  if (values.version || command === "version") {
+    out(version());
+    return 0;
+  }
+  if (values.help || command === undefined || command === "help") {
+    out(HELP);
+    return 0;
+  }
+  if (SERVER_COMMANDS.has(command)) {
+    fail(
+      `\`${command}\` manages nightmill on its server: run it there, as docker compose exec server nightmill ${command}`,
+    );
+    return 2;
+  }
+
+  const file = configPath(env);
+  const config = await loadConfig(file);
+
+  if (command === "login") {
+    const given = reference ?? env.NIGHTMILL_URL ?? config.current;
+    if (given === undefined)
+      throw new UsageError("give nightmill's address: nightmill login <address>");
+    const url = normalizeUrl(given);
+    const { token, email } = await signIn({
+      url,
+      out,
+      paint,
+      open: values["no-browser"] ? undefined : openBrowser,
+      sleep: (ms) => sleep(ms),
+      version: version(),
+    });
+    config.servers[url] = { token, email };
+    config.current = url;
+    await saveConfig(file, config);
+    out(`Signed in to ${url} as ${email}.`);
+    return 0;
+  }
+
+  const found = target(config, env);
+  if (found === undefined) {
+    throw new UsageError("not signed in: run `nightmill login <address>`");
+  }
+  const api = new Api(found.url, found.token, { version: version() });
+  const context: Context = {
+    api,
+    out,
+    paint,
+    json: values.json === true,
+    now: Date.now,
+    sleep: (ms) => sleep(ms),
+  };
+  const need = () => {
+    if (reference === undefined)
+      throw new UsageError(`which ticket? nightmill ${command} <ticket>`);
+    return reference;
+  };
+  const attempt = values.attempt === undefined ? undefined : Number(values.attempt);
+  if (attempt !== undefined && !Number.isInteger(attempt)) {
+    throw new UsageError("--attempt takes a number, such as 2");
+  }
+
+  switch (command) {
+    case "logout": {
+      await api.request("DELETE", "/session/token").catch((error: unknown) => {
+        // An organization's token, from NIGHTMILL_TOKEN, is not signed out here.
+        if (!(error instanceof ApiError && (error.status === 400 || error.status === 401))) {
+          throw error;
+        }
+      });
+      delete config.servers[found.url];
+      if (config.current === found.url) delete config.current;
+      await saveConfig(file, config);
+      out(`Signed out of ${found.url}.`);
+      return 0;
+    }
+    case "whoami": {
+      const session = await api.get<SessionView>("/session");
+      if (context.json) out(JSON.stringify(session, null, 2));
+      else
+        out(`${session.user.email} (${session.roles.join(", ") || session.role}) at ${found.url}`);
+      return 0;
+    }
+    case "tickets":
+      await tickets(context, values);
+      return 0;
+    case "show":
+      await show(context, need());
+      return 0;
+    case "logs":
+      await logs(context, need(), { stage: values.stage, attempt, follow: values.follow });
+      return 0;
+    case "changes":
+      await changes(context, need());
+      return 0;
+    case "open": {
+      const ticket = await findTicket(api, need());
+      const url = `${found.url}/tickets/${ticket.id}`;
+      openBrowser(url);
+      out(url);
+      return 0;
+    }
+    case "approve":
+      await decide(context, need(), "approved", values.message ?? "");
+      return 0;
+    case "request-changes":
+      await decide(context, need(), "rejected", values.message ?? "");
+      return 0;
+    case "retry":
+      await retry(context, need());
+      return 0;
+    case "cancel":
+      await cancel(context, need());
+      return 0;
+    default:
+      throw new UsageError(`there is no command ${command}: see nightmill help`);
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "name": "@nightmill/client",
+  "version": "0.0.0",
+  "description": "The nightmill command line for developers: follow tickets and runs, decide gates, take over a ticket.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=18.19"
+  },
+  "files": [
+    "dist/*.js",
+    "README.md"
+  ],
+  "bin": {
+    "nightmill": "./dist/bin.js"
+  },
+  "scripts": {
+    "build": "tsc --build"
+  }
+}

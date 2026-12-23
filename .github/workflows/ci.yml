@@ -42,6 +42,18 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm build
       - run: pnpm db:check
+      - name: Pack the command line, and run it on the oldest Node.js it supports
+        run: |
+          sudo apt-get update -q >/dev/null
+          sudo apt-get install -y -q rpm >/dev/null
+          scripts/package-client.sh 0.0.0-ci "$RUNNER_TEMP/client"
+          sudo apt-get install -y -q "$RUNNER_TEMP/client/nightmill-cli_0.0.0~ci_all.deb" >/dev/null
+          # Ubuntu's own Node.js, not the newer one set up above.
+          PATH=/usr/bin:/bin /usr/bin/node --version
+          [ "$(PATH=/usr/bin:/bin nightmill --version)" = 0.0.0-ci ]
+          PATH=/usr/bin:/bin nightmill help >/dev/null
+          ! PATH=/usr/bin:/bin NIGHTMILL_CONFIG="$RUNNER_TEMP/none.json" nightmill tickets 2>"$RUNNER_TEMP/err"
+          grep -q "not signed in" "$RUNNER_TEMP/err"
       - run: node scripts/build-docs.mjs _site/docs && scripts/check-site.sh _site/docs
       - name: Install gVisor
         run: scripts/install-gvisor.sh

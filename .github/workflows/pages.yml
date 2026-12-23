@@ -13,6 +13,7 @@ on:
       - scripts/check-site.sh
       - scripts/build-docs.mjs
       - scripts/build-site.sh
+      - scripts/build-apt-repo.sh
       - scripts/docs.css
       - pnpm-lock.yaml
       - .github/workflows/pages.yml
@@ -30,6 +31,7 @@ jobs:
     if: github.event.repository.has_pages
     runs-on: ubuntu-latest
     permissions:
+      contents: read # the latest release's .deb, for the apt repository
       pages: write
       id-token: write
     environment:
@@ -46,6 +48,17 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: scripts/build-site.sh _site
       - run: scripts/check-site.sh _site/docs
+      - name: Add the command line's apt repository
+        env:
+          APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -z "$APT_SIGNING_KEY" ]; then echo "No APT_SIGNING_KEY: the website has no apt repository."; exit 0; fi
+          mkdir "$RUNNER_TEMP/debs"
+          gh release download --pattern 'nightmill-cli_*_all.deb' --dir "$RUNNER_TEMP/debs" ||
+            { echo "The latest release has no .deb of the command line."; exit 0; }
+          sudo apt-get install -y -q apt-utils >/dev/null
+          scripts/build-apt-repo.sh _site/apt "$RUNNER_TEMP"/debs/*.deb
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
