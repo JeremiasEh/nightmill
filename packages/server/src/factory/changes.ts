@@ -11,11 +11,13 @@ import {
   type Replay,
   RISK_LEVELS,
   type RiskLevel,
+  type RiskReason,
   reviewName,
   riskRules,
   saysGenerated,
 } from "@nightmill/core";
 import type { GitMirror } from "@nightmill/git";
+import type { RepoRef } from "@nightmill/sdk";
 import type { Pool } from "pg";
 import type { ArchitectureDelta } from "../architecture/model.js";
 import { architectureDelta } from "../architecture/read.js";
@@ -97,8 +99,8 @@ interface Published extends Round {
 export interface RelatedChangesView {
   name: string;
   url: string;
-  /** Its files, with lines added and deleted; empty if nightmill cannot tell. */
-  files: { path: string; added: number; deleted: number }[];
+  /** Its files, as those of the project's repository; empty if nightmill cannot tell. */
+  files: FileChange[];
 }
 
 /** Leaves out what is beyond `limit` lines, and says how many those are. */
@@ -116,6 +118,81 @@ function cutHunks(hunks: readonly DiffHunk[], limit: number) {
     if (some.length > 0) kept.push({ title, lines: some });
   }
   return { hunks: kept, cut, used: limit - Math.max(0, left) };
+}
+
+/**
+ * The files of a change in `repo`, from `from` to `sha`, as a reviewer sees
+ * them: riskiest first, quiet ones last, cut to what `budget` leaves. `all`
+ * is the whole change from `base`, whose risk `reasons` are.
+ */
+async function fileChanges(
+  mirror: GitMirror,
+  repo: RepoRef,
+  {
+    base,
+    from,
+    sha,
+    all,
+    listed,
+    reasons,
+  }: {
+    base: string;
+    from: string;
+    sha: string;
+    all: readonly ChangedFile[];
+    listed: readonly ChangedFile[];
+    reasons: readonly RiskReason[];
+  },
+  budget: { left: number },
+): Promise<FileChange[]> {
+  const text = await mirror.patch(repo, from, sha, MAX_PATCH_BYTES);
+  const patches = text === undefined ? undefined : parsePatch(text);
+  if (patches !== undefined && patches.length !== listed.length) {
+    throw new Error(`git lists ${listed.length} files, but shows ${patches.length}`);
+  }
+
+  const generated = async (file: ChangedFile) =>
+    file.added + file.deleted >= GENERATED_FROM_LINES &&
+    saysGenerated((await mirror.readFile(repo, base, file.from ?? file.path)) ?? "");
+  // What came in from the default branch meanwhile is not this ticket's.
+  const own = new Set(all.map(({ path }) => path));
+  const files: FileChange[] = [];
+  for (const [index, file] of listed.entries()) {
+    if (from !== base && !own.has(file.path) && !file.removed) continue;
+
+    const patch = patches?.[index] ?? EMPTY;
+    const risks = reasons
+      .filter(({ overall, paths }) => !overall && paths.includes(file.path))
+      .map(({ level, text: why }) => ({ level, text: why }));
+    const highRisk = risks.some(({ level }) => level === "high");
+    const quiet =
+      patches === undefined
+        ? undefined
+        : quietReason(file, patch, { highRisk, generated: !highRisk && (await generated(file)) });
+    files.push({
+      path: file.path,
+      from: file.from ?? null,
+      added: file.added,
+      deleted: file.deleted,
+      removed: file.removed ?? false,
+      risks,
+      notes: patch.notes,
+      binary: patch.binary,
+      quiet: quiet ?? null,
+      hunks: patch.hunks,
+      cut: patches === undefined ? file.added + file.deleted : 0,
+    });
+  }
+  const level = ({ risks }: FileChange) => RISK_LEVELS.indexOf(risks[0]?.level ?? "low");
+  files.sort((a, b) => Number(a.quiet !== null) - Number(b.quiet !== null) || level(b) - level(a));
+  // In this order, so that what is left out is what matters least.
+  for (const file of files) {
+    if (file.cut > 0) continue;
+    const { hunks, cut, used } = cutHunks(file.hunks, Math.min(budget.left, MAX_LINES_PER_FILE));
+    Object.assign(file, { hunks, cut });
+    budget.left -= used;
+  }
+  return files;
 }
 
 /** The work of a ticket for the person who reviews it; `since`: only what is new after that commit. */
@@ -168,53 +245,8 @@ export async function readChanges(
   const { reasons } = assessRisk(all, riskRules(config), current.labels);
   const from = since ?? base;
   const listed = since === undefined ? all : await mirror.changedFiles(repo, since, sha);
-  const text = await mirror.patch(repo, from, sha, MAX_PATCH_BYTES);
-  const patches = text === undefined ? undefined : parsePatch(text);
-  if (patches !== undefined && patches.length !== listed.length) {
-    throw new Error(`git lists ${listed.length} files, but shows ${patches.length}`);
-  }
-
-  const generated = async (file: ChangedFile) =>
-    file.added + file.deleted >= GENERATED_FROM_LINES &&
-    saysGenerated((await mirror.readFile(repo, base, file.from ?? file.path)) ?? "");
-  // What came in from the default branch meanwhile is not this ticket's.
-  const own = new Set(all.map(({ path }) => path));
-  const files: FileChange[] = [];
-  for (const [index, file] of listed.entries()) {
-    if (since !== undefined && !own.has(file.path) && !file.removed) continue;
-    const patch = patches?.[index] ?? EMPTY;
-    const risks = reasons
-      .filter(({ overall, paths }) => !overall && paths.includes(file.path))
-      .map(({ level, text: why }) => ({ level, text: why }));
-    const highRisk = risks.some(({ level }) => level === "high");
-    const quiet =
-      patches === undefined
-        ? undefined
-        : quietReason(file, patch, { highRisk, generated: !highRisk && (await generated(file)) });
-    files.push({
-      path: file.path,
-      from: file.from ?? null,
-      added: file.added,
-      deleted: file.deleted,
-      removed: file.removed ?? false,
-      risks,
-      notes: patch.notes,
-      binary: patch.binary,
-      quiet: quiet ?? null,
-      hunks: patch.hunks,
-      cut: patches === undefined ? file.added + file.deleted : 0,
-    });
-  }
-  const level = ({ risks }: FileChange) => RISK_LEVELS.indexOf(risks[0]?.level ?? "low");
-  files.sort((a, b) => Number(a.quiet !== null) - Number(b.quiet !== null) || level(b) - level(a));
-  // In this order, so that what is left out is what matters least.
-  let left = MAX_LINES;
-  for (const file of files) {
-    if (file.cut > 0) continue;
-    const { hunks, cut, used } = cutHunks(file.hunks, Math.min(left, MAX_LINES_PER_FILE));
-    Object.assign(file, { hunks, cut });
-    left -= used;
-  }
+  const budget = { left: MAX_LINES };
+  const files = await fileChanges(mirror, repo, { base, from, sha, all, listed, reasons }, budget);
 
   // The agent review of this state, or a verification or built-in check of it, whichever came last.
   const reviews = await pool.query<{
@@ -249,7 +281,7 @@ export async function readChanges(
     since: since ?? null,
     files,
     review: review === undefined ? null : { ...review, criteria: review.criteria ?? [] },
-    related: await relatedChanges(mirror, project, current.related ?? []),
+    related: await relatedChanges(mirror, project, current.related ?? [], budget),
     architecture: await architectureDelta(
       mirror,
       repo,
@@ -266,26 +298,28 @@ async function relatedChanges(
   mirror: GitMirror,
   project: Project,
   related: readonly RelatedChange[],
+  budget: { left: number },
 ): Promise<RelatedChangesView[]> {
-  return Promise.all(
-    related.map(async ({ name, url, sha }) => {
-      const where = project.related?.find((other) => other.name === name);
-      let files: RelatedChangesView["files"] = [];
-      try {
-        if (where !== undefined && (await mirror.hasCommit(where.repo, sha))) {
-          const main = await where.scm.defaultBranch(where.repo);
-          const head = await mirror.head(where.repo, main);
-          if (head !== undefined) {
-            const from = await mirror.mergeBase(where.repo, head, sha);
-            files = (await mirror.changedFiles(where.repo, from, sha)).map(
-              ({ path, added, deleted }) => ({ path, added, deleted }),
-            );
-          }
+  const views: RelatedChangesView[] = [];
+  // One after the other: they share what is left of the lines to show.
+  for (const { name, url, sha } of related) {
+    const where = project.related?.find((other) => other.name === name);
+    let files: FileChange[] = [];
+    try {
+      if (where !== undefined && (await mirror.hasCommit(where.repo, sha))) {
+        const head = await mirror.head(where.repo, await where.scm.defaultBranch(where.repo));
+        if (head !== undefined) {
+          const base = await mirror.mergeBase(where.repo, head, sha);
+          const all = await mirror.changedFiles(where.repo, base, sha);
+          const { reasons } = assessRisk(all, riskRules(project.config), []);
+          const change = { base, from: base, sha, all, listed: all, reasons };
+          files = await fileChanges(mirror, where.repo, change, budget);
         }
-      } catch {
-        // The link is still there to look.
       }
-      return { name, url, files };
-    }),
-  );
+    } catch {
+      // The link is still there to look.
+    }
+    views.push({ name, url, files });
+  }
+  return views;
 }

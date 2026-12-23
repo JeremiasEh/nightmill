@@ -100,9 +100,10 @@ The same actions are on the ticket's page. You only see those your [roles](login
 1. **In short**, to read in half a minute: what the agent says it did, in one sentence; how many files and lines changed, and how many are not worth a look; the risk and its main reason; how the stages so far ended; how many acceptance criteria are met and how many no test checks; and links to the [previews](factory-yaml.md#deploy) it was deployed to.
 2. Why the change is risky, what the agent says it did, and what the [agent review](factory-yaml.md#agent-review) found. If that review went through the ticket's requirements, you see for each whether it is done and how the review knows. An agent says so, and it can be wrong.
 3. **Architecture**, if the change touches the [LikeC4 model](factory-yaml.md#architecture): what it adds, changes and removes, and each view that shows it, drawn before and after, as arranged by hand where the repository keeps such a layout. Relations that the project's [architecture rules](factory-yaml.md#architecture-rules) forbid are listed first. Before, what goes away is marked red; after, what is new green and what changed amber.
-4. **Goes together with**, if the ticket [changes other repositories too](deployment.md#changing-several-repositories): their pull requests, with the files each changes.
-5. The changed files, riskiest first.
-6. **Most likely not worth a look:** closed, with the reason. These are lock files, test snapshots, files that were generated before already, files that only moved, and files where only spaces around lines changed. High-risk files, binary files and files with something unusual, such as a new symbolic link or invisible characters, are never put here.
+4. The changed files, riskiest first.
+5. **Most likely not worth a look:** closed, with the reason. These are lock files, test snapshots, files that were generated before already, files that only moved, and files where only spaces around lines changed. High-risk files, binary files and files with something unusual, such as a new symbolic link or invisible characters, are never put here.
+
+6. **Goes together with**, if the ticket [changes other repositories too](deployment.md#changing-several-repositories): each one's pull request and changed files, as above. Comment on them on their pull requests. The size at the top counts their files too.
 
 If the agent has worked on the ticket more than once, choose to see only what is new since an earlier run.
 

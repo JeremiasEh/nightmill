@@ -1021,6 +1021,44 @@ describe("risk", () => {
     expect(next({ type: "change.merge_failed", reason }, waiting)).toEqual(waiting);
   });
 
+  it("lets the stage resolve merge conflicts in another of the project's repositories", () => {
+    const config = reviewed("risk: { autoApprove: medium, autoMerge: true }\n");
+    const merging = publish(config, "medium");
+    const conflict = (repository?: string) =>
+      ({
+        type: "change.merge_failed",
+        reason: "not merged: it conflicts",
+        conflict: { target: "main", ...(repository && { repository }) },
+      }) as const;
+    const first = decide(config, merging, conflict("lib"));
+    const feedback = [conflictFeedback("main", "lib")];
+    expect(first.state).toMatchObject({ target: "main", targetRepository: "lib", feedback });
+    expect(first.commands).toEqual([
+      {
+        type: "start-run",
+        stage: "implement",
+        attempt: 2,
+        feedback,
+        target: "main",
+        targetRepository: "lib",
+      },
+    ]);
+    expect(feedback[0]?.body).toContain("its pull request in `lib` conflicts");
+    expect(feedback[0]?.body).toContain("git merge nightmill/targets/lib/main");
+    // A later conflict in the project's own repository is there.
+    const resolved = run(
+      config,
+      [
+        { type: "run.succeeded", ...ref(2) },
+        { type: "change.published", ...ref(2), risk: risk("low") },
+        conflict(),
+      ],
+      first.state,
+    ).state;
+    expect(resolved).toMatchObject({ target: "main", conflicts: 2 });
+    expect(resolved.targetRepository).toBeUndefined();
+  });
+
   it("lets the stage resolve merge conflicts, and rates the result again", () => {
     const config = reviewed("risk: { autoApprove: medium, autoMerge: true }\n");
     const merging = publish(config, "medium");

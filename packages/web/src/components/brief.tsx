@@ -36,7 +36,10 @@ function stagesSoFar(ticket: TicketDetailView): { name: string; ok: boolean }[] 
  * how big and how risky it is, what checked it, and where to look at it.
  */
 export function Brief({ ticket, changes }: { ticket: TicketDetailView; changes: Changes }) {
-  const { files, review } = changes;
+  const { review } = changes;
+  // The work in the project's other repositories is part of the change.
+  const files = [...changes.files, ...changes.related.flatMap(({ files: theirs }) => theirs)];
+  const repositories = changes.related.length + 1;
   const quiet = files.filter(({ quiet }) => quiet !== null).length;
   const added = files.reduce((all, file) => all + file.added, 0);
   const deleted = files.reduce((all, file) => all + file.deleted, 0);
@@ -49,8 +52,8 @@ export function Brief({ ticket, changes }: { ticket: TicketDetailView; changes: 
   facts.push({
     label: "Size",
     value: `${files.length} ${files.length === 1 ? "file" : "files"}, +${added} −${deleted}${
-      quiet > 0 ? `; ${quiet} most likely not worth a look` : ""
-    }`,
+      repositories > 1 ? ` in ${repositories} repositories` : ""
+    }${quiet > 0 ? `; ${quiet} most likely not worth a look` : ""}`,
   });
   if (ticket.risk) {
     const reason = ticket.risk.rated?.summary ?? ticket.risk.reasons[0]?.text;

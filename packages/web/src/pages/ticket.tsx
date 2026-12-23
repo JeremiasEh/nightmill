@@ -2,6 +2,7 @@ import type { RunView, TicketDetailView } from "@nightmill/server/api";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { useCallback } from "react";
+import { ChangeLinks } from "../components/change-links.js";
 import { ExternalLink } from "../components/external-link.js";
 import { History } from "../components/history.js";
 import { Message } from "../components/message.js";
@@ -59,7 +60,7 @@ function Ticket({ ticket, error }: { ticket: TicketDetailView; error: Error | nu
         ) : (
           <span>{ticket.externalId}</span>
         )}
-        {change && <ExternalLink href={change.url}>Pull request #{change.id}</ExternalLink>}
+        {change && <ChangeLinks change={change} />}
         {(change || (ticket.replay && ticket.status === "done")) && (
           <Link
             to="/tickets/$id/review"

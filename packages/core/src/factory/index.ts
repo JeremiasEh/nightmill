@@ -78,6 +78,7 @@ export {
   RISK_LEVELS,
   type Risk,
   type RiskLevel,
+  type RiskReason,
   type RiskRules,
   rateRisk,
 } from "./risk.js";

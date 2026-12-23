@@ -5,6 +5,7 @@ import {
   assessRisk,
   BUILTIN_STAGES,
   type Cause,
+  type ChangedFile,
   type ChangeSize,
   type CommandStage,
   conflictTag,
@@ -26,6 +27,9 @@ import {
   type RuleBreach,
   type RunRef,
   rateRisk,
+  relatedBaseTag,
+  relatedConflictTag,
+  relatedPath,
   relatedTag,
   replayPipeline,
   reviewName,
@@ -79,7 +83,7 @@ import { costOf, type Prices } from "./prices.js";
 import type { Project, Projects } from "./projects.js";
 import { parseQuestions, QUESTIONS_NOTE, questionsMarkdown } from "./questions.js";
 import { repoPath, resolveApprovers, resolveHosts, resolvePrinciples } from "./resolve.js";
-import { decideFromReviews } from "./reviews.js";
+import { decideFromReviews, type ReviewDecision } from "./reviews.js";
 import { riskNote } from "./risk.js";
 import type { RunLogs } from "./run-logs.js";
 import { TaskWatcher } from "./tasks.js";
@@ -596,7 +600,14 @@ export class Factory {
   }
 
   async #startRun(
-    command: { stage: string; attempt: number; feedback: Feedback[]; target?: string; ask?: true },
+    command: {
+      stage: string;
+      attempt: number;
+      feedback: Feedback[];
+      target?: string;
+      targetRepository?: string;
+      ask?: true;
+    },
     context: CommandContext,
   ): Promise<void> {
     const ref: RunRef = { stage: command.stage, attempt: command.attempt };
@@ -683,24 +694,47 @@ export class Factory {
       base = existing ?? main;
     }
     // A run that resolves conflicts gets the branch to merge, as it is now; a replay as it was then.
+    // A replay changes none of the other repositories, so it merges nothing there either.
     let target: RunInput["target"];
-    if (replay !== null && agent && about === undefined)
-      target = (await this.#runInput(replay.run)).target;
-    else if (command.target !== undefined && agent && about === undefined) {
-      const sha = await mirror.head(project.repo, command.target);
+    if (replay !== null && agent && about === undefined) {
+      const then = (await this.#runInput(replay.run)).target;
+      target = then?.repository === undefined ? then : undefined;
+    } else if (command.target !== undefined && agent && about === undefined) {
+      const name = command.targetRepository;
+      const where =
+        name === undefined
+          ? project
+          : project.related?.find((other) => other.name === name && other.write);
+      if (where === undefined) throw new Error(`the project may not change the repository ${name}`);
+      if (name !== undefined) await mirror.sync(where.repo, await where.scm.remote(where.repo));
+      const sha = await mirror.head(where.repo, command.target);
       if (sha === undefined) throw new Error(`the branch ${command.target} does not exist`);
-      target = { branch: command.target, sha };
+      target = { branch: command.target, sha, ...(name !== undefined && { repository: name }) };
     }
     // An agent reads the project's other repositories, at the head of their default branches.
-    // Where it may change one, it continues the ticket's work there.
+    // Where it may change one, it continues the ticket's work there; where it looks at the work,
+    // as the suites of a test stage do, it sees what the ticket changed there too.
     const writes =
       stage.kind === "agent" && !stage.verifies && about === undefined && replay === null;
+    const looks = replay === null && !writes;
     const related =
-      stage.kind === "agent" ? await this.#related(project, writes ? branch : undefined) : [];
+      stage.kind === "agent" || (stage.kind === "command" && stage.atBranch === true)
+        ? await this.#related(project, branch, writes ? "write" : looks ? "look" : "read")
+        : [];
     const tags: Record<string, string> = {
-      ...(target && { [conflictTag(target.branch)]: target.sha }),
+      ...(target && {
+        [target.repository === undefined
+          ? conflictTag(target.branch)
+          : relatedConflictTag(target.repository, target.branch)]: target.sha,
+      }),
       ...Object.fromEntries(related.map(({ tag, sha }) => [tag, sha])),
+      ...Object.fromEntries(
+        related.flatMap(({ name, base }) => (base ? [[relatedBaseTag(name), base]] : [])),
+      ),
     };
+    const elsewhere = related.flatMap(({ name, tag, base }) =>
+      base ? [{ name, tag, base: relatedBaseTag(name) }] : [],
+    );
     const bundle = await bundles.writeInput(
       run.id,
       await mirror.bundle(project.repo, {
@@ -769,14 +803,16 @@ export class Factory {
                   : DEFAULT_VERIFY_PROMPT
                 : DEFAULT_REVIEW_PROMPT),
             base: start,
+            elsewhere,
           });
         } else {
-          const rules = await this.#rulesRisk(project, ticket, base, main);
+          const rules = await this.#rulesRisk(project, ticket, base, main, related);
           prompt = assessPrompt({
             assignment: prompt,
             instructions: instructions ?? DEFAULT_ASSESS_PROMPT,
             base: start,
             rules,
+            elsewhere,
           });
         }
       }
@@ -810,19 +846,23 @@ export class Factory {
         mcpServers: stage.mcp.map((server) => ({ name: server, url: mcpEndpoint(server) })),
         workspace: WORKSPACE,
         ...(related.length > 0 && {
-          repositories: related.map(({ name, repo, tag, write }) => ({
+          repositories: related.map(({ name, repo, tag, write, base }) => ({
             name,
             repository: `${repo.host}/${repo.path}`,
             tag,
             ...(write && { write }),
+            ...(base && { base: relatedBaseTag(name) }),
           })),
         }),
       });
     } else {
       invocation = {
         image: project.image,
-        command: ["/bin/sh", "-e", "-c", stage.command],
-        env: { CI: "true" },
+        command: ["/bin/sh", "-e", "-c", `${checkOutRelated(related)}${stage.command}`],
+        env: {
+          CI: "true",
+          ...(related.length > 0 && { NIGHTMILL_REPOS: `${WORKSPACE}/.git/repos` }),
+        },
         files: [],
         egress: [],
       };
@@ -1165,12 +1205,21 @@ export class Factory {
     // the merge commit changes no file and is still the work.
     const target = await this.#target(runId);
     if (target !== undefined) {
+      const there =
+        target.repository === undefined
+          ? { repo: project.repo, sha }
+          : {
+              repo: project.related?.find(({ name }) => name === target.repository)?.repo,
+              sha: elsewhere[target.repository],
+            };
       const merged =
-        (await this.#options.mirror.mergeBase(project.repo, target.sha, sha)) === target.sha;
+        there.repo !== undefined &&
+        there.sha !== undefined &&
+        (await this.#options.mirror.mergeBase(there.repo, target.sha, there.sha)) === target.sha;
       if (!merged) {
         await this.#options.mirror.dropResult(project.repo, runId);
         await dropElsewhere();
-        const reason = `the run did not merge ${target.branch}`;
+        const reason = `the run did not merge ${target.branch}${target.repository === undefined ? "" : ` in ${target.repository}`}`;
         await this.#finish(context, runId, ref, { ok: false, reason });
         return;
       }
@@ -1260,7 +1309,10 @@ export class Factory {
     const { repo, scm } = project;
     const main = await this.#options.mirror.head(repo, await scm.defaultBranch(repo));
     if (main === undefined) throw new Error("the repository has no default branch");
-    const risk = rateRisk(await this.#rulesRisk(project, ticket, sha, main), rated);
+    // As the agent saw it: with the ticket's work in the other repositories.
+    const related =
+      ticket.replay === null ? await this.#related(project, this.#branch(ticket), "look") : [];
+    const risk = rateRisk(await this.#rulesRisk(project, ticket, sha, main, related), rated);
     await this.#say(context, project, ticket, riskNote(risk));
     await this.#finish(context, runId, ref, { ok: true, summary: answer, risk });
   }
@@ -1426,36 +1478,47 @@ export class Factory {
   }
 
   /**
-   * Whether the pull request a task works on was merged or closed meanwhile.
-   * Then the ticket ends with it, instead of pushing to a branch that may be gone.
-   */
-  /**
-   * The project's other repositories, fetched, each with its tag and the
-   * commit it is at. With `branch`, those the run may change are at the
-   * ticket's work there, if there is any yet; `write` says which they are.
+   * The project's other repositories for a run, fetched, each with its tag and
+   * the commit it is at: the head of their default branch, or of the ticket's
+   * `branch` there for those it may change, to change it (`write`) or to look
+   * at what the ticket's work changed from `base` (`look`).
    */
   async #related(
     project: Project,
-    branch?: string,
-  ): Promise<{ name: string; repo: RepoRef; tag: string; sha: string; write?: true }[]> {
+    branch: string,
+    mode: "read" | "write" | "look",
+  ): Promise<
+    { name: string; repo: RepoRef; tag: string; sha: string; write?: true; base?: string }[]
+  > {
     const { mirror } = this.#options;
     return Promise.all(
       (project.related ?? []).map(async ({ name, repo, scm, write }) => {
         await mirror.sync(repo, await scm.remote(repo));
         const main = await scm.defaultBranch(repo);
-        const writes = write && branch !== undefined;
-        const sha =
-          (writes ? await mirror.head(repo, branch) : undefined) ?? (await mirror.head(repo, main));
-        if (sha === undefined) {
+        const head = await mirror.head(repo, main);
+        if (head === undefined) {
           throw new Error(
             `the repository ${name} (${repo.host}/${repo.path}) has no branch ${main}`,
           );
         }
-        return { name, repo, tag: relatedTag(name), sha, ...(writes && { write: true as const }) };
+        const tag = relatedTag(name);
+        const work = write && mode !== "read" ? await mirror.head(repo, branch) : undefined;
+        if (mode === "write" && write) {
+          return { name, repo, tag, sha: work ?? head, write: true as const };
+        }
+        if (work === undefined || work === head) return { name, repo, tag, sha: head };
+        const base = await mirror.mergeBase(repo, head, work);
+        return base === work
+          ? { name, repo, tag, sha: head }
+          : { name, repo, tag, sha: work, base };
       }),
     );
   }
 
+  /**
+   * Whether the pull request a task works on was merged or closed meanwhile.
+   * Then the ticket ends with it, instead of pushing to a branch that may be gone.
+   */
   async #changeIsOver(
     project: Project,
     ticket: TicketRow,
@@ -1617,22 +1680,7 @@ export class Factory {
       const main = await mirror.head(repo, await scm.defaultBranch(repo));
       if (main === undefined) continue;
       const files = await mirror.changedFiles(repo, await mirror.mergeBase(repo, main, sha), sha);
-      if (files.length === 0) continue;
-      const theirs = assessRisk(files, riskRules(project.config), []);
-      const reasons = [
-        ...risk.reasons,
-        ...theirs.reasons.map((reason) => ({
-          ...reason,
-          text: `${reason.text} (in \`${name}\`)`,
-          paths: reason.paths.map((path) => `${name}/${path}`),
-        })),
-      ].sort((a, b) => RISK_LEVELS.indexOf(b.level) - RISK_LEVELS.indexOf(a.level));
-      risk = { ...risk, level: reasons[0]?.level ?? "low", reasons };
-      size = {
-        files: size.files + files.length,
-        added: size.added + files.reduce((sum, file) => sum + file.added, 0),
-        deleted: size.deleted + files.reduce((sum, file) => sum + file.deleted, 0),
-      };
+      ({ risk, size } = riskElsewhere({ risk, size }, name, files, project.config));
     }
     return { risk, size };
   }
@@ -1793,10 +1841,21 @@ export class Factory {
     { labels }: TicketRow,
     sha: string,
     target: string,
+    related: readonly { name: string; repo: RepoRef; sha: string; base?: string }[],
   ): Promise<Risk> {
     const { mirror } = this.#options;
     const from = await mirror.mergeBase(repo, target, sha);
-    return assessRisk(await mirror.changedFiles(repo, from, sha), riskRules(config), labels);
+    const files = await mirror.changedFiles(repo, from, sha);
+    let rated = {
+      risk: assessRisk(files, riskRules(config), labels),
+      size: { files: 0, added: 0, deleted: 0 },
+    };
+    for (const other of related) {
+      if (other.base === undefined) continue;
+      const theirs = await mirror.changedFiles(other.repo, other.base, other.sha);
+      rated = riskElsewhere(rated, other.name, theirs, config);
+    }
+    return rated.risk;
   }
 
   #body(ticket: TicketRow, summary: string, closes?: string): string {
@@ -1980,10 +2039,15 @@ export class Factory {
       project.approvers,
     );
     const reviews = await project.scm.listReviews(project.repo, change.id);
-    const decision = decideFromReviews(reviews, {
+    const decided = decideFromReviews(reviews, {
       commit: published.sha,
       ...(approvers ? { approvers } : {}),
     });
+    // Changes asked for in its pull requests in the other repositories send the work back too.
+    const decision =
+      decided?.decision === "rejected"
+        ? decided
+        : ((await this.#rejectedElsewhere(project, published, approvers)) ?? decided);
     if (row.phase === "merging" && decision?.decision !== "rejected") {
       await this.#merge(store, project, row, published);
       return;
@@ -2001,6 +2065,38 @@ export class Factory {
     );
   }
 
+  /**
+   * The first of the ticket's pull requests in the other repositories where
+   * someone who may decide asked for changes to what nightmill published:
+   * that decision, its remarks named with the repository.
+   */
+  async #rejectedElsewhere(
+    project: Project,
+    published: PublishedChange,
+    approvers: string[] | undefined,
+  ): Promise<ReviewDecision | undefined> {
+    for (const { name, id, sha } of published.related ?? []) {
+      const where = project.related?.find((other) => other.name === name);
+      if (where === undefined) continue;
+      const change = await where.scm.getChangeRequest(where.repo, id);
+      if (change.state !== "open") continue;
+      const decided = decideFromReviews(await where.scm.listReviews(where.repo, id), {
+        commit: sha,
+        ...(approvers ? { approvers } : {}),
+      });
+      if (decided?.decision !== "rejected") continue;
+      return {
+        ...decided,
+        feedback: decided.feedback.map((remark) =>
+          remark.path === undefined
+            ? { ...remark, body: `On the pull request in \`${name}\`: ${remark.body}` }
+            : { ...remark, path: relatedPath(name, remark.path) },
+        ),
+      };
+    }
+    return undefined;
+  }
+
   async #merge(
     store: TicketStore,
     project: Project,
@@ -2010,11 +2106,13 @@ export class Factory {
     const { repo, scm, config } = project;
     const elapsed = Date.now() - since.getTime();
     const { mirror } = this.#options;
-    const conflicts = async () => {
-      await mirror.sync(repo, await scm.remote(repo));
-      const target = await scm.defaultBranch(repo);
-      const head = await mirror.head(repo, target);
-      if (head === undefined || !(await mirror.conflicts(repo, change.sha, head))) return undefined;
+    const conflicts = async (other?: RelatedTarget) => {
+      const where = other ?? { repo, scm, change };
+      await mirror.sync(where.repo, await where.scm.remote(where.repo));
+      const target = await where.scm.defaultBranch(where.repo);
+      const head = await mirror.head(where.repo, target);
+      if (head === undefined || !(await mirror.conflicts(where.repo, where.change.sha, head)))
+        return undefined;
       return { target };
     };
     let result: MergeResult;
@@ -2039,7 +2137,10 @@ export class Factory {
         ? {
             type: "change.merge_failed",
             reason: result.reason,
-            conflict: { target: result.target },
+            conflict: {
+              target: result.target,
+              ...(result.repository !== undefined && { repository: result.repository }),
+            },
           }
         : result.state === "refused"
           ? { type: "change.merge_failed", reason: result.reason }
@@ -2054,4 +2155,48 @@ function relatedTargets(project: Project, change: PublishedChange): RelatedTarge
     const found = project.related?.find(({ name }) => name === other.name);
     return found === undefined ? [] : [{ scm: found.scm, repo: found.repo, change: other }];
   });
+}
+
+/**
+ * Adds the files of the ticket's work in the other repository `name` to the
+ * risk and size of the change: rated by the same rules, on their own paths,
+ * and named with the repository.
+ */
+function riskElsewhere(
+  { risk, size }: { risk: Risk; size: ChangeSize },
+  name: string,
+  files: readonly ChangedFile[],
+  config: FactoryConfig,
+): { risk: Risk; size: ChangeSize } {
+  if (files.length === 0) return { risk, size };
+  const theirs = assessRisk([...files], riskRules(config), []);
+  const reasons = [
+    ...risk.reasons,
+    ...theirs.reasons.map((reason) => ({
+      ...reason,
+      text: `${reason.text} (in \`${name}\`)`,
+      paths: reason.paths.map((path) => relatedPath(name, path)),
+    })),
+  ].sort((a, b) => RISK_LEVELS.indexOf(b.level) - RISK_LEVELS.indexOf(a.level));
+  return {
+    risk: { ...risk, level: reasons[0]?.level ?? "low", reasons },
+    size: {
+      files: size.files + files.length,
+      added: size.added + files.reduce((sum, file) => sum + file.added, 0),
+      deleted: size.deleted + files.reduce((sum, file) => sum + file.deleted, 0),
+    },
+  };
+}
+
+/**
+ * Checks out the project's other repositories for a command, each at
+ * `.git/repos/<name>`: with the ticket's work there, if it changed one.
+ * Names are lowercase letters, digits and dashes.
+ */
+function checkOutRelated(related: readonly { name: string; tag: string }[]): string {
+  return related
+    .map(
+      ({ name, tag }) => `git worktree add --quiet --detach .git/repos/${name} ${tag} >/dev/null\n`,
+    )
+    .join("");
 }

@@ -329,7 +329,12 @@ export interface RunInput {
   notes: string;
   feedback: Feedback[];
   /** The branch the run got to merge, to resolve conflicts with it. */
-  target?: { branch: string; sha: string };
+  target?: {
+    branch: string;
+    sha: string;
+    /** The project's other repository the branch is in, if not its own. */
+    repository?: string;
+  };
   /** The commit of each of the project's other repositories the run may change, by name. */
   repositories?: Record<string, string>;
 }

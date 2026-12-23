@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { approvableTogether, BatchApproval } from "../components/batch-approval.js";
-import { ExternalLink } from "../components/external-link.js";
+import { ChangeLinks } from "../components/change-links.js";
 import { Message } from "../components/message.js";
 import { RiskBadge, RiskReasons } from "../components/risk.js";
 import { TicketStatus } from "../components/status.js";
@@ -87,7 +87,7 @@ function Item({
               {ticket.environment && ` → ${ticket.environment}`}
             </span>
           )}
-          {change && <ExternalLink href={change.url}>Pull request #{change.id}</ExternalLink>}
+          {change && <ChangeLinks change={change} />}
           {change && (
             <Link
               to="/tickets/$id/review"

@@ -81,6 +81,8 @@ export interface TicketState {
   conflicts?: number;
   /** In a round that resolves merge conflicts: the branch its runs merge. */
   target?: string;
+  /** In such a round: the project's other repository it is in, if not the project's own. */
+  targetRepository?: string;
   /** In `question`: what the agent asks. */
   questions?: Question[];
   /** Times the agent of the stage asked since it was entered. */
@@ -221,7 +223,12 @@ export type TicketEvent =
    * `target`, the branch it is to be merged into, and the stage may resolve that;
    * otherwise a human has to look.
    */
-  | { type: "change.merge_failed"; reason: string; conflict?: { target: string } }
+  | {
+      type: "change.merge_failed";
+      reason: string;
+      /** `repository`: one of the project's other repositories, where the conflict is. */
+      conflict?: { target: string; repository?: string };
+    }
   /** The change request was closed without merging. */
   | { type: "change.closed" }
   /** A human asks to try the blocked stage again. */
@@ -231,7 +238,14 @@ export type TicketEvent =
 export type Command =
   /** `target`: the branch the run gets to merge, as the feedback asks. */
   /** `ask`: the agent may ask before it works, if the ticket leaves something open. */
-  | ({ type: "start-run"; feedback: Feedback[]; target?: string; ask?: true } & RunRef)
+  /** `targetRepository`: the project's other repository where `target` is, if not its own. */
+  | ({
+      type: "start-run";
+      feedback: Feedback[];
+      target?: string;
+      targetRepository?: string;
+      ask?: true;
+    } & RunRef)
   | ({ type: "cancel-run" } & RunRef)
   /** Push the run's branch and open or update the change request. */
   | ({ type: "publish" } & RunRef)
@@ -269,8 +283,34 @@ export function relatedTag(name: string): string {
   return `nightmill/repos/${name}`;
 }
 
-/** What a run is told when its change conflicts with `target`. */
-export function conflictFeedback(target: string): Feedback {
+/** The tag at the commit where the ticket's work in the other repository `name` starts. */
+export function relatedBaseTag(name: string): string {
+  return `nightmill/bases/${name}`;
+}
+
+/** How a file in the project's other repository `name` is named next to the project's own. */
+export function relatedPath(name: string, path: string): string {
+  return `${name}:${path}`;
+}
+
+/** The tag under which a run finds `target` of the project's other repository `name`. */
+export function relatedConflictTag(name: string, target: string): string {
+  return `nightmill/targets/${name}/${target}`;
+}
+
+/** What a run is told when its change conflicts with `target`; in another repository, `repository`. */
+export function conflictFeedback(target: string, repository?: string): Feedback {
+  if (repository !== undefined) {
+    const tag = relatedConflictTag(repository, target);
+    return {
+      author: "nightmill",
+      body: [
+        `Your work was approved, but it cannot be merged: its pull request in \`${repository}\` conflicts with changes on \`${target}\` there, the branch it is to be merged into. Your workspace has that branch as the tag \`${tag}\`.`,
+        "",
+        `In the worktree of \`${repository}\`, on its branch \`nightmill/write/${repository}\` as the project's other repositories say, merge it with \`git merge ${tag}\` and resolve every conflict so that both the changes on \`${target}\` and yours keep working. Then run the tests and commit the merge there. Do not rebase or rewrite the commits that are there, and change nothing the merge does not need: the result is rated again before it is merged.`,
+      ].join("\n"),
+    };
+  }
   const tag = conflictTag(target);
   return {
     author: "nightmill",
@@ -299,13 +339,14 @@ function startRun(
   feedback: Feedback[],
   ask: boolean,
 ): Command {
-  const { target } = state;
+  const { target, targetRepository } = state;
   return {
     type: "start-run",
     stage,
     attempt,
     feedback,
     ...(target !== undefined && { target }),
+    ...(targetRepository !== undefined && { targetRepository }),
     ...(ask && { ask: true as const }),
   };
 }
@@ -387,6 +428,7 @@ function round({
   reviews,
   conflicts,
   target,
+  targetRepository,
   asked,
   feedback,
   attempts,
@@ -406,6 +448,7 @@ function round({
     ...(reviews === undefined ? {} : { reviews }),
     ...(conflicts === undefined ? {} : { conflicts }),
     ...(target === undefined ? {} : { target }),
+    ...(targetRepository === undefined ? {} : { targetRepository }),
     ...(feedback === undefined ? {} : { feedback }),
   };
 }
@@ -990,15 +1033,17 @@ export function decide(
         const tried = conflicts === 0 ? "" : `; ${conflicts} runs did not resolve the conflicts`;
         return askHuman(config, state, `${event.reason}${tried}`);
       }
-      const { target } = event.conflict;
+      const { target, repository } = event.conflict;
       const attempt = state.attempt + 1;
-      const feedback = [conflictFeedback(target)];
+      const feedback = [conflictFeedback(target, repository)];
+      const { targetRepository: _, ...earlier } = round(state);
       const after = inPhase(stage.name, "running", {
-        ...round(state),
+        ...earlier,
         attempt,
         tries: 1,
         conflicts: conflicts + 1,
         target,
+        ...(repository !== undefined && { targetRepository: repository }),
         feedback,
       });
       return to(state, after, [startRun(after, stage.name, attempt, feedback, false)]);

@@ -86,6 +86,11 @@ export interface RelatedRepository {
    * becomes a pull request there, merged together with this one.
    */
   write?: boolean;
+  /**
+   * The tag where the ticket's work there starts, if it changed this
+   * repository: `tag` is then that work, for a run that looks at it.
+   */
+  base?: string;
 }
 
 export interface AgentInvocation {

@@ -268,6 +268,21 @@ describe("buildPrompt", () => {
       "- `api` (github.com/acme/api): tag `nightmill/repos/api`. Look at it",
     );
     expect(prompt).toContain("but for the `nightmill/write/<name>` branches");
+    // A run that looks at the work sees the ticket's work there.
+    const looking = buildPrompt({
+      ...task,
+      readOnly: true,
+      repositories: [
+        {
+          name: "lib",
+          repository: "github.com/acme/lib",
+          tag: "nightmill/repos/lib",
+          base: "nightmill/bases/lib",
+        },
+      ],
+    });
+    expect(looking).toContain("That work is `git diff nightmill/bases/lib nightmill/repos/lib`.");
+    expect(looking).not.toContain("Your work stays");
     // A run that changes nothing changes none of them either.
     const reading = buildPrompt({ ...task, readOnly: true, repositories });
     expect(reading).not.toContain("You may change it");

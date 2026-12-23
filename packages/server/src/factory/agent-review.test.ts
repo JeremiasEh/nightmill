@@ -90,5 +90,18 @@ describe("the review prompt", () => {
       'if the assignment has a section "Acceptance criteria", exactly those',
     );
     expect(prompt).toContain("an acceptance criterion that is not met");
+    expect(prompt).not.toContain("other repositories");
+  });
+
+  it("names the work in the project's other repositories as part of the work", () => {
+    const prompt = reviewPrompt({
+      assignment: "# Ticket",
+      instructions: "Check it.",
+      base: "abc",
+      elsewhere: [{ name: "lib", tag: "nightmill/repos/lib", base: "nightmill/bases/lib" }],
+    });
+    expect(prompt).toContain("It changed the project's other repositories, too.");
+    expect(prompt).toContain("- `lib`: `git diff nightmill/bases/lib nightmill/repos/lib`");
+    expect(prompt).toContain("such as `lib:src/index.ts`");
   });
 });
