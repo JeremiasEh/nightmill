@@ -3762,6 +3762,9 @@
                         },
                         "scm": {
                           "type": "string"
+                        },
+                        "write": {
+                          "type": "boolean"
                         }
                       },
                       "required": ["repository"],

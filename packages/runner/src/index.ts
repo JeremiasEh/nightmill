@@ -7,6 +7,7 @@ export * from "./kubernetes/egress.js";
 export * from "./kubernetes-runner.js";
 export * from "./options.js";
 export { default as dockerRunnerPlugin } from "./plugin.js";
+export { RESULT_REFS } from "./result-refs.js";
 export * from "./service/config.js";
 export * from "./service/index.js";
 export * from "./service/server.js";

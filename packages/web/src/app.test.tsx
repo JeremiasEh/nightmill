@@ -1497,6 +1497,7 @@ describe("people", () => {
     await user.click(within(shop).getByRole("button", { name: "Add a repository" }));
     await user.type(within(shop).getByLabelText("Name of repository 2"), "api");
     await user.type(within(shop).getByLabelText("Repository 2"), "https://github.com/acme/api.git");
+    await user.click(within(shop).getAllByLabelText("may change it")[1] as HTMLElement);
     await user.click(within(shop).getByRole("button", { name: "Save" }));
     expect((await within(shop).findByRole("status")).textContent).toMatch(/restarts/);
     expect(sent).toEqual([
@@ -1514,7 +1515,7 @@ describe("people", () => {
         },
         repositories: {
           design: { repository: "gitlab.com/acme/design", scm: "gitlab" },
-          api: { repository: "github.com/acme/api" },
+          api: { repository: "github.com/acme/api", write: true },
         },
       },
     ]);
@@ -2913,6 +2914,7 @@ describe("review", () => {
       criteria: [{ text: "Users can log in", met: "no", evidence: "No test." }],
     },
     architecture: null,
+    related: [],
     ...fields,
   });
   const change = (sha: string) => ({ id: "7", url: "https://example.com/pull/7", sha });
@@ -3084,6 +3086,27 @@ describe("review", () => {
       "PAY (system): added added",
       "edge added",
     ]);
+  });
+
+  it("lists the pull requests in other repositories that go together with it", async () => {
+    answers["GET /tickets/t1/changes"] = () => [
+      200,
+      changes({
+        related: [
+          {
+            name: "lib",
+            url: "https://example.com/lib/pull/3",
+            files: [{ path: "src/lib.ts", added: 4, deleted: 1 }],
+          },
+        ],
+      }),
+    ];
+    open("/tickets/t1/review");
+    const section = await screen.findByRole("region", { name: "Goes together with" });
+    expect(
+      within(section).getByRole("link", { name: "https://example.com/lib/pull/3" }),
+    ).toBeTruthy();
+    expect(section.textContent).toContain("src/lib.ts +4 −1");
   });
 
   it("shows which tests check each criterion of a verification", async () => {

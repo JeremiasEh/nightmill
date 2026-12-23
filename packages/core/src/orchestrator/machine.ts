@@ -149,6 +149,17 @@ export interface PublishedChange {
   sha: string;
   /** The commit the change request started from. */
   base?: string;
+  /** Its change requests in the project's other repositories, merged together with it. */
+  related?: RelatedChange[];
+}
+
+/** A change request of a ticket in one of the project's other repositories. */
+export interface RelatedChange {
+  /** The repository's name in the project's settings. */
+  name: string;
+  id: string;
+  url: string;
+  sha: string;
 }
 
 /** How much a change request changes in all. */

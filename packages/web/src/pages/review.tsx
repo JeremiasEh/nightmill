@@ -69,6 +69,41 @@ function Review({ ticket, error }: { ticket: TicketDetailView; error: Error | nu
   );
 }
 
+/** The ticket's pull requests in the project's other repositories. */
+function Together({ related }: { related: Changes["related"] }) {
+  return (
+    <section aria-labelledby="together" className="space-y-2">
+      <h2 id="together" className="font-medium">
+        Goes together with
+      </h2>
+      <p className="text-muted-foreground text-sm">
+        Pull requests in the project's other repositories. nightmill merges them together with this
+        one, the others first; review them there.
+      </p>
+      {related.map(({ name, url, files }) => (
+        <Card key={name} className="p-3 text-sm">
+          <p>
+            <span className="font-medium">{name}</span>:{" "}
+            <ExternalLink href={url}>{url}</ExternalLink>
+          </p>
+          {files.length > 0 && (
+            <ul className="mt-1 font-mono text-xs">
+              {files.map(({ path, added, deleted }) => (
+                <li key={path}>
+                  {path}{" "}
+                  <span className="text-muted-foreground">
+                    +{added} −{deleted}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      ))}
+    </section>
+  );
+}
+
 function Work({
   ticket,
   changes,
@@ -117,6 +152,7 @@ function Work({
         />
       )}
       {architecture && <Architecture delta={architecture} />}
+      {changes.related.length > 0 && <Together related={changes.related} />}
       <section aria-labelledby="changes" className="space-y-3">
         <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
           <h2 id="changes" className="font-medium">

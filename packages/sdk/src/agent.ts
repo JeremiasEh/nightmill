@@ -81,6 +81,11 @@ export interface RelatedRepository {
   repository: string;
   /** The tag in the working copy, such as `nightmill/repos/api`. */
   tag: string;
+  /**
+   * The run may change it: on the branch `nightmill/write/<name>`, which
+   * becomes a pull request there, merged together with this one.
+   */
+  write?: boolean;
 }
 
 export interface AgentInvocation {

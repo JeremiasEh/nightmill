@@ -7,6 +7,7 @@ import {
   type FilePatch,
   parsePatch,
   quietReason,
+  type RelatedChange,
   type Replay,
   RISK_LEVELS,
   type RiskLevel,
@@ -69,6 +70,8 @@ export interface Changes {
   } | null;
   /** What the whole change does to the architecture model; null if it changes no model file. */
   architecture: ArchitectureDelta | null;
+  /** Its pull requests in the project's other repositories, merged together with it. */
+  related: RelatedChangesView[];
 }
 
 /** There is nothing to show, for a reason that is worth telling. */
@@ -87,6 +90,15 @@ const EMPTY: FilePatch = { notes: [], binary: false, hunks: [] };
 interface Published extends Round {
   url: string | null;
   base: string | null;
+  related: RelatedChange[] | null;
+}
+
+/** A pull request of the ticket in another of the project's repositories, and what it changes. */
+export interface RelatedChangesView {
+  name: string;
+  url: string;
+  /** Its files, with lines added and deleted; empty if nightmill cannot tell. */
+  files: { path: string; added: number; deleted: number }[];
 }
 
 /** Leaves out what is beyond `limit` lines, and says how many those are. */
@@ -118,6 +130,7 @@ export async function readChanges(
   >(
     `select coalesce(e.payload->'event'->'change'->>'sha', r.result_commit) as sha,
        e.payload->'event'->'change'->>'url' as url, e.payload->'event'->'change'->>'base' as base,
+       e.payload->'event'->'change'->'related' as related,
        e.stage, (e.payload->'event'->>'attempt')::int as attempt, e.created_at as at, t.replay, t.labels
      from ticket_events e
      join tickets t on t.id = e.ticket_id
@@ -236,6 +249,7 @@ export async function readChanges(
     since: since ?? null,
     files,
     review: review === undefined ? null : { ...review, criteria: review.criteria ?? [] },
+    related: await relatedChanges(mirror, project, current.related ?? []),
     architecture: await architectureDelta(
       mirror,
       repo,
@@ -245,4 +259,33 @@ export async function readChanges(
       config.architecture?.rules,
     ),
   };
+}
+
+/** What each of the ticket's pull requests in the other repositories changes, from where it started. */
+async function relatedChanges(
+  mirror: GitMirror,
+  project: Project,
+  related: readonly RelatedChange[],
+): Promise<RelatedChangesView[]> {
+  return Promise.all(
+    related.map(async ({ name, url, sha }) => {
+      const where = project.related?.find((other) => other.name === name);
+      let files: RelatedChangesView["files"] = [];
+      try {
+        if (where !== undefined && (await mirror.hasCommit(where.repo, sha))) {
+          const main = await where.scm.defaultBranch(where.repo);
+          const head = await mirror.head(where.repo, main);
+          if (head !== undefined) {
+            const from = await mirror.mergeBase(where.repo, head, sha);
+            files = (await mirror.changedFiles(where.repo, from, sha)).map(
+              ({ path, added, deleted }) => ({ path, added, deleted }),
+            );
+          }
+        }
+      } catch {
+        // The link is still there to look.
+      }
+      return { name, url, files };
+    }),
+  );
 }
