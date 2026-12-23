@@ -115,16 +115,33 @@ export const ModelRules = z.strictObject({
 });
 export type ModelRules = z.infer<typeof ModelRules>;
 
+/** `<host>/<path>`, such as `github.com/acme/shop`. */
+const RepositoryPath = z
+  .string()
+  .regex(/^[a-z0-9.-]+(\/[A-Za-z0-9_][A-Za-z0-9_.-]*){2,}$/, "use `<host>/<owner>/<name>`")
+  .refine((value) => !value.endsWith(".git"), "leave out `.git`");
+
 const ProjectConfig = z.strictObject({
   slug: Name,
   name: z.string().min(1).optional(),
-  /** `<host>/<path>`, such as `github.com/acme/shop`. */
-  repository: z
-    .string()
-    .regex(/^[a-z0-9.-]+(\/[A-Za-z0-9_][A-Za-z0-9_.-]*){2,}$/, "use `<host>/<owner>/<name>`")
-    .refine((value) => !value.endsWith(".git"), "leave out `.git`"),
+  repository: RepositoryPath,
   /** Name under `scm`. May be left out if there is only one. */
   scm: z.string().optional(),
+  /**
+   * The project's other repositories, by a short name: its agents read them
+   * at the head of their default branch, and change only `repository`.
+   */
+  repositories: z
+    .record(
+      Name,
+      z.strictObject({
+        repository: RepositoryPath,
+        /** Name under `scm`. Default: the project's. */
+        scm: z.string().optional(),
+      }),
+    )
+    .refine((entries) => Object.keys(entries).length <= 10, "at most 10")
+    .default({}),
   tracker: z
     .strictObject({ plugin: z.string(), with: PluginSettings.default({}) })
     .default({ plugin: "git", with: {} }),
@@ -440,6 +457,17 @@ export const InstanceConfig = z
       const names = Object.keys(config.scm);
       if (project.scm === undefined ? names.length !== 1 : !names.includes(project.scm)) {
         issue(["projects", index, "scm"], "name one of the hosts under `scm`");
+      }
+      const seen = new Set([project.repository]);
+      for (const [name, other] of Object.entries(project.repositories)) {
+        const path = ["projects", index, "repositories", name];
+        if (other.scm !== undefined && !names.includes(other.scm)) {
+          issue([...path, "scm"], "name one of the hosts under `scm`");
+        }
+        if (seen.has(other.repository)) {
+          issue([...path, "repository"], "is the project's already");
+        }
+        seen.add(other.repository);
       }
     });
     // `org://<name>` must say which entry it means, wherever in the library it is.

@@ -255,17 +255,24 @@ export class GitMirror {
 
   /**
    * A bundle for a run: `branch` pointing at commit `at`, with its history, and
-   * the `tags`, name to commit, that the run needs besides.
+   * the `tags`, name to commit, that the run needs besides. A tag may point
+   * into one of the mirrors of `borrow`: other repositories it brings along.
    * The mirror's own branches are not touched.
    */
   async bundle(
     repo: RepoRef,
-    input: { at: string; branch: string; tags?: Record<string, string> },
+    input: { at: string; branch: string; tags?: Record<string, string>; borrow?: RepoRef[] },
   ): Promise<Buffer> {
     if (!SHA.test(input.at)) throw new Error(`not a commit id: ${input.at}`);
     const branch = this.#branch(input.branch);
     const tags = Object.entries(input.tags ?? {}).map(([name, sha]) => {
       if (!SHA.test(sha)) throw new Error(`not a commit id: ${sha}`);
+      // A repository holds commits of one object format only.
+      if (sha.length !== input.at.length) {
+        throw new Error(
+          `${name} uses another object format (SHA-1 or SHA-256) than the repository`,
+        );
+      }
       return [`refs/tags/${this.#branch(name)}`, sha] as const;
     });
     const mirror = this.directory(repo);
@@ -274,9 +281,10 @@ export class GitMirror {
       // A throwaway repository that borrows the mirror's objects and holds only the branch.
       const format = input.at.length === 64 ? "sha256" : "sha1";
       await this.#run(["init", "--quiet", "--bare", `--object-format=${format}`, scratch]);
+      const borrowed = (input.borrow ?? []).map((other) => this.directory(other));
       await writeFile(
         path.join(scratch, "objects/info/alternates"),
-        `${path.join(mirror, "objects")}\n`,
+        [mirror, ...borrowed].map((dir) => `${path.join(dir, "objects")}\n`).join(""),
       );
       await this.#run(["update-ref", `refs/heads/${branch}`, input.at], {
         gitDir: scratch,

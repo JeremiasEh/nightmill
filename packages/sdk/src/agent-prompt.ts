@@ -53,6 +53,22 @@ export function buildPrompt(task: AgentTask, organizationPrinciples: string[] = 
     );
   }
 
+  const related = task.repositories ?? [];
+  if (related.length > 0) {
+    parts.push(
+      [
+        "## The project's other repositories",
+        "",
+        "This project has more repositories than this one. Each is a tag in this git repository, at the head of its default branch. Read them where it helps, such as for an API this code calls; your work stays in this repository.",
+        "",
+        ...related.map(
+          ({ name, repository, tag }) =>
+            `- \`${name}\` (${repository}): tag \`${tag}\`. Look at it with \`git show ${tag}:<path>\` or \`git grep <text> ${tag}\`, or check it out with \`git worktree add --detach /tmp/repos/${name} ${tag}\`.`,
+        ),
+      ].join("\n"),
+    );
+  }
+
   parts.push(
     [
       "## How to work",

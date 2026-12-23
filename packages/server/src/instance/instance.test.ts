@@ -165,6 +165,28 @@ describe("InstanceConfig", () => {
     ]);
   });
 
+  it("checks a project's other repositories", () => {
+    const result = InstanceConfig.safeParse({
+      scm: { github: {} },
+      projects: [
+        {
+          ...project,
+          repositories: {
+            api: { repository: "example.com/acme/api" },
+            again: { repository: "example.com/acme/shop" },
+            elsewhere: { repository: "example.com/acme/docs", scm: "gitlab" },
+          },
+        },
+      ],
+    });
+    expect(
+      result.error?.issues.map(({ path, message }) => `${path.join(".")}: ${message}`),
+    ).toEqual([
+      "projects.0.repositories.again.repository: is the project's already",
+      "projects.0.repositories.elsewhere.scm: name one of the hosts under `scm`",
+    ]);
+  });
+
   it("accepts the example of the deployment", async () => {
     const example = path.resolve(
       import.meta.dirname,
@@ -233,7 +255,7 @@ describe.skipIf(!databaseUrl)("ConfiguredProjects", () => {
         developer: { plugin: "claude-code", with: { image: `sha256:${"a".repeat(64)}` } },
       },
       risk: { autoApprove: "medium" },
-      projects: [project],
+      projects: [{ ...project, repositories: { api: { repository: "example.com/acme/api" } } }],
       library: {
         mcp: ["docs"],
         groups: { careful: { projects: ["shop"], minimum: { autoApprove: "low" } } },
@@ -281,6 +303,18 @@ describe.skipIf(!databaseUrl)("ConfiguredProjects", () => {
       { name: "notes", description: "For release notes.", text: "Group by feature." },
     ]);
     expect(await loaded?.tracker.listTickets()).toMatchObject([{ externalId: "0001-x" }]);
+    // Its other repository, which its agents read.
+    expect(loaded?.related).toMatchObject([
+      { name: "api", repo: { host: "example.com", path: "acme/api" } },
+    ]);
+    const { rows: repositories } = await db.pool.query(
+      "select url, factory_path from repositories where project_id = $1 order by url",
+      [loaded?.id],
+    );
+    expect(repositories).toEqual([
+      { url: "https://example.com/acme/api", factory_path: null },
+      { url: expect.stringContaining("shop"), factory_path: "factory.yaml" },
+    ]);
 
     await commit({ "factory.yaml": factory("ghost") });
     expect((await projects.list())[0]?.config.stages[0]).toMatchObject({ agent: "developer" });

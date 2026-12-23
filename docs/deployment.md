@@ -114,6 +114,7 @@ Whoever may use Docker on the host may use all of them.
 | `projects[].slug`                           | required                | Short name                                                                                                                                                                                                   |
 | `projects[].repository`                     | required                | Such as `github.com/acme/shop`                                                                                                                                                                               |
 | `projects[].scm`                            | the only one            | Which host under `scm`                                                                                                                                                                                       |
+| `projects[].repositories.<name>`            | none                    | The project's other repositories, which its agents read: `repository` and `scm`; see [Several repositories](#several-repositories)                                                                           |
 | `projects[].tracker`                        | the git tracker         | `plugin` (`git`, [`github`](tracker-github.md), [`gitlab`](scm-gitlab.md#issues-as-tickets), [`jira`](tracker-jira.md) or [`linear`](tracker-linear.md)) and its settings in `with`                          |
 | `projects[].factory`                        | `factory.yaml`          | Path of the pipeline definition                                                                                                                                                                              |
 | `projects[].roles`                          | none                    | Who gets more in this project than their own role; see [Roles in a project](login.md#roles-in-a-project)                                                                                                     |
@@ -144,6 +145,23 @@ All but `logs` and `runner` are [stored in nightmill](#settings-stored-in-nightm
 After a change, run `docker compose restart server`. A change to a `factory.yaml` needs no restart: it is read from the default branch every minute. If it is broken, or asks for something this instance does not offer, nightmill logs why and goes on with the last good version it has read.
 
 Not supported yet, and refused rather than ignored: libraries other than `org://defaults`. Deploy stages wait for a human, and so do test stages whose suites have no command.
+
+### Several repositories
+
+A project's work goes to one repository, the one with its `factory.yaml`. Its agents can read more, such as the API another team's service offers or a shared library, up to ten:
+
+```yaml
+projects:
+  - slug: shop
+    repository: github.com/acme/shop
+    repositories:
+      api: { repository: github.com/acme/orders-api }
+      design: { repository: gitlab.com/acme/design-system, scm: gitlab } # on another host
+```
+
+Before each agent run, nightmill fetches each one and gives the run its default branch's head as a tag in the working copy, `nightmill/repos/<name>`, with its history. The agent is told so, and reads it with `git show` or a worktree. It changes nothing there, and the tags never reach the project's own repository. Commands and tests do not get them.
+
+nightmill needs read access to them with the same code host as for the project: for GitHub, install the app on them as well. They are fetched again for every run, so a large repository makes each run start later. Name only repositories you trust like the project's own: an agent may act on what it reads there.
 
 ## Settings stored in nightmill
 

@@ -67,6 +67,20 @@ export interface AgentTask {
   mcpServers: McpServerRef[];
   /** Absolute path of the git working copy inside the sandbox. */
   workspace: string;
+  /**
+   * The project's other repositories, to read: each is a tag in the working
+   * copy's git, at the head of its default branch.
+   */
+  repositories?: RelatedRepository[];
+}
+
+export interface RelatedRepository {
+  /** Its name in the project's settings, such as `api`. */
+  name: string;
+  /** Where it is, such as `github.com/acme/api`. */
+  repository: string;
+  /** The tag in the working copy, such as `nightmill/repos/api`. */
+  tag: string;
 }
 
 export interface AgentInvocation {

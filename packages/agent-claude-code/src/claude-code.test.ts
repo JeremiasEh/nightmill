@@ -241,6 +241,20 @@ describe("buildPrompt", () => {
     expect(prompt).not.toContain("## Review feedback");
   });
 
+  it("names the project's other repositories and how to read them", () => {
+    const prompt = buildPrompt({
+      ...task,
+      repositories: [
+        { name: "api", repository: "github.com/acme/api", tag: "nightmill/repos/api" },
+      ],
+    });
+    expect(prompt).toContain("## The project's other repositories");
+    expect(prompt).toContain(
+      "- `api` (github.com/acme/api): tag `nightmill/repos/api`. Look at it with `git show nightmill/repos/api:<path>`",
+    );
+    expect(buildPrompt(task)).not.toContain("other repositories");
+  });
+
   it("quotes review comments with their place", () => {
     const prompt = buildPrompt({
       ...task,

@@ -171,6 +171,18 @@ function ProjectCard({
       <p className="mb-3">
         <ExternalLink href={project.url}>{project.repository}</ExternalLink>
       </p>
+      {project.repositories.length > 0 && (
+        <p className="mb-3 text-muted-foreground">
+          Its agents also read{" "}
+          {project.repositories.map((other, index) => (
+            <span key={other.name}>
+              {index > 0 && ", "}
+              <ExternalLink href={other.url}>{other.repository}</ExternalLink> ({other.name})
+            </span>
+          ))}
+          .
+        </p>
+      )}
       {project.problem && (
         <p role="alert" className="mb-3 text-destructive">
           nightmill cannot read it: {project.problem}
