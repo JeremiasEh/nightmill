@@ -10,6 +10,7 @@
 
 import { z } from "zod";
 import { GATE_MODES } from "../domain.js";
+import { parseRule } from "./architecture-rules.js";
 import { BUILTIN_STAGE_NAMES, type BuiltinStage } from "./builtin-stages.js";
 import { deliversDocuments } from "./documents.js";
 import { AUTO_APPROVE, DEFAULT_RISK, MERGE_METHODS } from "./risk.js";
@@ -535,6 +536,40 @@ export const FactoryInput = z
       .meta({ description: "Model aliases. `default` is used by agent stages without `model`." }),
     sandbox: Sandbox.optional(),
     risk: RiskInput.optional(),
+    architecture: z
+      .object({
+        rules: z
+          .array(
+            z
+              .object({
+                deny: z
+                  .string()
+                  .refine(
+                    (text) => parseRule(text) !== undefined,
+                    "must be `<from> -> <to>`, each an element's name with `*` and `**`, `kind:<kind>` or `#<tag>`",
+                  )
+                  .meta({
+                    description:
+                      "A relation the model must not have, such as `shop.web -> shop.db`, " +
+                      "`*.web -> kind:database` or `** -> #legacy`. In a name, `*` stands for " +
+                      "one part and `**` for any number of them.",
+                  }),
+                because: z.string().trim().min(1).max(300).meta({
+                  description: "Why, for the agents and the reviewers.",
+                }),
+              })
+              .strict(),
+          )
+          .min(1)
+          .max(50),
+      })
+      .strict()
+      .optional()
+      .meta({
+        description:
+          "Rules for the LikeC4 architecture model in the repository, checked on the review page " +
+          "and by verification stages.",
+      }),
     stages: z.record(Name, StageInput).meta({
       description: "The pipeline. Stages run in the order they are listed.",
     }),

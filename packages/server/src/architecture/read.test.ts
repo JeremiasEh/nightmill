@@ -2,7 +2,7 @@ import { fromSources } from "@likec4/language-services";
 import JSON5 from "json5";
 import { describe, expect, it } from "vitest";
 import { diffArchitecture, isLayoutFile, isModelFile } from "./model.js";
-import { LIMITS, readModel } from "./read.js";
+import { architectureDelta, LIMITS, readModel } from "./read.js";
 
 const SPEC = `specification {
   element actor
@@ -185,5 +185,45 @@ describe("architecture models", () => {
     expect(slow.errors).toEqual([
       "the model could not be read: reading the model took longer than 0.001 seconds",
     ]);
+  });
+
+  it("say which relations break the project's rules, and which are new", async () => {
+    const commits: Record<string, Record<string, string>> = {
+      base: { "arch/spec.c4": SPEC, "arch/model.c4": SHOP },
+      head: {
+        "arch/spec.c4": SPEC,
+        "arch/model.c4": SHOP.replace(
+          "web -> api 'calls'",
+          "web -> api 'calls'\n    customer -> api 'pokes'",
+        ),
+      },
+    };
+    const mirror = {
+      files: async (_repo: unknown, commit: string) => Object.keys(commits[commit] ?? {}),
+      readFile: async (_repo: unknown, commit: string, path: string) => commits[commit]?.[path],
+    } as unknown as Parameters<typeof architectureDelta>[0];
+    const repo = { host: "example.com", path: "acme/shop" };
+    const rules = [
+      {
+        deny: "customer -> shop.**",
+        source: "customer",
+        target: "shop.**",
+        because: "through the web",
+      },
+      { deny: "shop.web -> shop.api", source: "shop.web", target: "shop.api", because: "testing" },
+    ];
+    const delta = await architectureDelta(mirror, repo, "base", "head", ["arch/model.c4"], rules);
+    expect(delta?.breaches).toEqual([
+      expect.objectContaining({ relation: "customer -> shop.web", before: true }),
+      expect.objectContaining({ relation: "customer -> shop.api", title: "pokes", before: false }),
+      expect.objectContaining({
+        relation: "shop.web -> shop.api",
+        before: true,
+        because: "testing",
+      }),
+    ]);
+    // Without rules, there is nothing to say about them.
+    const plain = await architectureDelta(mirror, repo, "base", "head", ["arch/model.c4"]);
+    expect(plain).not.toHaveProperty("breaches");
   });
 });

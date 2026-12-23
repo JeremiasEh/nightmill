@@ -112,6 +112,16 @@ export interface ViewChange {
   after: ModelView | null;
 }
 
+/** A relation of the model after the change that a rule of `factory.yaml` forbids. */
+export interface ArchitectureBreach {
+  rule: string;
+  because: string;
+  relation: string;
+  title: string | null;
+  /** The model had it before the change, too. */
+  before: boolean;
+}
+
 /** What a ticket changes in the architecture model. */
 export interface ArchitectureDelta {
   elements: ElementChange[];
@@ -120,6 +130,8 @@ export interface ArchitectureDelta {
   views: ViewChange[];
   /** Why the model after the change cannot be read, or not wholly. */
   errors: string[];
+  /** What the model after the change has that the project's rules forbid. */
+  breaches?: ArchitectureBreach[];
 }
 
 /** Gives relations between the same two elements their own ids, in the model's order. */

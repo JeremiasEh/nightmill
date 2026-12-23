@@ -240,6 +240,25 @@ If the repository has a [LikeC4](https://likec4.dev) model, in files ending in `
 - **Only the model's files are read,** and the saved layouts, never `likec4.config.*`, which can run code. A model of more than 200 files or 1 MB, layouts included, is not read.
 - If the model has errors after the change, they are shown instead.
 - **Drift:** a [verification](#verification) stage checks that code and model still agree.
+- **Rules:** relations the model must not have, see below.
+
+#### Architecture rules
+
+```yaml
+architecture:
+  rules:
+    - deny: "*.web -> kind:database"
+      because: the web goes through the API
+    - deny: "** -> #legacy"
+      because: the old billing is being retired
+    - deny: "shop.** -> payments.ledger"
+      because: only the payment service writes the ledger
+```
+
+Each rule forbids relations from the elements on its left to those on its right. An element is picked by its full name, such as `shop.web`, where `*` stands for one part of the name and `**` for any number of parts (`shop.**` is `shop` and everything in it); by its kind, `kind:database`; or by a tag, `#legacy`. Rules look at the relations the model states, not at relations LikeC4 derives for the elements around them. At most 50 rules.
+
+- **On the [review page](web.md#review),** nightmill itself checks the model after the change. It shows in red what the change brings that the rules forbid, and separately what the model already had before.
+- **A [verification](#verification) stage** gets the rules as part of its criterion that code and model agree: neither may have a forbidden relation. If one does, the work goes back like any criterion not met.
 
 ## Questions
 

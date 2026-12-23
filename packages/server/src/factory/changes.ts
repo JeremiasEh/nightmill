@@ -242,6 +242,7 @@ export async function readChanges(
       base,
       sha,
       all.flatMap(({ path, from: was }) => (was === undefined ? [path] : [path, was])),
+      config.architecture?.rules,
     ),
   };
 }
