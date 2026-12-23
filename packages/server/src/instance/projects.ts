@@ -23,6 +23,7 @@ import {
 } from "@nightmill/sdk";
 import { gitTrackerPlugin } from "@nightmill/tracker-git";
 import jiraPlugin from "@nightmill/tracker-jira";
+import linearPlugin from "@nightmill/tracker-linear";
 import type { Pool } from "pg";
 import type { Project, Projects } from "../factory/projects.js";
 import {
@@ -63,6 +64,7 @@ export function builtinPlugins(): PluginRegistry {
   plugins.register(gitTrackerPlugin);
   plugins.register(githubIssuesPlugin);
   plugins.register(jiraPlugin);
+  plugins.register(linearPlugin);
   plugins.register(gitlabPlugin);
   plugins.register(gitlabIssuesPlugin);
   return plugins;

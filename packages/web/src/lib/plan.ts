@@ -11,7 +11,7 @@ const KNOWN = {
   size: ["solo", "team", "company"],
   code: ["github", "gitlab"],
   models: ["anthropic", "claude", "openai", "bedrock", "vertex", "own"],
-  tickets: ["issues", "jira", "git"],
+  tickets: ["issues", "jira", "linear", "git"],
   login: ["password", "sso"],
   autonomy: ["none", "low", "medium"],
   backups: ["local", "s3"],

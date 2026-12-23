@@ -17,6 +17,9 @@
       "path": "packages/agent-codex"
     },
     {
+      "path": "packages/tracker-linear"
+    },
+    {
       "path": "packages/sdk"
     },
     {

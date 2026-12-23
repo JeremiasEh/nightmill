@@ -45,8 +45,10 @@ installer yet; [Deployment](docs/deployment.md) has the same steps by hand.
 | `packages/egress`            | Egress proxy: allowlists and model credentials             |
 | `packages/agent-claude-code` | Agent runtime for Claude Code                              |
 | `packages/agent-opencode`    | Agent runtime for OpenCode, for models of any provider     |
+| `packages/agent-codex`       | Agent runtime for Codex CLI, for Responses API models      |
 | `packages/tracker-git`       | Git tracker: tickets as Markdown in the repository         |
 | `packages/tracker-jira`      | Jira tracker: issues with a label, Cloud and Data Center   |
+| `packages/tracker-linear`    | Linear tracker: issues of a team with a label              |
 | `packages/scm-github`        | GitHub pull requests and issues, through a GitHub App      |
 | `packages/scm-gitlab`        | GitLab merge requests and issues, through an access token  |
 | `packages/git`               | The control plane's git mirror, run bundles and pushes     |
@@ -95,6 +97,7 @@ Also on the website, easier to read: [nightmill.io/docs](https://nightmill.io/do
 - [Git tracker](docs/tracker-git.md) — tickets as Markdown files in the repository
 - [GitHub Issues](docs/tracker-github.md) — issues with a label as tickets, and whose count
 - [Jira](docs/tracker-jira.md) — Jira issues with a label as tickets, Cloud and Data Center
+- [Linear](docs/tracker-linear.md) — issues of a team with a label as tickets
 - [GitHub and git](docs/scm-github.md) — the GitHub App, its permissions, and how run results reach a branch
 - [GitLab](docs/scm-gitlab.md) — the token, merge requests and their approvals, issues as tickets, webhooks
 

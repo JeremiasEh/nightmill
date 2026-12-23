@@ -17,6 +17,9 @@
       "path": "../agent-codex"
     },
     {
+      "path": "../tracker-linear"
+    },
+    {
       "path": "../core"
     },
     {

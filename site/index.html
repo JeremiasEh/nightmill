@@ -179,7 +179,7 @@
       <h3>Powerful</h3>
       <ul>
         <li>Your stages from ticket to merge: story, build, tests, review</li>
-        <li>Code on GitHub or GitLab; tickets from their issues, Jira or files in the repository</li>
+        <li>Code on GitHub or GitLab; tickets from their issues, Jira, Linear or files in the repository</li>
         <li>Checks the acceptance criteria, and sends back what is not met</li>
         <li>Draws what each ticket changes in your architecture, before and after</li>
         <li>Rates the risk of each change; merges low risk by itself</li>
@@ -264,6 +264,7 @@
     { key: "tickets", q: "Where do the tickets come from?", cards: [
       ["issues", "Issues of the repository", "With the label nightmill."],
       ["jira", "Jira", "Cloud or Data Center."],
+      ["linear", "Linear", "Issues of a team, with a label."],
       ["git", "Files in the repository", "Markdown under .nightmill/tickets/."],
     ] },
     { key: "login", when: (a) => a.size !== "solo", q: "How do people sign in?", cards: [
@@ -503,6 +504,7 @@
       ? "A GitHub account that may install apps on your repositories."
       : "A GitLab access token for nightmill.", ["More", a.code === "github" ? "scm-github.html" : "scm-gitlab.html"]));
     if (a.tickets === "jira") ready.push(line("li", "The address of your Jira and an API token.", ["Jira", "tracker-jira.html"]));
+    if (a.tickets === "linear") ready.push(line("li", "A Linear API key.", ["Linear", "tracker-linear.html"]));
     if (a.login === "sso" && a.size !== "solo") {
       ready.push(line("li", `A client for nightmill in your identity provider, with the redirect address \`${base}/api/v1/login/oidc/callback\`.`, ["Sign-in", "login.html"]));
     }

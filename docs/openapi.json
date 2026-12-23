@@ -1516,7 +1516,7 @@
                       },
                       "tickets": {
                         "type": "string",
-                        "enum": ["issues", "jira", "git"]
+                        "enum": ["issues", "jira", "linear", "git"]
                       },
                       "signIn": {
                         "type": "string",
