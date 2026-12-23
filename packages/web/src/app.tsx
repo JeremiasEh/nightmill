@@ -19,6 +19,7 @@ import {
 } from "@tanstack/react-router";
 import { type ReactNode, useEffect } from "react";
 import { Message } from "./components/message.js";
+import { SettingsSearch } from "./components/settings-search.js";
 import { Badge } from "./components/ui/badge.js";
 import { Button } from "./components/ui/button.js";
 import {
@@ -357,21 +358,21 @@ function AdminLink() {
 function AdminNav() {
   if (!useAdminPage()) return null;
   return (
-    <nav
-      aria-label="Admin"
-      className="mb-4 flex gap-4 overflow-x-auto whitespace-nowrap border-b text-sm"
-    >
-      {ADMIN_PAGES.map(({ to, label }) => (
-        <Link
-          key={to}
-          to={to}
-          activeOptions={{ exact: true, includeSearch: false }}
-          className="-mb-px border-transparent border-b-2 pb-2 text-muted-foreground hover:text-foreground aria-[current=page]:border-primary aria-[current=page]:text-foreground"
-        >
-          {label}
-        </Link>
-      ))}
-    </nav>
+    <div className="mb-4 flex flex-col-reverse gap-2 border-b sm:flex-row sm:items-end sm:justify-between">
+      <nav aria-label="Admin" className="flex gap-4 overflow-x-auto whitespace-nowrap text-sm">
+        {ADMIN_PAGES.map(({ to, label }) => (
+          <Link
+            key={to}
+            to={to}
+            activeOptions={{ exact: true, includeSearch: false }}
+            className="-mb-px border-transparent border-b-2 pb-2 text-muted-foreground hover:text-foreground aria-[current=page]:border-primary aria-[current=page]:text-foreground"
+          >
+            {label}
+          </Link>
+        ))}
+      </nav>
+      <SettingsSearch className="pb-2 sm:w-72" />
+    </div>
   );
 }
 

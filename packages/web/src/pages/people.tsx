@@ -127,7 +127,9 @@ function Tokens() {
 
   return (
     <section className="mt-8 max-w-3xl">
-      <h2 className="font-medium text-lg">API tokens</h2>
+      <h2 id="api-tokens" className="font-medium text-lg">
+        API tokens
+      </h2>
       <p className="mt-1 mb-3 text-muted-foreground text-sm">
         For scripts and CI: send one as <code>Authorization: Bearer …</code>. A token reads tickets,
         runs, projects and costs, and acts on tickets and tasks as far as its role allows; it never
@@ -435,7 +437,9 @@ function AddForm({ onAdded }: { onAdded: (handover: Handover) => void }) {
 
   return (
     <Card className="max-w-xl p-4">
-      <h2 className="mb-1 font-medium">Add someone</h2>
+      <h2 id="add-person" className="mb-1 font-medium">
+        Add someone
+      </h2>
       <p className="mb-3 text-muted-foreground text-sm">
         nightmill picks a password and shows it once; they can change it under their name.
       </p>

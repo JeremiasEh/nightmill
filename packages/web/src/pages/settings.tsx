@@ -70,7 +70,9 @@ function Sources({ view }: { view: SettingsView }) {
   const docs = useDocs();
   return (
     <Card className="p-4">
-      <h2 className="mb-2 font-medium">Where they come from</h2>
+      <h2 id="settings-sources" className="mb-2 font-medium">
+        Where they come from
+      </h2>
       <p className="mb-2 text-muted-foreground text-sm">
         Each name leads to what it sets and why; all of them are in the{" "}
         <a
@@ -185,7 +187,9 @@ function Yaml({ view, onStored }: { view: SettingsView; onStored: (version: numb
 
   return (
     <Card className="p-4 text-sm">
-      <h2 className="mb-2 font-medium text-base">As YAML</h2>
+      <h2 id="settings-yaml" className="mb-2 font-medium text-base">
+        As YAML
+      </h2>
       <p className="mb-3 text-muted-foreground">
         The settings stored in nightmill, to keep in Git or to move to another nightmill. A file you
         upload replaces them as a whole, as <code>nightmill config apply</code> does. What can go
@@ -282,7 +286,9 @@ function History({
 
   return (
     <Card className="p-4 text-sm lg:col-span-2">
-      <h2 className="mb-2 font-medium text-base">History</h2>
+      <h2 id="settings-history" className="mb-2 font-medium text-base">
+        History
+      </h2>
       {versions.length === 0 ? (
         <p className="text-muted-foreground">Nothing is stored in nightmill yet.</p>
       ) : (

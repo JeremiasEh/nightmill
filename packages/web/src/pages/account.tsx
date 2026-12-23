@@ -68,7 +68,9 @@ export function AccountPage() {
         </p>
       ) : (
         <Card className="max-w-sm p-4">
-          <h2 className="mb-3 font-medium">Change password</h2>
+          <h2 id="change-password" className="mb-3 font-medium">
+            Change password
+          </h2>
           <form onSubmit={submit} className="space-y-4">
             {/* Tells password managers which account this is. */}
             <input type="text" autoComplete="username" value={email} readOnly hidden />

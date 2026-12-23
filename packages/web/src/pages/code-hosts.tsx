@@ -70,7 +70,7 @@ export function CodeHosts({ returnTo = "/setup" }: { returnTo?: "/setup" | "/wel
         ]}
       />
       {chosen.includes("github") && (
-        <section aria-label="GitHub" className="space-y-3 rounded-md border p-4">
+        <section id="github" aria-label="GitHub" className="space-y-3 rounded-md border p-4">
           <h3 className="flex items-center gap-2 font-medium">
             <BrandMark brand="github" /> GitHub
           </h3>
@@ -85,7 +85,7 @@ export function CodeHosts({ returnTo = "/setup" }: { returnTo?: "/setup" | "/wel
         </section>
       )}
       {chosen.includes("gitlab") && (
-        <section aria-label="GitLab" className="space-y-3 rounded-md border p-4">
+        <section id="gitlab" aria-label="GitLab" className="space-y-3 rounded-md border p-4">
           <h3 className="flex items-center gap-2 font-medium">
             <BrandMark brand="gitlab" /> GitLab
           </h3>
@@ -109,7 +109,7 @@ export function CodeHosts({ returnTo = "/setup" }: { returnTo?: "/setup" | "/wel
         </section>
       )}
       {chosen.includes("bitbucket") && (
-        <section aria-label="Bitbucket" className="space-y-3 rounded-md border p-4">
+        <section id="bitbucket" aria-label="Bitbucket" className="space-y-3 rounded-md border p-4">
           <h3 className="flex items-center gap-2 font-medium">
             <BrandMark initials="BB" /> Bitbucket
           </h3>

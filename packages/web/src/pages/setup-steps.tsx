@@ -89,7 +89,7 @@ function Steps() {
         <Message error>Cannot read the settings: {settings.error.message}</Message>
       )}
       <ol className="max-w-2xl space-y-4">
-        <Step number={1} title="Administrator" done>
+        <Step id="administrator" number={1} title="Administrator" done>
           <p>
             You are an administrator. Add your team under{" "}
             <Link to="/people" className="text-primary underline underline-offset-4">
@@ -99,16 +99,17 @@ function Steps() {
           </p>
         </Step>
         <Step
+          id="code-hosts"
           number={2}
           title="Your code"
           done={github?.appId !== undefined || gitlab !== undefined}
         >
           <CodeHosts />
         </Step>
-        <Step number={3} title="Model access" done={modelDone === true}>
+        <Step id="model-access" number={3} title="Model access" done={modelDone === true}>
           <ModelAccess />
         </Step>
-        <Step number={4} title="Projects" done={(projects?.length ?? 0) > 0}>
+        <Step id="add-project" number={4} title="Projects" done={(projects?.length ?? 0) > 0}>
           <p>
             {projects?.length ? (
               <>
@@ -129,11 +130,12 @@ function Steps() {
           )}
         </Step>
         {backups && (
-          <Step number={5} title="Backups" done={backups.done}>
+          <Step id="backups" number={5} title="Backups" done={backups.done}>
             <Backups {...backups} />
           </Step>
         )}
         <Step
+          id="sign-in"
           number={backups ? 6 : 5}
           title="Sign-in for your team (optional)"
           done={oidc !== undefined}
@@ -150,18 +152,21 @@ function Steps() {
 }
 
 function Step({
+  id,
   number,
   title,
   done = false,
   children,
 }: {
+  /** Where the settings search leads. */
+  id: string;
   number: number;
   title: string;
   done?: boolean;
   children: ReactNode;
 }) {
   return (
-    <li>
+    <li id={id}>
       <Card className="p-4">
         <h2 className="mb-2 flex items-center gap-2 font-medium">
           <span className="text-muted-foreground">{number}.</span> {title}
