@@ -413,6 +413,7 @@ export class ConfiguredProjects implements Projects {
           name,
           repo: { host: otherHost, path: otherPath.join("/") },
           scm: await this.#host(other.scm ?? this.#scmName(project)),
+          ...(other.write && { write: true as const }),
         };
       }),
     );

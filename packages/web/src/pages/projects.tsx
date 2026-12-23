@@ -178,7 +178,8 @@ function ProjectCard({
           {project.repositories.map((other, index) => (
             <span key={other.name}>
               {index > 0 && ", "}
-              <ExternalLink href={other.url}>{other.repository}</ExternalLink> ({other.name})
+              <ExternalLink href={other.url}>{other.repository}</ExternalLink> ({other.name}
+              {other.write && ", and change it"})
             </span>
           ))}
           .
@@ -510,7 +511,12 @@ function ProjectForm({
   const own =
     project.tracker.settings || !["git", project.tracker.issues].includes(project.tracker.plugin);
   const [others, setOthers] = useState(() =>
-    project.repositories.map(({ name, repository, scm }) => ({ name, repository, scm })),
+    project.repositories.map(({ name, repository, scm, write }) => ({
+      name,
+      repository,
+      scm,
+      write,
+    })),
   );
   const choices = useQuery(repositoriesQuery).data?.repositories ?? [];
 
@@ -535,14 +541,17 @@ function ProjectForm({
       repositories: Object.fromEntries(
         others
           .filter(({ name, repository }) => name.trim() !== "" || repository.trim() !== "")
-          .map(({ name, repository, scm }) => {
+          .map(({ name, repository, scm, write }) => {
             const path = repository
               .trim()
               .replace(/^https?:\/\//, "")
               .replace(/\.git$/, "");
             // Picked from the list, it is on that list's code host.
             const host = choices.find((choice) => choice.repository === path)?.scm ?? scm;
-            return [name.trim(), { repository: path, ...(host ? { scm: host } : {}) }];
+            return [
+              name.trim(),
+              { repository: path, ...(host ? { scm: host } : {}), ...(write && { write }) },
+            ];
           }),
       ),
     });
@@ -645,8 +654,9 @@ function ProjectForm({
         <legend className="mb-1">Other repositories its agents read</legend>
         <p className="text-muted-foreground text-xs">
           Up to ten, such as another team's API or a shared library, each with a short name. Its
-          agents read their default branch; they change only {project.repository}. nightmill needs
-          read access to them, as to this one.{" "}
+          agents read their default branch. Where they may change one, a ticket gets a pull request
+          there too, which nightmill merges together with the one in {project.repository}. nightmill
+          needs read access to them, and write access to those it may change, as to this one.{" "}
           <ExternalLink href={docs("deployment.md#several-repositories")}>
             More about it
           </ExternalLink>
@@ -660,7 +670,7 @@ function ProjectForm({
         </datalist>
         {others.map((other, index) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: rows have no identity until saved
-          <div key={index} className="grid items-center gap-2 sm:grid-cols-[10rem_1fr_auto]">
+          <div key={index} className="grid items-center gap-2 sm:grid-cols-[10rem_1fr_auto_auto]">
             <Input
               aria-label={`Name of repository ${index + 1}`}
               value={other.name}
@@ -680,6 +690,20 @@ function ProjectForm({
               required
               autoComplete="off"
             />
+            <label className="flex items-center gap-1 text-xs">
+              <input
+                type="checkbox"
+                checked={other.write}
+                onChange={(event) =>
+                  setOthers((all) =>
+                    all.map((each, at) =>
+                      at === index ? { ...each, write: event.target.checked } : each,
+                    ),
+                  )
+                }
+              />
+              may change it
+            </label>
             <Button
               type="button"
               variant="ghost"
@@ -693,7 +717,9 @@ function ProjectForm({
           <Button
             type="button"
             variant="outline"
-            onClick={() => setOthers((all) => [...all, { name: "", repository: "", scm: null }])}
+            onClick={() =>
+              setOthers((all) => [...all, { name: "", repository: "", scm: null, write: false }])
+            }
           >
             Add a repository
           </Button>

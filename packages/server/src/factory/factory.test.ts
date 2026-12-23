@@ -11,6 +11,7 @@ import {
 import { runMigrations } from "@nightmill/db";
 import { createTestDatabase, databaseUrl, type TestDatabase } from "@nightmill/db/testing";
 import { GitMirror } from "@nightmill/git";
+import { RESULT_REFS } from "@nightmill/runner";
 import type {
   AgentEvent,
   AgentRuntime,
@@ -315,7 +316,19 @@ class FakeRunner implements Runner, ImageBuilder {
           }),
         };
         const output = path.join(dir, `out-${spec.runId}.bundle`);
-        git(work, "bundle", "create", "--quiet", output, `refs/heads/${spec.workspace.branch}`);
+        // As the collect step does: the work, and what it changed in the other repositories.
+        const refs = execFileSync(
+          "/bin/sh",
+          [
+            "-e",
+            "-c",
+            `G=git\n${RESULT_REFS}\nprintf '%s' "$refs"`,
+            "collect",
+            spec.workspace.branch,
+          ],
+          { cwd: work, encoding: "utf8" },
+        ).split(" ");
+        git(work, "bundle", "create", "--quiet", output, ...refs);
         const resultBundle = await bundles.writeResult(spec.runId, await readFile(output));
         yield { type: "end", reason: "exited", exitCode: 0, resultBundle };
       },
@@ -655,6 +668,198 @@ describe.skipIf(!databaseUrl)("Factory", () => {
     expect(git(t.origin, "show", `${head}:client.txt`)).toBe("paths: /orders");
     // Its own repository gets only the work, not the other one's tag.
     expect(git(t.origin, "tag", "--list")).toBe("");
+  });
+
+  it("changes another repository too, with a pull request there, merged together", async () => {
+    const config = factoryConfig(`
+risk: { autoApprove: low, autoMerge: true }
+stages:
+  implement: { agent: developer, gate: auto }
+`);
+    const t = await setUp(async (work, task) => {
+      await writeFile(path.join(work, "client.txt"), `${task.runId}\n`);
+      git(work, "add", ".");
+      git(work, "commit", "--quiet", "-m", "Write the client");
+      // As the prompt says: a worktree on the write branch, and commit there.
+      const lib = path.join(work, ".git/repos/lib");
+      git(
+        work,
+        "worktree",
+        "add",
+        "--quiet",
+        "-B",
+        "nightmill/write/lib",
+        lib,
+        "nightmill/repos/lib",
+      );
+      await writeFile(path.join(lib, "lib.txt"), "v2\n");
+      git(lib, "commit", "--quiet", "-am", "Lib v2");
+      return "succeeded";
+    }, config);
+    const libOrigin = path.join(dir, "lib.git");
+    git(dir, "init", "--quiet", "--bare", "--initial-branch=main", libOrigin);
+    const seed = path.join(dir, "lib-seed");
+    git(dir, "clone", "--quiet", libOrigin, seed);
+    await writeFile(path.join(seed, "lib.txt"), "v1\n");
+    git(seed, "add", ".");
+    git(seed, "commit", "--quiet", "-m", "Lib");
+    git(seed, "push", "--quiet", "origin", "HEAD:main");
+    const libScm = new FakeScm(libOrigin);
+    libScm.results = { state: "passed", failures: [] };
+    t.scm.results = { state: "passed", failures: [] };
+    t.project.related = [
+      { name: "lib", repo: { host: "example.com", path: "acme/lib" }, scm: libScm, write: true },
+    ];
+    t.tracker.tickets.push({
+      externalId: "MULTI-1",
+      title: "Lib v2",
+      body: "Use lib v2.",
+      labels: [],
+    });
+    await t.poll();
+    await until(
+      () => t.state("MULTI-1"),
+      (s) => s.phase === "merging",
+    );
+    expect(t.agent.tasks[0]?.repositories).toEqual([
+      { name: "lib", repository: "example.com/acme/lib", tag: "nightmill/repos/lib", write: true },
+    ]);
+    // The work on lib went to the ticket's branch there, as a pull request of its own.
+    const libHead = git(libOrigin, "rev-parse", "refs/heads/nightmill/multi-1");
+    expect(git(libOrigin, "show", `${libHead}:lib.txt`)).toBe("v2");
+    expect(libScm.changes).toMatchObject([
+      { head: "nightmill/multi-1", base: "main", title: "Lib v2" },
+    ]);
+    expect(libScm.bodies.get("1")).toContain(
+      "Goes together with https://example.com/pull/1: nightmill merges them together.",
+    );
+    expect(t.scm.comments.map(({ body }) => body).join("\n")).toContain(
+      "- `lib`: https://example.com/pull/1",
+    );
+    // Not in the project's own repository.
+    expect(() => git(t.origin, "cat-file", "-e", libHead)).toThrow();
+    // Its files count in the size of the change, and in its risk.
+    const merging = await t.state("MULTI-1");
+    expect(merging.risk?.level).toBe("low");
+
+    // Merged together: lib first.
+    await t.poll();
+    expect((await t.state("MULTI-1")).status).toBe("done");
+    expect(libScm.merges).toEqual([{ id: "1", sha: libHead, method: "merge" }]);
+    expect(t.scm.merges).toHaveLength(1);
+  });
+
+  it("rates the risk of the work in another repository, too", async () => {
+    const config = factoryConfig(`
+risk: { autoApprove: low, autoMerge: true }
+stages:
+  implement: { agent: developer, gate: auto }
+`);
+    const t = await setUp(async (work, task) => {
+      await writeFile(path.join(work, "client.txt"), `${task.runId}\n`);
+      git(work, "add", ".");
+      git(work, "commit", "--quiet", "-m", "Write the client");
+      const lib = path.join(work, ".git/repos/lib");
+      git(
+        work,
+        "worktree",
+        "add",
+        "--quiet",
+        "-B",
+        "nightmill/write/lib",
+        lib,
+        "nightmill/repos/lib",
+      );
+      await mkdir(path.join(lib, ".github/workflows"), { recursive: true });
+      await writeFile(path.join(lib, ".github/workflows/ci.yml"), "on: push\n");
+      git(lib, "add", ".");
+      git(lib, "commit", "--quiet", "-m", "CI");
+      return "succeeded";
+    }, config);
+    const libOrigin = path.join(dir, "lib.git");
+    git(dir, "init", "--quiet", "--bare", "--initial-branch=main", libOrigin);
+    const seed = path.join(dir, "lib-seed");
+    git(dir, "clone", "--quiet", libOrigin, seed);
+    await writeFile(path.join(seed, "lib.txt"), "v1\n");
+    git(seed, "add", ".");
+    git(seed, "commit", "--quiet", "-m", "Lib");
+    git(seed, "push", "--quiet", "origin", "HEAD:main");
+    t.project.related = [
+      {
+        name: "lib",
+        repo: { host: "example.com", path: "acme/lib" },
+        scm: new FakeScm(libOrigin),
+        write: true,
+      },
+    ];
+    t.tracker.tickets.push({ externalId: "MULTI-3", title: "CI", body: "", labels: [] });
+    await t.poll();
+    const waiting = await until(
+      () => t.state("MULTI-3"),
+      (s) => s.phase === "gate",
+    );
+    expect(waiting.risk?.level).toBe("high");
+    expect(waiting.risk?.reasons).toContainEqual(
+      expect.objectContaining({
+        paths: ["lib/.github/workflows/ci.yml"],
+        text: expect.stringContaining("(in `lib`)"),
+      }),
+    );
+  });
+
+  it("does not merge while the pull request in another repository is not ready", async () => {
+    const config = factoryConfig(`
+risk: { autoApprove: low, autoMerge: true }
+stages:
+  implement: { agent: developer, gate: auto }
+`);
+    const t = await setUp(async (work, task) => {
+      await writeFile(path.join(work, "client.txt"), `${task.runId}\n`);
+      git(work, "add", ".");
+      git(work, "commit", "--quiet", "-m", "Write the client");
+      const lib = path.join(work, ".git/repos/lib");
+      git(
+        work,
+        "worktree",
+        "add",
+        "--quiet",
+        "-B",
+        "nightmill/write/lib",
+        lib,
+        "nightmill/repos/lib",
+      );
+      await writeFile(path.join(lib, "lib.txt"), "v2\n");
+      git(lib, "commit", "--quiet", "-am", "Lib v2");
+      return "succeeded";
+    }, config);
+    const libOrigin = path.join(dir, "lib.git");
+    git(dir, "init", "--quiet", "--bare", "--initial-branch=main", libOrigin);
+    const seed = path.join(dir, "lib-seed");
+    git(dir, "clone", "--quiet", libOrigin, seed);
+    await writeFile(path.join(seed, "lib.txt"), "v1\n");
+    git(seed, "add", ".");
+    git(seed, "commit", "--quiet", "-m", "Lib");
+    git(seed, "push", "--quiet", "origin", "HEAD:main");
+    const libScm = new FakeScm(libOrigin);
+    libScm.results = { state: "failed", failures: [{ name: "build" }] } as CheckResults;
+    t.scm.results = { state: "passed", failures: [] };
+    t.project.related = [
+      { name: "lib", repo: { host: "example.com", path: "acme/lib" }, scm: libScm, write: true },
+    ];
+    t.tracker.tickets.push({ externalId: "MULTI-2", title: "Lib v2", body: "", labels: [] });
+    await t.poll();
+    await until(
+      () => t.state("MULTI-2"),
+      (s) => s.phase === "merging",
+    );
+    await t.poll();
+    const blocked = await until(
+      () => t.state("MULTI-2"),
+      (s) => s.phase !== "merging",
+    );
+    expect(blocked.reason).toContain("checks failed in `lib`: build");
+    expect(t.scm.merges).toEqual([]);
+    expect(libScm.merges).toEqual([]);
   });
 
   it("rates the risk of the whole pull request, and leaves high risk to those named for it", async () => {

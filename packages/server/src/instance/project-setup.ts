@@ -123,6 +123,7 @@ export class ProjectSetup {
             repository: other.repository,
             url: `https://${other.repository}`,
             scm: other.scm !== undefined && other.scm !== scm ? other.scm : null,
+            write: other.write === true,
           })),
           tracker: {
             plugin: project.tracker.plugin,
@@ -204,9 +205,13 @@ export class ProjectSetup {
       if (entries.length === 0) delete next.repositories;
       else {
         next.repositories = Object.fromEntries(
-          entries.map(([name, { repository, scm }]) => [
+          entries.map(([name, { repository, scm, write }]) => [
             name,
-            { repository, ...(scm !== undefined && scm !== own && { scm }) },
+            {
+              repository,
+              ...(scm !== undefined && scm !== own && { scm }),
+              ...(write && { write }),
+            },
           ]),
         );
       }

@@ -330,6 +330,8 @@ export interface RunInput {
   feedback: Feedback[];
   /** The branch the run got to merge, to resolve conflicts with it. */
   target?: { branch: string; sha: string };
+  /** The commit of each of the project's other repositories the run may change, by name. */
+  repositories?: Record<string, string>;
 }
 
 /** Tasks of `factory.yaml` nightmill keeps an eye on. What they do is not stored. */

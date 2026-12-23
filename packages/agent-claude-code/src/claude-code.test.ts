@@ -255,6 +255,24 @@ describe("buildPrompt", () => {
     expect(buildPrompt(task)).not.toContain("other repositories");
   });
 
+  it("says how to change another repository where the run may", () => {
+    const repositories = [
+      { name: "api", repository: "github.com/acme/api", tag: "nightmill/repos/api" },
+      { name: "lib", repository: "github.com/acme/lib", tag: "nightmill/repos/lib", write: true },
+    ];
+    const prompt = buildPrompt({ ...task, repositories });
+    expect(prompt).toContain(
+      "- `lib` (github.com/acme/lib): tag `nightmill/repos/lib`. You may change it where the ticket needs it: `git worktree add -B nightmill/write/lib /work/.git/repos/lib nightmill/repos/lib`, then work and **commit** in `/work/.git/repos/lib`.",
+    );
+    expect(prompt).toContain(
+      "- `api` (github.com/acme/api): tag `nightmill/repos/api`. Look at it",
+    );
+    expect(prompt).toContain("but for the `nightmill/write/<name>` branches");
+    // A run that changes nothing changes none of them either.
+    const reading = buildPrompt({ ...task, readOnly: true, repositories });
+    expect(reading).not.toContain("You may change it");
+  });
+
   it("quotes review comments with their place", () => {
     const prompt = buildPrompt({
       ...task,

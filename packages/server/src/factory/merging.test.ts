@@ -92,4 +92,94 @@ describe("mergeApproved", () => {
       reason: "not merged: Not mergeable.",
     });
   });
+
+  describe("with pull requests in other repositories", () => {
+    const repo = { host: "example.com", path: "a/b" };
+    const host = (
+      state: string,
+      headSha: string,
+      log: string[],
+      name: string,
+      outcome: MergeOutcome = { merged: true },
+      checks: CheckResults["state"] = "passed",
+    ) =>
+      ({
+        getChangeRequest: async () => ({ state, headSha }),
+        checks: async () => ({ state: checks, failures: [] }),
+        mergeChangeRequest: async () => {
+          log.push(name);
+          return outcome;
+        },
+      }) as unknown as ScmHost;
+    const other = (name: string, scm: ScmHost) => ({
+      scm,
+      repo: { host: "example.com", path: `a/${name}` },
+      change: { name, id: "1", url: `https://example.com/${name}/pull/1`, sha: "c".repeat(40) },
+    });
+    const none = async () => undefined;
+
+    it("merges the others first, and skips one merged already", async () => {
+      const log: string[] = [];
+      const result = await mergeApproved(
+        host("open", change.sha, log, "main"),
+        repo,
+        change,
+        rules,
+        0,
+        none,
+        [
+          other("lib", host("open", "c".repeat(40), log, "lib")),
+          other("done", host("merged", "c".repeat(40), log, "done")),
+        ],
+      );
+      expect(result).toEqual({ state: "merged" });
+      expect(log).toEqual(["lib", "main"]);
+    });
+
+    it("merges none while one is not ready", async () => {
+      const log: string[] = [];
+      const main = host("open", change.sha, log, "main");
+      const cases: [ScmHost, unknown][] = [
+        [
+          host("closed", "c".repeat(40), log, "lib"),
+          { reason: "not merged: the pull request in `lib` was closed" },
+        ],
+        [
+          host("open", "d".repeat(40), log, "lib"),
+          { reason: "not merged: there are new commits in `lib` that nightmill has not rated" },
+        ],
+        [
+          host("open", "c".repeat(40), log, "lib", { merged: true }, "pending"),
+          { state: "waiting", for: "its checks in `lib`" },
+        ],
+      ];
+      for (const [scm, expected] of cases) {
+        expect(
+          await mergeApproved(main, repo, change, rules, 0, none, [other("lib", scm)]),
+        ).toMatchObject(expected as object);
+      }
+      expect(log).toEqual([]);
+    });
+
+    it("says which are merged already when the last one cannot be", async () => {
+      const log: string[] = [];
+      const result = await mergeApproved(
+        host("open", change.sha, log, "main", {
+          merged: false,
+          reason: "a review is required",
+          retry: false,
+        }),
+        repo,
+        change,
+        rules,
+        0,
+        none,
+        [other("lib", host("open", "c".repeat(40), log, "lib"))],
+      );
+      expect(result).toEqual({
+        state: "refused",
+        reason: "not merged: a review is required (the pull requests in `lib` are merged already)",
+      });
+    });
+  });
 });

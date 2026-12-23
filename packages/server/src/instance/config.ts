@@ -209,6 +209,11 @@ export const OtherRepositories = z
       repository: RepositoryPath,
       /** Name under `scm`. Default: the project's. */
       scm: z.string().optional(),
+      /**
+       * Its agents may change it, too: a pull request there for each ticket,
+       * merged together with the project's.
+       */
+      write: z.boolean().optional(),
     }),
   )
   .refine((entries) => Object.keys(entries).length <= 10, "at most 10");

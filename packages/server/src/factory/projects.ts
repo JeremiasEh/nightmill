@@ -21,8 +21,8 @@ export interface Project {
   config: FactoryConfig;
   repo: RepoRef;
   scm: ScmHost;
-  /** Its other repositories, which its agents read. */
-  related?: { name: string; repo: RepoRef; scm: ScmHost }[];
+  /** Its other repositories, which its agents read; with `write`, change too. */
+  related?: { name: string; repo: RepoRef; scm: ScmHost; write?: true }[];
   tracker: Tracker;
   /** Name of the tracker plugin, as stored with the tickets. */
   trackerName: string;

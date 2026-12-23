@@ -148,7 +148,7 @@ Not supported yet, and refused rather than ignored: libraries other than `org://
 
 ### Several repositories
 
-A project's work goes to one repository, the one with its `factory.yaml`. Its agents can read more, such as the API another team's service offers or a shared library, up to ten:
+A project's work starts in one repository, the one with its `factory.yaml`. Its agents can read more, such as the API another team's service offers or a shared library, up to ten, and change those marked `write`:
 
 ```yaml
 projects:
@@ -157,6 +157,7 @@ projects:
     repositories:
       api: { repository: github.com/acme/orders-api }
       design: { repository: gitlab.com/acme/design-system, scm: gitlab } # on another host
+      lib: { repository: github.com/acme/shop-lib, write: true } # its agents change it, too
 ```
 
 In the web interface, set them under Projects → **Change**; a repository picked from the suggestions is read on its own code host.
@@ -164,6 +165,18 @@ In the web interface, set them under Projects → **Change**; a repository picke
 Before each agent run, nightmill fetches each one and gives the run its default branch's head as a tag in the working copy, `nightmill/repos/<name>`, with its history. The agent is told so, and reads it with `git show` or a worktree. It changes nothing there, and the tags never reach the project's own repository. Commands and tests do not get them.
 
 nightmill needs read access to them with the same code host as for the project: for GitHub, install the app on them as well. They are fetched again for every run, so a large repository makes each run start later. Name only repositories you trust like the project's own: an agent may act on what it reads there.
+
+#### Changing several repositories
+
+Where a repository has `write: true` (in the web interface: **may change it**), the agents of the stages that change code may change it, too. The agent is told how: a worktree on the branch `nightmill/write/<name>`, where it commits. Then:
+
+- **One pull request per repository.** nightmill pushes the work to the ticket's branch there, the same name as in the project's repository, and opens a pull request that links to the project's. The project's pull request lists the others. A later run of the ticket continues on that branch.
+- **The project's pull request comes first.** A ticket's work starts in the project's repository. A first run that changes only the others is refused; a rework round that changes only them is fine.
+- **Rated together.** Each repository's files are rated by the same [risk rules](factory-yaml.md#risk) as the project's, and count in the change's risk and size, named with the repository, such as `lib/.github/workflows/ci.yml`. An agent that [rates the risk](factory-yaml.md#risk) sees only the project's diff.
+- **Reviewed together.** The review page lists them, with their files, under "Goes together with". A gate is decided on the project's pull request.
+- **Merged together.** When nightmill merges by itself, it first checks that every pull request is open, still at the commit it published, and has passing checks. Then it merges the others, then the project's. If one of them cannot be merged, it merges none and says why. If the last one fails after the others are merged, it says which are merged already, and the ticket stops for a human. If a person merges the project's pull request instead, nightmill merges the others after it. If one cannot be merged, it says so on both pull requests. If the project's pull request is closed, it asks on the others to close them too; it closes nothing itself.
+- **Access:** nightmill needs write access to these repositories, as to the project's: for GitHub, the app with contents and pull requests on them.
+- Stages that only deliver documents, verifications and replays change none of them. Their tests and commands run only in the project's repository.
 
 ## Settings stored in nightmill
 
