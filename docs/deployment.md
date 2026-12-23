@@ -21,7 +21,7 @@ curl -fsSL https://github.com/JeremiasEh/nightmill/releases/latest/download/inst
 
 The installer checks Docker, the Compose plugin and gVisor (it offers to install gVisor from its signed repository on Debian and Ubuntu; on a Mac, Colima with Homebrew, see [macOS](macos.md)), downloads the release, checks it against the checksum in the installer, and runs the steps below in `~/nightmill` (`NIGHTMILL_HOME` changes that). It starts nightmill and prints a link that works once and sets it up in the browser. To update, run it again, or `deploy/update.sh`: the configuration and the secrets stay. The first time, it offers to update nightmill by itself every night; see [Updates](#updates). The installer is short; read it first if you like, it is in [`deploy/install.sh`](../deploy/install.sh). Release 0.1.0 has none yet.
 
-**Install nightmill** on [nightmill's website](https://jeremiaseh.github.io/nightmill/#install) asks a few questions and gives the same command with your answers in it:
+**Install nightmill** on [nightmill's website](https://nightmill.io/#install) asks a few questions and gives the same command with your answers in it:
 
 ```sh
 curl -fsSL https://github.com/JeremiasEh/nightmill/releases/latest/download/install.sh | sh -s -- --url https://nightmill.example.com --plan size:team,models:claude

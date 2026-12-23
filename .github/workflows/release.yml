@@ -18,6 +18,7 @@ jobs:
       packages: write # the images
       id-token: write # signs the attestations
       attestations: write
+      actions: write # starts the website, for the release's docs
     env:
       REGISTRY: ghcr.io
     steps:
@@ -124,3 +125,9 @@ jobs:
           options=(--verify-tag --title "nightmill $VERSION" --generate-notes)
           if [[ $VERSION == *-* ]]; then options+=(--prerelease); fi
           gh release create "$GITHUB_REF_NAME" nightmill.tar.gz install.sh "${options[@]}"
+      - name: Publish the release's docs on the website
+        if: ${{ !contains(github.ref_name, '-') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # A release made with this token starts no workflow by itself.
+        run: gh workflow run pages.yml --ref main

@@ -1,17 +1,23 @@
 #!/usr/bin/env node
 // Renders docs/*.md as the documentation pages of the website, beside the
-// landing page: node scripts/build-docs.mjs <out directory>. Links between the
-// docs stay links between the pages; links to other files of the repository
-// go to them on GitHub. Nothing is loaded from elsewhere, and there is no script.
+// landing page. Links between the docs stay links between the pages; links to
+// other files of the repository go to them on GitHub. Nothing is loaded from
+// elsewhere, and there is no script.
+//
+//   node scripts/build-docs.mjs <out directory>
+//     the docs of this checkout, as in CI
+//   node scripts/build-docs.mjs --versions <versions.json>
+//     every version at once, for the website (scripts/build-site.sh): entries
+//     { label, ref, docs, out, lenient }, newest release first, `main` last;
+//     the first release is also the latest
 import { copyFile, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
 import { Marked } from "marked";
 
 const REPO = "https://github.com/JeremiasEh/nightmill";
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
-const docs = path.join(root, "docs");
-const out = path.resolve(process.argv[2] ?? path.join(root, "_site", "docs"));
 
 /** The menu: sections, and their pages in order. Pages not named here go under "More". */
 const SECTIONS = [
@@ -56,7 +62,7 @@ function slugger() {
 }
 
 /** Where a link of a doc goes on the website. */
-function target(href, names) {
+function target(href, names, ref) {
   if (/^([a-z]+:|#)/i.test(href)) return href;
   const [file, hash = ""] = href.split("#");
   const fragment = hash ? `#${hash}` : "";
@@ -64,13 +70,13 @@ function target(href, names) {
   if (file.endsWith(".md") && !file.includes("/") && names.has(name)) {
     return `${name === "index" ? "./" : `${name}.html`}${fragment}`;
   }
-  // Another file of the repository: on GitHub, as of main.
+  // Another file of the repository: on GitHub, as of this version.
   const resolved = path.posix.normalize(path.posix.join("docs", file));
   const kind = file.endsWith("/") || !path.posix.extname(file) ? "tree" : "blob";
-  return `${REPO}/${kind}/main/${resolved}${fragment}`;
+  return `${REPO}/${kind}/${ref}/${resolved}${fragment}`;
 }
 
-function render(markdown, names) {
+function render(markdown, names, ref) {
   const slug = slugger();
   const headings = [];
   const marked = new Marked({ gfm: true });
@@ -90,7 +96,7 @@ function render(markdown, names) {
         return `<h${depth} id="${id}"><a class="anchor" href="#${id}" aria-hidden="true">#</a>${html}</h${depth}>\n`;
       },
       link({ href, title, tokens }) {
-        const to = target(href, names);
+        const to = target(href, names, ref);
         const external = /^https?:/.test(to) ? ' rel="noreferrer"' : "";
         const titled = title ? ` title="${escapeHtml(title)}"` : "";
         return `<a href="${escapeHtml(to)}"${titled}${external}>${this.parser.parseInline(tokens)}</a>`;
@@ -123,7 +129,7 @@ function menu(pages, current) {
     .join("\n");
 }
 
-function page({ title, body, headings, nav, source }) {
+function page({ title, body, headings, nav, source, version }) {
   const contents =
     headings.length > 1
       ? `<nav class="toc" aria-label="On this page"><h2>On this page</h2><ul>${headings
@@ -131,7 +137,7 @@ function page({ title, body, headings, nav, source }) {
           .join("")}</ul></nav>`
       : "";
   const edit = source
-    ? `<p class="edit"><a href="${REPO}/blob/main/docs/${source}" rel="noreferrer">Edit this page on GitHub</a></p>`
+    ? `<p class="edit"><a href="${REPO}/blob/${version.ref}/docs/${source}" rel="noreferrer">Edit this page on GitHub</a></p>`
     : "";
   return `<!DOCTYPE html>
 <html lang="en">
@@ -147,10 +153,11 @@ function page({ title, body, headings, nav, source }) {
 <body>
 <a class="skip" href="#content">Skip to the content</a>
 <header class="top">
-  <a class="mark" href="../"><b>›</b> nightmill</a>
+  <a class="mark" href="${version.site}"><b>›</b> nightmill</a>
   <a href="./">docs</a>
+  ${version.menu}
   <span class="grow"></span>
-  <a href="../#install">Install</a>
+  <a href="${version.site}#install">Install</a>
   <a href="${REPO}" rel="noreferrer">GitHub</a>
 </header>
 <div class="layout">
@@ -160,6 +167,7 @@ function page({ title, body, headings, nav, source }) {
 <nav aria-label="Documentation, all pages">${nav}</nav>
 </details>
 <main id="content">
+${version.note}
 ${body}
 ${edit}
 </main>
@@ -168,24 +176,6 @@ ${contents}
 </body>
 </html>
 `;
-}
-
-const files = (await readdir(docs)).filter((file) => file.endsWith(".md")).sort();
-const pages = new Map();
-for (const file of files) {
-  const markdown = await readFile(path.join(docs, file), "utf8");
-  const title = (markdown.match(/^# (.+)$/m)?.[1] ?? file)
-    .replace(/`/g, "")
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1");
-  pages.set(file.replace(/\.md$/, ""), { file, markdown, title });
-}
-const names = new Set(pages.keys());
-
-await mkdir(out, { recursive: true });
-for (const [name, { file, markdown, title }] of pages) {
-  const { body, headings } = render(markdown, names);
-  const html = page({ title, body, headings, nav: menu(pages, name), source: file });
-  await writeFile(path.join(out, `${name}.html`), html);
 }
 
 // The start page: every page by section, with the first sentence of each.
@@ -200,50 +190,166 @@ const summary = (markdown) => {
   const sentence = text.match(/^.+?[.:](\s|$)/)?.[0] ?? text;
   return sentence.trim();
 };
-const named = new Set(SECTIONS.flatMap(([, list]) => list));
-const rest = [...names].filter((name) => !named.has(name)).sort();
-const overview = [...SECTIONS, ...(rest.length > 0 ? [["More", rest]] : [])]
-  .map(([title, list]) => {
-    const cards = list
-      .filter((name) => pages.has(name))
-      .map((name) => {
-        const { title: pageTitle, markdown } = pages.get(name);
-        const inline = new Marked().parseInline(summary(markdown));
-        return `<a class="card" href="${name}.html"><b>${escapeHtml(pageTitle)}</b><span>${inline.replace(/<\/?a[^>]*>/g, "")}</span></a>`;
-      })
-      .join("\n");
-    return `<h2>${escapeHtml(title)}</h2>\n<div class="cards">${cards}</div>`;
-  })
-  .join("\n");
-const start = `<h1>Documentation</h1>
-<p class="lead">How to install nightmill, set it up, and describe the pipeline of each project. New here? Start with <a href="deployment.html">Deployment</a>, or <a href="../#install">install it</a> from the website.</p>
-${overview}`;
-await writeFile(
-  path.join(out, "index.html"),
-  page({ title: "Documentation", body: start, headings: [], nav: menu(pages, ""), source: "" }),
-);
-await copyFile(path.join(root, "scripts", "docs.css"), path.join(out, "docs.css"));
 
-// Every link between the pages must reach its page and its heading.
-const built = (await readdir(out)).filter((file) => file.endsWith(".html"));
-const ids = new Map();
-for (const file of built) {
-  const html = await readFile(path.join(out, file), "utf8");
-  ids.set(file, { html, ids: new Set([...html.matchAll(/ id="([^"]+)"/g)].map((m) => m[1])) });
+function overview(pages, site) {
+  const named = new Set(SECTIONS.flatMap(([, list]) => list));
+  const rest = [...pages.keys()].filter((name) => !named.has(name)).sort();
+  const cards = [...SECTIONS, ...(rest.length > 0 ? [["More", rest]] : [])]
+    .map(([title, list]) => {
+      const items = list
+        .filter((name) => pages.has(name))
+        .map((name) => {
+          const { title: pageTitle, markdown } = pages.get(name);
+          const inline = new Marked().parseInline(summary(markdown));
+          return `<a class="card" href="${name}.html"><b>${escapeHtml(pageTitle)}</b><span>${inline.replace(/<\/?a[^>]*>/g, "")}</span></a>`;
+        })
+        .join("\n");
+      return `<h2>${escapeHtml(title)}</h2>\n<div class="cards">${items}</div>`;
+    })
+    .join("\n");
+  return `<h1>Documentation</h1>
+<p class="lead">How to install nightmill, set it up, and describe the pipeline of each project. New here? Start with <a href="deployment.html">Deployment</a>, or <a href="${site}#install">install it</a> from the website.</p>
+${cards}`;
 }
-const broken = [];
-for (const [file, { html }] of ids) {
-  for (const [, href] of html.matchAll(/<a [^>]*href="([^"]+)"/g)) {
-    if (/^([a-z]+:|\.\.\/)/i.test(href)) continue;
-    const [to, hash] = href.split("#");
-    const page = to === "" ? file : to === "./" ? "index.html" : to;
-    const known = ids.get(page);
-    if (!known || (hash && !known.ids.has(decodeURIComponent(hash))))
-      broken.push(`${file}: ${href}`);
+
+async function readPages(docs) {
+  const files = (await readdir(docs)).filter((file) => file.endsWith(".md")).sort();
+  const pages = new Map();
+  for (const file of files) {
+    const markdown = await readFile(path.join(docs, file), "utf8");
+    const title = (markdown.match(/^# (.+)$/m)?.[1] ?? file)
+      .replace(/`/g, "")
+      .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1");
+    pages.set(file.replace(/\.md$/, ""), { file, markdown, title });
   }
+  return pages;
 }
-if (broken.length > 0) {
-  console.error(`build-docs: broken links (from docs/*.md)\n  ${broken.join("\n  ")}`);
-  process.exit(1);
+
+/**
+ * The version menu and the note above old or unreleased docs, for one page.
+ * `all` are every version's label, where it is, and its pages.
+ */
+function versionBits(current, all, name, out) {
+  if (all.length < 2) return { menu: "", note: "" };
+  const latest = all[0];
+  const link = (version) => {
+    const dir = path.relative(out, version.out) || ".";
+    const file = version.pages.has(name) ? `${name}.html` : "";
+    return `${dir}/${file}`.replace(/^\.\//, "");
+  };
+  const items = all
+    .filter((version) => !version.alias)
+    .map((version) => {
+      const here = version.label === current.label ? ' aria-current="true"' : "";
+      const text = version.label === latest.label ? `${version.label} (latest)` : version.label;
+      return `<li><a href="${escapeHtml(link(version) || "./")}"${here}>${escapeHtml(text)}</a></li>`;
+    })
+    .join("");
+  const menu = `<details class="versions"><summary>${escapeHtml(current.label)}</summary><ul>${items}</ul></details>`;
+  let note = "";
+  const toLatest = `<a href="${escapeHtml(link(latest) || "./")}">the latest, ${escapeHtml(latest.label)}</a>`;
+  if (current.label === "main") {
+    note = `<p class="note">These docs are of the next release, as on main: some of it may not be released yet. See those of ${toLatest}.</p>`;
+  } else if (current.label !== latest.label) {
+    note = `<p class="note">These docs are of nightmill ${escapeHtml(current.label)}. See those of ${toLatest}.</p>`;
+  }
+  return { menu, note };
 }
-console.log(`build-docs: ${pages.size} pages in ${path.relative(process.cwd(), out) || "."}`);
+
+/** Builds one version's pages into `version.out`. Returns the links that lead nowhere. */
+async function build(version, all) {
+  const { pages, out } = version;
+  const names = new Set(pages.keys());
+  const site = `${path.relative(out, version.site) || "."}/`.replace(/^\.\//, "./");
+  await mkdir(out, { recursive: true });
+  const write = async (name, html) => writeFile(path.join(out, `${name}.html`), html);
+  for (const [name, { file, markdown, title }] of pages) {
+    const { body, headings } = render(markdown, names, version.ref);
+    const bits = versionBits(version, all, name, out);
+    await write(
+      name,
+      page({
+        title,
+        body,
+        headings,
+        nav: menu(pages, name),
+        source: file,
+        version: { ...version, ...bits, site },
+      }),
+    );
+  }
+  const bits = versionBits(version, all, "", out);
+  await write(
+    "index",
+    page({
+      title: "Documentation",
+      body: overview(pages, site),
+      headings: [],
+      nav: menu(pages, ""),
+      source: "",
+      version: { ...version, ...bits, site },
+    }),
+  );
+  await copyFile(path.join(root, "scripts", "docs.css"), path.join(out, "docs.css"));
+
+  // Every link between the pages must reach its page and its heading.
+  const built = (await readdir(out)).filter((file) => file.endsWith(".html"));
+  const ids = new Map();
+  for (const file of built) {
+    const html = await readFile(path.join(out, file), "utf8");
+    ids.set(file, { html, ids: new Set([...html.matchAll(/ id="([^"]+)"/g)].map((m) => m[1])) });
+  }
+  const broken = [];
+  for (const [file, { html }] of ids) {
+    for (const [, href] of html.matchAll(/<a [^>]*href="([^"]+)"/g)) {
+      if (/^([a-z]+:|\.\.?\/)/i.test(href) || href.includes("/")) continue;
+      const [to, hash] = href.split("#");
+      const target = to === "" ? file : to;
+      const known = ids.get(target);
+      if (!known || (hash && !known.ids.has(decodeURIComponent(hash)))) {
+        broken.push(`${file}: ${href}`);
+      }
+    }
+  }
+  return broken;
+}
+
+const { values, positionals } = parseArgs({
+  options: { versions: { type: "string" } },
+  allowPositionals: true,
+});
+const entries = values.versions
+  ? JSON.parse(await readFile(values.versions, "utf8"))
+  : [
+      {
+        label: "main",
+        ref: "main",
+        docs: path.join(root, "docs"),
+        out: positionals[0] ?? path.join(root, "_site", "docs"),
+      },
+    ];
+const all = [];
+for (const entry of entries) {
+  const out = path.resolve(entry.out);
+  all.push({
+    ...entry,
+    out,
+    // The website's root: two levels up from docs/<version>/, one from docs/.
+    site: path.resolve(entry.site ?? path.join(out, "..")),
+    pages: await readPages(path.resolve(entry.docs)),
+  });
+}
+let failed = false;
+for (const version of all) {
+  const broken = await build(version, all);
+  if (broken.length > 0) {
+    // Released docs stay as they were released; only the current ones must be whole.
+    const say = version.lenient ? console.warn : console.error;
+    say(`build-docs: ${version.label}: broken links (from docs/*.md)\n  ${broken.join("\n  ")}`);
+    if (!version.lenient) failed = true;
+  }
+  console.log(
+    `build-docs: ${version.label}: ${version.pages.size} pages in ${path.relative(process.cwd(), version.out) || "."}`,
+  );
+}
+if (failed) process.exit(1);
