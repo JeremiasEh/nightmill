@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { type GitRemote, Secret } from "@nightmill/sdk";
@@ -168,6 +168,108 @@ describe.each(["sha1", "sha256"])("GitMirror, %s repository", (format) => {
         borrow: [api],
       }),
     ).rejects.toThrow("another object format");
+  });
+
+  it("takes a run's work on another repository into that repository's mirror", async () => {
+    const otherOrigin = path.join(dir, "lib.git");
+    git(
+      dir,
+      "init",
+      "--quiet",
+      "--bare",
+      "--initial-branch=main",
+      `--object-format=${format}`,
+      otherOrigin,
+    );
+    const seed = path.join(dir, "lib-seed");
+    git(dir, "clone", "--quiet", otherOrigin, seed);
+    await writeFile(path.join(seed, "lib.ts"), "export const a = 1;\n");
+    git(seed, "add", ".");
+    git(seed, "commit", "--quiet", "-m", "Lib");
+    git(seed, "push", "--quiet", "origin", "HEAD:main");
+    const lib = { host: "github.com", path: "acme/lib" };
+    await mirror.sync(repo, remote);
+    await mirror.sync(lib, { url: `file://${otherOrigin}`, headers: {} });
+    const libHead = (await mirror.head(lib, "main")) as string;
+    const bundle = await mirror.bundle(repo, {
+      at: main,
+      branch: "nightmill/t-4",
+      tags: { "nightmill/repos/lib": libHead },
+      borrow: [lib],
+    });
+    // The run changes both, as the collect step bundles it: lib with only its new commits.
+    const work = path.join(dir, "run-lib");
+    await writeFile(`${work}.bundle`, bundle);
+    git(dir, "clone", "--quiet", "--branch", "nightmill/t-4", "--", `${work}.bundle`, work);
+    git(work, "fetch", "--quiet", `${work}.bundle`, "+refs/tags/*:refs/tags/*");
+    await writeFile(path.join(work, "app.ts"), "import { a } from 'lib';\n");
+    git(work, "add", ".");
+    git(work, "commit", "--quiet", "-m", "Use lib");
+    git(
+      work,
+      "worktree",
+      "add",
+      "--quiet",
+      "-b",
+      "nightmill/write/lib",
+      path.join(work, ".git/repos/lib"),
+      "nightmill/repos/lib",
+    );
+    await writeFile(path.join(work, ".git/repos/lib/lib.ts"), "export const a = 2;\n");
+    git(path.join(work, ".git/repos/lib"), "commit", "--quiet", "-am", "Change lib");
+    const output = `${work}-result.bundle`;
+    const refs = [
+      "refs/heads/nightmill/t-4",
+      "refs/heads/nightmill/write/lib",
+      "^refs/tags/nightmill/repos/lib",
+    ];
+    git(work, "bundle", "create", "--quiet", output, ...refs);
+    const result = await readFile(output);
+    const others = [{ name: "lib", repo: lib, base: libHead }];
+
+    const imported = await mirror.importResults(repo, {
+      runId: "multi1",
+      bundle: result,
+      branch: "nightmill/t-4",
+      base: main,
+      others,
+    });
+    expect(await mirror.changedPaths(repo, main, imported.sha)).toEqual(["app.ts"]);
+    const libSha = imported.others.lib as string;
+    expect(await mirror.changedPaths(lib, libHead, libSha)).toEqual(["lib.ts"]);
+    expect(await mirror.readFile(lib, libSha, "lib.ts")).toBe("export const a = 2;\n");
+    expect(await mirror.result(lib, "multi1")).toBe(libSha);
+    // The other repository's work stays out of the project's mirror.
+    expect(await mirror.hasCommit(repo, libSha)).toBe(false);
+
+    // Not a repository of the project: refused, and nothing is kept.
+    await expect(
+      mirror.importResults(repo, {
+        runId: "multi2",
+        bundle: result,
+        branch: "nightmill/t-4",
+        base: main,
+      }),
+    ).rejects.toThrow("the result must contain only refs/heads/nightmill/t-4");
+    expect(await mirror.result(repo, "multi2")).toBeUndefined();
+    // Work that does not build on the repository's head the run had: refused, nothing kept.
+    const elsewhere = await mirror.commitFiles(lib, {
+      parent: libHead,
+      files: { "x.ts": "x" },
+      message: "x",
+      author: { name: "t", email: "t@t" },
+    });
+    await expect(
+      mirror.importResults(repo, {
+        runId: "multi3",
+        bundle: result,
+        branch: "nightmill/t-4",
+        base: main,
+        others: [{ name: "lib", repo: lib, base: elsewhere }],
+      }),
+    ).rejects.toThrow("the work on lib does not build on the commit the run started from");
+    expect(await mirror.result(repo, "multi3")).toBeUndefined();
+    expect(await mirror.result(lib, "multi3")).toBeUndefined();
   });
 
   it("commits files without a working tree, and pushes them to a new branch", async () => {

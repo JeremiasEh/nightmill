@@ -16,6 +16,7 @@
 import { posix } from "node:path";
 import type { RunSpec } from "@nightmill/sdk";
 import type { EgressAttachment } from "./egress.js";
+import { RESULT_REFS } from "./result-refs.js";
 
 export const LABEL_MANAGED = "io.nightmill.managed";
 /** Whose it is, where several nightmill instances share a Docker host. */
@@ -130,7 +131,9 @@ $G add --all
 if ! $G diff --cached --quiet; then
   $G -c user.name=nightmill -c user.email=nightmill@invalid commit --quiet --no-verify -m "Uncommitted changes of run $2"
 fi
-$G bundle create --quiet /transfer/result.bundle "refs/heads/$1"`;
+${RESULT_REFS}
+# $refs is split on purpose: one argument each.
+$G bundle create --quiet /transfer/result.bundle $refs`;
 
 export function prepareContainer(spec: RunSpec, settings: ContainerSettings) {
   const volumes = names(spec.runId).volumes;

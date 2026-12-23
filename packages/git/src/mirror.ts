@@ -308,43 +308,116 @@ export class GitMirror {
     repo: RepoRef,
     input: { runId: string; bundle: Buffer; branch: string; base: string },
   ): Promise<string> {
+    return (await this.importResults(repo, input)).sha;
+  }
+
+  /**
+   * As `importResult`, and the work on the project's `others` repositories:
+   * a branch `nightmill/write/<name>` in the bundle for each the run
+   * changed, with only its new commits, which must build on that
+   * repository's `base`. Each goes into the mirror of its own repository.
+   * Returns the commit of each, by name.
+   */
+  async importResults(
+    repo: RepoRef,
+    input: {
+      runId: string;
+      bundle: Buffer;
+      branch: string;
+      base: string;
+      others?: readonly { name: string; repo: RepoRef; base: string }[];
+    },
+  ): Promise<{ sha: string; others: Record<string, string> }> {
     if (!/^[A-Za-z0-9_-]+$/.test(input.runId)) throw new Error(`bad run id: ${input.runId}`);
     if (!SHA.test(input.base)) throw new Error(`not a commit id: ${input.base}`);
+    for (const other of input.others ?? []) {
+      if (!/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(other.name)) {
+        throw new Error(`bad repository name: ${other.name}`);
+      }
+      if (!SHA.test(other.base)) throw new Error(`not a commit id: ${other.base}`);
+    }
     const mirror = this.directory(repo);
     const file = path.join(
       path.dirname(mirror),
       `.result-${randomBytes(8).toString("hex")}.bundle`,
     );
     await writeFile(file, input.bundle, { mode: 0o600 });
+    const done: { gitDir: string; ref: string }[] = [];
+    let scratch: string | undefined;
     try {
       const heads = (await this.#run(["bundle", "list-heads", file], { gitDir: mirror }))
         .trim()
         .split("\n")
         .filter(Boolean)
-        .map((line) => line.split(" ") as [string, string]);
+        .map((line) => line.split(" ")[1] ?? "");
       const expected = `refs/heads/${this.#branch(input.branch)}`;
-      if (heads.length !== 1 || heads[0]?.[1] !== expected) {
-        throw new Error(
-          `the result must contain only ${expected}, not ${heads.map((h) => h[1]).join(", ")}`,
+      const writes = new Map(
+        (input.others ?? []).map((other) => [`refs/heads/nightmill/write/${other.name}`, other]),
+      );
+      const unknown = heads.filter((head) => head !== expected && !writes.has(head));
+      if (heads.filter((head) => head === expected).length !== 1 || unknown.length > 0) {
+        throw new Error(`the result must contain only ${expected}, not ${heads.join(", ")}`);
+      }
+      const changed = heads.flatMap((head) => {
+        const other = writes.get(head);
+        return other === undefined ? [] : [{ head, ...other }];
+      });
+      const ref = `${RESULTS}/${input.runId}`;
+      let source = file;
+      if (changed.length > 0) {
+        // Their commits need the other repositories' objects: a throwaway repository borrows them all.
+        scratch = await mkdtemp(path.join(path.dirname(mirror), ".import-"));
+        const format = input.base.length === 64 ? "sha256" : "sha1";
+        await this.#run(["init", "--quiet", "--bare", `--object-format=${format}`, scratch]);
+        const borrowed = [mirror, ...changed.map((other) => this.directory(other.repo))];
+        await writeFile(
+          path.join(scratch, "objects/info/alternates"),
+          borrowed.map((dir) => `${path.join(dir, "objects")}\n`).join(""),
+        );
+        await this.#run(
+          ["fetch", "--quiet", "--no-tags", "--", file, "+refs/heads/*:refs/heads/*"],
+          {
+            gitDir: scratch,
+            protocols: ["file"],
+          },
+        );
+        source = scratch;
+      }
+      const take = async (gitDir: string, head: string, base: string, what: string) => {
+        await this.#run(["fetch", "--quiet", "--no-tags", "--", source, `+${head}:${ref}`], {
+          gitDir,
+          protocols: ["file"], // how git sees a bundle, or a repository on this disk
+        });
+        done.push({ gitDir, ref });
+        const sha = (
+          await this.#run(["rev-parse", "--verify", `${ref}^{commit}`], { gitDir })
+        ).trim();
+        try {
+          await this.#run(["merge-base", "--is-ancestor", base, sha], { gitDir });
+        } catch {
+          throw new Error(`${what} does not build on the commit the run started from`);
+        }
+        return sha;
+      };
+      const sha = await take(mirror, expected, input.base, "the result");
+      const others: Record<string, string> = {};
+      for (const other of changed) {
+        others[other.name] = await take(
+          this.directory(other.repo),
+          other.head,
+          other.base,
+          `the work on ${other.name}`,
         );
       }
-      const ref = `${RESULTS}/${input.runId}`;
-      await this.#run(["fetch", "--quiet", "--no-tags", "--", file, `+${expected}:${ref}`], {
-        gitDir: mirror,
-        protocols: ["file"], // how git sees a bundle
-      });
-      const sha = (
-        await this.#run(["rev-parse", "--verify", `${ref}^{commit}`], { gitDir: mirror })
-      ).trim();
-      try {
-        await this.#run(["merge-base", "--is-ancestor", input.base, sha], { gitDir: mirror });
-      } catch {
-        await this.#run(["update-ref", "-d", ref], { gitDir: mirror });
-        throw new Error("the result does not build on the commit the run started from");
-      }
-      return sha;
+      done.length = 0;
+      return { sha, others };
     } finally {
+      // Nothing is kept of a result that is refused.
+      for (const { gitDir, ref } of done) {
+        await this.#run(["update-ref", "-d", ref], { gitDir }).catch(() => {});
+      }
       await rm(file, { force: true });
+      if (scratch !== undefined) await rm(scratch, { recursive: true, force: true });
     }
   }
 
