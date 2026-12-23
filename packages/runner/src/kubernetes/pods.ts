@@ -21,6 +21,7 @@ import { createHash } from "node:crypto";
 import type { RunSpec } from "@nightmill/sdk";
 import { LABEL_INSTANCE, LABEL_MANAGED, LABEL_RUN } from "../containers.js";
 import type { EgressAttachment } from "../egress.js";
+import { RESULT_REFS } from "../result-refs.js";
 
 /**
  * Paths in the helper containers. The workspace and the home directory are
@@ -94,7 +95,9 @@ $G add --all >&2
 if ! $G diff --cached --quiet; then
   $G -c user.name=nightmill -c user.email=nightmill@invalid commit --quiet --no-verify -m "Uncommitted changes of run $2" >&2
 fi
-$G bundle create --quiet - "refs/heads/$1"`;
+${RESULT_REFS}
+# $refs is split on purpose: one argument each.
+$G bundle create --quiet - $refs`;
 
 /**
  * Run in collect on a time limit: ends every process of the pod but its own
