@@ -56,6 +56,7 @@ import {
   COPY_KINDS,
   type CopyKind,
   InstanceCopies,
+  InstanceRecordings,
   type LibraryContent,
   OidcConfig,
   RoleDefinitionInput,
@@ -63,9 +64,9 @@ import {
 } from "../instance/config.js";
 import {
   COPY_SECRETS,
-  type CopiesSettings,
   copyTarget,
   copyWhere,
+  type StorageSettings,
 } from "../instance/copy-targets.js";
 import { FactoryChange } from "../instance/factory-edit.js";
 import {
@@ -137,6 +138,8 @@ import type {
   LoginView,
   NewPasswordView,
   PricesView,
+  RecordingsSetupView,
+  RecordingsSummary,
   RolesView,
   SessionView,
   SettingsVersionView,
@@ -206,7 +209,13 @@ export interface ApiOptions {
   /** A ticket's changes for its review. Throws `NoChangesError` if there are none. */
   readChanges: (projectId: string, ticketId: string, since?: string) => Promise<Changes>;
   /** A file a run of the project recorded, if it is still kept. */
-  readRecording?: (projectId: string, runId: string, path: string) => Promise<Buffer | undefined>;
+  readRecording?: (
+    projectId: string,
+    runId: string,
+    file: { path: string; stored?: string },
+  ) => Promise<Buffer | undefined>;
+  /** Where recordings are kept, and how much; for Setup. */
+  recordings?: () => Promise<RecordingsSummary>;
   /** The settings stored in nightmill; without it, they cannot be read or changed here. */
   settings?: SettingsStore | undefined;
   /** Adds projects from the web interface. */
@@ -245,7 +254,7 @@ export interface ApiOptions {
   secretFiles?: (() => Promise<SecretFile[]>) | undefined;
   /** For tests: whether copies can be written where they are to go. */
   /** Throws unless copies can be written there; the storage is reached by default. */
-  checkCopies?: (copies: CopiesSettings, secrets: Record<string, Secret>) => Promise<void>;
+  checkCopies?: (copies: StorageSettings, secrets: Record<string, Secret>) => Promise<void>;
   /** The address people open in their browser. */
   publicUrl: string;
   logger: Logger;
@@ -353,6 +362,10 @@ const COPY_MISSING = {
   azure: "enter the SAS token",
   webdav: "enter the password",
 } as const satisfies Record<CopyKind, string>;
+
+const RecordingsSetup = CopiesSetup.omit({ keep: true }).extend({
+  keepDays: z.int().min(0).max(3650),
+});
 
 const LoginSetup = z.strictObject({
   /** As under `login.oidc` in nightmill.yaml. */
@@ -1092,6 +1105,24 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
         error: null,
       };
       return { ...status, kubernetes: options.kubernetes !== undefined };
+    },
+  );
+
+  app.get(
+    "/api/v1/setup/recordings",
+    { config: { role: "admin" } },
+    async (): Promise<RecordingsSetupView> => {
+      const current = await options.settings?.load();
+      const settings = current?.config.recordings ?? { keepDays: 7 };
+      return {
+        settings,
+        changeable:
+          current !== undefined &&
+          options.secrets !== undefined &&
+          !current.locked &&
+          current.sources.recordings !== "file",
+        ...(options.recordings ? await options.recordings() : {}),
+      };
     },
   );
 
@@ -2013,6 +2044,125 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       }
     });
 
+    /**
+     * The secrets of a kind of storage, as given, or those stored as
+     * `<prefix><kind>_<name>` if none is: every one of the kind, or none of them.
+     */
+    const storageCredentials = async (
+      kind: CopyKind,
+      body: z.infer<typeof CopiesSetup>,
+      prefix: string,
+    ): Promise<{ credentials: Record<string, Secret>; given: boolean }> => {
+      const fields = Object.entries(COPY_FIELDS[kind]) as [string, keyof typeof body][];
+      const given = fields.filter(([, field]) => body[field] !== undefined);
+      const credentials: Record<string, Secret> = {};
+      if (given.length > 0) {
+        if (given.length !== fields.length) {
+          throw new ApiError(400, "enter both the access key ID and the secret access key");
+        }
+        for (const [name] of fields) {
+          if (await secrets.isFile(`${prefix}${kind}_${name}`)) {
+            throw new ApiError(
+              409,
+              `the file ${prefix}${kind}_${name} exists and would win over this secret`,
+            );
+          }
+        }
+        for (const [name, field] of fields) {
+          const value = String(body[field]);
+          credentials[name] = new Secret(name === "sas_token" ? value.replace(/^\?/, "") : value);
+        }
+        return { credentials, given: true };
+      }
+      for (const [name] of fields) {
+        const stored = await secrets.read?.(`${prefix}${kind}_${name}`);
+        if (stored === undefined) throw new ApiError(400, COPY_MISSING[kind]);
+        credentials[name] = stored;
+      }
+      return { credentials, given: false };
+    };
+    /** Stores the secrets of `kind`, if given, and removes those of the other kinds. */
+    const storeCredentials = async (
+      kind: CopyKind | undefined,
+      credentials: Record<string, Secret> | undefined,
+      prefix: string,
+      author: { id: string; name: string },
+    ) => {
+      for (const [name, secret] of Object.entries(credentials ?? {})) {
+        await secrets.store.set(`${prefix}${kind}_${name}`, secret.reveal(), author);
+      }
+      // The secrets of another kind of storage are of no use any more.
+      for (const other of COPY_KINDS) {
+        if (other === kind) continue;
+        for (const name of COPY_SECRETS[other])
+          await secrets.store.remove(`${prefix}${other}_${name}`, author);
+      }
+    };
+
+    // Where test recordings are kept, and how long.
+    const recordingsChangeable = async () => {
+      const current = await settings.load();
+      if (current.locked || current.sources.recordings === "file") {
+        throw new ApiError(409, "nightmill.yaml sets `recordings`: change it there");
+      }
+    };
+    app.put("/api/v1/setup/recordings", { config: { role: "admin" } }, async (request) => {
+      const body = parse(RecordingsSetup, request.body);
+      await recordingsChangeable();
+      const kinds = COPY_KINDS.filter((each) => body[each] !== undefined);
+      if (kinds.length > 1) throw new ApiError(400, "set at most one of s3, azure or webdav");
+      const kind = kinds[0];
+      const recordings = parse(InstanceRecordings, {
+        keepDays: body.keepDays,
+        ...(kind && { [kind]: body[kind] }),
+      });
+      const author = { id: accountOf(request).id, name: accountOf(request).email };
+      let credentials: Record<string, Secret> | undefined;
+      if (kind !== undefined) {
+        if (!secrets.store.available) {
+          throw new ApiError(
+            409,
+            "the storage's secrets are encrypted with secrets_key, which is missing: run ./setup.sh",
+          );
+        }
+        const { keepDays: _, ...rest } = body;
+        const found = await storageCredentials(kind, rest, "recordings_");
+        try {
+          await checkCopies(recordings, found.credentials);
+        } catch (error) {
+          if (!(error instanceof S3Error)) throw error;
+          throw new ApiError(400, `recordings cannot be written there: ${error.message}`);
+        }
+        if (found.given) credentials = found.credentials;
+      }
+      if (secrets.store.available) {
+        await storeCredentials(kind, credentials, "recordings_", author);
+      }
+      const latest = await settings.latest();
+      try {
+        const version = await settings.write({
+          base: latest?.version ?? 0,
+          document: {
+            ...(latest?.document ?? {}),
+            recordings: { keepDays: recordings.keepDays, ...(kind && { [kind]: body[kind] }) },
+          },
+          author,
+          comment: kind
+            ? `recordings in ${copyWhere(recordings)}, for ${recordings.keepDays} days`
+            : `recordings on this server, for ${recordings.keepDays} days`,
+        });
+        logger.info("recordings set up", {
+          where: kind ? copyWhere(recordings) : "git copies",
+          keepDays: recordings.keepDays,
+          userId: author.id,
+        });
+        return { version };
+      } catch (error) {
+        if (!(error instanceof SettingsError)) throw error;
+        throw new ApiError(error.code === "invalid" ? 400 : 409, error.message);
+      }
+    });
+
     // Copies of the backups in S3-compatible storage.
     const copiesChangeable = async () => {
       const current = await settings.load();
@@ -2022,7 +2172,7 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
     };
     const checkCopies =
       options.checkCopies ??
-      ((copies: CopiesSettings, given: Record<string, Secret>) =>
+      ((copies: StorageSettings, given: Record<string, Secret>) =>
         copyTarget(copies, given).check());
     app.put("/api/v1/setup/backups/copies", { config: { role: "admin" } }, async (request) => {
       const body = parse(CopiesSetup, request.body);
@@ -2037,33 +2187,7 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       if (kinds.length !== 1) throw new ApiError(400, "set one of s3, azure or webdav");
       const kind = kinds[0] as CopyKind;
       const copies = parse(InstanceCopies, { [kind]: body[kind], keep: body.keep });
-      // Every secret of the kind, or none of them to keep the stored ones.
-      const fields = Object.entries(COPY_FIELDS[kind]) as [string, keyof typeof body][];
-      const given = fields.filter(([, field]) => body[field] !== undefined);
-      const credentials: Record<string, Secret> = {};
-      if (given.length > 0) {
-        if (given.length !== fields.length) {
-          throw new ApiError(400, "enter both the access key ID and the secret access key");
-        }
-        for (const [name] of fields) {
-          if (await secrets.isFile(`${kind}_${name}`)) {
-            throw new ApiError(
-              409,
-              `the file ${kind}_${name} exists and would win over this secret`,
-            );
-          }
-        }
-        for (const [name, field] of fields) {
-          const value = String(body[field]);
-          credentials[name] = new Secret(name === "sas_token" ? value.replace(/^\?/, "") : value);
-        }
-      } else {
-        for (const [name] of fields) {
-          const stored = await secrets.read?.(`${kind}_${name}`);
-          if (stored === undefined) throw new ApiError(400, COPY_MISSING[kind]);
-          credentials[name] = stored;
-        }
-      }
+      const { credentials, given } = await storageCredentials(kind, body, "");
       try {
         await checkCopies(copies, credentials);
       } catch (error) {
@@ -2071,17 +2195,7 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
         throw new ApiError(400, `copies cannot be written there: ${error.message}`);
       }
       const author = { id: accountOf(request).id, name: accountOf(request).email };
-      if (given.length > 0) {
-        for (const [name, secret] of Object.entries(credentials)) {
-          await secrets.store.set(`${kind}_${name}`, secret.reveal(), author);
-        }
-      }
-      // The secrets of another kind of storage are of no use any more.
-      for (const other of COPY_KINDS) {
-        if (other === kind) continue;
-        for (const name of COPY_SECRETS[other])
-          await secrets.store.remove(`${other}_${name}`, author);
-      }
+      await storeCredentials(kind, given ? credentials : undefined, "", author);
       const latest = await settings.latest();
       const stored = {
         [kind]: body[kind],
@@ -2438,17 +2552,21 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
   app.get("/api/v1/tickets/:id/recordings/:run/*", async (request, reply) => {
     const { run, "*": file } = parse(RecordingParams, request.params);
     const { id } = await ticketOf(request);
-    const { rows } = await pool.query<{ project: string; files: { path: string }[] | null }>(
+    const { rows } = await pool.query<{
+      project: string;
+      files: { path: string; stored?: string }[] | null;
+    }>(
       `select t.project_id as project, r.recordings as files from runs r
        join tickets t on t.id = r.ticket_id where r.id = $1 and r.ticket_id = $2`,
       [run, id],
     );
     const found = rows[0];
     const type = recordingType(file);
-    if (found?.files?.some(({ path }) => path === file) !== true || type === undefined) {
+    const entry = found?.files?.find(({ path }) => path === file);
+    if (found === undefined || entry === undefined || type === undefined) {
       throw new ApiError(404, "no such recording");
     }
-    const bytes = await options.readRecording?.(found.project, run, file);
+    const bytes = await options.readRecording?.(found.project, run, entry);
     if (bytes === undefined) throw new ApiError(404, "the recording is no longer kept");
     return reply
       .header("content-type", type)
@@ -2724,6 +2842,17 @@ export const ROUTE_DOCS: Readonly<Record<string, RouteDoc>> = {
   "GET /api/v1/setup/backups": {
     summary: "The deployment's backups and their copies",
     answer: "BackupsView",
+  },
+  "GET /api/v1/setup/recordings": {
+    summary: "Where test recordings are kept, how long, and how much there is",
+    answer: "RecordingsSetupView",
+  },
+  "PUT /api/v1/setup/recordings": {
+    summary: "Sets how long test recordings stay, and where",
+    description:
+      "Without `s3`, `azure` or `webdav`, on this server. With one, checks first that the storage takes them; the secrets are kept apart from those of the backups. The server restarts to apply it.",
+    body: RecordingsSetup,
+    answer: "`{ version }`",
   },
   "PUT /api/v1/setup/backups/copies": {
     summary: "Sets up encrypted copies of the backups in S3-compatible storage",

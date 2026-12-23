@@ -1,0 +1,2 @@
+ALTER TABLE "runs" ADD COLUMN "recordings_expire_at" timestamp with time zone;--> statement-breakpoint
+CREATE INDEX "runs_recordings_expire_at_idx" ON "runs" USING btree ("recordings_expire_at") WHERE "runs"."recordings_expire_at" is not null;

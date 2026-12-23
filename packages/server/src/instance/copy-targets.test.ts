@@ -135,6 +135,26 @@ describe("WebDAV", () => {
     expect(seen.at(-1)?.url.pathname).toBe("/remote.php/dav/files/mill/back%20ups/a%26b.enc");
   });
 
+  it("reads what was put there, and nothing where nothing is", async () => {
+    const { fake, seen } = fakeFetch(({ url }) =>
+      url.pathname.endsWith("there.webm")
+        ? new Response(Buffer.from([0, 255]))
+        : new Response("not found", { status: 404 }),
+    );
+    const target = new WebDavTarget(location, password, fake);
+    expect(await target.get("there.webm")).toEqual(Buffer.from([0, 255]));
+    expect(await target.get("gone.webm")).toBeUndefined();
+    expect(seen[0]?.headers.authorization).toMatch(/^Basic /);
+    const azure = new AzureBlobTarget(
+      { endpoint: "https://acme.blob.core.windows.net", container: "c", prefix: "r/" },
+      new Secret("sig=x"),
+      fake,
+    );
+    expect(await azure.get("there.webm")).toEqual(Buffer.from([0, 255]));
+    expect(seen.at(-1)?.url.pathname).toBe("/c/r/there.webm");
+    expect(await azure.get("gone.webm")).toBeUndefined();
+  });
+
   it("says what the server answered", async () => {
     const { fake } = fakeFetch(() => new Response("no", { status: 401 }));
     await expect(new WebDavTarget(location, password, fake).list()).rejects.toThrow(

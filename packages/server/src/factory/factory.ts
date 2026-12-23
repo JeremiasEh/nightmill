@@ -82,6 +82,7 @@ import { type MergeResult, mergeApproved, type RelatedTarget } from "./merging.j
 import { costOf, type Prices } from "./prices.js";
 import type { Project, Projects } from "./projects.js";
 import { parseQuestions, QUESTIONS_NOTE, questionsMarkdown } from "./questions.js";
+import { Recordings } from "./recordings.js";
 import { repoPath, resolveApprovers, resolveHosts, resolvePrinciples } from "./resolve.js";
 import { decideFromReviews, type ReviewDecision } from "./reviews.js";
 import { riskNote } from "./risk.js";
@@ -114,6 +115,8 @@ export interface FactoryOptions {
   publicUrl?: string;
   /** Sends a span for each finished run, if traces are sent anywhere. */
   tracer?: Tracer | undefined;
+  /** What test suites recorded; by default in the git copies, for 7 days after the ticket. */
+  recordings?: Recordings;
 }
 
 const WORKSPACE = "/workspace";
@@ -247,7 +250,19 @@ export class Factory {
     this.#options = options;
     this.#watcher = new TaskWatcher(options);
     this.#prefix = options.branchPrefix ?? "nightmill/";
+    this.recordings =
+      options.recordings ??
+      new Recordings({
+        pool: options.pool,
+        mirror: options.mirror,
+        repoOf: async (projectId) => (await options.projects.get(projectId)).repo,
+        logger: options.logger,
+        keepDays: 7,
+      });
   }
+
+  /** What test suites recorded. */
+  readonly recordings: Recordings;
 
   readonly handlers: CommandHandlers = {
     "start-run": (command, context) => this.#startRun(command, context),
@@ -259,7 +274,7 @@ export class Factory {
         this.#options.projects.get(context.projectId),
       ]);
       if (command.status === "done" || command.status === "cancelled") {
-        await this.#dropRecordings(project, context.ticketId);
+        await this.recordings.ticketOver(context.ticketId);
       }
       if (ticket.task !== null || ticket.replay !== null) return;
       await project.tracker.reportProgress(ticket.externalId, {
@@ -1561,34 +1576,21 @@ export class Factory {
     const folders = stage.kind === "command" ? (stage.recordings ?? []) : [];
     if (folders.length === 0 || end.resultBundle === undefined) return;
     try {
-      const recordings = await this.#options.mirror.importRecordings(project.repo, {
+      await this.recordings.keep({
+        repo: project.repo,
         runId,
+        ticketId: context.ticketId,
+        stage: ref.stage,
         bundle: await this.#options.bundles.read(end.resultBundle),
         branch: this.#branch(ticket),
         base,
         folders,
       });
-      if (recordings.length === 0) return;
-      await this.#options.pool.query("update runs set recordings = $2 where id = $1", [
-        runId,
-        JSON.stringify(recordings),
-      ]);
     } catch (error) {
       context.logger.warn("cannot keep what the run recorded", {
         runId,
         reason: errorMessage(error),
       });
-    }
-  }
-
-  /** Lets go of what the ticket's runs recorded, once it is over. */
-  async #dropRecordings(project: Project, ticketId: string): Promise<void> {
-    const { rows } = await this.#options.pool.query<{ id: string }>(
-      "update runs set recordings = null where ticket_id = $1 and recordings is not null returning id",
-      [ticketId],
-    );
-    for (const { id } of rows) {
-      await this.#options.mirror.dropRecordings(project.repo, id).catch(() => {});
     }
   }
 

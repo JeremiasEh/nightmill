@@ -20,6 +20,7 @@ import type {
   ProjectsSettingsView,
   ProjectView,
   Quality,
+  RecordingsSetupView,
   RepositoryChoiceView,
   Role,
   RolesView,
@@ -104,6 +105,20 @@ export const backupsQuery = queryOptions({
   queryKey: ["backups"],
   queryFn: ({ signal }) => request<BackupsView>("GET", "/setup/backups", { signal }),
 });
+export const recordingsSetupQuery = queryOptions({
+  queryKey: ["recordings-setup"],
+  queryFn: ({ signal }) => request<RecordingsSetupView>("GET", "/setup/recordings", { signal }),
+});
+export const setUpRecordings = (input: {
+  keepDays: number;
+  s3?: Record<string, unknown>;
+  azure?: Record<string, unknown>;
+  webdav?: Record<string, unknown>;
+  accessKeyId?: string;
+  secretAccessKey?: string;
+  sasToken?: string;
+  password?: string;
+}) => request<{ version: number }>("PUT", "/setup/recordings", { body: input });
 export const onboardingQuery = queryOptions({
   queryKey: ["onboarding"],
   queryFn: ({ signal }) => request<OnboardingView>("GET", "/onboarding", { signal }),

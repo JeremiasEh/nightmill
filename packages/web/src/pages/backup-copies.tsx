@@ -1,4 +1,4 @@
-import type { BackupsView } from "@nightmill/server/api";
+import type { BackupsView, StorageSettingsView } from "@nightmill/server/api";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 import { Picker } from "../components/picker.js";
@@ -91,7 +91,7 @@ export function BackupCopies({ view, now }: { view: BackupsView; now: number }) 
   );
 }
 
-interface Storage {
+export interface Storage {
   id: string;
   /** What it speaks: S3 unless it says otherwise. */
   kind?: "azure" | "webdav";
@@ -109,7 +109,7 @@ interface Storage {
 }
 
 /** S3-compatible storage nightmill knows, with what to fill in for each. */
-const STORAGES: readonly Storage[] = [
+export const STORAGES: readonly Storage[] = [
   {
     id: "aws",
     title: "AWS S3",
@@ -215,7 +215,7 @@ function storageOf(endpoint: string | undefined): Storage | undefined {
 }
 
 /** Which storage stored settings are for. */
-function storedStorage(settings: BackupsView["copiesSettings"]): Storage | undefined {
+export function storedStorage(settings: StorageSettingsView | undefined): Storage | undefined {
   if (settings?.azure) return STORAGES.find((each) => each.id === "azure");
   if (settings?.webdav) return STORAGES.find((each) => each.id === "webdav");
   return storageOf(settings?.s3?.endpoint);
@@ -234,57 +234,12 @@ function CopiesForm({
     return known ? [known.id] : [];
   });
   const storage = STORAGES.find((each) => each.id === chosen[0]);
-  // Stored settings stay as they are, for the storage they are for.
-  const stored = storage !== undefined && storedStorage(settings)?.id === storage.id;
-  const current = stored ? settings?.s3 : undefined;
-  const azure = stored ? settings?.azure : undefined;
-  const webdav = stored ? settings?.webdav : undefined;
-  // Its secret is stored: it may be left empty to keep it. One S3 key serves every S3 storage.
-  const keepsSecret = stored;
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (storage === undefined) return;
     const data = new FormData(event.currentTarget);
-    const field = (name: string) => String(data.get(name) ?? "").trim();
-    const keep = Number(field("keep") || 30);
-    if (storage?.kind === "azure") {
-      const address = field("account");
-      const sasToken = field("sasToken");
-      save.mutate({
-        azure: {
-          ...(address.includes("://")
-            ? { endpoint: address.replace(/\/+$/, "") }
-            : { account: address }),
-          container: field("container"),
-          prefix: field("prefix"),
-        },
-        keep,
-        ...(sasToken ? { sasToken } : {}),
-      });
-      return;
-    }
-    if (storage?.kind === "webdav") {
-      const password = String(data.get("password") ?? "");
-      save.mutate({
-        webdav: { url: field("url"), user: field("user") },
-        keep,
-        ...(password ? { password } : {}),
-      });
-      return;
-    }
-    const accessKeyId = field("accessKeyId");
-    const secretAccessKey = field("secretAccessKey");
-    save.mutate({
-      s3: {
-        endpoint: field("endpoint").replace(/\/+$/, ""),
-        region: field("region") || "us-east-1",
-        bucket: field("bucket"),
-        prefix: field("prefix"),
-        pathStyle: data.get("pathStyle") === "on",
-      },
-      keep,
-      ...(accessKeyId || secretAccessKey ? { accessKeyId, secretAccessKey } : {}),
-    });
+    save.mutate({ ...storageBody(storage, data), keep: Number(data.get("keep") || 30) });
   };
 
   if (save.isSuccess) {
@@ -319,103 +274,7 @@ function CopiesForm({
             initials: each.initials,
           }))}
         />
-        {storage?.kind === "azure" && (
-          <div key={storage.id} className="space-y-4">
-            <Field
-              id="account"
-              label="Storage account"
-              hint="Its name, such as acme; or the address of the blob service, for another cloud."
-              defaultValue={azure?.account ?? azure?.endpoint}
-              required
-            />
-            <Field id="container" label="Container" defaultValue={azure?.container} required />
-            <Field
-              id="prefix"
-              label="Folder in the container"
-              hint="Ends with /; empty for the container's top."
-              defaultValue={azure?.prefix ?? "nightmill/"}
-            />
-            <Field
-              id="sasToken"
-              label="SAS token"
-              hint={`For the container, allowing read, write, delete and list, with an end date you will notice. Kept encrypted; nobody can read it back.${keepsSecret ? " Empty: keep the stored one." : ""}`}
-              type="password"
-              autoComplete="off"
-              required={!keepsSecret}
-            />
-          </div>
-        )}
-        {storage?.kind === "webdav" && (
-          <div key={storage.id} className="space-y-4">
-            <Field
-              id="url"
-              label="Address of the folder"
-              hint="Such as https://cloud.example.com/remote.php/dav/files/nightmill/backups/ for Nextcloud. nightmill creates the last folder if it is missing."
-              defaultValue={webdav?.url}
-              type="url"
-              required
-            />
-            <Field id="user" label="User" defaultValue={webdav?.user} required autoComplete="off" />
-            <Field
-              id="password"
-              label="Password"
-              hint={`Best an app password for this alone. Kept encrypted; nobody can read it back.${keepsSecret ? " Empty: keep the stored one." : ""}`}
-              type="password"
-              autoComplete="off"
-              required={!keepsSecret}
-            />
-          </div>
-        )}
-        {storage && storage.kind === undefined && (
-          <div key={storage.id} className="space-y-4">
-            <Field
-              id="endpoint"
-              label="Address of the storage"
-              hint={`Such as ${storage.example}.`}
-              defaultValue={current?.endpoint ?? storage.endpoint}
-              placeholder={storage.example}
-              type="url"
-              required
-            />
-            <Field id="bucket" label="Bucket" defaultValue={current?.bucket} required />
-            <Field
-              id="prefix"
-              label="Folder in the bucket"
-              hint="Ends with /; empty for the bucket's top."
-              defaultValue={current?.prefix ?? "nightmill/"}
-            />
-            <Field
-              id="region"
-              label="Region"
-              hint="us-east-1 where the storage has none; auto for Cloudflare R2."
-              defaultValue={current?.region ?? storage.region}
-              placeholder="us-east-1"
-            />
-            <label className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                name="pathStyle"
-                defaultChecked={current?.pathStyle ?? storage.pathStyle === true}
-              />
-              The bucket goes in the path, not the host name (MinIO, and some others)
-            </label>
-            <Field
-              id="accessKeyId"
-              label="Access key ID"
-              hint={settings?.s3 ? "Empty, with the secret below: keep the stored key." : undefined}
-              autoComplete="off"
-              required={settings?.s3 === undefined}
-            />
-            <Field
-              id="secretAccessKey"
-              label="Secret access key"
-              hint="Kept encrypted; nobody can read it back."
-              type="password"
-              autoComplete="off"
-              required={settings?.s3 === undefined}
-            />
-          </div>
-        )}
+        {storage && <StorageFields storage={storage} settings={settings} />}
         {storage && (
           <Field
             id="keep"
@@ -443,6 +302,164 @@ function CopiesForm({
         </div>
       </form>
     </details>
+  );
+}
+
+/** The storage as the API takes it, from the form's fields: its settings, and secrets if given. */
+export function storageBody(storage: Storage, data: FormData) {
+  const field = (name: string) => String(data.get(name) ?? "").trim();
+  if (storage.kind === "azure") {
+    const address = field("account");
+    const sasToken = field("sasToken");
+    return {
+      azure: {
+        ...(address.includes("://")
+          ? { endpoint: address.replace(/\/+$/, "") }
+          : { account: address }),
+        container: field("container"),
+        prefix: field("prefix"),
+      },
+      ...(sasToken ? { sasToken } : {}),
+    };
+  }
+  if (storage.kind === "webdav") {
+    const password = String(data.get("password") ?? "");
+    return {
+      webdav: { url: field("url"), user: field("user") },
+      ...(password ? { password } : {}),
+    };
+  }
+  const accessKeyId = field("accessKeyId");
+  const secretAccessKey = field("secretAccessKey");
+  return {
+    s3: {
+      endpoint: field("endpoint").replace(/\/+$/, ""),
+      region: field("region") || "us-east-1",
+      bucket: field("bucket"),
+      prefix: field("prefix"),
+      pathStyle: data.get("pathStyle") === "on",
+    },
+    ...(accessKeyId || secretAccessKey ? { accessKeyId, secretAccessKey } : {}),
+  };
+}
+
+/** The fields of a storage; those of stored settings filled in, for the storage they are for. */
+export function StorageFields({
+  storage,
+  settings,
+  prefix = "nightmill/",
+}: {
+  storage: Storage;
+  settings: StorageSettingsView | undefined;
+  /** The folder to suggest. */
+  prefix?: string;
+}) {
+  const stored = storedStorage(settings)?.id === storage.id;
+  const current = stored ? settings?.s3 : undefined;
+  const azure = stored ? settings?.azure : undefined;
+  const webdav = stored ? settings?.webdav : undefined;
+  // Its secret is stored: it may be left empty to keep it. One S3 key serves every S3 storage.
+  const keepsSecret = stored;
+  return (
+    <>
+      {storage?.kind === "azure" && (
+        <div key={storage.id} className="space-y-4">
+          <Field
+            id="account"
+            label="Storage account"
+            hint="Its name, such as acme; or the address of the blob service, for another cloud."
+            defaultValue={azure?.account ?? azure?.endpoint}
+            required
+          />
+          <Field id="container" label="Container" defaultValue={azure?.container} required />
+          <Field
+            id="prefix"
+            label="Folder in the container"
+            hint="Ends with /; empty for the container's top."
+            defaultValue={azure?.prefix ?? prefix}
+          />
+          <Field
+            id="sasToken"
+            label="SAS token"
+            hint={`For the container, allowing read, write, delete and list, with an end date you will notice. Kept encrypted; nobody can read it back.${keepsSecret ? " Empty: keep the stored one." : ""}`}
+            type="password"
+            autoComplete="off"
+            required={!keepsSecret}
+          />
+        </div>
+      )}
+      {storage?.kind === "webdav" && (
+        <div key={storage.id} className="space-y-4">
+          <Field
+            id="url"
+            label="Address of the folder"
+            hint="Such as https://cloud.example.com/remote.php/dav/files/nightmill/backups/ for Nextcloud. nightmill creates the last folder if it is missing."
+            defaultValue={webdav?.url}
+            type="url"
+            required
+          />
+          <Field id="user" label="User" defaultValue={webdav?.user} required autoComplete="off" />
+          <Field
+            id="password"
+            label="Password"
+            hint={`Best an app password for this alone. Kept encrypted; nobody can read it back.${keepsSecret ? " Empty: keep the stored one." : ""}`}
+            type="password"
+            autoComplete="off"
+            required={!keepsSecret}
+          />
+        </div>
+      )}
+      {storage && storage.kind === undefined && (
+        <div key={storage.id} className="space-y-4">
+          <Field
+            id="endpoint"
+            label="Address of the storage"
+            hint={`Such as ${storage.example}.`}
+            defaultValue={current?.endpoint ?? storage.endpoint}
+            placeholder={storage.example}
+            type="url"
+            required
+          />
+          <Field id="bucket" label="Bucket" defaultValue={current?.bucket} required />
+          <Field
+            id="prefix"
+            label="Folder in the bucket"
+            hint="Ends with /; empty for the bucket's top."
+            defaultValue={current?.prefix ?? prefix}
+          />
+          <Field
+            id="region"
+            label="Region"
+            hint="us-east-1 where the storage has none; auto for Cloudflare R2."
+            defaultValue={current?.region ?? storage.region}
+            placeholder="us-east-1"
+          />
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              name="pathStyle"
+              defaultChecked={current?.pathStyle ?? storage.pathStyle === true}
+            />
+            The bucket goes in the path, not the host name (MinIO, and some others)
+          </label>
+          <Field
+            id="accessKeyId"
+            label="Access key ID"
+            hint={settings?.s3 ? "Empty, with the secret below: keep the stored key." : undefined}
+            autoComplete="off"
+            required={settings?.s3 === undefined}
+          />
+          <Field
+            id="secretAccessKey"
+            label="Secret access key"
+            hint="Kept encrypted; nobody can read it back."
+            type="password"
+            autoComplete="off"
+            required={settings?.s3 === undefined}
+          />
+        </div>
+      )}
+    </>
   );
 }
 

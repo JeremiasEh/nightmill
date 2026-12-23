@@ -163,6 +163,28 @@ export const InstanceCopies = z
     message: "set one of `s3`, `azure` or `webdav`",
   });
 
+/**
+ * What test suites recorded, such as videos of the ticket's screens: how long
+ * they stay once the ticket is over, and where, if not in the git copies on
+ * this server. The secrets are `recordings_<kind>_<name>`, such as
+ * `recordings_s3_access_key_id`.
+ */
+export const InstanceRecordings = z
+  .strictObject({
+    /** Days after the ticket is done or cancelled; 0 lets go of them at once. */
+    keepDays: z.int().min(0).max(3650).default(7),
+    s3: S3Copies.optional(),
+    azure: AzureCopies.optional(),
+    webdav: WebDavCopies.optional(),
+  })
+  .refine((recordings) => COPY_KINDS.filter((kind) => recordings[kind] !== undefined).length <= 1, {
+    message: "set at most one of `s3`, `azure` or `webdav`",
+  });
+
+/** Whether the recordings go to storage elsewhere. */
+export const hasRecordingStorage = (recordings: z.infer<typeof InstanceRecordings>) =>
+  COPY_KINDS.some((kind) => recordings[kind] !== undefined);
+
 const Price = z.number().nonnegative();
 
 const ModelId = z
@@ -341,6 +363,7 @@ export const InstanceConfig = z
         copies: InstanceCopies.optional(),
       })
       .prefault({}),
+    recordings: InstanceRecordings.prefault({}),
     /** Whether to ask GitHub for new releases, to tell administrators. It sends nothing about the instance. */
     updates: z.strictObject({ check: z.boolean().default(true) }).prefault({}),
     /** The output of runs. */
@@ -661,6 +684,7 @@ export const SETTINGS_KEYS = [
   "projects",
   "roles",
   "backups",
+  "recordings",
   "library",
   "updates",
 ] as const;

@@ -13,6 +13,8 @@ export interface CopyTarget {
   /** The names of the copies there. */
   list(): Promise<string[]>;
   put(name: string, source: ObjectSource): Promise<void>;
+  /** What was put there; undefined if it is not there. */
+  get(name: string): Promise<Buffer | undefined>;
   delete(name: string): Promise<void>;
   /** Throws unless copies can be written, listed and deleted. */
   check(): Promise<void>;
@@ -20,11 +22,11 @@ export interface CopyTarget {
 
 export class S3Target implements CopyTarget {
   readonly where: string;
-  readonly #bucket: Pick<S3Bucket, "list" | "put" | "putText" | "delete">;
+  readonly #bucket: Pick<S3Bucket, "list" | "put" | "putText" | "get" | "delete">;
   readonly #prefix: string;
 
   constructor(
-    bucket: Pick<S3Bucket, "list" | "put" | "putText" | "delete">,
+    bucket: Pick<S3Bucket, "list" | "put" | "putText" | "get" | "delete">,
     location: Pick<S3Location, "bucket">,
     prefix: string,
   ) {
@@ -42,6 +44,10 @@ export class S3Target implements CopyTarget {
   async put(name: string, source: ObjectSource): Promise<void> {
     // An hour is enough for 5 GB at 12 Mbit/s.
     await this.#bucket.put(this.#prefix + name, source, AbortSignal.timeout(3600_000));
+  }
+
+  async get(name: string): Promise<Buffer | undefined> {
+    return this.#bucket.get(this.#prefix + name);
   }
 
   async delete(name: string): Promise<void> {

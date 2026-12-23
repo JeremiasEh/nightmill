@@ -108,7 +108,7 @@ suites:
 With Playwright, `use: { video: "on", screenshot: "on" }` in its config records every test; `"retain-on-failure"` only the tests that fail.
 
 - **What is kept:** WebM, MP4, PNG, JPEG and GIF files in the folder, also when the suite fails: then they show how. Other files are left out, as are files over 100 MB, and anything beyond 30 files or 300 MB a run.
-- **Where:** the review page shows the latest recordings of each test stage. nightmill keeps them in its copy of the repository, never in the ticket's branch or its pull request, and lets go of them once the ticket is done or cancelled. They are not part of a [backup](deployment.md#backups).
+- **Where:** the review page shows the latest recordings of each test stage. nightmill keeps them on its server or in storage elsewhere, such as S3, never in the ticket's branch or its pull request, until 7 days after the ticket is done or cancelled. Administrators set where and how long; see [Recordings](deployment.md#recordings). They are not part of a [backup](deployment.md#backups).
 - **How:** at the end of the suites, nightmill commits the folder, even if git ignores it, and takes that commit from the run's result. The browser gets them as plain videos and pictures, which cannot run anything.
 
 ## Deploy

@@ -721,6 +721,56 @@ describe("login", () => {
     expect(onKubernetes).not.toContain("docker compose");
   });
 
+  it("keeps test recordings where and as long as an administrator says", async () => {
+    answers["GET /settings"] = () => [
+      200,
+      {
+        version: 0,
+        locked: false,
+        fromFile: false,
+        ignored: [],
+        sources: {},
+        settings: {},
+        stored: {},
+      },
+    ];
+    answers["GET /setup/recordings"] = () => [
+      200,
+      { settings: { keepDays: 7 }, changeable: true, runs: 2, files: 3, bytes: 3 * 1024 ** 2 },
+    ];
+    const sent: unknown[] = [];
+    answers["PUT /setup/recordings"] = ({ body }) => {
+      sent.push(body);
+      return [200, { version: 1 }];
+    };
+    open("/setup");
+    const user = userEvent.setup();
+    const step = await screen.findByText(/until 7 days after the ticket is done or cancelled/);
+    expect(step.textContent).toContain("on this server, in its git copies");
+    expect(step.textContent).toContain("Now 3 files of 2 runs, 3");
+    await user.click(screen.getByRole("button", { name: "Change…" }));
+    const form = screen.getByRole("form", { name: "Keeping recordings" });
+    const days = within(form).getByLabelText("Days to keep them after the ticket is over");
+    await user.clear(days);
+    await user.type(days, "30");
+    await user.click(within(form).getByRole("button", { name: /WebDAV/ }));
+    await user.type(
+      within(form).getByLabelText("Address of the folder"),
+      "https://dav.example.com/rec/",
+    );
+    await user.type(within(form).getByLabelText("User"), "mill");
+    await user.type(within(form).getByLabelText("Password"), "pw");
+    await user.click(within(form).getByRole("button", { name: "Check and save" }));
+    expect((await screen.findByRole("status")).textContent).toContain("nightmill restarts");
+    expect(sent).toEqual([
+      {
+        keepDays: 30,
+        webdav: { url: "https://dav.example.com/rec/", user: "mill" },
+        password: "pw",
+      },
+    ]);
+  });
+
   it("sets up copies of the backups, and says how they go", async () => {
     answers["GET /settings"] = () => [
       200,
