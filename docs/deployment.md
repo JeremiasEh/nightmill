@@ -159,6 +159,8 @@ projects:
       design: { repository: gitlab.com/acme/design-system, scm: gitlab } # on another host
 ```
 
+In the web interface, set them under Projects → **Change**; a repository picked from the suggestions is read on its own code host.
+
 Before each agent run, nightmill fetches each one and gives the run its default branch's head as a tag in the working copy, `nightmill/repos/<name>`, with its history. The agent is told so, and reads it with `git show` or a worktree. It changes nothing there, and the tags never reach the project's own repository. Commands and tests do not get them.
 
 nightmill needs read access to them with the same code host as for the project: for GitHub, install the app on them as well. They are fetched again for every run, so a large repository makes each run start later. Name only repositories you trust like the project's own: an agent may act on what it reads there.

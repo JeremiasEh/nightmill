@@ -90,7 +90,8 @@ export interface ProjectSettingsView {
   /** Name of its code host under `scm`. */
   scm: string;
   /** Its other repositories, which its agents read, by name. Set in the settings. */
-  repositories: { name: string; repository: string; url: string }[];
+  /** Its other repositories; `scm` only where it is not the project's. */
+  repositories: { name: string; repository: string; url: string; scm: string | null }[];
   tracker: {
     /** `git`, `github`, `gitlab`, `jira`, `linear` or another plugin. */
     plugin: string;

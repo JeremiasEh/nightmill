@@ -3746,6 +3746,27 @@
                         "pattern": "^(group:.+|user:[^\\s@]+@[^\\s@]+|everyone)$"
                       }
                     }
+                  },
+                  "repositories": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+                    },
+                    "additionalProperties": {
+                      "type": "object",
+                      "properties": {
+                        "repository": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9.-]+(\\/[A-Za-z0-9_][A-Za-z0-9_.-]*){2,}$"
+                        },
+                        "scm": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["repository"],
+                      "additionalProperties": false
+                    }
                   }
                 },
                 "additionalProperties": false

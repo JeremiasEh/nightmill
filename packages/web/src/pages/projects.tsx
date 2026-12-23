@@ -18,6 +18,7 @@ import {
   proposeFactory,
   type RoleView,
   removeProject,
+  repositoriesQuery,
   rolesQuery,
   sessionQuery,
 } from "../lib/api.js";
@@ -508,6 +509,10 @@ function ProjectForm({
   const names = [...new Set([...offered.map(({ name }) => name), ...Object.keys(project.roles)])];
   const own =
     project.tracker.settings || !["git", project.tracker.issues].includes(project.tracker.plugin);
+  const [others, setOthers] = useState(() =>
+    project.repositories.map(({ name, repository, scm }) => ({ name, repository, scm })),
+  );
+  const choices = useQuery(repositoriesQuery).data?.repositories ?? [];
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -527,8 +532,31 @@ function ProjectForm({
               ...(monthUsd !== undefined && { monthUsd }),
             },
       roles: Object.fromEntries(names.map((name) => [name, rulesOf(text(`role-${name}`))])),
+      repositories: Object.fromEntries(
+        others
+          .filter(({ name, repository }) => name.trim() !== "" || repository.trim() !== "")
+          .map(({ name, repository, scm }) => {
+            const path = repository
+              .trim()
+              .replace(/^https?:\/\//, "")
+              .replace(/\.git$/, "");
+            // Picked from the list, it is on that list's code host.
+            const host = choices.find((choice) => choice.repository === path)?.scm ?? scm;
+            return [name.trim(), { repository: path, ...(host ? { scm: host } : {}) }];
+          }),
+      ),
     });
   };
+  const setOther = (index: number, field: "name" | "repository", value: string) =>
+    setOthers((all) =>
+      all.map((other, at) =>
+        at !== index
+          ? other
+          : field === "name"
+            ? { ...other, name: value }
+            : { ...other, repository: value, scm: null },
+      ),
+    );
 
   return (
     <form onSubmit={submit} className="grid gap-3 sm:grid-cols-2">
@@ -612,6 +640,64 @@ function ProjectForm({
             />
           </div>
         ))}
+      </fieldset>
+      <fieldset className="space-y-2 sm:col-span-2">
+        <legend className="mb-1">Other repositories its agents read</legend>
+        <p className="text-muted-foreground text-xs">
+          Up to ten, such as another team's API or a shared library, each with a short name. Its
+          agents read their default branch; they change only {project.repository}. nightmill needs
+          read access to them, as to this one.{" "}
+          <ExternalLink href={docs("deployment.md#several-repositories")}>
+            More about it
+          </ExternalLink>
+        </p>
+        <datalist id={`${project.slug}-choices`}>
+          {choices
+            .filter((choice) => choice.repository !== project.repository)
+            .map((choice) => (
+              <option key={`${choice.scm} ${choice.repository}`} value={choice.repository} />
+            ))}
+        </datalist>
+        {others.map((other, index) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: rows have no identity until saved
+          <div key={index} className="grid items-center gap-2 sm:grid-cols-[10rem_1fr_auto]">
+            <Input
+              aria-label={`Name of repository ${index + 1}`}
+              value={other.name}
+              onChange={(event) => setOther(index, "name", event.target.value)}
+              placeholder="api"
+              pattern="[a-z][a-z0-9]*(-[a-z0-9]+)*"
+              title="lowercase letters, digits and dashes"
+              required
+              autoComplete="off"
+            />
+            <Input
+              aria-label={`Repository ${index + 1}`}
+              value={other.repository}
+              onChange={(event) => setOther(index, "repository", event.target.value)}
+              placeholder="github.com/acme/orders-api"
+              list={`${project.slug}-choices`}
+              required
+              autoComplete="off"
+            />
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => setOthers((all) => all.filter((_, at) => at !== index))}
+            >
+              Remove
+            </Button>
+          </div>
+        ))}
+        {others.length < 10 && (
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setOthers((all) => [...all, { name: "", repository: "", scm: null }])}
+          >
+            Add a repository
+          </Button>
+        )}
       </fieldset>
       {save.isError && (
         <p role="alert" className="text-destructive sm:col-span-2">
