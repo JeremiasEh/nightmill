@@ -5,6 +5,7 @@ import path from "node:path";
 import {
   assessName,
   type FactoryConfig,
+  givenBackFeedback,
   parseFactoryYaml,
   reviewName,
   type TicketEvent,
@@ -1699,6 +1700,48 @@ stages:
     );
     expect(state.reason).toBe("run 2 failed: the run changed nothing");
     expect(t.scm.changes).toHaveLength(0);
+  });
+
+  it("publishes what a developer pushed while they had the ticket, also if the agent adds nothing", async () => {
+    let runs = 0;
+    const first = commitFile("a.txt", "a\n");
+    // The agent writes a.txt at first; afterwards it finds nothing more to do.
+    const t = await setUp(async (work, task) => (++runs === 1 ? first(work, task) : "succeeded"));
+    t.tracker.tickets.push({ externalId: "D-1", title: "By hand", body: "", labels: [] });
+    await t.poll();
+    await until(
+      () => t.state("D-1"),
+      (s) => s.phase === "gate",
+    );
+    const id = await t.ticketId("D-1");
+    await t.submit(id, { type: "ticket.taken", by: "Ada" });
+    // The developer's commit, on the pull request's branch.
+    const work = path.join(dir, "developer");
+    git(dir, "clone", "--quiet", "--branch", "nightmill/d-1", t.origin, work);
+    await writeFile(path.join(work, "b.txt"), "by hand\n");
+    git(work, "add", ".");
+    git(work, "commit", "--quiet", "-m", "By hand");
+    git(work, "push", "--quiet", "origin", "HEAD:nightmill/d-1");
+    const theirs = git(work, "rev-parse", "HEAD");
+
+    await t.submit(id, { type: "ticket.given_back", feedback: givenBackFeedback("Ada", "") });
+    const atGate = await until(
+      () => t.state("D-1"),
+      (s) => s.phase === "gate" && s.attempt === 2,
+    );
+    expect(atGate.status).toBe("waiting");
+    const { rows } = await db.pool.query(
+      "select result_commit from runs where ticket_id = $1 and stage = 'implement' and attempt = 2",
+      [id],
+    );
+    expect(rows[0]?.result_commit).toBe(theirs);
+    expect(git(t.origin, "rev-parse", "refs/heads/nightmill/d-1")).toBe(theirs);
+    const published = await db.pool.query(
+      `select payload->'event'->'change' as change from ticket_events
+       where ticket_id = $1 and type = 'change.published' order by id desc limit 1`,
+      [id],
+    );
+    expect(published.rows[0]?.change).toMatchObject({ sha: theirs, branch: "nightmill/d-1" });
   });
 
   it("counts what a run has used that was stopped before its agent reported it", async () => {

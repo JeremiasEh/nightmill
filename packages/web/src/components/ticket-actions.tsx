@@ -8,7 +8,7 @@ import { Button } from "./ui/button.js";
 import { Input } from "./ui/input.js";
 import { Textarea } from "./ui/textarea.js";
 
-type Kind = "approve" | "reject" | "cancel";
+type Kind = "approve" | "reject" | "cancel" | "giveBack";
 /** What was on the screen when someone started to decide. Only that is decided. */
 interface Started {
   kind: Kind;
@@ -20,6 +20,7 @@ const TEXTS: Record<Kind, { title: string; confirm: string }> = {
   approve: { title: "Approve this stage?", confirm: "Approve" },
   reject: { title: "What should change?", confirm: "Request changes" },
   cancel: { title: "Stop working on this ticket?", confirm: "Cancel ticket" },
+  giveBack: { title: "What did you do, and what is left?", confirm: "Give back" },
 };
 
 /** What a human can do to a ticket in its current state. */
@@ -87,7 +88,14 @@ export function TicketActions({
   const decides = (ticket.may?.decide ?? false) && (phase === "gate" || phase === "manual");
   const answers =
     (ticket.may?.answer ?? false) && phase === "question" && (ticket.questions?.length ?? 0) > 0;
-  if (status === "done" || status === "cancelled" || (!admin && !decides && !answers)) return null;
+  const givesBack = (ticket.may?.decide ?? false) && phase === "taken";
+  if (
+    status === "done" ||
+    status === "cancelled" ||
+    (!admin && !decides && !answers && !givesBack)
+  ) {
+    return null;
+  }
   return (
     <div className="space-y-2">
       {answers && (
@@ -102,6 +110,7 @@ export function TicketActions({
             </Button>
           </>
         )}
+        {givesBack && <Button onClick={() => start("giveBack")}>Give back…</Button>}
         {decides && phase === "manual" && (
           <Button onClick={() => start("approve")}>Approve…</Button>
         )}
@@ -209,11 +218,14 @@ function Confirmation({
   const open = ticket.status !== "done" && ticket.status !== "cancelled";
   const same = ticket.stage === stage && ticket.attempt === attempt;
   const decidable = ticket.phase === "gate" || ticket.phase === "manual";
-  const valid = open && (kind === "cancel" || (same && decidable));
+  const valid =
+    open &&
+    (kind === "cancel" || (kind === "giveBack" ? ticket.phase === "taken" : same && decidable));
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (kind === "cancel") return onSubmit({ type: "cancel" });
+    if (kind === "giveBack") return onSubmit({ type: "give-back", message: comment.trim() });
     const decision = kind === "approve" ? "approved" : "rejected";
     onSubmit({
       type: "decision",
@@ -226,10 +238,10 @@ function Confirmation({
   };
   return (
     <form onSubmit={submit} className="space-y-3 rounded-md border p-3 text-sm">
-      {kind === "reject" ? (
+      {kind === "reject" || kind === "giveBack" ? (
         <div className="space-y-2">
           <label htmlFor={id} className="block font-medium">
-            {TEXTS.reject.title}
+            {TEXTS[kind].title}
           </label>
           <Textarea
             id={id}
@@ -237,15 +249,17 @@ function Confirmation({
             onChange={({ target }) => setComment(target.value)}
             maxLength={20_000}
             autoFocus
-            required={comments.length === 0}
+            required={kind === "reject" && comments.length === 0}
           />
-          {comments.length > 0 && (
+          {kind === "reject" && comments.length > 0 && (
             <p>
               {count} on the changes {comments.length === 1 ? "goes" : "go"} with it.
             </p>
           )}
           <p className="text-muted-foreground">
-            The agent gets this comment and works on the same pull request again.
+            {kind === "reject"
+              ? "The agent gets this comment and works on the same pull request again."
+              : "The agent continues from the branch as you left it, with this comment. Your work and its are reviewed and decided at the gate, like any other."}
           </p>
         </div>
       ) : (

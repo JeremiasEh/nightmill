@@ -93,13 +93,14 @@ All tickets, or those of one project, in four columns:
 
 Everything that waits for a human, longest first, with the pull request, why it waits, how [risky](factory-yaml.md#risk) the change is and what the agent says it did.
 
-| Action          | Does                                                                                                           |
-| --------------- | -------------------------------------------------------------------------------------------------------------- |
-| Approve         | The ticket goes on to the next stage, or is done after the last one. Does not merge the pull request           |
-| Request changes | Needs a comment, here or [on the changes](#review). The agent gets it and works on the same pull request again |
-| Send answers    | Answers what the agent [asks](factory-yaml.md#questions): a suggestion, your own words, or nothing             |
-| Try again       | Repeats what failed, for a ticket that is blocked                                                              |
-| Cancel ticket   | Stops the ticket for good, also a run that is going on. A pull request stays open                              |
+| Action          | Does                                                                                                                          |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Approve         | The ticket goes on to the next stage, or is done after the last one. Does not merge the pull request                          |
+| Request changes | Needs a comment, here or [on the changes](#review). The agent gets it and works on the same pull request again                |
+| Send answers    | Answers what the agent [asks](factory-yaml.md#questions): a suggestion, your own words, or nothing                            |
+| Try again       | Repeats what failed, for a ticket that is blocked                                                                             |
+| Give back       | For a ticket [taken over](cli.md#taking-a-ticket-over) ("Taken over"): the agent goes on from your commits, with your comment |
+| Cancel ticket   | Stops the ticket for good, also a run that is going on. A pull request stays open                                             |
 
 You decide about the run you saw: if the ticket has moved on in the meantime, nightmill refuses. Reviews in the pull request and the [command line](deployment.md#command-line) work as before. The inbox also lists gates that only other [approvers](login.md#roles) or other roles decide, such as code for a product owner: they have no buttons for you.
 

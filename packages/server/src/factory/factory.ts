@@ -1296,6 +1296,12 @@ export class Factory {
     }
     if (nothingHere) {
       await this.#options.mirror.dropResult(project.repo, runId);
+      // Someone pushed to the branch after nightmill published it, such as a developer who took
+      // the ticket over. What they pushed is the work then: it is published, reviewed and decided.
+      if (target === undefined && (await this.#pushedOutside(context.ticketId, base))) {
+        await this.#finish(context, runId, ref, { ok: true, sha: base, summary: result.summary });
+        return;
+      }
       if ((ticket.task !== null || ticket.replay !== null) && earlier === 0) {
         await this.#finish(context, runId, ref, { ok: true, summary: result.summary });
         return;
@@ -1304,6 +1310,19 @@ export class Factory {
       return;
     }
     await this.#finish(context, runId, ref, { ok: true, sha, summary: result.summary });
+  }
+
+  /** Whether `base`, where a run started, is not what nightmill published of the ticket last. */
+  async #pushedOutside(ticketId: string, base: string): Promise<boolean> {
+    const { rows } = await this.#options.pool.query<{ sha: string | null }>(
+      `select e.payload->'event'->'change'->>'sha' as sha from ticket_events e
+       where e.ticket_id = $1 and e.type = 'change.published' and e.payload->'event' ? 'change'
+         and not e.payload ? 'ignored'
+       order by e.id desc limit 1`,
+      [ticketId],
+    );
+    const published = rows[0]?.sha;
+    return published != null && published !== base;
   }
 
   async #finishReview(
@@ -1721,6 +1740,7 @@ export class Factory {
       id: change.id,
       url: change.url,
       sha: run.resultCommit,
+      branch,
       ...(from !== undefined && { base: from }),
       ...(related.length > 0 && { related }),
     };

@@ -85,6 +85,8 @@ name, use `<project>/SHOP-12`. nightmill's own id works too.
 | `nightmill open <ticket>`                                     | Opens the ticket's page in the browser.                                                                    |
 | `nightmill approve <ticket> [-m comment]`                     | Approves the work at the gate the ticket waits at.                                                         |
 | `nightmill request-changes <ticket> -m "…"`                   | Sends it back to the agent, with what to change.                                                           |
+| `nightmill take <ticket>`                                     | Takes the ticket over, to work on its branch by hand (see below).                                          |
+| `nightmill give-back <ticket> [-m "…"]`                       | Gives a ticket you took over back to the agent, with what you did and what is left.                        |
 | `nightmill retry <ticket>`                                    | Runs a blocked stage again. Needs an administrator.                                                        |
 | `nightmill cancel <ticket>`                                   | Stops work on the ticket. Needs an administrator.                                                          |
 | `nightmill whoami`                                            | Who you are signed in as, where, and with which roles.                                                     |
@@ -94,6 +96,28 @@ then prints one entry per line. Colors are used only in a terminal, and never wi
 
 A command exits with 0 when it worked, 1 when nightmill refused or could not be reached, and 2 when
 it was used wrongly.
+
+## Taking a ticket over
+
+Sometimes it is quicker to fix something yourself than to explain it. `nightmill take SHOP-12`
+takes the ticket over, once its agent's work is over: at the gate, blocked, or when the agent
+asks. It works only in a stage in which an agent writes the code, and only for whoever may decide
+that stage. nightmill then waits, with the status "Taken over", and prints how to get at the branch:
+
+```sh
+git fetch origin nightmill/shop-12
+git switch nightmill/shop-12
+# change, commit, and push to the same branch
+nightmill give-back SHOP-12 -m "Fixed the query; the tests for it are still missing"
+```
+
+Giving it back starts the stage again, from the branch as you left it, with your message. The
+agent keeps what you changed unless you say otherwise. If it finds nothing more to do, your
+commits are the result. Either way the work is published, reviewed and decided at the gate like
+any other: what you pushed goes through the same checks as the agent's work. Do not push to the
+branch after giving it back: nightmill never force-pushes, so it could not publish its own work.
+Giving it back does not count as a round of changes requested. **Give back** on the ticket's page
+in the web interface does the same.
 
 ## What it may do
 

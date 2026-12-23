@@ -8,9 +8,11 @@ import {
   changes,
   decide,
   findTicket,
+  giveBack,
   logs,
   retry,
   show,
+  take,
   tickets,
   UsageError,
 } from "./commands.js";
@@ -35,6 +37,9 @@ export const HELP = `nightmill: follow nightmill's tickets and runs, and decide 
 
   nightmill approve <ticket> [-m comment]
   nightmill request-changes <ticket> -m "what to change"
+  nightmill take <ticket>             work on its branch by hand; nightmill waits
+  nightmill give-back <ticket> [-m "what you did"]
+                                      the agent goes on from your commits
   nightmill retry <ticket>            run a blocked stage again
   nightmill cancel <ticket>           stop working on a ticket
 
@@ -187,6 +192,12 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv = process.env)
       return 0;
     case "request-changes":
       await decide(context, need(), "rejected", values.message ?? "");
+      return 0;
+    case "take":
+      await take(context, need());
+      return 0;
+    case "give-back":
+      await giveBack(context, need(), values.message ?? "");
       return 0;
     case "retry":
       await retry(context, need());

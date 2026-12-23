@@ -12,6 +12,7 @@ import {
   replay,
   type TicketEvent,
   type TicketState,
+  whyNotTaken,
 } from "./machine.js";
 
 function factory(yaml: string): FactoryConfig {
@@ -1199,5 +1200,74 @@ describe("risk", () => {
     const again = decide("rejected").state;
     expect(again.phase).toBe("running");
     expect(again.risk).toBeUndefined();
+  });
+});
+
+describe("taking a ticket over by hand", () => {
+  const atGate: TicketEvent[] = [
+    { type: "ticket.imported" },
+    { type: "run.succeeded", ...ref(1) },
+    { type: "change.published", ...ref(1) },
+  ];
+
+  it("waits for the developer, then runs the stage again from their work, through its gate", () => {
+    const feedback = [{ author: "Ada", body: "I fixed the query; add the tests." }];
+    const taken = run(phase1, [...atGate, { type: "ticket.taken", by: "Ada" }]);
+    expect(taken.ignored).toEqual([]);
+    expect(taken.state).toMatchObject({
+      status: "waiting",
+      phase: "taken",
+      takenBy: "Ada",
+      reason: "Ada works on the branch by hand",
+    });
+    // Meanwhile nobody decides, retries or takes it.
+    const meanwhile = run(
+      phase1,
+      [
+        { type: "gate.decided", stage: "implement", decision: "approved", feedback: [] },
+        { type: "ticket.retried" },
+        { type: "ticket.taken", by: "Bo" },
+      ],
+      taken.state,
+    );
+    expect(meanwhile.state).toEqual(taken.state);
+    expect(meanwhile.ignored).toHaveLength(3);
+
+    const back = run(phase1, [{ type: "ticket.given_back", feedback }], taken.state);
+    expect(back.ignored).toEqual([]);
+    expect(back.commands).toEqual([
+      { type: "start-run", ...ref(2), feedback },
+      { type: "report", status: "running", stage: "implement" },
+    ]);
+    expect(back.state).toMatchObject({ phase: "running", attempt: 2, rework: 0 });
+    expect(back.state.takenBy).toBeUndefined();
+    // Its work waits at the gate again.
+    const decided = run(
+      phase1,
+      [
+        { type: "run.succeeded", ...ref(2) },
+        { type: "change.published", ...ref(2) },
+      ],
+      back.state,
+    );
+    expect(decided.state).toMatchObject({ phase: "gate", status: "waiting", attempt: 2 });
+  });
+
+  it("only of a stage whose agent writes the code, once its work is over", () => {
+    const running = replay(phase1, [{ type: "ticket.imported" }]);
+    expect(whyNotTaken(running, phase1.stages[0])).toMatch(/^wait until/);
+    const tests = factory(
+      "suites:\n  unit: { command: npm test }\nstages:\n  test: { suites: [unit] }\n",
+    );
+    expect(
+      whyNotTaken(
+        { ...INITIAL_STATE, status: "waiting", phase: "blocked", stage: "test" },
+        tests.stages[0],
+      ),
+    ).toMatch(/^only a stage/);
+    expect(whyNotTaken(replay(phase1, atGate), phase1.stages[0])).toBeUndefined();
+    expect(run(phase1, [{ type: "ticket.given_back", feedback: [] }]).ignored).toEqual([
+      "ticket.given_back: nobody has taken the ticket over",
+    ]);
   });
 });

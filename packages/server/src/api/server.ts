@@ -8,10 +8,12 @@ import {
   GATE_KINDS,
   gateKindOf,
   gatePrincipals,
+  givenBackFeedback,
   previewUrl,
   TICKET_STATUSES,
   type TicketEvent,
   type TicketState,
+  whyNotTaken,
 } from "@nightmill/core";
 import { recordingType } from "@nightmill/git";
 import { appManifest, convertManifest, newAppUrl } from "@nightmill/scm-github";
@@ -472,6 +474,8 @@ export const TOKEN_ROUTES: ReadonlySet<string> = new Set([
   "POST /api/v1/tickets/:id/answers",
   "POST /api/v1/tickets/:id/retry",
   "POST /api/v1/tickets/:id/cancel",
+  "POST /api/v1/tickets/:id/take",
+  "POST /api/v1/tickets/:id/give-back",
   "DELETE /api/v1/session/token",
 ]);
 const FirstAdmin = z.strictObject({
@@ -480,6 +484,7 @@ const FirstAdmin = z.strictObject({
   email: z.string().trim().min(1).max(320),
   password: Password,
 });
+const GiveBack = z.strictObject({ message: z.string().max(20_000).default("") });
 const TicketQuery = z.strictObject({
   project: z.string().optional(),
   /** Comma-separated, or `all`. */
@@ -2812,6 +2817,32 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       mayDecide(config, state, stage, { account, project: ticket.project, what: "answer" });
     });
   });
+  // Whoever may decide the stage may take its branch over, and give it back.
+  app.post("/api/v1/tickets/:id/take", decisionRoute, async (request) => {
+    const account = accountOf(request);
+    const { project } = await ticketOf(request);
+    return act(request, { type: "ticket.taken", by: account.name }, (state, config) => {
+      const why = whyNotTaken(
+        state,
+        config.stages.find(({ name }) => name === state.stage),
+      );
+      if (why !== undefined) throw new ApiError(409, why);
+      mayDecide(config, state, state.stage ?? "", { account, project, what: "decide" });
+    });
+  });
+  app.post("/api/v1/tickets/:id/give-back", decisionRoute, async (request) => {
+    const { message } = parse(GiveBack, request.body);
+    const account = accountOf(request);
+    const { project } = await ticketOf(request);
+    const event = {
+      type: "ticket.given_back",
+      feedback: givenBackFeedback(account.name, message),
+    } as const;
+    return act(request, event, (state, config) => {
+      if (state.phase !== "taken") throw new ApiError(409, "nobody has taken the ticket over");
+      mayDecide(config, state, state.stage ?? "", { account, project, what: "decide" });
+    });
+  });
   const ticketAdmin = { config: { role: "admin", inProject: true } } as const;
   app.post("/api/v1/tickets/:id/retry", ticketAdmin, async (request) =>
     act(request, { type: "ticket.retried" }, (state) => {
@@ -3273,6 +3304,19 @@ export const ROUTE_DOCS: Readonly<Record<string, RouteDoc>> = {
   },
   "POST /api/v1/tickets/:id/cancel": {
     summary: "Stops working on a ticket",
+    answer: "TicketDetailView",
+  },
+  "POST /api/v1/tickets/:id/take": {
+    summary: "Takes the ticket over, to work on its branch by hand",
+    description:
+      "For whoever may decide the stage, once its agent's work is over: at the gate, blocked, or asking. nightmill waits, in the phase `taken`, until it is given back. The branch is `change.branch` of the answer.",
+    answer: "TicketDetailView",
+  },
+  "POST /api/v1/tickets/:id/give-back": {
+    summary: "Gives a ticket that was taken over back to the agent",
+    description:
+      "The stage runs again from the branch as the developer left it, with the message, and its work is published, reviewed and decided at the gate like any other.",
+    body: GiveBack,
     answer: "TicketDetailView",
   },
 };

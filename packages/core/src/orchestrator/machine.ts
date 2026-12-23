@@ -58,6 +58,8 @@ export const STAGE_PHASES = [
   "question",
   "manual",
   "blocked",
+  /** A developer works on the branch by hand; nightmill waits until they give it back. */
+  "taken",
 ] as const;
 export type StagePhase = (typeof STAGE_PHASES)[number];
 
@@ -107,6 +109,8 @@ export interface TicketState {
   environment?: string;
   /** A human approved the work published last: then a human merges it, too. */
   approved?: true;
+  /** In `taken`: who works on the branch. */
+  takenBy?: string;
 }
 
 export const INITIAL_STATE: TicketState = { status: "open", attempt: 0, tries: 0, rework: 0 };
@@ -144,11 +148,24 @@ export function answersFeedback(
   }));
 }
 
+/** What the agent of the stage gets when a developer gives the ticket back. */
+export function givenBackFeedback(author: string, message: string): Feedback[] {
+  const said = message.trim();
+  return [
+    {
+      author,
+      body: `${author} took the ticket over and worked on the branch by hand. The branch has their commits now: go on from it as it is, and keep what they changed unless they say otherwise.${said === "" ? " They left no comment: check whether the ticket is done, and finish it if not." : `\n\nThey say: ${said}`}`,
+    },
+  ];
+}
+
 /** Where a stage's work was published: the change request and the commit pushed. */
 export interface PublishedChange {
   id: string;
   url: string;
   sha: string;
+  /** The branch it is on, where it was published. */
+  branch?: string;
   /** The commit the change request started from. */
   base?: string;
   /** Its change requests in the project's other repositories, merged together with it. */
@@ -233,6 +250,10 @@ export type TicketEvent =
   | { type: "change.closed" }
   /** A human asks to try the blocked stage again. */
   | { type: "ticket.retried" }
+  /** A developer works on the stage's branch by hand, while nightmill waits. */
+  | { type: "ticket.taken"; by: string }
+  /** They are done: the stage runs again from their commits, which go through its gates. */
+  | { type: "ticket.given_back"; feedback: Feedback[] }
   | { type: "ticket.cancelled" };
 
 export type Command =
@@ -368,6 +389,7 @@ const PHASE_STATUS: Record<StagePhase, TicketStatus> = {
   gate: "waiting",
   manual: "waiting",
   blocked: "waiting",
+  taken: "waiting",
 };
 
 function ignore(state: TicketState, why: string): Transition {
@@ -1080,10 +1102,54 @@ export function decide(
       ]);
     }
 
+    case "ticket.taken": {
+      const why = whyNotTaken(state, stage);
+      if (why !== undefined) return ignore(state, why);
+      const { reason: _, ...rest } = state;
+      return to(
+        state,
+        {
+          ...rest,
+          phase: "taken",
+          status: "waiting",
+          takenBy: event.by,
+          reason: `${event.by} works on the branch by hand`,
+        },
+        [],
+      );
+    }
+
+    case "ticket.given_back": {
+      if (state.phase !== "taken" || stage?.kind !== "agent") {
+        return ignore(state, "nobody has taken the ticket over");
+      }
+      // A new round of the stage, as after a gate, but not counted as one: nothing was rejected.
+      return enter(state, stage, state.rework, event.feedback);
+    }
+
     default:
       // Events come from storage and other components: an unknown one must not break a ticket.
       return ignore(state, `unknown event ${String((event as { type?: unknown }).type)}`);
   }
+}
+
+/**
+ * Why a developer may not take the ticket over now, if not. Only a stage in
+ * which an agent writes the code, once its work is over: at its gate, when
+ * it is blocked, or when the agent asks. Giving it back runs the stage again,
+ * so that what they did is published, reviewed and decided like the agent's work.
+ */
+export function whyNotTaken(state: TicketState, stage: Stage | undefined): string | undefined {
+  if (state.status === "done" || state.status === "cancelled")
+    return `the ticket is ${state.status}`;
+  if (state.phase === "taken") return `${state.takenBy ?? "someone"} has taken it over already`;
+  if (stage?.kind !== "agent" || stage.verifies) {
+    return "only a stage in which an agent writes the code can be taken over";
+  }
+  if (state.phase !== "gate" && state.phase !== "blocked" && state.phase !== "question") {
+    return "wait until the stage waits for a decision, an answer or a retry";
+  }
+  return undefined;
 }
 
 /** Replays a ticket's events from the start; events that do not apply are skipped. */

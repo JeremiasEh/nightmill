@@ -4911,6 +4911,72 @@
         }
       }
     },
+    "/api/v1/tickets/{id}/give-back": {
+      "post": {
+        "operationId": "postTicketsIdGiveBack",
+        "tags": ["Tickets"],
+        "summary": "Gives a ticket that was taken over back to the agent",
+        "description": "The stage runs again from the branch as the developer left it, with the message, and its work is published, reviewed and decided at the gate like any other.\n\nNeeds the role reviewer in the project; an API token reaches it too.\n\nAnswers TicketDetailView.",
+        "x-nightmill-role": "reviewer",
+        "x-nightmill-token": true,
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "message": {
+                    "default": "",
+                    "type": "string",
+                    "maxLength": 20000
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "TicketDetailView",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/tickets/{id}/retry": {
       "post": {
         "operationId": "postTicketsIdRetry",
@@ -4918,6 +4984,54 @@
         "summary": "Runs a blocked stage again",
         "description": "Needs the role admin in the project; an API token reaches it too.\n\nAnswers TicketDetailView.",
         "x-nightmill-role": "admin",
+        "x-nightmill-token": true,
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "TicketDetailView",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tickets/{id}/take": {
+      "post": {
+        "operationId": "postTicketsIdTake",
+        "tags": ["Tickets"],
+        "summary": "Takes the ticket over, to work on its branch by hand",
+        "description": "For whoever may decide the stage, once its agent's work is over: at the gate, blocked, or asking. nightmill waits, in the phase `taken`, until it is given back. The branch is `change.branch` of the answer.\n\nNeeds the role reviewer in the project; an API token reaches it too.\n\nAnswers TicketDetailView.",
+        "x-nightmill-role": "reviewer",
         "x-nightmill-token": true,
         "security": [
           {

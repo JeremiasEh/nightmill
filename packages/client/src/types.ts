@@ -21,7 +21,7 @@ export interface TicketView {
   phase: string | null;
   attempt: number;
   reason: string | null;
-  change: { url: string; sha: string } | null;
+  change: { url: string; sha: string; branch?: string } | null;
   risk: { level: string } | null;
   summary: string | null;
   since: string;

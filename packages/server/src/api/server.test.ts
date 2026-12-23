@@ -701,6 +701,42 @@ describe.skipIf(!databaseUrl)("API", () => {
       expect(await post("cancel")).toBe(409);
     });
 
+    it("lets whoever may decide take a ticket over, and give it back to run through the gate", async () => {
+      const id = await ticket();
+      const take = () => call("POST", `/tickets/${id}/take`);
+      const running = await take();
+      expect(running.statusCode).toBe(409);
+      expect(running.json().error).toMatch(/^wait until/);
+      await toGate(id);
+      const taken = await take();
+      expect(taken.json()).toMatchObject({
+        status: "waiting",
+        phase: "taken",
+        reason: "Jo works on the branch by hand",
+        change: { url: "https://example.com/pull/7" },
+      });
+      expect(taken.json().history.at(-1)).toMatchObject({
+        actor: { type: "user", name: "Jo" },
+        event: { type: "ticket.taken", by: "Jo" },
+      });
+      expect((await take()).json().error).toBe("Jo has taken it over already");
+      // Nobody decides meanwhile.
+      expect((await call("POST", `/tickets/${id}/decision`, approve("implement"))).statusCode).toBe(
+        409,
+      );
+
+      const giveBack = (message?: string) =>
+        call("POST", `/tickets/${id}/give-back`, {
+          body: message === undefined ? {} : { message },
+        });
+      const back = await giveBack("Fixed the query by hand; please add the tests.");
+      expect(back.json()).toMatchObject({ status: "running", phase: "running", attempt: 2 });
+      expect(back.json().history.at(-1).event.feedback[0].body).toContain(
+        "They say: Fixed the query by hand; please add the tests.",
+      );
+      expect((await giveBack()).statusCode).toBe(409);
+    });
+
     it("shows changes to whoever may see the ticket", async () => {
       const id = await ticket();
       expect((await call("GET", `/tickets/${id}/changes`)).json()).toEqual({
