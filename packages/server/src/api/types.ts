@@ -537,6 +537,8 @@ export interface AgentView {
 export interface AgentsView {
   agents: AgentView[];
   plugins: string[];
+  /** Plugins whose image the deployment has not built: setup.sh builds it once an agent uses it. */
+  missingImages: string[];
   changeable: boolean;
   source: "file" | "store" | "default";
 }

@@ -45,6 +45,7 @@ import {
   AgentSettingsError,
   agentsView,
   changeAgent,
+  missingImages,
   removeAgent,
 } from "../instance/agent-settings.js";
 import { type BackupCopies, S3Target } from "../instance/backup-copies.js";
@@ -1743,6 +1744,7 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       return {
         agents: agentsView(current.config, (await options.agentsInUse?.()) ?? []),
         plugins: [...AGENT_PLUGINS],
+        missingImages: missingImages(),
         changeable: !current.locked && current.sources.agents !== "file",
         source: current.sources.agents,
       };
@@ -2783,7 +2785,7 @@ export const ROUTE_DOCS: Readonly<Record<string, RouteDoc>> = {
   },
   "GET /api/v1/agents": {
     summary: "The company's coding agents, their limits, and the projects that use each",
-    answer: "`{ agents, plugins, changeable, source }`",
+    answer: "`{ agents, plugins, missingImages, changeable, source }`",
   },
   "PUT /api/v1/agents/:name": {
     summary: "Adds or changes a coding agent",

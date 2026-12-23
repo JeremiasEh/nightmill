@@ -23,6 +23,10 @@ const RUNTIMES: Record<string, { label: string; means: string }> = {
     label: "OpenCode",
     means: "every provider: OpenAI, OpenAI-compatible ones such as Ollama, and Anthropic",
   },
+  codex: {
+    label: "Codex",
+    means: "OpenAI's models, and others served with the Responses API",
+  },
 };
 
 const CREDENTIALS = { "api-key": "an API key", oauth: "a Claude subscription" } as const;
@@ -74,6 +78,7 @@ export function AgentsPage() {
               key={agent.name}
               agent={agent}
               changeable={view.changeable}
+              missingImages={view.missingImages ?? []}
               last={view.agents.length === 1}
               onSaved={setSaved}
             />
@@ -84,6 +89,7 @@ export function AgentsPage() {
                 <h2 className="mb-2 font-medium text-base">A new agent</h2>
                 <AgentForm
                   taken={view.agents.map((agent) => agent.name)}
+                  missingImages={view.missingImages ?? []}
                   onDone={(done) => {
                     setAdding(false);
                     if (done) setSaved(done);
@@ -110,11 +116,13 @@ export function AgentsPage() {
 function AgentCard({
   agent,
   changeable,
+  missingImages,
   last,
   onSaved,
 }: {
   agent: AgentView;
   changeable: boolean;
+  missingImages: string[];
   last: boolean;
   onSaved: (saved: string) => void;
 }) {
@@ -169,6 +177,7 @@ function AgentCard({
         <AgentForm
           agent={agent}
           taken={[]}
+          missingImages={missingImages}
           onDone={(done) => {
             setEditing(false);
             if (done) onSaved(done);
@@ -223,10 +232,13 @@ function AgentCard({
 function AgentForm({
   agent,
   taken,
+  missingImages,
   onDone,
 }: {
   agent?: AgentView;
   taken: string[];
+  /** Runtimes whose image the deployment has not built yet. */
+  missingImages: string[];
   onDone: (saved: string | undefined) => void;
 }) {
   const client = useQueryClient();
@@ -254,8 +266,8 @@ function AgentForm({
       return;
     }
     setProblem(undefined);
-    if (plugin === "opencode") {
-      save.mutate({ name, change: { plugin: "opencode" } });
+    if (plugin !== "claude-code") {
+      save.mutate({ name, change: { plugin: plugin as AgentChange["plugin"] } });
       return;
     }
     const budget = String(data.get("maxBudgetUsd") ?? "").trim();
@@ -290,6 +302,7 @@ function AgentForm({
           {Object.entries(RUNTIMES).map(([value, { label, means }]) => (
             <option key={value} value={value}>
               {label}: {means}
+              {missingImages.includes(value) ? " (its image is built by setup.sh)" : ""}
             </option>
           ))}
         </select>
@@ -331,8 +344,15 @@ function AgentForm({
         </>
       ) : (
         <p className="text-muted-foreground">
-          OpenCode has no limits of its own: the egress proxy holds the credentials, and the
-          project's budget counts.
+          {RUNTIMES[plugin]?.label ?? plugin} has no limits of its own: the egress proxy holds the
+          credentials, and the project's budget counts.
+        </p>
+      )}
+      {missingImages.includes(plugin) && agent?.plugin !== plugin && (
+        <p className="text-muted-foreground">
+          This deployment has no image for {RUNTIMES[plugin]?.label ?? plugin} yet. After saving,
+          run <code>./setup.sh</code> in <code>deploy/</code> again: it builds the image once an
+          agent uses it. In Kubernetes, set its image in the chart's values.
         </p>
       )}
       {agent && agent.plugin !== plugin && agent.settings.length > 0 && (

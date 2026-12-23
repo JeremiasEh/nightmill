@@ -2733,7 +2733,8 @@ describe.skipIf(!databaseUrl)("API", () => {
       // As a new installation starts.
       expect(await view()).toMatchObject({
         agents: [{ name: "developer", plugin: "claude-code", otherModels: "opencode" }],
-        plugins: ["claude-code", "opencode"],
+        plugins: ["claude-code", "opencode", "codex"],
+        missingImages: expect.arrayContaining(["codex"]),
       });
       const put = (name: string, body: unknown) => call("PUT", `/agents/${name}`, { body }, api);
       expect(

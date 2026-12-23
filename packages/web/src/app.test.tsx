@@ -1254,10 +1254,16 @@ describe("people", () => {
     ];
     answers["GET /agents"] = () => [
       200,
-      { agents, plugins: ["claude-code", "opencode"], changeable: true, source: "store" },
+      {
+        agents,
+        plugins: ["claude-code", "opencode", "codex"],
+        missingImages: ["codex"],
+        changeable: true,
+        source: "store",
+      },
     ];
     const sent: unknown[] = [];
-    for (const name of ["developer", "reviewer"]) {
+    for (const name of ["developer", "reviewer", "openai"]) {
       answers[`PUT /agents/${name}`] = ({ body }) => {
         sent.push({ name, body });
         return [200, { version: 3, restart: true }];
@@ -1296,6 +1302,14 @@ describe("people", () => {
     await user.type(screen.getByLabelText("Stops a run at (USD)"), "2");
     await user.click(screen.getByRole("button", { name: "Add" }));
     await screen.findByText(/reviewer added/);
+    // Codex, whose image setup.sh has yet to build.
+    await user.click(screen.getByRole("button", { name: "Add an agent" }));
+    await user.type(screen.getByLabelText("Name"), "openai");
+    await user.selectOptions(screen.getByLabelText("Runs with"), "codex");
+    expect(screen.getByText(/no image for Codex yet/)).toBeTruthy();
+    expect(screen.queryByLabelText("Stops a run at (USD)")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Add" }));
+    await screen.findByText(/openai added/);
     expect(sent).toEqual([
       {
         name: "developer",
@@ -1305,6 +1319,7 @@ describe("people", () => {
         name: "reviewer",
         body: { plugin: "claude-code", credential: "api-key", maxBudgetUsd: 2, otherModels: false },
       },
+      { name: "openai", body: { plugin: "codex" } },
     ]);
 
     vi.spyOn(window, "confirm").mockReturnValue(true);

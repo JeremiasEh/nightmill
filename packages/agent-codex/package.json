@@ -1,0 +1,25 @@
+{
+  "name": "@nightmill/agent-codex",
+  "version": "0.0.0",
+  "description": "Agent runtime for Codex CLI, run headless in the sandbox, with models of the Responses API.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "private": true,
+  "exports": {
+    ".": {
+      "source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@nightmill/sdk": "workspace:*",
+    "zod": "^4.6.7"
+  },
+  "scripts": {
+    "build": "tsc --build"
+  }
+}

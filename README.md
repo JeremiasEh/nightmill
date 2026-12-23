@@ -91,6 +91,7 @@ Also on the website, easier to read: [nightmill.io/docs](https://nightmill.io/do
 - [MCP servers and policies](docs/mcp.md) — tools outside the sandbox, and what no run may do
 - [Claude Code](docs/agent-claude-code.md) — how nightmill runs Claude Code in a sandbox
 - [OpenCode](docs/agent-opencode.md) — models of other providers, such as a local one
+- [Codex](docs/agent-codex.md) — OpenAI's Codex CLI, for OpenAI's models and others with the Responses API
 - [Git tracker](docs/tracker-git.md) — tickets as Markdown files in the repository
 - [GitHub Issues](docs/tracker-github.md) — issues with a label as tickets, and whose count
 - [Jira](docs/tracker-jira.md) — Jira issues with a label as tickets, Cloud and Data Center

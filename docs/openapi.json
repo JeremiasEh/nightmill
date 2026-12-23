@@ -54,7 +54,7 @@
           "Other"
         ],
         "summary": "The company's coding agents, their limits, and the projects that use each",
-        "description": "Needs the role admin.\n\nAnswers `{ agents, plugins, changeable, source }`.",
+        "description": "Needs the role admin.\n\nAnswers `{ agents, plugins, missingImages, changeable, source }`.",
         "x-nightmill-role": "admin",
         "x-nightmill-token": false,
         "security": [
@@ -64,7 +64,7 @@
         ],
         "responses": {
           "200": {
-            "description": "`{ agents, plugins, changeable, source }`",
+            "description": "`{ agents, plugins, missingImages, changeable, source }`",
             "content": {
               "application/json": {
                 "schema": {}
@@ -120,7 +120,8 @@
                     "type": "string",
                     "enum": [
                       "claude-code",
-                      "opencode"
+                      "opencode",
+                      "codex"
                     ]
                   },
                   "credential": {

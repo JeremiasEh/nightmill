@@ -53,6 +53,8 @@ jobs:
         run: echo "NIGHTMILL_TEST_AGENT_IMAGE=$(docker build --quiet images/agent-claude-code)" >> "$GITHUB_ENV"
       - name: Build the OpenCode agent image
         run: echo "NIGHTMILL_TEST_OPENCODE_IMAGE=$(docker build --quiet images/agent-opencode)" >> "$GITHUB_ENV"
+      - name: Build the Codex agent image
+        run: echo "NIGHTMILL_TEST_CODEX_IMAGE=$(docker build --quiet images/agent-codex)" >> "$GITHUB_ENV"
       # S3-compatible storage, for the copies of backups: Versity's S3 gateway.
       - name: Start S3 storage
         run: |
@@ -94,8 +96,10 @@ jobs:
         run: echo "NIGHTMILL_TEST_AGENT_IMAGE=$(docker build --quiet images/agent-claude-code)" >> "$GITHUB_ENV"
       - name: Build the OpenCode agent image
         run: echo "NIGHTMILL_TEST_OPENCODE_IMAGE=$(docker build --quiet images/agent-opencode)" >> "$GITHUB_ENV"
+      - name: Build the Codex agent image
+        run: echo "NIGHTMILL_TEST_CODEX_IMAGE=$(docker build --quiet images/agent-codex)" >> "$GITHUB_ENV"
       - name: Run the sandbox tests
-        run: pnpm exec vitest run --project runner --project agent-opencode
+        run: pnpm exec vitest run --project runner --project agent-opencode --project agent-codex
       - name: Start the deployment
         run: scripts/smoke-deployment.sh
 
