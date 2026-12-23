@@ -6,6 +6,7 @@ import {
   type ArchitectureModel,
   diffArchitecture,
   EMPTY_MODEL,
+  isLayoutFile,
   isModelFile,
   relationIds,
 } from "./model.js";
@@ -27,8 +28,8 @@ export async function readModel(
   sources: Record<string, string>,
   limits = LIMITS,
 ): Promise<ArchitectureModel> {
-  const files = Object.entries(sources).filter(([path]) => isModelFile(path));
-  if (files.length === 0) return EMPTY_MODEL;
+  const files = Object.entries(sources).filter(([path]) => isModelFile(path) || isLayoutFile(path));
+  if (!files.some(([path]) => isModelFile(path))) return EMPTY_MODEL;
   if (files.length > limits.files) {
     return failed(`the model has ${files.length} files, more than the ${limits.files} read`);
   }
@@ -79,9 +80,11 @@ function fromRaw({ elements, relations, views, errors }: RawModel): Architecture
   };
 }
 
-/** The model files of a commit, by path. */
+/** The model files of a commit, and the layouts arranged by hand, by path. */
 async function sourcesAt(mirror: GitMirror, repo: RepoRef, commit: string) {
-  const paths = (await mirror.files(repo, commit)).filter(isModelFile);
+  const paths = (await mirror.files(repo, commit)).filter(
+    (path) => isModelFile(path) || isLayoutFile(path),
+  );
   if (paths.length > LIMITS.files) return Object.fromEntries(paths.map((path) => [path, ""]));
   const texts = await Promise.all(paths.map((path) => mirror.readFile(repo, commit, path)));
   return Object.fromEntries(paths.map((path, index) => [path, texts[index] ?? ""]));

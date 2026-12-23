@@ -1,5 +1,7 @@
+import { fromSources } from "@likec4/language-services";
+import JSON5 from "json5";
 import { describe, expect, it } from "vitest";
-import { diffArchitecture, isModelFile } from "./model.js";
+import { diffArchitecture, isLayoutFile, isModelFile } from "./model.js";
 import { LIMITS, readModel } from "./read.js";
 
 const SPEC = `specification {
@@ -23,7 +25,69 @@ views {
     include * }
 }`;
 
+/** A layout of the view `index` as LikeC4 saves one arranged by hand: every node moved. */
+async function arranged(sources: Record<string, string>, dx: number, dy: number) {
+  const likec4 = await fromSources(sources, { printErrors: false });
+  try {
+    const view = (await likec4.layoutedModel()).view("index").$view;
+    const move = <T extends { x: number; y: number }>(box: T) => ({
+      ...box,
+      x: box.x + dx,
+      y: box.y + dy,
+    });
+    return JSON5.stringify({
+      ...view,
+      bounds: move(view.bounds),
+      nodes: view.nodes.map(move),
+      edges: view.edges.map((edge) => ({
+        ...edge,
+        points: edge.points.map(([x, y]) => [x + dx, y + dy]),
+      })),
+    });
+  } finally {
+    await likec4.dispose();
+  }
+}
+
 describe("architecture models", () => {
+  it("are drawn as someone arranged them by hand, while that still fits", async () => {
+    const sources = { "arch/spec.c4": SPEC, "arch/model.c4": SHOP };
+    const automatic = await readModel(sources);
+    const index = (model: typeof automatic) => model.views.find(({ id }) => id === "index");
+    expect(index(automatic)?.layout).toBeUndefined();
+    const snap = await arranged(sources, -300, 40);
+    expect(isLayoutFile("arch/.likec4/index.likec4.snap")).toBe(true);
+    expect(isModelFile("arch/.likec4/index.likec4.snap")).toBe(false);
+
+    const manual = await readModel({ ...sources, "arch/.likec4/index.likec4.snap": snap });
+    expect(index(manual)?.layout).toBe("manual");
+    // Moved 300 to the left, it is shifted back into view; 40 down stays.
+    const customer = (model: typeof automatic) =>
+      index(model)?.nodes.find(({ element }) => element === "customer");
+    expect(customer(manual)?.x).toBe(customer(automatic)?.x);
+    expect(customer(manual)?.y).toBe((customer(automatic)?.y ?? 0) + 40);
+    // Other views have no layout of their own.
+    expect(manual.views.find(({ id }) => id === "shop")?.layout).toBeUndefined();
+
+    // Once the model has more than the layout shows, the layout would hide it.
+    const grown = SHOP.replace(
+      "customer = actor 'Customer'",
+      "customer = actor 'Customer'\n  admin = actor 'Admin'\n  admin -> shop.api 'manages'",
+    );
+    const outdated = await readModel({
+      "arch/spec.c4": SPEC,
+      "arch/model.c4": grown,
+      "arch/.likec4/index.likec4.snap": snap,
+    });
+    expect(index(outdated)?.layout).toBe("outdated");
+    expect(index(outdated)?.nodes.map(({ element }) => element)).toContain("admin");
+
+    // A layout that cannot be read is no reason not to draw the view.
+    const broken = await readModel({ ...sources, "arch/.likec4/index.likec4.snap": "{ nodes: [" });
+    expect(broken.errors).toEqual([]);
+    expect(index(broken)?.layout).toBeUndefined();
+  });
+
   it("are read with the official parser, and laid out", async () => {
     const model = await readModel({ "arch/spec.c4": SPEC, "arch/model.c4": SHOP });
     expect(model.errors).toEqual([]);

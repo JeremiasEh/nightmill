@@ -236,7 +236,8 @@ If the repository has a [LikeC4](https://likec4.dev) model, in files ending in `
   ```
 
   The preset **Story and architecture first** sets this up, with a prompt and the C4 kinds of elements (person, software system, container, component, database) in `architecture/spec.c4`. If the gate is rejected, the comments go back to the agent, as at any gate.
-- **Only the model's files are read,** never `likec4.config.*`, which can run code. A model of more than 200 files or 1 MB is not read.
+- **Layouts arranged by hand** in LikeC4's editor, saved as `.likec4/<view>.likec4.snap` next to the model, are used for their views, as long as they still fit the model. Once a change adds something the layout does not show, LikeC4 would leave it out; then nightmill lays the view out automatically and says so.
+- **Only the model's files are read,** and the saved layouts, never `likec4.config.*`, which can run code. A model of more than 200 files or 1 MB, layouts included, is not read.
 - If the model has errors after the change, they are shown instead.
 - **Drift:** a [verification](#verification) stage checks that code and model still agree.
 
