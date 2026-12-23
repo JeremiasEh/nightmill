@@ -37,6 +37,7 @@ const TRACKERS: Record<string, string> = {
   github: "GitHub issues with the label nightmill",
   gitlab: "GitLab issues with the label nightmill",
   jira: "Jira",
+  linear: "Linear issues with the label nightmill",
 };
 
 /** Where a file of the repository is shown, on GitHub, GitLab or Bitbucket. */

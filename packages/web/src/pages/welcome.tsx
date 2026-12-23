@@ -719,6 +719,12 @@ function Project({ answers, codeDone }: { answers: Answers; codeDone: boolean })
           this repository there. <ExternalLink href={`${DOCS}/tracker-jira.html`}>How</ExternalLink>
         </p>
       )}
+      {answers.tickets === "linear" && (
+        <p>
+          Tickets from Linear: store its API key and choose the team for this repository under Admin
+          → Settings. <ExternalLink href={`${DOCS}/tracker-linear.html`}>How</ExternalLink>
+        </p>
+      )}
       <NewProjectForm
         defaults={{
           autonomy: answers.autonomy,

@@ -29,7 +29,7 @@ export const OnboardingAnswers = z.strictObject({
   monthUsd: z.number().positive().max(1_000_000).optional(),
   /** From the plan on nightmill's website: what the steps suggest first. */
   models: z.enum(["anthropic", "claude", "openai", "bedrock", "vertex", "own"]).optional(),
-  tickets: z.enum(["issues", "jira", "git"]).optional(),
+  tickets: z.enum(["issues", "jira", "linear", "git"]).optional(),
   signIn: z.enum(["password", "sso"]).optional(),
   backups: z.enum(["local", "s3"]).optional(),
   /** Whether the guide started from such a plan. */

@@ -90,7 +90,7 @@ export interface ProjectSettingsView {
   /** Name of its code host under `scm`. */
   scm: string;
   tracker: {
-    /** `git`, `github`, `gitlab`, `jira` or another plugin. */
+    /** `git`, `github`, `gitlab`, `jira`, `linear` or another plugin. */
     plugin: string;
     /** Whether it has settings of its own, which only the settings show. */
     settings: boolean;
@@ -387,7 +387,7 @@ export interface OnboardingView {
     preset?: "direct" | "story" | "architecture" | undefined;
     monthUsd?: number | undefined;
     models?: "anthropic" | "claude" | "openai" | "bedrock" | "vertex" | "own" | undefined;
-    tickets?: "issues" | "jira" | "git" | undefined;
+    tickets?: "issues" | "jira" | "linear" | "git" | undefined;
     signIn?: "password" | "sso" | undefined;
     backups?: "local" | "s3" | undefined;
     planned?: boolean | undefined;

@@ -36,6 +36,7 @@
     "@nightmill/sdk": "workspace:*",
     "@nightmill/tracker-git": "workspace:*",
     "@nightmill/tracker-jira": "workspace:*",
+    "@nightmill/tracker-linear": "workspace:*",
     "drizzle-orm": "^0.45.4",
     "fastify": "^5.12.9",
     "graphile-worker": "^0.18.1",

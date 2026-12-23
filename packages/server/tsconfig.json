@@ -20,6 +20,9 @@
       "path": "../scm-bitbucket"
     },
     {
+      "path": "../tracker-linear"
+    },
+    {
       "path": "../core"
     },
     {
