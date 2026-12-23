@@ -1,0 +1,273 @@
+import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { Api } from "./api.js";
+import { type Context, decide, findTicket, logs, show, tickets, UsageError } from "./commands.js";
+import { loadConfig, normalizeUrl, saveConfig, target } from "./config.js";
+import { painter } from "./format.js";
+import { signIn } from "./login.js";
+
+type Answer = [number, unknown];
+interface Seen {
+  method: string;
+  path: string;
+  authorization: string | undefined;
+  body: unknown;
+}
+
+/** nightmill as a table of answers, by method and path. */
+function fakeNightmill(answers: Record<string, Answer | ((seen: Seen) => Answer)>) {
+  const seen: Seen[] = [];
+  const fetcher = (async (input: string | URL, init?: RequestInit) => {
+    const url = new URL(String(input));
+    const route = `${init?.method ?? "GET"} ${url.pathname.replace(/^\/api\/v1/, "")}${url.search}`;
+    const headers = (init?.headers ?? {}) as Record<string, string>;
+    const request = {
+      method: init?.method ?? "GET",
+      path: `${url.pathname}${url.search}`,
+      authorization: headers.authorization,
+      body: init?.body === undefined ? undefined : JSON.parse(String(init.body)),
+    };
+    seen.push(request);
+    const answer = answers[route];
+    const [status, body] =
+      answer === undefined
+        ? [404, { error: `no ${route}` }]
+        : typeof answer === "function"
+          ? answer(request)
+          : answer;
+    return new Response(body === undefined ? null : JSON.stringify(body), { status });
+  }) as typeof fetch;
+  return { fetcher, seen };
+}
+
+const TICKET = "11111111-2222-4333-8444-555555555555";
+const RUN = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+const at = "2026-12-23T10:00:00.000Z";
+const ticket = {
+  id: TICKET,
+  project: "shop",
+  externalId: "SHOP-12",
+  url: null,
+  title: "Add a cart",
+  status: "waiting",
+  stage: "review",
+  environment: null,
+  phase: "reviewing",
+  attempt: 2,
+  reason: null,
+  change: { url: "https://github.com/acme/shop/pull/7", sha: "abc" },
+  risk: { level: "low" },
+  summary: "Added the cart.",
+  since: at,
+  costMicroUsd: 1_250_000,
+  runs: [
+    {
+      id: RUN,
+      stage: "implement",
+      attempt: 1,
+      status: "succeeded",
+      agent: "developer",
+      model: "anthropic/claude-opus-5-5",
+      costMicroUsd: 1_250_000,
+      error: null,
+      createdAt: at,
+      startedAt: at,
+      finishedAt: at,
+    },
+  ],
+  history: [],
+};
+
+function context(fetcher: typeof fetch) {
+  const lines: string[] = [];
+  const value: Context = {
+    api: new Api("https://nightmill.example.com", "nmt_x", { fetch: fetcher }),
+    out: (text) => lines.push(text),
+    paint: painter({ isTTY: false }),
+    json: false,
+    now: () => Date.parse(at) + 3_600_000,
+    sleep: async () => {},
+  };
+  return { context: value, lines };
+}
+
+describe("the command line", () => {
+  let dir: string;
+  beforeEach(async () => {
+    dir = await mkdtemp(path.join(tmpdir(), "nightmill-cli-"));
+  });
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it("signs in through the browser and keeps the token for the user alone", async () => {
+    let polls = 0;
+    const { fetcher, seen } = fakeNightmill({
+      "POST /cli/logins": [
+        201,
+        {
+          id: "i".repeat(22),
+          secret: "s3cret",
+          code: "KDPQ-7XMR",
+          url: "https://nightmill.example.com/cli-login?code=KDPQ-7XMR",
+          expiresIn: 600,
+          interval: 2,
+        },
+      ],
+      [`POST /cli/logins/${"i".repeat(22)}/token`]: () =>
+        ++polls < 3
+          ? [202, { state: "pending" }]
+          : [200, { token: "nmt_t", email: "ada@example.com" }],
+    });
+    const lines: string[] = [];
+    const opened: string[] = [];
+    const signedIn = await signIn({
+      url: "https://nightmill.example.com",
+      out: (text) => lines.push(text),
+      paint: painter({ isTTY: false }),
+      open: (url) => opened.push(url),
+      sleep: async () => {},
+      fetch: fetcher,
+      name: "ada-laptop",
+    });
+    expect(signedIn).toEqual({ token: "nmt_t", email: "ada@example.com" });
+    expect(lines[0]).toBe("Your code: KDPQ-7XMR");
+    expect(opened).toEqual(["https://nightmill.example.com/cli-login?code=KDPQ-7XMR"]);
+    expect(seen[0]?.body).toEqual({ name: "ada-laptop" });
+    expect(seen.at(-1)?.body).toEqual({ secret: "s3cret" });
+    expect(seen.every((request) => request.authorization === undefined)).toBe(true);
+
+    const file = path.join(dir, "nightmill", "cli.json");
+    await saveConfig(file, {
+      current: "https://nightmill.example.com",
+      servers: { "https://nightmill.example.com": { token: "nmt_t", email: "ada@example.com" } },
+    });
+    expect((await stat(file)).mode & 0o777).toBe(0o600);
+    expect((await stat(path.dirname(file))).mode & 0o777).toBe(0o700);
+    const config = await loadConfig(file);
+    expect(target(config, {})).toEqual({ url: "https://nightmill.example.com", token: "nmt_t" });
+    // CI gives its own.
+    expect(target(config, { NIGHTMILL_URL: "ci.example.com", NIGHTMILL_TOKEN: "nmt_ci" })).toEqual({
+      url: "https://ci.example.com",
+      token: "nmt_ci",
+    });
+    expect(JSON.parse(await readFile(file, "utf8")).current).toBe("https://nightmill.example.com");
+  });
+
+  it("says when the sign-in was refused", async () => {
+    const { fetcher } = fakeNightmill({
+      "POST /cli/logins": [
+        201,
+        { id: "x", secret: "s", code: "AAAA-BBBB", url: "u", expiresIn: 600, interval: 1 },
+      ],
+      "POST /cli/logins/x/token": [403, { error: "the sign-in was refused in the browser" }],
+    });
+    await expect(
+      signIn({
+        url: "https://n.example.com",
+        out: () => {},
+        paint: painter({}),
+        open: undefined,
+        sleep: async () => {},
+        fetch: fetcher,
+      }),
+    ).rejects.toThrow("refused");
+  });
+
+  it("takes only nightmill's address, over https unless on this computer", () => {
+    expect(normalizeUrl("nightmill.example.com")).toBe("https://nightmill.example.com");
+    expect(normalizeUrl("http://localhost:7080/")).toBe("http://localhost:7080");
+    expect(() => normalizeUrl("http://nightmill.example.com")).toThrow("not https");
+    expect(() => normalizeUrl("https://nightmill.example.com/tickets")).toThrow("only the address");
+  });
+
+  it("lists tickets, finds one by its tracker's id, and shows its runs", async () => {
+    const { fetcher, seen } = fakeNightmill({
+      "GET /tickets?project=shop": [200, { tickets: [ticket] }],
+      "GET /tickets?status=all&limit=500": [
+        200,
+        { tickets: [ticket, { ...ticket, id: "other", project: "admin" }] },
+      ],
+      "GET /tickets?status=all&limit=500&project=shop": [200, { tickets: [ticket] }],
+      [`GET /tickets/${TICKET}`]: [200, ticket],
+    });
+    const { context: given, lines } = context(fetcher);
+    await tickets(given, { project: "shop" });
+    const rows = lines.join("\n").split("\n");
+    expect(rows[0]).toMatch(/^TICKET +PROJECT +WHERE +SINCE +TITLE$/);
+    expect(rows[1]).toMatch(/^SHOP-12 +shop +reviewing at review +1h +Add a cart$/);
+    expect(seen[0]?.authorization).toBe("Bearer nmt_x");
+
+    await expect(findTicket(given.api, "shop-12")).rejects.toThrow(
+      "shop-12 is in more than one project: name one, such as shop/SHOP-12, admin/SHOP-12",
+    );
+    lines.length = 0;
+    await show(given, "shop/SHOP-12");
+    expect(lines.join("\n")).toContain("Pull request: https://github.com/acme/shop/pull/7");
+    expect(lines.join("\n")).toContain(`Open: https://nightmill.example.com/tickets/${TICKET}`);
+    expect(lines.join("\n").split("\n").at(-1)).toMatch(
+      new RegExp(`^${RUN} +implement #1 +succeeded +anthropic/claude-opus-5-5 +\\$1\\.25 +1h ago$`),
+    );
+  });
+
+  it("follows a run's log until it ends", async () => {
+    let reads = 0;
+    const { fetcher } = fakeNightmill({
+      [`GET /tickets/${TICKET}`]: [200, ticket],
+      [`GET /runs/${RUN}/log?after=0`]: [
+        200,
+        {
+          entries: [{ at, kind: "message", text: "Reading the code." }],
+          start: 0,
+          next: 1,
+          more: false,
+          ended: false,
+          deleted: false,
+        },
+      ],
+      [`GET /runs/${RUN}/log?after=1`]: () => [
+        200,
+        ++reads < 2
+          ? { entries: [], start: 1, next: 1, more: false, ended: false, deleted: false }
+          : {
+              entries: [{ at, kind: "result", outcome: "succeeded", text: "Done." }],
+              start: 1,
+              next: 2,
+              more: false,
+              ended: true,
+              deleted: false,
+            },
+      ],
+    });
+    const { context: given, lines } = context(fetcher);
+    await logs(given, TICKET, { follow: true });
+    expect(lines).toEqual([
+      `implement #1, succeeded, run ${RUN}`,
+      "10:00:00 Reading the code.",
+      "10:00:00 [succeeded] Done.",
+    ]);
+    await expect(logs(given, TICKET, { stage: "deploy" })).rejects.toThrow(UsageError);
+  });
+
+  it("decides the gate the ticket waits at, and says what to change when sending it back", async () => {
+    const { fetcher, seen } = fakeNightmill({
+      [`GET /tickets/${TICKET}`]: [200, ticket],
+      [`POST /tickets/${TICKET}/decision`]: [
+        200,
+        { ...ticket, status: "running", phase: "running", stage: "deploy" },
+      ],
+    });
+    const { context: given, lines } = context(fetcher);
+    await decide(given, TICKET, "approved", "");
+    expect(seen.at(-1)?.body).toEqual({
+      stage: "review",
+      attempt: 2,
+      decision: "approved",
+      comment: "",
+    });
+    expect(lines.at(-1)).toBe("Approved: SHOP-12 is now running at deploy.");
+    await expect(decide(given, TICKET, "rejected", " ")).rejects.toThrow("say what to change");
+  });
+});

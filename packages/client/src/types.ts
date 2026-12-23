@@ -1,0 +1,90 @@
+/**
+ * What the command line reads of nightmill's API: the parts of the views in
+ * `packages/server/src/api/types.ts` it uses, so that it needs nothing else.
+ */
+
+export interface SessionView {
+  user: { email: string; name: string };
+  role: string;
+  roles: string[];
+}
+
+export interface TicketView {
+  id: string;
+  project: string;
+  externalId: string;
+  url: string | null;
+  title: string;
+  status: string;
+  stage: string | null;
+  environment: string | null;
+  phase: string | null;
+  attempt: number;
+  reason: string | null;
+  change: { url: string; sha: string } | null;
+  risk: { level: string } | null;
+  summary: string | null;
+  since: string;
+  costMicroUsd: number;
+}
+
+export interface RunView {
+  id: string;
+  stage: string;
+  attempt: number;
+  status: string;
+  agent: string | null;
+  model: string | null;
+  costMicroUsd: number;
+  error: string | null;
+  createdAt: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+}
+
+export interface TicketDetailView extends TicketView {
+  runs: RunView[];
+  history: {
+    at: string;
+    actor: { type: string; name: string };
+    stage: string | null;
+    event: { type: string; reason?: string; comment?: string };
+    ignored?: string;
+  }[];
+}
+
+export type LogEntry = { at: string } & (
+  | { kind: "message"; text: string }
+  | { kind: "tool"; name: string; input: string }
+  | { kind: "result"; outcome: string; text: string }
+  | { kind: "output"; stream: "stdout" | "stderr" | "nightmill"; text: string }
+);
+
+export interface RunLogView {
+  entries: LogEntry[];
+  start: number;
+  next: number;
+  more: boolean;
+  ended: boolean;
+  deleted: boolean;
+}
+
+export interface ChangesView {
+  sha: string;
+  url: string | null;
+  files: {
+    path: string;
+    from: string | null;
+    added: number;
+    deleted: number;
+    removed: boolean;
+    binary: boolean;
+    quiet: string | null;
+    risks: { level: string; text: string }[];
+  }[];
+  related: {
+    name: string;
+    url: string;
+    files: { path: string; added: number; deleted: number; removed: boolean }[];
+  }[];
+}

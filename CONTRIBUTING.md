@@ -119,6 +119,18 @@ to see that it works, and creates the GitHub release. A version such as `v0.2.0-
 pre-release. The agent's image is never published: it contains Claude Code, which only Anthropic
 may distribute.
 
+A second job packs the [developer command line](docs/cli.md) and adds it to the release: an
+archive, a `.deb`, an `.rpm`, a Homebrew formula and `install-cli.sh`. Two optional settings of the
+repository publish it further:
+
+- **A Homebrew tap.** Make a repository such as `<owner>/homebrew-nightmill`. Set the Actions
+  variable `HOMEBREW_TAP` to its name, and the secret `HOMEBREW_TAP_TOKEN` to a fine-grained token
+  that may write only its contents. Each release, but not a pre-release, commits
+  `Formula/nightmill.rb` to it.
+- **An apt repository on the website.** Set the secret `APT_SIGNING_KEY` to an armored private GPG
+  key without a passphrase, kept for this alone. The website then serves the latest release's
+  `.deb` at `/apt/`, signed with it, and the public key at `/apt/nightmill.asc`.
+
 ## Developer Certificate of Origin
 
 nightmill uses the [Developer Certificate of Origin](https://developercertificate.org/) (DCO)

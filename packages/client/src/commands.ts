@@ -1,0 +1,253 @@
+import { type Api, ApiError } from "./api.js";
+import { age, dollars, logLine, type Paint, shorten, table, where } from "./format.js";
+import type { ChangesView, RunLogView, RunView, TicketDetailView, TicketView } from "./types.js";
+
+/** What a command works with: the API, where it writes, and the clock. */
+export interface Context {
+  api: Api;
+  out: (text: string) => void;
+  paint: Paint;
+  /** Prints the answer as nightmill gave it, for scripts. */
+  json: boolean;
+  now: () => number;
+  sleep: (ms: number) => Promise<void>;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Wrong use of a command: what to do instead. */
+export class UsageError extends Error {}
+
+/**
+ * A ticket by nightmill's id, by its id in the tracker such as `SHOP-12`, or
+ * as `<project>/<id>` where two projects have the same id.
+ */
+export async function findTicket(api: Api, reference: string): Promise<TicketDetailView> {
+  if (UUID.test(reference)) return api.get<TicketDetailView>(`/tickets/${reference}`);
+  const slash = reference.lastIndexOf("/");
+  const project = slash > 0 ? reference.slice(0, slash) : undefined;
+  const external = (slash > 0 ? reference.slice(slash + 1) : reference).toLowerCase();
+  const query = new URLSearchParams({ status: "all", limit: "500" });
+  if (project !== undefined) query.set("project", project);
+  const { tickets } = await api.get<{ tickets: TicketView[] }>(`/tickets?${query}`);
+  const found = tickets.filter((ticket) => ticket.externalId.toLowerCase() === external);
+  if (found.length === 0) throw new UsageError(`no ticket ${reference} that you can see`);
+  if (found.length > 1) {
+    const names = found.map((ticket) => `${ticket.project}/${ticket.externalId}`).join(", ");
+    throw new UsageError(`${reference} is in more than one project: name one, such as ${names}`);
+  }
+  return api.get<TicketDetailView>(`/tickets/${(found[0] as TicketView).id}`);
+}
+
+export async function tickets(
+  context: Context,
+  options: { project?: string | undefined; status?: string | undefined; all?: boolean | undefined },
+): Promise<void> {
+  const query = new URLSearchParams();
+  if (options.project) query.set("project", options.project);
+  if (options.all) query.set("status", "all");
+  else if (options.status) query.set("status", options.status);
+  const { tickets: found } = await context.api.get<{ tickets: TicketView[] }>(
+    `/tickets${query.size > 0 ? `?${query}` : ""}`,
+  );
+  if (context.json) return context.out(JSON.stringify(found, null, 2));
+  if (found.length === 0) return context.out("No tickets.");
+  const { paint } = context;
+  context.out(
+    table([
+      ["TICKET", "PROJECT", "WHERE", "SINCE", "TITLE"].map(paint.dim),
+      ...found.map((ticket) => [
+        paint.bold(ticket.externalId),
+        ticket.project,
+        colorOf(ticket, paint)(where(ticket)),
+        age(ticket.since, context.now()),
+        shorten(ticket.title, 60),
+      ]),
+    ]),
+  );
+}
+
+function colorOf(ticket: Pick<TicketView, "status" | "phase">, paint: Paint) {
+  if (ticket.phase === "blocked" || ticket.phase === "failed") return paint.red;
+  if (ticket.status === "waiting") return paint.yellow;
+  if (ticket.status === "done") return paint.green;
+  return (text: string) => text;
+}
+
+export async function show(context: Context, reference: string): Promise<void> {
+  const ticket = await findTicket(context.api, reference);
+  if (context.json) return context.out(JSON.stringify(ticket, null, 2));
+  const { paint, out } = context;
+  out(`${paint.bold(`${ticket.project}/${ticket.externalId}`)}  ${ticket.title}`);
+  out(`${colorOf(ticket, paint)(where(ticket))}, since ${age(ticket.since, context.now())} ago`);
+  if (ticket.reason) out(`Why: ${ticket.reason}`);
+  if (ticket.summary) out(`The agent says: ${shorten(ticket.summary, 400)}`);
+  if (ticket.change) out(`Pull request: ${ticket.change.url}`);
+  if (ticket.risk) out(`Risk: ${ticket.risk.level}`);
+  out(`Cost: ${dollars(ticket.costMicroUsd)}`);
+  out(`Open: ${context.api.url}/tickets/${ticket.id}`);
+  if (ticket.runs.length > 0) {
+    out("");
+    out(
+      table([
+        ["RUN", "STAGE", "STATUS", "MODEL", "COST", "STARTED"].map(paint.dim),
+        ...ticket.runs.map((run) => [
+          run.id,
+          `${run.stage} #${run.attempt}`,
+          run.status,
+          run.model ?? "",
+          dollars(run.costMicroUsd),
+          run.startedAt ? `${age(run.startedAt, context.now())} ago` : "",
+        ]),
+      ]),
+    );
+  }
+}
+
+/**
+ * The run to show the log of: by its id, or of a ticket: the latest, or of
+ * the stage, and of the attempt, it names.
+ */
+export async function findRun(
+  api: Api,
+  reference: string,
+  options: { stage?: string | undefined; attempt?: number | undefined },
+): Promise<{ run: string; ticket?: TicketDetailView; about?: RunView }> {
+  if (UUID.test(reference) && options.stage === undefined) {
+    try {
+      const ticket = await api.get<TicketDetailView>(`/tickets/${reference}`);
+      return pickRun(ticket, options);
+    } catch (error) {
+      if (!(error instanceof ApiError && error.status === 404)) throw error;
+      return { run: reference };
+    }
+  }
+  return pickRun(await findTicket(api, reference), options);
+}
+
+function pickRun(
+  ticket: TicketDetailView,
+  options: { stage?: string | undefined; attempt?: number | undefined },
+): { run: string; ticket: TicketDetailView; about: RunView } {
+  const runs = ticket.runs
+    .filter((run) => options.stage === undefined || run.stage === options.stage)
+    .filter((run) => options.attempt === undefined || run.attempt === options.attempt)
+    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+  const run = runs[0];
+  if (run === undefined) {
+    const what = [
+      options.stage && `of ${options.stage}`,
+      options.attempt !== undefined && `#${options.attempt}`,
+    ]
+      .filter(Boolean)
+      .join(" ");
+    throw new UsageError(`${ticket.externalId} has no run${what ? ` ${what}` : ""} yet`);
+  }
+  return { run: run.id, ticket, about: run };
+}
+
+export async function logs(
+  context: Context,
+  reference: string,
+  options: {
+    stage?: string | undefined;
+    attempt?: number | undefined;
+    follow?: boolean | undefined;
+  },
+): Promise<void> {
+  const { run, about } = await findRun(context.api, reference, options);
+  const { paint, out } = context;
+  if (about && !context.json) {
+    out(paint.dim(`${about.stage} #${about.attempt}, ${about.status}, run ${run}`));
+  }
+  let after = 0;
+  for (;;) {
+    const log = await context.api.get<RunLogView>(`/runs/${run}/log?after=${after}`);
+    if (log.deleted) {
+      out("The log was deleted: it was older than the instance keeps logs.");
+      return;
+    }
+    if (log.start !== after && after !== 0) out(paint.yellow("— the log started again —"));
+    for (const entry of log.entries)
+      out(context.json ? JSON.stringify(entry) : logLine(entry, paint));
+    after = log.next;
+    if (log.more) continue;
+    if (log.ended || !options.follow) return;
+    await context.sleep(2000);
+  }
+}
+
+export async function changes(context: Context, reference: string): Promise<void> {
+  const ticket = await findTicket(context.api, reference);
+  const found = await context.api.get<ChangesView>(`/tickets/${ticket.id}/changes`);
+  if (context.json) return context.out(JSON.stringify(found, null, 2));
+  const { paint, out } = context;
+  if (found.url) out(`Pull request: ${found.url}`);
+  const rows = (files: ChangesView["files"], prefix = "") =>
+    files.map((file) => [
+      paint.green(`+${file.added}`),
+      paint.red(`-${file.deleted}`),
+      `${prefix}${file.from ? `${file.from} → ` : ""}${file.path}${file.removed ? " (removed)" : ""}`,
+      file.quiet
+        ? paint.dim(file.quiet)
+        : file.risks
+            .map((risk) => (risk.level === "high" ? paint.red : paint.yellow)(risk.text))
+            .join("; "),
+    ]);
+  out(table(rows(found.files)));
+  for (const other of found.related ?? []) {
+    out("");
+    out(`${paint.bold(other.name)}: ${other.url}`);
+    out(
+      table(
+        rows(
+          other.files.map((file) => ({
+            ...file,
+            from: null,
+            binary: false,
+            quiet: null,
+            risks: [],
+          })),
+          `${other.name}:`,
+        ),
+      ),
+    );
+  }
+}
+
+/** Decides the gate the ticket waits at, as the web page's Approve and Request changes do. */
+export async function decide(
+  context: Context,
+  reference: string,
+  decision: "approved" | "rejected",
+  comment: string,
+): Promise<void> {
+  const ticket = await findTicket(context.api, reference);
+  if (ticket.status !== "waiting" || ticket.stage === null) {
+    throw new UsageError(`${ticket.externalId} waits for no decision: it is ${where(ticket)}`);
+  }
+  if (decision === "rejected" && comment.trim() === "") {
+    throw new UsageError("say what to change, with -m");
+  }
+  const after = await context.api.post<TicketView>(`/tickets/${ticket.id}/decision`, {
+    stage: ticket.stage,
+    attempt: ticket.attempt,
+    decision,
+    comment,
+  });
+  context.out(
+    `${decision === "approved" ? "Approved" : "Sent back"}: ${after.externalId} is now ${where(after)}.`,
+  );
+}
+
+export async function retry(context: Context, reference: string): Promise<void> {
+  const ticket = await findTicket(context.api, reference);
+  const after = await context.api.post<TicketView>(`/tickets/${ticket.id}/retry`);
+  context.out(`${after.externalId} runs ${after.stage ?? ""} again.`);
+}
+
+export async function cancel(context: Context, reference: string): Promise<void> {
+  const ticket = await findTicket(context.api, reference);
+  const after = await context.api.post<TicketView>(`/tickets/${ticket.id}/cancel`);
+  context.out(`${after.externalId} is ${after.status}.`);
+}

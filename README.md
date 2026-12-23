@@ -86,6 +86,7 @@ Also on the website, easier to read: [nightmill.io/docs](https://nightmill.io/do
 - [Accounts and login](docs/login.md) — roles, passwords, and login through your own provider
 - [Metrics and traces](docs/observability.md) — Prometheus metrics and OpenTelemetry traces
 - [API](docs/api.md) — the HTTP API, and how to reach it safely
+- [Command line](docs/cli.md) — `nightmill` on your computer: tickets, logs and gates from the terminal
 - [Factory](docs/factory.md) — from ticket to pull request: runs, publishing and reviews
 - [Plugins](docs/plugins.md) — the plugin contracts and the security rules every run must meet
 - [Docker runner](docs/runner.md) — how runs are isolated with gVisor

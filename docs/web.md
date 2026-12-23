@@ -140,7 +140,7 @@ What finished runs cost today, this month or in total, by project, stage and mod
 
 ## Account
 
-Click your name to see your roles, what they decide, and to change your password. It needs at least 15 characters; a sentence or a password manager works well. Everywhere else you are logged in, the session ends. **Command line** lists the computers whose command line you signed in, when each was last used, and signs them out; see [personal tokens](api.md#personal-tokens).
+Click your name to see your roles, what they decide, and to change your password. It needs at least 15 characters; a sentence or a password manager works well. Everywhere else you are logged in, the session ends. **Command line** lists the computers whose command line you signed in, when each was last used, and signs them out; see [Command line](cli.md).
 
 `/cli-login` is where a command line's sign-in is confirmed: compare the code with the one your terminal shows, then **Allow** or **Refuse**.
 

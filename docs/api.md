@@ -22,7 +22,7 @@ A gate whose `approvers` name people cannot be decided by an organization's toke
 
 ### Personal tokens
 
-A command line signs in as a person, through the browser: it shows a code and opens nightmill's page, where you, logged in, compare the code and allow it. It then gets a **personal token**, which acts as you: with your roles, also those a project gives you, as they are when it is used, and in your name in the history. It reaches only the routes above, like any token, and also `DELETE /session/token`, to sign itself out. It ends after 90 days, when you sign it out under **Your account**, or when your account loses access. Signing in again on the same computer replaces it. Only you see your personal tokens; administrators do not see them under People.
+The [command line](cli.md) signs in as a person, through the browser: it shows a code and opens nightmill's page, where you, logged in, compare the code and allow it. It then gets a **personal token**, which acts as you: with your roles, also those a project gives you, as they are when it is used, and in your name in the history. It reaches only the routes above, like any token, and also `DELETE /session/token`, to sign itself out. It ends after 90 days, when you sign it out under **Your account**, or when your account loses access. Signing in again on the same computer replaces it. Only you see your personal tokens; administrators do not see them under People.
 
 ## Reaching it
 
