@@ -1354,6 +1354,7 @@ describe("people", () => {
       repository: "github.com/acme/shop",
       url: "https://github.com/acme/shop",
       scm: "github",
+      repositories: [],
       tracker: { plugin: "github", settings: false, issues: "github" },
       factory: "factory.yaml",
       budget: { monthUsd: 50 },
@@ -1393,6 +1394,9 @@ describe("people", () => {
       slug: "blog",
       repository: "github.com/acme/blog",
       url: "https://github.com/acme/blog",
+      repositories: [
+        { name: "api", repository: "github.com/acme/api", url: "https://github.com/acme/api" },
+      ],
       tracker: { plugin: "jira", settings: true, issues: "github" },
       budget: null,
       roles: {},
@@ -1428,6 +1432,10 @@ describe("people", () => {
     expect(within(other).getByRole("alert").textContent).toBe(
       "nightmill cannot read it: factory.yaml does not exist on main",
     );
+    expect(within(other).getByText(/Its agents also read/).textContent).toBe(
+      "Its agents also read github.com/acme/api (api).",
+    );
+    expect(within(shop).queryByText(/Its agents also read/)).toBeNull();
 
     await user.click(within(shop).getByRole("button", { name: "Change" }));
     await user.type(within(shop).getByLabelText("Name (optional)"), "The shop");

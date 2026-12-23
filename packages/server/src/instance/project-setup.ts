@@ -110,6 +110,11 @@ export class ProjectSetup {
           repository: project.repository,
           url: `https://${project.repository}`,
           scm,
+          repositories: Object.entries(project.repositories).map(([name, other]) => ({
+            name,
+            repository: other.repository,
+            url: `https://${other.repository}`,
+          })),
           tracker: {
             plugin: project.tracker.plugin,
             settings: Object.keys(project.tracker.with).length > 0,

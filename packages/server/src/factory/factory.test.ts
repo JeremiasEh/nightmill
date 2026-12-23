@@ -617,6 +617,46 @@ describe.skipIf(!databaseUrl)("Factory", () => {
     );
   });
 
+  it("gives the agent the project's other repositories to read", async () => {
+    const t = await setUp(async (work) => {
+      // What the agent reads in the other repository goes into its work here.
+      const spec = git(work, "show", "nightmill/repos/api:openapi.yaml");
+      await writeFile(path.join(work, "client.txt"), `${spec}\n`);
+      git(work, "add", ".");
+      git(work, "commit", "--quiet", "-m", "Write the client");
+      return "succeeded";
+    });
+    const apiOrigin = path.join(dir, "api.git");
+    git(dir, "init", "--quiet", "--bare", "--initial-branch=main", apiOrigin);
+    const seed = path.join(dir, "api-seed");
+    git(dir, "clone", "--quiet", apiOrigin, seed);
+    await writeFile(path.join(seed, "openapi.yaml"), "paths: /orders\n");
+    git(seed, "add", ".");
+    git(seed, "commit", "--quiet", "-m", "API");
+    git(seed, "push", "--quiet", "origin", "HEAD:main");
+    t.project.related = [
+      { name: "api", repo: { host: "example.com", path: "acme/api" }, scm: new FakeScm(apiOrigin) },
+    ];
+    t.tracker.tickets.push({
+      externalId: "SHOP-REPOS",
+      title: "Call the orders API",
+      body: "Write a client.",
+      labels: [],
+    });
+    await t.poll();
+    await until(
+      () => t.state("SHOP-REPOS"),
+      (s) => s.phase === "gate",
+    );
+    expect(t.agent.tasks[0]?.repositories).toEqual([
+      { name: "api", repository: "example.com/acme/api", tag: "nightmill/repos/api" },
+    ]);
+    const head = git(t.origin, "rev-parse", "refs/heads/nightmill/shop-repos");
+    expect(git(t.origin, "show", `${head}:client.txt`)).toBe("paths: /orders");
+    // Its own repository gets only the work, not the other one's tag.
+    expect(git(t.origin, "tag", "--list")).toBe("");
+  });
+
   it("rates the risk of the whole pull request, and leaves high risk to those named for it", async () => {
     const config = factoryConfig(`
 risk: { approvers: [role:architect] }

@@ -247,6 +247,11 @@ export function conflictTag(target: string): string {
   return `nightmill/target/${target}`;
 }
 
+/** The tag under which an agent finds the project's other repository `name`. */
+export function relatedTag(name: string): string {
+  return `nightmill/repos/${name}`;
+}
+
 /** What a run is told when its change conflicts with `target`. */
 export function conflictFeedback(target: string): Feedback {
   const tag = conflictTag(target);

@@ -308,6 +308,7 @@ describe.skipIf(!databaseUrl)("changing a project from the web interface", () =>
           repository: "github.com/acme/shop",
           url: "https://github.com/acme/shop",
           scm: "github",
+          repositories: [],
           tracker: { plugin: "github", settings: true, issues: "github" },
           factory: "factory.yaml",
           budget: { monthUsd: 50 },

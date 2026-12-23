@@ -205,6 +205,24 @@ export class ConfiguredProjects implements Projects {
         "update repositories set factory_path = null where project_id = $1 and url <> $2",
         [id, url],
       );
+      // Its other repositories, as they are now: nothing else refers to them.
+      const others = Object.values(project.repositories).map((other) => ({
+        url: `https://${other.repository}`,
+        provider: other.scm ?? this.#scmName(project),
+      }));
+      await pool.query(
+        "delete from repositories where project_id = $1 and url <> all($2::text[])",
+        [id, [url, ...others.map((other) => other.url)]],
+      );
+      for (const other of others) {
+        await pool.query(
+          `insert into repositories (org_id, project_id, provider, url)
+           values ($1, $2, $3, $4)
+           on conflict (project_id, url)
+           do update set provider = excluded.provider, updated_at = now()`,
+          [orgId, id, other.provider, other.url],
+        );
+      }
       await pool.query(
         `insert into repositories (org_id, project_id, provider, url, factory_path)
          values ($1, $2, $3, $4, $5)
@@ -388,6 +406,16 @@ export class ConfiguredProjects implements Projects {
     }
 
     const tracker = await this.#tracker(projectId, project, repo, branch);
+    const related = await Promise.all(
+      Object.entries(project.repositories).map(async ([name, other]) => {
+        const [otherHost, ...otherPath] = other.repository.split("/") as [string, ...string[]];
+        return {
+          name,
+          repo: { host: otherHost, path: otherPath.join("/") },
+          scm: await this.#host(other.scm ?? this.#scmName(project)),
+        };
+      }),
+    );
     // Commands get the same tools as the project's agents.
     const stages = [...factory.config.stages, ...factory.config.tasks.map(({ stage }) => stage)];
     const agentStage = stages.find((stage) => stage.kind === "agent");
@@ -403,6 +431,7 @@ export class ConfiguredProjects implements Projects {
       config: factory.config,
       repo,
       scm,
+      ...(related.length > 0 && { related }),
       tracker,
       trackerName: project.tracker.plugin,
       trackerHooked: SCM_TRACKERS.has(project.tracker.plugin),

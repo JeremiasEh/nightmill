@@ -22,6 +22,7 @@ import {
   type Risk,
   type RunRef,
   rateRisk,
+  relatedTag,
   replayPipeline,
   reviewName,
   riskRules,
@@ -40,6 +41,7 @@ import {
   type ModelUsage,
   mcpEndpoint,
   modelEndpoint,
+  type RepoRef,
   type RunHandle,
   type RunLimits,
   type Runner,
@@ -679,12 +681,19 @@ export class Factory {
       if (sha === undefined) throw new Error(`the branch ${command.target} does not exist`);
       target = { branch: command.target, sha };
     }
+    // An agent reads the project's other repositories, at the head of their default branches.
+    const related = stage.kind === "agent" ? await this.#related(project) : [];
+    const tags: Record<string, string> = {
+      ...(target && { [conflictTag(target.branch)]: target.sha }),
+      ...Object.fromEntries(related.map(({ tag, sha }) => [tag, sha])),
+    };
     const bundle = await bundles.writeInput(
       run.id,
       await mirror.bundle(project.repo, {
         at: base,
         branch,
-        ...(target && { tags: { [conflictTag(target.branch)]: target.sha } }),
+        ...(Object.keys(tags).length > 0 && { tags }),
+        ...(related.length > 0 && { borrow: related.map(({ repo }) => repo) }),
       }),
     );
 
@@ -771,6 +780,13 @@ export class Factory {
         feedback,
         mcpServers: stage.mcp.map((server) => ({ name: server, url: mcpEndpoint(server) })),
         workspace: WORKSPACE,
+        ...(related.length > 0 && {
+          repositories: related.map(({ name, repo, tag }) => ({
+            name,
+            repository: `${repo.host}/${repo.path}`,
+            tag,
+          })),
+        }),
       });
     } else {
       invocation = {
@@ -1328,6 +1344,26 @@ export class Factory {
    * Whether the pull request a task works on was merged or closed meanwhile.
    * Then the ticket ends with it, instead of pushing to a branch that may be gone.
    */
+  /** The project's other repositories, fetched, each with its tag and the commit it is at. */
+  async #related(
+    project: Project,
+  ): Promise<{ name: string; repo: RepoRef; tag: string; sha: string }[]> {
+    const { mirror } = this.#options;
+    return Promise.all(
+      (project.related ?? []).map(async ({ name, repo, scm }) => {
+        await mirror.sync(repo, await scm.remote(repo));
+        const branch = await scm.defaultBranch(repo);
+        const sha = await mirror.head(repo, branch);
+        if (sha === undefined) {
+          throw new Error(
+            `the repository ${name} (${repo.host}/${repo.path}) has no branch ${branch}`,
+          );
+        }
+        return { name, repo, tag: relatedTag(name), sha };
+      }),
+    );
+  }
+
   async #changeIsOver(
     project: Project,
     ticket: TicketRow,

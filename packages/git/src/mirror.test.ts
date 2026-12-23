@@ -120,6 +120,56 @@ describe.each(["sha1", "sha256"])("GitMirror, %s repository", (format) => {
     expect(await mirror.result(repo, "run1")).toBeUndefined();
   });
 
+  it("brings another repository along as a tag, for the run to read", async () => {
+    const otherOrigin = path.join(dir, "api.git");
+    git(
+      dir,
+      "init",
+      "--quiet",
+      "--bare",
+      "--initial-branch=main",
+      `--object-format=${format}`,
+      otherOrigin,
+    );
+    const seed = path.join(dir, "api-seed");
+    git(dir, "clone", "--quiet", otherOrigin, seed);
+    await writeFile(path.join(seed, "openapi.yaml"), "openapi: 3.1.0\n");
+    git(seed, "add", ".");
+    git(seed, "commit", "--quiet", "-m", "API");
+    git(seed, "push", "--quiet", "origin", "HEAD:main");
+    const api = { host: "github.com", path: "acme/api" };
+    await mirror.sync(repo, remote);
+    await mirror.sync(api, { url: `file://${otherOrigin}`, headers: {} });
+    const apiHead = (await mirror.head(api, "main")) as string;
+
+    const bundle = await mirror.bundle(repo, {
+      at: main,
+      branch: "nightmill/t-2",
+      tags: { "nightmill/repos/api": apiHead },
+      borrow: [api],
+    });
+    await run(bundle, "nightmill/t-2", async (work) => {
+      git(work, "fetch", "--quiet", `${work}.bundle`, "+refs/tags/*:refs/tags/*");
+      expect(git(work, "show", "nightmill/repos/api:openapi.yaml")).toBe("openapi: 3.1.0");
+    });
+    await expect(
+      mirror.bundle(repo, {
+        at: main,
+        branch: "nightmill/t-3",
+        tags: { "nightmill/repos/api": apiHead },
+      }),
+    ).rejects.toThrow();
+    const otherFormat = format === "sha1" ? "a".repeat(64) : "a".repeat(40);
+    await expect(
+      mirror.bundle(repo, {
+        at: main,
+        branch: "nightmill/t-3",
+        tags: { x: otherFormat },
+        borrow: [api],
+      }),
+    ).rejects.toThrow("another object format");
+  });
+
   it("commits files without a working tree, and pushes them to a new branch", async () => {
     await mirror.sync(repo, remote);
     const sha = await mirror.commitFiles(repo, {
