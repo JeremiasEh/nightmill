@@ -154,7 +154,7 @@ stages:
 | `accessibility-review` | Changes to a user interface, against WCAG 2.2 AA: keyboard, names, contrast, announcements                             |
 | `docs-review`          | That the documentation says what the change does, and nothing there is wrong now                                       |
 
-They work as a stage that [verifies](#verification): the agent changes nothing, and what has to be fixed goes back to the last stage that does the work. One whose concern the change does not touch, such as `migration-review` for a change without migrations, approves at once. They take no `prompt`, `delivers`, `questions` or `agentReview`. The organization can require them for all projects or a [project group](deployment.md#minimum-gates); then nightmill adds those a pipeline does not have.
+They work as a stage that [verifies](#verification): the agent changes nothing, and what has to be fixed goes back to the last stage that does the work. One whose concern the change does not touch, such as `migration-review` for a change without migrations, approves at once. They take no `prompt`, `delivers`, `questions` or `agentReview`. The organization can require them for all projects or a [project group](deployment.md#minimum-gates); then nightmill adds those a pipeline does not have after its last stage that changes code.
 
 ## Documents
 

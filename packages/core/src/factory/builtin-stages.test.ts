@@ -99,6 +99,22 @@ suites:
     ]);
   });
 
+  it("count only after the last stage that changes code, where they see all of it", () => {
+    const config = parse(
+      `
+stages:
+  early: { agent: developer, uses: security-review }
+  implementation: { agent: developer }
+`,
+      { minimum: { stages: ["security-review"] } },
+    );
+    expect(config.stages.map(({ name }) => name)).toEqual([
+      "early",
+      "implementation",
+      "security-review",
+    ]);
+  });
+
   it("are left out of a pipeline in which no stage changes code, and say so", () => {
     const config = parse("stages:\n  story: { agent: developer, delivers: docs/story.md }\n", {
       minimum: { stages: ["security-review"] },

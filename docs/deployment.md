@@ -250,7 +250,7 @@ library:
 ```
 
 - A stricter setting in `factory.yaml` stays as it is.
-- Each of the [built-in stages](factory-yaml.md#built-in-stages) under `stages` that a pipeline does not use yet is added right after its last stage that changes code, with that stage's agent and model and an `auto` gate (raised by `gate: review`). A pipeline in which no stage changes code gets none. Admin → Library offers them as checkboxes.
+- Each of the [built-in stages](factory-yaml.md#built-in-stages) under `stages` that a pipeline does not use after its last stage that changes code is added right after that stage, with that stage's agent and model and an `auto` gate (raised by `gate: review`). A pipeline in which no stage changes code gets none. Admin → Library offers them as checkboxes.
 - `nightmill check` and Admin → Library list what the minimum changes in each project, for example `implementation: the gate auto counts as review`.
 - In a [task](tasks.md) that nobody watches, what would now wait for a human ends its ticket instead.
 - Paths that must always count as high risk go under `risk.critical` here; a project's own `critical` paths add to them, and cannot take them away.

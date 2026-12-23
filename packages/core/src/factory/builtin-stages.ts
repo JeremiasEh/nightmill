@@ -59,19 +59,22 @@ function changesCode(stage: FactoryConfig["stages"][number]): stage is AgentStag
 
 /**
  * Adds the built-in stages the organization requires and the pipeline does
- * not use yet: each right after the last stage that changes code, with its
+ * not use after its last stage that changes code: each right after the last stage that changes code, with its
  * agent and model, and an `auto` gate. Says what it added in `limited`.
  */
 export function applyRequiredStages(
   config: FactoryConfig,
   required: readonly BuiltinStage[],
 ): FactoryConfig {
+  const last = config.stages.findLastIndex(changesCode);
+  // Only where it sees all the code: one of the project's own before that checks less.
   const used = new Set(
-    config.stages.flatMap((stage) => (stage.kind === "agent" && stage.uses ? [stage.uses] : [])),
+    config.stages
+      .slice(last + 1)
+      .flatMap((stage) => (stage.kind === "agent" && stage.uses ? [stage.uses] : [])),
   );
   const missing = required.filter((name) => !used.has(name));
   if (missing.length === 0) return config;
-  const last = config.stages.findLastIndex(changesCode);
   const notes = [...(config.limited ?? [])];
   if (last === -1) {
     notes.push(
