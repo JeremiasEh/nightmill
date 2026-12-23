@@ -67,7 +67,7 @@ export function Brief({ ticket, changes }: { ticket: TicketDetailView; changes: 
   }
   if (review) {
     facts.push({
-      label: review.verification ? "Criteria" : "Agent review",
+      label: review.check ?? (review.verification ? "Criteria" : "Agent review"),
       value:
         criteria.length > 0
           ? `${met} of ${criteria.length} acceptance criteria met${

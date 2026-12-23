@@ -450,7 +450,13 @@ export interface LibraryContentView {
   /** MCP servers its projects may name. */
   mcp: string[];
   /** What none of its projects can go below. */
-  minimum: { gate: "auto" | "review"; autoApprove: "none" | "low" | "medium"; autoMerge: boolean };
+  minimum: {
+    gate: "auto" | "review";
+    autoApprove: "none" | "low" | "medium";
+    autoMerge: boolean;
+    /** nightmill's built-in stages every pipeline has, by name. */
+    stages: string[];
+  };
   /** Model aliases its projects get, and which models they may use (empty: any). */
   models: ModelRulesView;
 }
@@ -469,6 +475,8 @@ export interface LibraryView extends LibraryContentView {
   projectModels: Record<string, ModelRulesView>;
   /** What the minimum gates change, in the projects of the reader's organizations that they change. */
   limited: { project: string; notes: string[] }[];
+  /** nightmill's built-in stages, which the minimum can require. */
+  builtinStages: { name: string; title: string; description: string }[];
   /** Whether it can be changed here; not where nightmill.yaml sets it, or locks the settings. */
   changeable: boolean;
 }

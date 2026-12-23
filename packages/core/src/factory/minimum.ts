@@ -2,6 +2,7 @@
  * The organization's minimum gates: what no project's `factory.yaml` can go
  * below. They only ever make a pipeline stricter.
  */
+import { applyRequiredStages, type BuiltinStage } from "./builtin-stages.js";
 import type { FactoryConfig, Gate, Stage } from "./config.js";
 import { AUTO_APPROVE, type AutoApprove } from "./risk.js";
 
@@ -12,11 +13,15 @@ export interface Minimum {
   autoApprove?: AutoApprove;
   /** `false`: no project merges by itself. */
   autoMerge?: false;
+  /** Built-in stages every pipeline has: added after the last stage that changes code where missing. */
+  stages?: readonly BuiltinStage[];
 }
 
 /** The configuration within the minimum, with a note for each thing it changed. */
-export function applyMinimum(config: FactoryConfig, minimum: Minimum): FactoryConfig {
-  const notes: string[] = [];
+export function applyMinimum(own: FactoryConfig, minimum: Minimum): FactoryConfig {
+  // Added first, so that the gates of what it adds are raised as well.
+  const config = minimum.stages?.length ? applyRequiredStages(own, minimum.stages) : own;
+  const notes: string[] = [...(config.limited ?? [])];
   const raise = (where: string, gate: Gate): Gate => {
     if (minimum.gate !== "review" || gate.mode !== "auto") return gate;
     notes.push(`${where}: the gate \`auto\` counts as \`review\``);

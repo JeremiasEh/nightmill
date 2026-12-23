@@ -135,6 +135,27 @@ stages:
 - **The result** appears as a comment on the pull request and on the [review page](web.md#review).
 - Unlike an [agent review](#agent-review), which looks at one stage's changes, it checks the whole ticket's work, after the stages that do it. It has no `delivers`, `questions` or `agentReview`, and is not a task.
 
+### Built-in stages
+
+nightmill comes with stages that check the work for one concern each. A stage takes one with `uses`, and gets nightmill's instructions for it:
+
+```yaml
+stages:
+  implementation: { agent: developer, gate: review }
+  security: { agent: developer, model: fast, uses: security-review, gate: auto }
+  migrations: { agent: developer, uses: migration-review, gate: auto }
+```
+
+| `uses`                 | Checks                                                                                                                 |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `security-review`      | Security problems the change brings in: injection, authorization, secrets, untrusted input, cryptography, dependencies |
+| `migration-review`     | Database migrations: no data lost, old and new code work with the schema in between, no long locks, a way back         |
+| `api-compatibility`    | Breaks for those who use the code: APIs, exported functions, command-line flags, configuration keys, file formats      |
+| `accessibility-review` | Changes to a user interface, against WCAG 2.2 AA: keyboard, names, contrast, announcements                             |
+| `docs-review`          | That the documentation says what the change does, and nothing there is wrong now                                       |
+
+They work as a stage that [verifies](#verification): the agent changes nothing, and what has to be fixed goes back to the last stage that does the work. One whose concern the change does not touch, such as `migration-review` for a change without migrations, approves at once. They take no `prompt`, `delivers`, `questions` or `agentReview`. The organization can require them for all projects or a [project group](deployment.md#minimum-gates); then nightmill adds those a pipeline does not have after its last stage that changes code.
+
 ## Documents
 
 A stage can write a document instead of code, such as a story, a plan or an architecture decision. Later stages build on it:

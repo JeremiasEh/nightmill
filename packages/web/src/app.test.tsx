@@ -1992,9 +1992,10 @@ describe("audit log", () => {
         principles: [],
         skills: [],
         mcp: [],
-        minimum: { gate: "auto", autoApprove: "medium", autoMerge: true },
+        minimum: { gate: "auto", autoApprove: "medium", autoMerge: true, stages: [] },
         models,
         limited: [],
+        builtinStages: [],
         groups: [],
         projects: ["shop"],
         projectModels,
@@ -2069,7 +2070,7 @@ describe("audit log", () => {
     let principles = [{ name: "security", text: "Never log secrets.", required: true }];
     let skills: unknown[] = [];
     let mcp: string[] = [];
-    let minimum = { gate: "auto", autoApprove: "medium", autoMerge: true };
+    let minimum = { gate: "auto", autoApprove: "medium", autoMerge: true, stages: [] as string[] };
     let limited: unknown[] = [];
     let groups: { name: string; projects: string[]; [key: string]: unknown }[] = [];
     answers["GET /library"] = () => [
@@ -2081,6 +2082,14 @@ describe("audit log", () => {
         minimum,
         models: { aliases: {}, allowed: [] },
         limited,
+        builtinStages: [
+          {
+            name: "security-review",
+            title: "Security review",
+            description: "Looks for security problems the change brings in.",
+          },
+          { name: "docs-review", title: "Documentation review", description: "Checks the docs." },
+        ],
         groups,
         projects: ["shop", "blog"],
         projectModels: {},
@@ -2158,9 +2167,15 @@ describe("audit log", () => {
       "low",
     );
     await user.click(screen.getByLabelText(/Projects may merge by themselves/));
+    await user.click(screen.getByLabelText(/Security review/));
     await user.click(screen.getByRole("button", { name: "Save the minimum" }));
     expect(await screen.findByText("shop: risk: does not merge by itself")).toBeTruthy();
-    expect(sent.at(-1)).toEqual({ gate: "review", autoApprove: "low", autoMerge: false });
+    expect(sent.at(-1)).toEqual({
+      gate: "review",
+      autoApprove: "low",
+      autoMerge: false,
+      stages: ["security-review"],
+    });
 
     // A project group, with its own part of the library.
     const empty = {

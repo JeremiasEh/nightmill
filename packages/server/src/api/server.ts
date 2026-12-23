@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import cookie from "@fastify/cookie";
 import {
   answersFeedback,
+  BUILTIN_STAGES,
   deployName,
   type FactoryConfig,
   GATE_KINDS,
@@ -50,6 +51,7 @@ import {
 } from "../instance/agent-settings.js";
 import { type BackupCopies, S3Target } from "../instance/backup-copies.js";
 import {
+  BuiltinStages,
   type LibraryContent,
   OidcConfig,
   RoleDefinitionInput,
@@ -293,6 +295,8 @@ const LibraryMinimum = z.strictObject({
   gate: z.enum(["auto", "review"]),
   autoApprove: z.enum(["none", "low", "medium"]),
   autoMerge: z.boolean(),
+  /** Left out: as they are. */
+  stages: BuiltinStages.optional(),
 });
 const GroupParams = z.object({
   group: z
@@ -1167,6 +1171,11 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
           ),
         ),
         limited,
+        builtinStages: Object.entries(BUILTIN_STAGES).map(([name, { title, description }]) => ({
+          name,
+          title,
+          description,
+        })),
         changeable: !current.locked && current.sources.library !== "file",
       };
     });
@@ -1263,13 +1272,27 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
           minimum.gate === "review" ? "auto gates count as review" : "auto gates allowed",
           `approve up to ${minimum.autoApprove} risk by itself`,
           minimum.autoMerge ? "merging by itself allowed" : "no merging by itself",
+          ...(minimum.stages === undefined
+            ? []
+            : [
+                minimum.stages.length === 0
+                  ? "no built-in stages required"
+                  : `required stages ${minimum.stages.join(", ")}`,
+              ]),
         ];
         return changeLibrary(
           request,
           groupOf(request),
           "minimum",
-          () => undefined,
-          () => [minimum, `minimum gates: ${said.join(", ")}`],
+          (stored) => objectOf(stored),
+          (stored) => [
+            {
+              ...minimum,
+              ...(minimum.stages === undefined &&
+                Array.isArray(stored.stages) && { stages: stored.stages }),
+            },
+            `minimum gates: ${said.join(", ")}`,
+          ],
         );
       });
       app.put(`${prefix}/models`, admin, async (request) => {

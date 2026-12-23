@@ -87,7 +87,10 @@ describe("InstanceConfig", () => {
             mcp: ["vault"],
             minimum: { gate: "review", autoMerge: false },
           },
-          strict: { projects: ["shop"], minimum: { autoApprove: "none" } },
+          strict: {
+            projects: ["shop"],
+            minimum: { autoApprove: "none", stages: ["security-review"] },
+          },
         },
       },
     });
@@ -95,10 +98,15 @@ describe("InstanceConfig", () => {
     expect(shop.groups).toEqual(["regulated", "strict"]);
     expect(Object.keys(shop.principles)).toEqual(["security", "pci"]);
     expect(shop.mcp).toEqual(["docs", "vault"]);
-    expect(shop.minimum).toEqual({ gate: "review", autoApprove: "none", autoMerge: false });
+    expect(shop.minimum).toEqual({
+      gate: "review",
+      autoApprove: "none",
+      autoMerge: false,
+      stages: ["security-review"],
+    });
     const blog = libraryFor(config.library, "blog");
     expect(blog).toMatchObject({ groups: [], mcp: ["docs"] });
-    expect(blog.minimum).toEqual({ gate: "auto", autoApprove: "low", autoMerge: true });
+    expect(blog.minimum).toEqual({ gate: "auto", autoApprove: "low", autoMerge: true, stages: [] });
   });
 
   it("gives each project the company's models, its groups' and its own", () => {

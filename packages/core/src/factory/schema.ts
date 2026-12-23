@@ -7,8 +7,10 @@
  * `models`") are checks in `superRefine`; JSON Schema cannot express them, so
  * editors only show them once nightmill validates the file.
  */
+
 import { z } from "zod";
 import { GATE_MODES } from "../domain.js";
+import { BUILTIN_STAGE_NAMES, type BuiltinStage } from "./builtin-stages.js";
 import { deliversDocuments } from "./documents.js";
 import { AUTO_APPROVE, DEFAULT_RISK, MERGE_METHODS } from "./risk.js";
 import { isTimeZone, scheduleProblem } from "./schedule.js";
@@ -216,6 +218,15 @@ export const StageInput = z
         description:
           "`true`: the agent checks the work of the earlier stages against the acceptance criteria " +
           "and changes nothing. What is not met goes back to the last agent stage before it.",
+      }),
+    uses: z
+      .enum(BUILTIN_STAGE_NAMES as [BuiltinStage, ...BuiltinStage[]])
+      .optional()
+      .meta({
+        description:
+          "One of nightmill's built-in stages: the agent checks the earlier stages' work for one " +
+          "concern, with nightmill's instructions, changes nothing, and sends back what has to be " +
+          "fixed, as a stage that `verifies` does.",
       }),
     approvers: Approvers.optional(),
     mcp: z
@@ -628,6 +639,7 @@ function checkStage(
       "delivers",
       "questions",
       "verifies",
+      "uses",
       "mcp",
     ] as const) {
       if (stage[field] !== undefined) issue(field, `\`${field}\` needs an \`agent\``);
@@ -639,12 +651,24 @@ function checkStage(
   } else if (NAME_PATTERN.test(stage.model) && config.models?.[stage.model] === undefined) {
     issue("model", `model alias \`${stage.model}\` is not defined under \`models\``);
   }
-  if (stage.verifies) {
+  if (stage.uses !== undefined) {
+    // nightmill's instructions are what it checks.
+    for (const field of ["prompt", "verifies"] as const) {
+      if (stage[field] !== undefined)
+        issue(field, `a stage that \`uses\` a built-in stage has no \`${field}\``);
+    }
+  }
+  if (stage.verifies || stage.uses !== undefined) {
     // It changes nothing and looks at what others did, so these do not apply.
     for (const field of ["delivers", "questions", "agentReview"] as const) {
-      if (stage[field] !== undefined) issue(field, `a stage that \`verifies\` has no \`${field}\``);
+      if (stage[field] !== undefined) {
+        issue(field, `a stage that \`${stage.uses ? "uses" : "verifies"}\` has no \`${field}\``);
+      }
     }
-    if (path[0] === "tasks") issue("verifies", "only a stage of the pipeline verifies");
+    if (path[0] === "tasks") {
+      if (stage.uses) issue("uses", "only a stage of the pipeline uses a built-in stage");
+      else issue("verifies", "only a stage of the pipeline verifies");
+    }
   }
   const reviewModel = typeof stage.agentReview === "object" ? stage.agentReview.model : undefined;
   if (

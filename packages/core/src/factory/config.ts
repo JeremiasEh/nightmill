@@ -3,8 +3,10 @@
  * works with: stages as an ordered list with an explicit kind, defaults
  * applied, and model aliases resolved to `<provider>/<model>`.
  */
+
 import type { z } from "zod";
 import type { GateKind, GateMode } from "../domain.js";
+import type { BuiltinStage } from "./builtin-stages.js";
 import { deliversDocuments } from "./documents.js";
 import { applyMinimum, type Minimum } from "./minimum.js";
 import type { ModelLimits } from "./model-limits.js";
@@ -51,6 +53,11 @@ export interface AgentStage extends StageBase {
   questions?: true;
   /** It checks the earlier stages' work against the acceptance criteria, and changes nothing. */
   verifies?: true;
+  /**
+   * It is one of nightmill's built-in stages: it checks the earlier stages'
+   * work for one concern, with nightmill's instructions, as one that `verifies`.
+   */
+  uses?: BuiltinStage;
   /** What its gate decides about, if `factory.yaml` says; only for one that `delivers`. */
   gateKind?: "requirements" | "architecture";
 }
@@ -291,7 +298,8 @@ function normalizeStage(input: ValidInput, name: string, stage: ValidStage): Sta
       ...optional("autoApprove", stage.autoApprove),
       ...optional("delivers", stage.delivers === undefined ? undefined : list(stage.delivers)),
       ...optional("questions", stage.questions),
-      ...optional("verifies", stage.verifies),
+      ...optional("verifies", stage.uses === undefined ? stage.verifies : true),
+      ...optional("uses", stage.uses),
       ...optional("gateKind", stage.gateKind as "requirements" | "architecture" | undefined),
       ...optional(
         "agentReview",

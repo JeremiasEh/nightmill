@@ -2506,12 +2506,15 @@ describe.skipIf(!databaseUrl)("API", () => {
         principles: [],
         skills: [],
         mcp: [],
-        minimum: { gate: "auto", autoApprove: "medium", autoMerge: true },
+        minimum: { gate: "auto", autoApprove: "medium", autoMerge: true, stages: [] },
         models: { aliases: {}, allowed: [] },
         groups: [],
         projects: [],
         projectModels: {},
         limited: [],
+        builtinStages: expect.arrayContaining([
+          expect.objectContaining({ name: "security-review", title: "Security review" }),
+        ]),
         changeable: true,
       });
       expect(
@@ -2547,12 +2550,13 @@ describe.skipIf(!databaseUrl)("API", () => {
         principles: [{ name: "security", text: "x", required: false }],
         skills: [],
         mcp: [],
-        minimum: { gate: "auto", autoApprove: "medium", autoMerge: true },
+        minimum: { gate: "auto", autoApprove: "medium", autoMerge: true, stages: [] },
         models: { aliases: {}, allowed: [] },
         groups: [],
         projects: [],
         projectModels: {},
         limited: [],
+        builtinStages: expect.any(Array),
         changeable: false,
       });
       expect((await put("style", { text: "x", required: false })).statusCode).toBe(409);
@@ -2596,7 +2600,7 @@ describe.skipIf(!databaseUrl)("API", () => {
           principles: [{ name: "pci", ...pci }],
           skills: [],
           mcp: [],
-          minimum,
+          minimum: { ...minimum, stages: [] },
           models: { aliases: {}, allowed: [] },
         },
       ]);
@@ -2613,13 +2617,24 @@ describe.skipIf(!databaseUrl)("API", () => {
     it("keeps the minimum gates", async () => {
       await start();
       const minimum = { gate: "review", autoApprove: "low", autoMerge: false };
+      const stages = ["security-review", "docs-review"];
+      expect(
+        (await call("PUT", "/library/minimum", { body: { ...minimum, stages } }, api)).statusCode,
+      ).toBe(200);
+      expect((await call("GET", "/library", {}, api)).json().minimum).toEqual({
+        ...minimum,
+        stages,
+      });
+      expect((await settingsStore.history())[0]?.comment).toBe(
+        "minimum gates: auto gates count as review, approve up to low risk by itself, no merging by itself, required stages security-review, docs-review",
+      );
+      // Without `stages`, they stay as they are.
       expect((await call("PUT", "/library/minimum", { body: minimum }, api)).statusCode).toBe(200);
-      expect((await call("GET", "/library", {}, api)).json().minimum).toEqual(minimum);
+      expect((await call("GET", "/library", {}, api)).json().minimum.stages).toEqual(stages);
       const loose = { ...minimum, autoApprove: "high" };
       expect((await call("PUT", "/library/minimum", { body: loose }, api)).statusCode).toBe(400);
-      expect((await settingsStore.history())[0]?.comment).toBe(
-        "minimum gates: auto gates count as review, approve up to low risk by itself, no merging by itself",
-      );
+      const unknown = { ...minimum, stages: ["ghost-review"] };
+      expect((await call("PUT", "/library/minimum", { body: unknown }, api)).statusCode).toBe(400);
     });
 
     it("keeps the models of all projects, of a group and of one project", async () => {

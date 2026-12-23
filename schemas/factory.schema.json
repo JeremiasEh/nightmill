@@ -335,6 +335,17 @@
             "type": "boolean",
             "const": true
           },
+          "uses": {
+            "description": "One of nightmill's built-in stages: the agent checks the earlier stages' work for one concern, with nightmill's instructions, changes nothing, and sends back what has to be fixed, as a stage that `verifies` does.",
+            "type": "string",
+            "enum": [
+              "security-review",
+              "migration-review",
+              "api-compatibility",
+              "accessibility-review",
+              "docs-review"
+            ]
+          },
           "approvers": {
             "minItems": 1,
             "type": "array",

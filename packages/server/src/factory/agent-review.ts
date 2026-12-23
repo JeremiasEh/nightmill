@@ -42,6 +42,8 @@ export interface AgentVerdict {
   criteria?: Criterion[];
   /** It comes from a stage that verifies the acceptance criteria. */
   verification?: true;
+  /** It comes from a built-in stage that checks one concern: its title. */
+  check?: string;
 }
 
 export const REVIEWER = "nightmill's agent review";
@@ -132,16 +134,20 @@ export function parseVerdict(text: string): AgentVerdict | undefined {
 /** The review as a comment on the change request. */
 export function reviewComment(
   sha: string,
-  { approved, feedback, criteria = [], verification }: AgentVerdict,
+  { approved, feedback, criteria = [], verification, check }: AgentVerdict,
 ): string {
   const commit = `\`${sha.slice(0, 8)}\``;
-  const verdict = verification
+  const verdict = check
     ? approved
-      ? `An agent verified ${commit}: the acceptance criteria are met.`
-      : `An agent verified ${commit}: not all acceptance criteria are met, so the work goes back.`
-    : approved
-      ? `An agent reviewed ${commit} and found nothing that has to change.`
-      : `An agent reviewed ${commit} and asks for changes.`;
+      ? `${check}: an agent checked ${commit} and found nothing that has to change.`
+      : `${check}: an agent checked ${commit} and asks for changes, so the work goes back.`
+    : verification
+      ? approved
+        ? `An agent verified ${commit}: the acceptance criteria are met.`
+        : `An agent verified ${commit}: not all acceptance criteria are met, so the work goes back.`
+      : approved
+        ? `An agent reviewed ${commit} and found nothing that has to change.`
+        : `An agent reviewed ${commit} and asks for changes.`;
   const checked = verification
     ? criteria.map(({ text, met, evidence, tests = [] }) => {
         const state = met === "yes" ? "met" : met === "no" ? "**not met**" : "**unclear**";
