@@ -185,6 +185,41 @@
       "additionalProperties": false,
       "description": "nightmill rates the risk of every change. With this section, even `{}`, `auto` gates wait for a review if it is too high."
     },
+    "architecture": {
+      "description": "Rules for the LikeC4 architecture model in the repository, checked on the review page and by verification stages.",
+      "type": "object",
+      "properties": {
+        "rules": {
+          "minItems": 1,
+          "maxItems": 50,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "deny": {
+                "type": "string",
+                "description": "A relation the model must not have, such as `shop.web -> shop.db`, `*.web -> kind:database` or `** -> #legacy`. In a name, `*` stands for one part and `**` for any number of them."
+              },
+              "because": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300,
+                "description": "Why, for the agents and the reviewers."
+              }
+            },
+            "required": [
+              "deny",
+              "because"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "rules"
+      ],
+      "additionalProperties": false
+    },
     "stages": {
       "type": "object",
       "propertyNames": {

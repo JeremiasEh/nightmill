@@ -1259,7 +1259,10 @@ stages:
     let version = 0;
     const t = await setUp(
       async (work, task) => commitFile("feature.txt", `v${++version}\n`)(work, task),
-      factoryConfig(`stages:
+      factoryConfig(`architecture:
+  rules:
+    - { deny: "*.web -> kind:database", because: the web goes through the API }
+stages:
   implement: { agent: developer, gate: auto }
   verify: { agent: developer, verifies: true, gate: review }
 `),
@@ -1298,6 +1301,10 @@ stages:
     );
     expect(verifier?.prompt).toContain(
       "(from the ticket; the last because the repository has an architecture model)",
+    );
+    // And the project's rules for it.
+    expect(verifier?.prompt).toContain(
+      "relation these rules forbid, where `*` stands for one part of a name, `**` for any, `kind:` for a kind of element and `#` for a tag: `*.web -> kind:database` (the web goes through the API)",
     );
     expect(first?.prompt).toContain("1. It says v2");
     expect(first?.prompt).not.toContain("architecture model");

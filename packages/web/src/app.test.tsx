@@ -3010,6 +3010,22 @@ describe("review", () => {
             },
           ],
           errors: ["model.c4:3: Could not resolve reference"],
+          breaches: [
+            {
+              rule: "shop -> kind:payment",
+              because: "payments go through the queue",
+              relation: "shop -> pay",
+              title: null,
+              before: false,
+            },
+            {
+              rule: "** -> #legacy",
+              because: "it is being retired",
+              relation: "shop -> old",
+              title: "reads",
+              before: true,
+            },
+          ],
         },
       }),
     ];
@@ -3019,6 +3035,16 @@ describe("review", () => {
     expect(within(section).getByText("technology: none → Node")).toBeTruthy();
     expect(within(section).getByText("model.c4:3: Could not resolve reference")).toBeTruthy();
     expect(within(section).getByText("Before, as arranged by hand")).toBeTruthy();
+    const alerts = within(section).getAllByRole("alert");
+    expect(alerts.map((alert) => alert.textContent)).toContainEqual(
+      expect.stringContaining(
+        "rules forbid:shop -> pay: not shop -> kind:payment, because payments go through the queue",
+      ),
+    );
+    expect(alerts.some((alert) => alert.textContent?.includes("shop -> old"))).toBe(false);
+    expect(within(section).getByText(/already had/).parentElement?.textContent).toContain(
+      "shop -> old (reads): not ** -> #legacy, because it is being retired",
+    );
     expect(
       within(section).getByText(/After: laid out automatically, because the layout/),
     ).toBeTruthy();

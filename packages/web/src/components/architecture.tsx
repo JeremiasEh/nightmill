@@ -15,9 +15,25 @@ const CHANGE: Record<Change, [label: string, tone: Tone, stroke: string]> = {
   removed: ["Removed", "destructive", "stroke-destructive"],
 };
 
+function Breaches({ breaches }: { breaches: NonNullable<ArchitectureDelta["breaches"]> }) {
+  return (
+    <ul className="list-disc space-y-1 pl-5">
+      {breaches.map(({ rule, because, relation, title }) => (
+        <li key={`${rule} ${relation}`}>
+          <span className="font-mono text-xs">{relation}</span>
+          {title && ` (${title})`}: not <span className="font-mono text-xs">{rule}</span>, because{" "}
+          {because}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** What a ticket changes in the project's LikeC4 model, in words and drawn. */
 export function Architecture({ delta }: { delta: ArchitectureDelta }) {
-  const { elements, relations, views, errors } = delta;
+  const { elements, relations, views, errors, breaches = [] } = delta;
+  const brought = breaches.filter((breach) => !breach.before);
+  const kept = breaches.filter((breach) => breach.before);
   const count = (change: Change) =>
     elements.filter((element) => element.change === change).length +
     relations.filter((relation) => relation.change === change).length;
@@ -46,6 +62,22 @@ export function Architecture({ delta }: { delta: ArchitectureDelta }) {
               </li>
             ))}
           </ul>
+        </Card>
+      )}
+      {brought.length > 0 && (
+        <Card role="alert" className="p-3 text-sm">
+          <p className="mb-1 text-destructive">
+            The change brings relations that the project's rules forbid:
+          </p>
+          <Breaches breaches={brought} />
+        </Card>
+      )}
+      {kept.length > 0 && (
+        <Card className="p-3 text-sm">
+          <p className="mb-1 text-muted-foreground">
+            The model already had these relations that the rules forbid:
+          </p>
+          <Breaches breaches={kept} />
         </Card>
       )}
       {(elements.length > 0 || relations.length > 0) && (

@@ -1,4 +1,5 @@
 import { Worker } from "node:worker_threads";
+import { type ArchitectureRule, ruleBreaches } from "@nightmill/core";
 import type { GitMirror } from "@nightmill/git";
 import type { RepoRef } from "@nightmill/sdk";
 import {
@@ -90,6 +91,24 @@ async function sourcesAt(mirror: GitMirror, repo: RepoRef, commit: string) {
   return Object.fromEntries(paths.map((path, index) => [path, texts[index] ?? ""]));
 }
 
+/** What the model after the change breaks of the rules, and whether it did before. */
+function breachesOf(
+  rules: readonly ArchitectureRule[],
+  before: ArchitectureModel,
+  after: ArchitectureModel,
+): Pick<ArchitectureDelta, "breaches"> {
+  if (rules.length === 0) return {};
+  const old = new Set(
+    ruleBreaches(rules, before).map(({ rule, relation }) => `${rule}\n${relation}`),
+  );
+  return {
+    breaches: ruleBreaches(rules, after).map((breach) => ({
+      ...breach,
+      before: old.has(`${breach.rule}\n${breach.relation}`),
+    })),
+  };
+}
+
 const cache = new Map<string, Promise<ArchitectureDelta>>();
 const CACHED = 32;
 
@@ -103,21 +122,29 @@ export function architectureDelta(
   base: string,
   sha: string,
   changed: readonly string[],
+  rules: readonly ArchitectureRule[] = [],
 ): Promise<ArchitectureDelta> | null {
   if (!changed.some(isModelFile)) return null;
-  const key = `${repo.host}/${repo.path}:${base}..${sha}`;
+  const key = `${repo.host}/${repo.path}:${base}..${sha}:${JSON.stringify(rules)}`;
   const known = cache.get(key);
   if (known !== undefined) return known;
-  const delta = (async () => {
+  const delta = (async (): Promise<ArchitectureDelta> => {
     // One after the other, so that only one worker takes memory.
     const before = await readModel(await sourcesAt(mirror, repo, base));
     const after = await readModel(await sourcesAt(mirror, repo, sha));
+    const breaches = breachesOf(rules, before, after);
     if (before.elements.length === 0 && before.errors.length > 0) {
       // Compared with nothing, all would look new.
       const errors = before.errors.map((error) => `before the change: ${error}`);
-      return { elements: [], relations: [], views: [], errors: [...errors, ...after.errors] };
+      return {
+        elements: [],
+        relations: [],
+        views: [],
+        errors: [...errors, ...after.errors],
+        ...breaches,
+      };
     }
-    return diffArchitecture(before, after);
+    return { ...diffArchitecture(before, after), ...breaches };
   })();
   cache.set(key, delta);
   delta.catch(() => cache.delete(key));

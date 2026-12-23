@@ -1,4 +1,13 @@
 export {
+  type ArchitectureRule,
+  parseRule,
+  type RuleBreach,
+  type RuleElement,
+  type RuleRelation,
+  ruleBreaches,
+  selects,
+} from "./architecture-rules.js";
+export {
   applyRequiredStages,
   BUILTIN_STAGE_NAMES,
   BUILTIN_STAGES,

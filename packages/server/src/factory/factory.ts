@@ -478,7 +478,11 @@ export class Factory {
       .slice(0, 3)
       .map((folder) => `\`${folder}\``)
       .join(", ");
-    return `The code and the LikeC4 architecture model in ${where} agree: what the code has, such as a service, a database or a call between them, is in the model, and the model shows nothing the code does not have`;
+    const agree = `The code and the LikeC4 architecture model in ${where} agree: what the code has, such as a service, a database or a call between them, is in the model, and the model shows nothing the code does not have`;
+    const rules = project.config.architecture?.rules ?? [];
+    if (rules.length === 0) return agree;
+    const forbidden = rules.map(({ deny, because }) => `\`${deny}\` (${because})`).join("; ");
+    return `${agree}. Neither the code nor the model has a relation these rules forbid, where \`*\` stands for one part of a name, \`**\` for any, \`kind:\` for a kind of element and \`#\` for a tag: ${forbidden}`;
   }
 
   /** What the stage is to deliver, and what earlier stages of the ticket delivered. */

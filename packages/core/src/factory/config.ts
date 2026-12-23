@@ -6,6 +6,7 @@
 
 import type { z } from "zod";
 import type { GateKind, GateMode } from "../domain.js";
+import { type ArchitectureRule, parseRule } from "./architecture-rules.js";
 import type { BuiltinStage } from "./builtin-stages.js";
 import { deliversDocuments } from "./documents.js";
 import { applyMinimum, type Minimum } from "./minimum.js";
@@ -198,6 +199,8 @@ export interface FactoryConfig {
   sandbox?: { dockerfile: string; network: string[] };
   /** If set, the risk of a change counts at the gates. */
   risk?: RiskRules;
+  /** Relations the architecture model must not have. */
+  architecture?: { rules: ArchitectureRule[] };
   /** Nobody looks at the tickets of this pipeline: what would wait for a human ends them. */
   unattended?: true;
   /** What the organization's minimum gates changed here, for people to read. */
@@ -452,6 +455,15 @@ function normalizeOwn(input: ValidInput, defaults: FactoryDefaults): FactoryConf
       },
     ),
     ...(hasRisk && { risk: normalizeRisk(input.risk, defaults.risk, input.models) }),
+    ...optional(
+      "architecture",
+      input.architecture && {
+        rules: input.architecture.rules.flatMap(({ deny, because }) => {
+          const parsed = parseRule(deny);
+          return parsed === undefined ? [] : [{ deny: deny.trim(), ...parsed, because }];
+        }),
+      },
+    ),
     stages: Object.entries(input.stages).map(([name, stage]) => normalizeStage(input, name, stage)),
     tasks: Object.entries(input.tasks ?? {}).map(([name, task]) =>
       normalizeTask(input, name, task),
