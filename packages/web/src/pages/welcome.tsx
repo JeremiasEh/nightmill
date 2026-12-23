@@ -86,7 +86,8 @@ function useDone(): Partial<Record<OnboardingStep, boolean>> {
   const scm = settings?.settings.scm as Record<string, { appId?: string }> | undefined;
   const login = settings?.settings.login as { oidc?: unknown } | undefined;
   return {
-    code: scm?.github?.appId !== undefined || scm?.gitlab !== undefined,
+    code:
+      scm?.github?.appId !== undefined || scm?.gitlab !== undefined || scm?.bitbucket !== undefined,
     models: models === true,
     team: (users?.length ?? 0) > 1,
     "sign-in": login?.oidc !== undefined,

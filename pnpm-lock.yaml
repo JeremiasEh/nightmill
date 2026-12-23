@@ -327,6 +327,15 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
 
+  packages/scm-bitbucket:
+    dependencies:
+      '@nightmill/sdk':
+        specifier: workspace:*
+        version: link:../sdk
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+
   packages/scm-github:
     dependencies:
       '@nightmill/sdk':
@@ -380,6 +389,9 @@ importers:
       '@nightmill/runner':
         specifier: workspace:*
         version: link:../runner
+      '@nightmill/scm-bitbucket':
+        specifier: workspace:*
+        version: link:../scm-bitbucket
       '@nightmill/scm-github':
         specifier: workspace:*
         version: link:../scm-github

@@ -1495,7 +1495,7 @@
                       },
                       "codeHost": {
                         "type": "string",
-                        "enum": ["github", "gitlab"]
+                        "enum": ["github", "gitlab", "bitbucket"]
                       },
                       "autonomy": {
                         "type": "string",

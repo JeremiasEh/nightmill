@@ -382,7 +382,7 @@ export interface CopiesView {
 export interface OnboardingView {
   answers: {
     scale?: "solo" | "team" | "company" | undefined;
-    codeHost?: "github" | "gitlab" | undefined;
+    codeHost?: "github" | "gitlab" | "bitbucket" | undefined;
     autonomy?: "none" | "low" | "medium" | undefined;
     preset?: "direct" | "story" | "architecture" | undefined;
     monthUsd?: number | undefined;

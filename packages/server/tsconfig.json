@@ -17,6 +17,9 @@
       "path": "../agent-codex"
     },
     {
+      "path": "../scm-bitbucket"
+    },
+    {
       "path": "../core"
     },
     {

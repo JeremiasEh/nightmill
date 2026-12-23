@@ -97,6 +97,7 @@ Also on the website, easier to read: [nightmill.io/docs](https://nightmill.io/do
 - [Jira](docs/tracker-jira.md) — Jira issues with a label as tickets, Cloud and Data Center
 - [GitHub and git](docs/scm-github.md) — the GitHub App, its permissions, and how run results reach a branch
 - [GitLab](docs/scm-gitlab.md) — the token, merge requests and their approvals, issues as tickets, webhooks
+- [Bitbucket](docs/scm-bitbucket.md) — Bitbucket Cloud: the token, pull requests and their approvals, webhooks
 
 ## Contributing
 
