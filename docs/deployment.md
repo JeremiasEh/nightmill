@@ -275,7 +275,7 @@ library:
 
 ### Models
 
-The models projects use, and which they may use at all, kept under Admin → Library → Models, or here. The guided setup fills them in from the providers you add.
+The models projects use, and which they may use at all, kept under Admin → Models, or here. The guided setup fills them in from the providers you add.
 
 ```yaml
 library:

@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import type { FormEvent, ReactNode } from "react";
 import { Message } from "../components/message.js";
+import { ModelSelect } from "../components/model-select.js";
 import { Badge } from "../components/ui/badge.js";
 import { Button } from "../components/ui/button.js";
 import { Card } from "../components/ui/card.js";
@@ -186,18 +187,13 @@ function Compare({ quality }: { quality: readonly Quality[] }) {
               </>
             )}
             <Field id="model" label="Model">
-              <Input
+              <ModelSelect
                 id="model"
                 name="model"
-                placeholder="as before"
-                list="models"
-                maxLength={200}
+                defaultValue=""
+                empty="as before"
+                withAliases={false}
               />
-              <datalist id="models">
-                {[...new Set(quality.map(({ model }) => model))].map((model) => (
-                  <option key={model} value={model} />
-                ))}
-              </datalist>
             </Field>
             <Field id="promptRef" label="Prompt from branch">
               <Input id="promptRef" name="promptRef" placeholder="as before" maxLength={250} />

@@ -435,7 +435,7 @@ function Models({ suggested }: { suggested: Answers["models"] }) {
 
 /**
  * The models all projects use, filled in from the providers that are ready.
- * Later in the Library, with limits, and per project group or project.
+ * Later under Admin → Models, and per project group or project.
  */
 function CompanyModels() {
   const client = useQueryClient();
@@ -459,8 +459,8 @@ function CompanyModels() {
         The models your projects use
       </h3>
       <p className="text-muted-foreground text-sm">
-        Every project uses these unless it names others. You can limit which models projects may
-        use, and set others for a project group or one project, in the Library.
+        Tick the models your projects may use, and choose the one they use by default. Later, under
+        Admin → Models, you can change them, and set others for one project.
       </p>
       <ModelRulesForm
         id="guide-models"

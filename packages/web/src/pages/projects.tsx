@@ -4,6 +4,7 @@ import { Link } from "@tanstack/react-router";
 import { type FormEvent, useState } from "react";
 import { ExternalLink } from "../components/external-link.js";
 import { Message } from "../components/message.js";
+import { ModelSelect } from "../components/model-select.js";
 import { Badge } from "../components/ui/badge.js";
 import { Button } from "../components/ui/button.js";
 import { Card } from "../components/ui/card.js";
@@ -395,37 +396,49 @@ function FactoryForm({
         nightmill proposes the change to <code>{project.factory}</code> as a pull request; the
         repository's people review it, and it counts once merged.
       </p>
-      {pipeline.stages.map((stage) => (
-        <fieldset key={stage.name} className="space-y-1">
-          <legend className="font-medium">{stage.name}</legend>
-          {stage.gate !== null &&
-            gateSelect(stage.name, "Gate", stage.gate as GateMode, stage.kind === "manual")}
-          {stage.environments.map((environment) => (
-            <div key={environment.name}>
-              {gateSelect(
-                `${stage.name}-${environment.name}`,
-                `Gate of ${environment.name}`,
-                environment.gate as GateMode,
-                true,
+      <ol className="space-y-2">
+        {pipeline.stages.map((stage, index) => (
+          <li key={stage.name}>
+            <fieldset className="space-y-2 rounded-lg border bg-card p-3">
+              <legend className="flex items-center gap-2 px-1 font-medium">
+                <span
+                  aria-hidden="true"
+                  className="flex size-5 items-center justify-center rounded-full bg-muted text-muted-foreground text-xs"
+                >
+                  {index + 1}
+                </span>
+                {stage.name}
+              </legend>
+              {stage.gate !== null &&
+                gateSelect(stage.name, "Gate", stage.gate as GateMode, stage.kind === "manual")}
+              {stage.environments.map((environment) => (
+                <div key={environment.name}>
+                  {gateSelect(
+                    `${stage.name}-${environment.name}`,
+                    `Gate of ${environment.name}`,
+                    environment.gate as GateMode,
+                    true,
+                  )}
+                </div>
+              ))}
+              {stage.kind === "agent" && (
+                <div className="grid items-center gap-2 sm:grid-cols-[12rem_1fr]">
+                  <label htmlFor={id("model", stage.name)}>Model</label>
+                  <ModelSelect
+                    id={id("model", stage.name)}
+                    name={`model-${stage.name}`}
+                    defaultValue={stage.model ?? ""}
+                    empty="the project's default"
+                    project={project.slug}
+                  />
+                </div>
               )}
-            </div>
-          ))}
-          {stage.kind === "agent" && (
-            <div className="grid items-center gap-2 sm:grid-cols-[12rem_1fr]">
-              <label htmlFor={id("model", stage.name)}>Model</label>
-              <Input
-                id={id("model", stage.name)}
-                name={`model-${stage.name}`}
-                defaultValue={stage.model ?? ""}
-                placeholder="the project's default"
-                autoComplete="off"
-              />
-            </div>
-          )}
-        </fieldset>
-      ))}
-      <fieldset className="space-y-1">
-        <legend className="font-medium">Without a person</legend>
+            </fieldset>
+          </li>
+        ))}
+      </ol>
+      <fieldset className="space-y-2 rounded-lg border bg-card p-3">
+        <legend className="px-1 font-medium">Without a person</legend>
         <div className="grid items-center gap-2 sm:grid-cols-[12rem_1fr]">
           <label htmlFor={id("autoApprove")}>nightmill approves</label>
           <select

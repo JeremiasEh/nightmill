@@ -7,7 +7,13 @@ import { Button } from "../components/ui/button.js";
 import { Card } from "../components/ui/card.js";
 import { Input } from "../components/ui/input.js";
 import { UpdateNotice } from "../components/update-notice.js";
-import { projectsQuery, sessionQuery, settingsQuery, startGitHubApp } from "../lib/api.js";
+import {
+  libraryQuery,
+  projectsQuery,
+  sessionQuery,
+  settingsQuery,
+  startGitHubApp,
+} from "../lib/api.js";
 import { Backups, useBackups } from "./backups.js";
 import { CodeHosts } from "./code-hosts.js";
 import { ModelAccess, useModelAccessDone } from "./model-access.js";
@@ -60,6 +66,8 @@ function Steps() {
   const github = scm?.github;
   const gitlab = scm?.gitlab ?? scm?.bitbucket;
   const modelDone = useModelAccessDone();
+  const models = useQuery(libraryQuery).data?.models;
+  const modelsChosen = models?.aliases.default !== undefined;
   const backups = useBackups();
   const oidc = (settings.data?.settings.login as { oidc?: Record<string, unknown> } | undefined)
     ?.oidc;
@@ -109,7 +117,17 @@ function Steps() {
         <Step id="model-access" number={3} title="Model access" done={modelDone === true}>
           <ModelAccess />
         </Step>
-        <Step id="add-project" number={4} title="Projects" done={(projects?.length ?? 0) > 0}>
+        <Step id="models" number={4} title="Models" done={modelsChosen}>
+          <p>
+            {modelsChosen
+              ? `Projects use ${models?.aliases.default} by default${models?.allowed.length ? `, and may use ${models.allowed.length} allowed models or patterns` : ", and may use any model"}.`
+              : "Choose the models your projects may use, and the one they use by default."}{" "}
+            <Link to="/models" className="text-primary underline underline-offset-4">
+              {modelsChosen ? "Change them" : "Choose the models"}
+            </Link>
+          </p>
+        </Step>
+        <Step id="add-project" number={5} title="Projects" done={(projects?.length ?? 0) > 0}>
           <p>
             {projects?.length ? (
               <>
@@ -130,13 +148,13 @@ function Steps() {
           )}
         </Step>
         {backups && (
-          <Step id="backups" number={5} title="Backups" done={backups.done}>
+          <Step id="backups" number={6} title="Backups" done={backups.done}>
             <Backups {...backups} />
           </Step>
         )}
         <Step
           id="sign-in"
-          number={backups ? 6 : 5}
+          number={backups ? 7 : 6}
           title="Sign-in for your team (optional)"
           done={oidc !== undefined}
         >
