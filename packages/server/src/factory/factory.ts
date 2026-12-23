@@ -258,6 +258,9 @@ export class Factory {
         this.#ticket(context.ticketId),
         this.#options.projects.get(context.projectId),
       ]);
+      if (command.status === "done" || command.status === "cancelled") {
+        await this.#dropRecordings(project, context.ticketId);
+      }
       if (ticket.task !== null || ticket.replay !== null) return;
       await project.tracker.reportProgress(ticket.externalId, {
         status: command.status,
@@ -877,7 +880,12 @@ export class Factory {
     } else {
       invocation = {
         image: project.image,
-        command: ["/bin/sh", "-e", "-c", `${checkOutRelated(related)}${stage.command}`],
+        command: [
+          "/bin/sh",
+          "-e",
+          "-c",
+          `${checkOutRelated(related)}${keepRecordings(stage.command, stage.recordings ?? [])}`,
+        ],
         env: {
           CI: "true",
           ...(related.length > 0 && { NIGHTMILL_REPOS: `${WORKSPACE}/.git/repos` }),
@@ -1104,6 +1112,8 @@ export class Factory {
       });
       return;
     }
+    if (agent === undefined)
+      await this.#keepRecordings(context, project, ticket, ref, runId, base, end);
     if (end.reason !== "exited" || end.exitCode !== 0) {
       const how = describeEnd(end);
       await this.#finish(context, runId, ref, {
@@ -1532,6 +1542,54 @@ export class Factory {
           : { name, repo, tag, sha: work, base };
       }),
     );
+  }
+
+  /**
+   * Keeps the videos and pictures a command recorded, if its stage records
+   * any, from the run's result: for the review page, also when it failed.
+   */
+  async #keepRecordings(
+    context: CommandContext,
+    project: Project,
+    ticket: TicketRow,
+    ref: RunRef,
+    runId: string,
+    base: string,
+    end: Extract<RunnerEvent, { type: "end" }>,
+  ): Promise<void> {
+    const stage = this.#stage(project, ticket, ref.stage);
+    const folders = stage.kind === "command" ? (stage.recordings ?? []) : [];
+    if (folders.length === 0 || end.resultBundle === undefined) return;
+    try {
+      const recordings = await this.#options.mirror.importRecordings(project.repo, {
+        runId,
+        bundle: await this.#options.bundles.read(end.resultBundle),
+        branch: this.#branch(ticket),
+        base,
+        folders,
+      });
+      if (recordings.length === 0) return;
+      await this.#options.pool.query("update runs set recordings = $2 where id = $1", [
+        runId,
+        JSON.stringify(recordings),
+      ]);
+    } catch (error) {
+      context.logger.warn("cannot keep what the run recorded", {
+        runId,
+        reason: errorMessage(error),
+      });
+    }
+  }
+
+  /** Lets go of what the ticket's runs recorded, once it is over. */
+  async #dropRecordings(project: Project, ticketId: string): Promise<void> {
+    const { rows } = await this.#options.pool.query<{ id: string }>(
+      "update runs set recordings = null where ticket_id = $1 and recordings is not null returning id",
+      [ticketId],
+    );
+    for (const { id } of rows) {
+      await this.#options.mirror.dropRecordings(project.repo, id).catch(() => {});
+    }
   }
 
   /**
@@ -2232,6 +2290,27 @@ function riskElsewhere(
       deleted: size.deleted + files.reduce((sum, file) => sum + file.deleted, 0),
     },
   };
+}
+
+/**
+ * The command, and at its end, also when it fails, a commit of what it
+ * recorded in `folders`, which nightmill takes from the result: the folders
+ * are usually ignored by git. The command's status stays its own.
+ */
+function keepRecordings(command: string, folders: readonly string[]): string {
+  if (folders.length === 0) return command;
+  const quoted = folders.map((folder) => `'${folder.replaceAll("'", "'\\''")}'`).join(" ");
+  return [
+    "set +e",
+    "(",
+    "set -e",
+    command,
+    ")",
+    "status=$?",
+    `for folder in ${quoted}; do [ -d "$folder" ] && git add --force -- "$folder" >/dev/null 2>&1; done`,
+    'git -c user.name=nightmill -c user.email=nightmill@localhost commit --quiet --no-verify -m "nightmill: recordings" >/dev/null 2>&1',
+    'exit "$status"',
+  ].join("\n");
 }
 
 /**

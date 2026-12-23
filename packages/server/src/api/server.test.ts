@@ -153,6 +153,8 @@ describe.skipIf(!databaseUrl)("API", () => {
         if (since !== undefined) throw new NoChangesError("there is no such earlier state");
         return { sha: `${projectId} ${ticketId}` } as never;
       },
+      readRecording: async (_projectId, _runId, path) =>
+        path.endsWith("gone.png") ? undefined : Buffer.from(`bytes of ${path}`),
       tasks: async () =>
         [ids.project, ids.otherProject].flatMap((projectId) =>
           config.tasks.map((task) => ({ projectId, task })),
@@ -709,6 +711,37 @@ describe.skipIf(!databaseUrl)("API", () => {
       expect((await call("GET", `/tickets/${id}/changes?since=main`)).statusCode).toBe(400);
       const foreign = await ticket(ids.otherProject, ids.otherOrg);
       expect((await call("GET", `/tickets/${foreign}/changes`)).statusCode).toBe(404);
+    });
+
+    it("serves what a run recorded, only as a video or picture, to whoever may see the ticket", async () => {
+      const id = await ticket();
+      const { rows } = await db.pool.query<{ id: string }>(
+        `insert into runs (org_id, ticket_id, stage, attempt, recordings) values ($1, $2, 'e2e', 1, $3) returning id`,
+        [
+          ids.org,
+          id,
+          JSON.stringify([
+            { path: "out/a b/video.webm", bytes: 9 },
+            { path: "out/gone.png", bytes: 9 },
+            { path: "out/page.html", bytes: 9 },
+          ]),
+        ],
+      );
+      const run = rows[0]?.id as string;
+      const video = await call("GET", `/tickets/${id}/recordings/${run}/out/a%20b/video.webm`);
+      expect(video.statusCode).toBe(200);
+      expect(video.body).toBe("bytes of out/a b/video.webm");
+      expect(video.headers).toMatchObject({
+        "content-type": "video/webm",
+        "x-content-type-options": "nosniff",
+        "content-security-policy": "default-src 'none'; sandbox",
+      });
+      const status = async (url: string) => (await call("GET", url)).statusCode;
+      expect(await status(`/tickets/${id}/recordings/${run}/out/page.html`)).toBe(404);
+      expect(await status(`/tickets/${id}/recordings/${run}/out/other.webm`)).toBe(404);
+      expect(await status(`/tickets/${id}/recordings/${run}/out/gone.png`)).toBe(404);
+      const foreign = await ticket(ids.otherProject, ids.otherOrg);
+      expect(await status(`/tickets/${foreign}/recordings/${run}/out/a%20b/video.webm`)).toBe(404);
     });
 
     it("takes comments on lines along when changes are requested", async () => {

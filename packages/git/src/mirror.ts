@@ -35,6 +35,41 @@ const BRANCH = /^[A-Za-z0-9_][A-Za-z0-9_./-]*$/;
 
 /** Prefix of the refs that hold run results until they are pushed. */
 const RESULTS = "refs/nightmill/results";
+/** What a run recorded, such as videos of its tests, kept apart from any branch. */
+const RECORDINGS = "refs/nightmill/recordings";
+
+/** Kinds of files a recording may be: shown in a browser as they are, never run. */
+export const RECORDING_TYPES: Readonly<Record<string, string>> = {
+  webm: "video/webm",
+  mp4: "video/mp4",
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  gif: "image/gif",
+};
+
+/** Beyond these, recordings are left out: they are for a look, not an archive. */
+export const RECORDING_LIMITS = {
+  files: 30,
+  fileBytes: 100 * 1024 * 1024,
+  bytes: 300 * 1024 * 1024,
+};
+
+interface RunOptions {
+  gitDir?: string;
+  remote?: GitRemote;
+  protocols?: string[];
+  /** More output than this is an `OutputTooLargeError`. */
+  maxBytes?: number;
+  /** Only GIT_INDEX_FILE and the identity of a commit. */
+  env?: Record<string, string>;
+}
+
+/** The type of a recording by its name; undefined for any other file. */
+export function recordingType(file: string): string | undefined {
+  const extension = /\.([A-Za-z0-9]+)$/.exec(file)?.[1]?.toLowerCase();
+  return extension === undefined ? undefined : RECORDING_TYPES[extension];
+}
 
 /**
  * The control plane's git: a bare mirror of each repository, bundles for
@@ -93,18 +128,12 @@ export class GitMirror {
     return env;
   }
 
-  async #run(
-    args: string[],
-    options: {
-      gitDir?: string;
-      remote?: GitRemote;
-      protocols?: string[];
-      /** More output than this is an `OutputTooLargeError`. */
-      maxBytes?: number;
-      /** Only GIT_INDEX_FILE and the identity of a commit. */
-      env?: Record<string, string>;
-    } = {},
-  ): Promise<string> {
+  async #run(args: string[], options: RunOptions = {}): Promise<string> {
+    return (await this.#exec(args, options)).toString();
+  }
+
+  /** Runs git, and gives its output as it is: also what is no text. */
+  async #exec(args: string[], options: RunOptions = {}): Promise<Buffer> {
     const env: Record<string, string> = {
       PATH: process.env.PATH ?? "/usr/bin:/bin",
       HOME: "/nonexistent",
@@ -146,7 +175,7 @@ export class GitMirror {
       child.on("error", reject);
       child.on("close", (code) => {
         const stderr = Buffer.concat(err).toString().slice(-4000);
-        if (code === 0) resolve(Buffer.concat(out).toString());
+        if (code === 0) resolve(Buffer.concat(out));
         else
           reject(
             new GitError(
@@ -643,6 +672,92 @@ export class GitMirror {
     } finally {
       await rm(temporary, { recursive: true, force: true });
     }
+  }
+
+  /**
+   * Keeps what a command recorded: the commit nightmill made of `folders` at
+   * its end, from the run's result bundle, under a ref of its own that no
+   * branch and no bundle for a run has. It comes from a sandbox, so it is
+   * checked as a result is. Returns the videos and pictures in the folders,
+   * within the limits; with none, nothing is kept.
+   */
+  async importRecordings(
+    repo: RepoRef,
+    input: { runId: string; bundle: Buffer; branch: string; base: string; folders: string[] },
+  ): Promise<{ path: string; bytes: number }[]> {
+    if (!/^[A-Za-z0-9_-]+$/.test(input.runId)) throw new Error(`bad run id: ${input.runId}`);
+    if (!SHA.test(input.base)) throw new Error(`not a commit id: ${input.base}`);
+    const mirror = this.directory(repo);
+    const file = path.join(
+      path.dirname(mirror),
+      `.recordings-${randomBytes(8).toString("hex")}.bundle`,
+    );
+    const ref = `${RECORDINGS}/${input.runId}`;
+    await writeFile(file, input.bundle, { mode: 0o600 });
+    let kept = false;
+    try {
+      const head = `refs/heads/${this.#branch(input.branch)}`;
+      const heads = (await this.#run(["bundle", "list-heads", file], { gitDir: mirror }))
+        .trim()
+        .split("\n")
+        .map((line) => line.split(" ")[1] ?? "");
+      if (!heads.includes(head)) throw new Error(`the result has no ${head}`);
+      await this.#run(["fetch", "--quiet", "--no-tags", "--", file, `+${head}:${ref}`], {
+        gitDir: mirror,
+        protocols: ["file"],
+      });
+      const sha = (
+        await this.#run(["rev-parse", "--verify", `${ref}^{commit}`], { gitDir: mirror })
+      ).trim();
+      await this.#run(["merge-base", "--is-ancestor", input.base, sha], { gitDir: mirror }).catch(
+        () => {
+          throw new Error("the recordings do not build on the commit the run started from");
+        },
+      );
+      const folders = input.folders.map((folder) => folder.replace(/\/+$/, ""));
+      const listed = await this.#run(["ls-tree", "-r", "-l", "-z", sha, "--", ...folders], {
+        gitDir: mirror,
+      });
+      const found: { path: string; bytes: number }[] = [];
+      let total = 0;
+      for (const entry of listed.split("\0")) {
+        const [info, ...rest] = entry.split("\t");
+        const match = /^100(?:644|755) blob [0-9a-f]+ +(\d+)$/.exec(info ?? "");
+        const name = rest.join("\t");
+        if (match === null || recordingType(name) === undefined) continue;
+        const bytes = Number(match[1]);
+        if (bytes > RECORDING_LIMITS.fileBytes || total + bytes > RECORDING_LIMITS.bytes) continue;
+        if (found.length >= RECORDING_LIMITS.files) break;
+        total += bytes;
+        found.push({ path: name, bytes });
+      }
+      kept = found.length > 0;
+      return found;
+    } finally {
+      if (!kept) await this.#run(["update-ref", "-d", ref], { gitDir: mirror }).catch(() => {});
+      await rm(file, { force: true });
+    }
+  }
+
+  /** A file a run recorded, if it is still kept and is a recording. */
+  async recording(repo: RepoRef, runId: string, file: string): Promise<Buffer | undefined> {
+    if (!/^[A-Za-z0-9_-]+$/.test(runId)) throw new Error(`bad run id: ${runId}`);
+    if (recordingType(file) === undefined || file.split("/").includes("..")) return undefined;
+    const gitDir = this.directory(repo);
+    const ref = `${RECORDINGS}/${runId}`;
+    const sha = (
+      await this.#run(["for-each-ref", "--format=%(objectname)", ref], { gitDir })
+    ).trim();
+    if (sha === "") return undefined;
+    return this.#exec(["cat-file", "blob", `${sha}:${file}`], { gitDir }).catch(() => undefined);
+  }
+
+  /** Lets go of what a run recorded. */
+  async dropRecordings(repo: RepoRef, runId: string): Promise<void> {
+    if (!/^[A-Za-z0-9_-]+$/.test(runId)) throw new Error(`bad run id: ${runId}`);
+    await this.#run(["update-ref", "-d", `${RECORDINGS}/${runId}`], {
+      gitDir: this.directory(repo),
+    });
   }
 
   /** The commit of a run's imported result, if it is still kept. */

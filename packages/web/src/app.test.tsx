@@ -3048,6 +3048,7 @@ describe("review", () => {
       { sha: SHA, stage: "implementation", attempt: 2, at: AT },
     ],
     since: null,
+    recordings: [],
     files: [
       {
         ...base,
@@ -3339,6 +3340,39 @@ describe("review", () => {
     expect(within(section).getByRole("region", { name: "api" }).textContent).toContain(
       "all of it, as it was not there then: 1 file, +2 −0",
     );
+  });
+
+  it("shows the videos and pictures the tests recorded", async () => {
+    const RUN = "00000000-0000-4000-8000-000000000042";
+    answers["GET /tickets/t1/changes"] = () => [
+      200,
+      changes({
+        recordings: [
+          {
+            run: RUN,
+            stage: "e2e",
+            attempt: 2,
+            failed: true,
+            at: AT,
+            files: [
+              { path: "test-results/cart/video.webm", bytes: 204_800, type: "video/webm" },
+              { path: "test-results/cart/a b.png", bytes: 2048, type: "image/png" },
+            ],
+          },
+        ],
+      }),
+    ];
+    open("/tickets/t1/review");
+    const section = await screen.findByRole("region", { name: "Recordings" });
+    const run = within(section).getByRole("region", { name: "e2e #2" });
+    expect(run.textContent).toContain("failed, these show how");
+    expect(run.querySelector("video")?.getAttribute("src")).toBe(
+      `/api/v1/tickets/t1/recordings/${RUN}/test-results/cart/video.webm`,
+    );
+    expect(within(run).getByRole("img").getAttribute("src")).toBe(
+      `/api/v1/tickets/t1/recordings/${RUN}/test-results/cart/a%20b.png`,
+    );
+    expect(run.textContent).toContain("test-results/cart/video.webm · 200 KB");
   });
 
   it("shows which tests check each criterion of a verification", async () => {

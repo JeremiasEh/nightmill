@@ -120,6 +120,70 @@ describe.each(["sha1", "sha256"])("GitMirror, %s repository", (format) => {
     expect(await mirror.result(repo, "run1")).toBeUndefined();
   });
 
+  it("keeps the videos and pictures a run recorded, apart from any branch", async () => {
+    await mirror.sync(repo, remote);
+    const bundle = await mirror.bundle(repo, { at: main, branch: "nightmill/t-1" });
+    const result = await run(bundle, "nightmill/t-1", async (work) => {
+      await mkdir(path.join(work, "out/deep"), { recursive: true });
+      await writeFile(path.join(work, "out/deep/video.webm"), Buffer.from([0, 1, 2, 255]));
+      await writeFile(path.join(work, "out/page.html"), "<script>alert(1)</script>");
+      await writeFile(path.join(work, "elsewhere.png"), "not in the folder");
+      git(work, "add", ".");
+      git(work, "commit", "--quiet", "-m", "Recordings");
+    });
+    const input = { runId: "run1", bundle: result, branch: "nightmill/t-1", base: main };
+    expect(await mirror.importRecordings(repo, { ...input, folders: ["out/"] })).toEqual([
+      { path: "out/deep/video.webm", bytes: 4 },
+    ]);
+    expect(await mirror.recording(repo, "run1", "out/deep/video.webm")).toEqual(
+      Buffer.from([0, 1, 2, 255]),
+    );
+    // Only recordings, only from the run's folders' commit; no branch has them.
+    expect(await mirror.recording(repo, "run1", "out/page.html")).toBeUndefined();
+    expect(await mirror.recording(repo, "run1", "../x.png")).toBeUndefined();
+    expect(await mirror.head(repo, "nightmill/t-1")).toBeUndefined();
+    await mirror.dropRecordings(repo, "run1");
+    expect(await mirror.recording(repo, "run1", "out/deep/video.webm")).toBeUndefined();
+
+    // Nothing recorded: nothing kept. A result of another branch, or another start: refused.
+    expect(
+      await mirror.importRecordings(repo, { ...input, runId: "run2", folders: ["none"] }),
+    ).toEqual([]);
+    await expect(
+      mirror.importRecordings(repo, { ...input, runId: "run3", branch: "other", folders: ["out"] }),
+    ).rejects.toThrow("the result has no refs/heads/other");
+    const unrelated = path.join(dir, "unrelated");
+    git(
+      dir,
+      "init",
+      "--quiet",
+      `--object-format=${format}`,
+      "--initial-branch=nightmill/t-1",
+      unrelated,
+    );
+    await mkdir(path.join(unrelated, "out"));
+    await writeFile(path.join(unrelated, "out/v.webm"), "v");
+    git(unrelated, "add", ".");
+    git(unrelated, "commit", "--quiet", "-m", "Elsewhere");
+    git(
+      unrelated,
+      "bundle",
+      "create",
+      "--quiet",
+      path.join(dir, "u.bundle"),
+      "refs/heads/nightmill/t-1",
+    );
+    await expect(
+      mirror.importRecordings(repo, {
+        ...input,
+        runId: "run4",
+        bundle: await readFile(path.join(dir, "u.bundle")),
+        folders: ["out"],
+      }),
+    ).rejects.toThrow("do not build on the commit the run started from");
+    expect(await mirror.recording(repo, "run4", "out/v.webm")).toBeUndefined();
+  });
+
   it("brings another repository along as a tag, for the run to read", async () => {
     const otherOrigin = path.join(dir, "api.git");
     git(

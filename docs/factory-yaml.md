@@ -88,10 +88,28 @@ stages:
 - **The suites run in their order** and stop at the first that fails. A suite passes if its script exits with 0; the script stops at its first command that fails. `CI` is set to `true`.
 - **Passed:** the stage's gate decides, as for any stage. `auto` continues; as the last stage, with `risk.autoMerge`, nightmill merges the pull request.
 - **Failed:** the work goes back to the last agent stage before the tests, with the end of their output, and its agent fixes it. The tests run again after that stage's gate. After two such rounds (`orchestrator.maxTestRounds` in [`nightmill.yaml`](deployment.md#nightmillyaml)), the ticket is blocked, and a human can retry it.
-- **Nothing is kept:** what the suites write or commit is thrown away. The whole output is in the run's log.
+- **Nothing is kept:** what the suites write or commit is thrown away, except their recordings (below). The whole output is in the run's log.
 - **The project's [other repositories](deployment.md#several-repositories)** are checked out at `.git/repos/<name>`, with the ticket's work where it changed one; `NIGHTMILL_REPOS` names the folder.
 - **They run the ticket's code,** which an agent wrote, with the suites' `network` and no model credential. Give them only what that code may reach.
 - A stage that names a suite without a `command` here waits for a human, who runs the tests and approves.
+
+### Recordings
+
+A suite that drives the ticket's screens, such as with Playwright, can leave videos and screenshots for the reviewers: they see the change work without starting it.
+
+```yaml
+suites:
+  e2e:
+    command: pnpm exec playwright test
+    network: npm
+    recordings: test-results
+```
+
+With Playwright, `use: { video: "on", screenshot: "on" }` in its config records every test; `"retain-on-failure"` only the tests that fail.
+
+- **What is kept:** WebM, MP4, PNG, JPEG and GIF files in the folder, also when the suite fails: then they show how. Other files are left out, as are files over 100 MB, and anything beyond 30 files or 300 MB a run.
+- **Where:** the review page shows the latest recordings of each test stage. nightmill keeps them in its copy of the repository, never in the ticket's branch or its pull request, and lets go of them once the ticket is done or cancelled. They are not part of a [backup](deployment.md#backups).
+- **How:** at the end of the suites, nightmill commits the folder, even if git ignores it, and takes that commit from the run's result. The browser gets them as plain videos and pictures, which cannot run anything.
 
 ## Deploy
 

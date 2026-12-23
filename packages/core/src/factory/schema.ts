@@ -323,6 +323,18 @@ const Suite = z
       description: "Shell script, run at the ticket's branch; the suite passes if it exits with 0.",
     }),
     network: NetworkProfiles.optional(),
+    recordings: z
+      .string()
+      .regex(
+        /^(?!\/)(?!.*(^|\/)\.\.(\/|$))[A-Za-z0-9._/-]+$/,
+        "must be a folder in the repository, such as `test-results`",
+      )
+      .optional()
+      .meta({
+        description:
+          "A folder the suite writes videos and screenshots to, such as Playwright's `test-results`: " +
+          "nightmill keeps those (WebM, MP4, PNG, JPEG, GIF) and shows them on the review page, also when the suite fails.",
+      }),
   })
   .strict()
   .meta({ description: "A test suite." });

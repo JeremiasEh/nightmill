@@ -117,7 +117,8 @@ The same actions are on the ticket's page. You only see those your [roles](login
 4. The changed files, riskiest first.
 5. **Most likely not worth a look:** closed, with the reason. These are lock files, test snapshots, files that were generated before already, files that only moved, and files where only spaces around lines changed. High-risk files, binary files and files with something unusual, such as a new symbolic link or invisible characters, are never put here.
 
-6. **Goes together with**, if the ticket [changes other repositories too](deployment.md#changing-several-repositories): each one's pull request and changed files, as above. Comment on them on their pull requests. The size at the top counts their files too.
+6. **Recordings**, if a test suite [records](factory-yaml.md#recordings): the videos and screenshots of the latest run of each test stage, to see the change work without starting it. Those of a run that failed are marked so.
+7. **Goes together with**, if the ticket [changes other repositories too](deployment.md#changing-several-repositories): each one's pull request and changed files, as above. Comment on them on their pull requests. The size at the top counts their files too.
 
 If the agent has worked on the ticket more than once, choose to see only what is new since an earlier run, also in the pull requests of the project's other repositories.
 

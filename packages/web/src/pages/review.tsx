@@ -128,6 +128,61 @@ function Together({
   );
 }
 
+/**
+ * What test runs recorded, such as Playwright's videos of the ticket's
+ * screens: the latest of each stage that records, also of one that failed.
+ */
+function Recordings({ ticket, recordings }: { ticket: string; recordings: Changes["recordings"] }) {
+  const address = (run: string, path: string) =>
+    `/api/v1/tickets/${ticket}/recordings/${run}/${path.split("/").map(encodeURIComponent).join("/")}`;
+  return (
+    <section aria-labelledby="recordings" className="space-y-3">
+      <h2 id="recordings" className="font-medium">
+        Recordings
+      </h2>
+      <p className="text-muted-foreground text-sm">
+        Videos and pictures the tests took of the ticket's work: a look at it without starting it.
+      </p>
+      {recordings.map(({ run, stage, attempt, failed, at, files }) => (
+        <section key={run} aria-label={`${stage} #${attempt}`} className="space-y-2">
+          <p className="text-sm">
+            <span className="font-medium">
+              {stage} #{attempt}
+            </span>
+            , {formatDateTime(at)}
+            {failed && <span className="text-destructive">: failed, these show how</span>}
+          </p>
+          <div className="grid gap-3 md:grid-cols-2">
+            {files.map(({ path, bytes, type }) => (
+              <figure key={path} className="min-w-0 space-y-1">
+                {type.startsWith("video/") ? (
+                  // biome-ignore lint/a11y/useMediaCaption: test recordings have no speech to caption
+                  <video
+                    controls
+                    preload="metadata"
+                    src={address(run, path)}
+                    className="max-h-96 w-full rounded-md border bg-black"
+                  />
+                ) : (
+                  <img
+                    src={address(run, path)}
+                    alt={`What ${stage} recorded: ${path}`}
+                    loading="lazy"
+                    className="max-h-96 rounded-md border"
+                  />
+                )}
+                <figcaption className="truncate text-muted-foreground text-xs" title={path}>
+                  {path} · {Math.max(1, Math.round(bytes / 1024))} KB
+                </figcaption>
+              </figure>
+            ))}
+          </div>
+        </section>
+      ))}
+    </section>
+  );
+}
+
 /** How a file in the project's other repository `name` is named, as nightmill does. */
 function relatedPath(name: string, path: string): string {
   return `${name}:${path}`;
@@ -211,6 +266,9 @@ function Work({
           </div>
         )}
       </section>
+      {changes.recordings.length > 0 && (
+        <Recordings ticket={ticket.id} recordings={changes.recordings} />
+      )}
       {changes.related.length > 0 && (
         <Together
           related={changes.related}
