@@ -2,10 +2,12 @@ import { randomBytes } from "node:crypto";
 import cookie from "@fastify/cookie";
 import {
   answersFeedback,
+  deployName,
   type FactoryConfig,
   GATE_KINDS,
   gateKindOf,
   gatePrincipals,
+  previewUrl,
   TICKET_STATUSES,
   type TicketEvent,
   type TicketState,
@@ -32,6 +34,7 @@ import {
   readEvals,
   readQuality,
 } from "../factory/evals.js";
+import { branchSegment } from "../factory/factory.js";
 import { LIST_PRICES } from "../factory/price-list.js";
 import { defaultPriceOf, priceOf } from "../factory/prices.js";
 import { resolveApprovers } from "../factory/resolve.js";
@@ -2308,8 +2311,24 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
     if (!options.isConfigured(ticket.project)) return { ...ticket, pipeline: null };
     const stages = await store.pipeline(ticket.id).catch(() => undefined);
     const may = await mayView(accountOf(request), ticket).catch(() => NOTHING_MAY);
+    const deployed = new Set(
+      (ticket.runs as { stage: string; status: string }[])
+        .filter(({ status }) => status === "succeeded")
+        .map(({ stage }) => stage),
+    );
+    const previews = (stages ?? []).flatMap((stage) =>
+      stage.kind !== "deploy"
+        ? []
+        : stage.environments.flatMap((environment) => {
+            const url = previewUrl(environment, branchSegment(ticket.externalId));
+            return url !== undefined && deployed.has(deployName(stage.name, environment.name))
+              ? [{ stage: stage.name, environment: environment.name, url }]
+              : [];
+          }),
+    );
     return {
       ...ticket,
+      previews,
       pipeline:
         stages?.map((stage) => ({
           name: stage.name,

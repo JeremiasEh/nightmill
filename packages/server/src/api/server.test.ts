@@ -39,7 +39,7 @@ stages:
   design: { agent: developer, approvers: [role:architect] }
   release:
     environments:
-      staging: {}
+      staging: { url: "https://<ticket>.staging.example.com/" }
       production: { gate: manual, approvers: ["user:boss@example.com"] }
 `);
 if (!parsed.ok) throw new Error(JSON.stringify(parsed.errors));
@@ -642,6 +642,19 @@ describe.skipIf(!databaseUrl)("API", () => {
           { name: "release", kind: "deploy", environments: ["staging", "production"] },
         ],
       });
+      expect(next.json().previews).toEqual([]);
+      // Deployed to staging: reviewers can look at it there.
+      await db.pool.query(
+        `insert into runs (org_id, ticket_id, stage, attempt, status) values ($1, $2, 'release.staging', 1, 'succeeded')`,
+        [ids.org, id],
+      );
+      expect((await call("GET", `/tickets/${id}`)).json().previews).toEqual([
+        {
+          stage: "release",
+          environment: "staging",
+          url: `https://${next.json().externalId}.staging.example.com/`,
+        },
+      ]);
       // Staging has no approvers; production only one.
       const staging = { body: { ...approve("release").body, attempt: next.json().attempt } };
       const atProduction = await call("POST", `/tickets/${id}/decision`, {

@@ -435,6 +435,11 @@
                       }
                     }
                   ]
+                },
+                "url": {
+                  "description": "Where the deployed ticket can be looked at, such as `https://<ticket>.preview.example.com`; `<ticket>` stands for the ticket, as in its branch. Shown to reviewers once it is deployed.",
+                  "type": "string",
+                  "pattern": "^https?:\\/\\/[^\\s<>]*(<ticket>[^\\s<>]*)*$"
                 }
               },
               "additionalProperties": false

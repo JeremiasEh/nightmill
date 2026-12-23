@@ -91,14 +91,17 @@ You decide about the run you saw: if the ticket has moved on in the meantime, ni
 
 The same actions are on the ticket's page. You only see those your [roles](login.md#roles) allow at the gate the ticket waits at.
 
+**Approve together:** if two or more changes that are rated low [risk](factory-yaml.md#risk) wait at a gate you may decide, the inbox lists them on top, to approve at once. Uncheck those you want to look at first. Each is decided as you saw it, with the comment "Approved together with other low-risk changes."; one that has moved on in the meantime is refused and named, the others are approved. Medium and high risk are never offered.
+
 ## Review
 
 **Review the changes**, in the inbox and on the ticket's page, shows what an agent changed, in the order that matters:
 
-1. Why the change is risky, what the agent says it did, and what the [agent review](factory-yaml.md#agent-review) found. If that review went through the ticket's requirements, you see for each whether it is done and how the review knows. An agent says so, and it can be wrong.
-2. **Architecture**, if the change touches the [LikeC4 model](factory-yaml.md#architecture): what it adds, changes and removes, and each view that shows it, drawn before and after. Before, what goes away is marked red; after, what is new green and what changed amber.
-3. The changed files, riskiest first.
-4. **Most likely not worth a look:** closed, with the reason. These are lock files, test snapshots, files that were generated before already, files that only moved, and files where only spaces around lines changed. High-risk files, binary files and files with something unusual, such as a new symbolic link or invisible characters, are never put here.
+1. **In short**, to read in half a minute: what the agent says it did, in one sentence; how many files and lines changed, and how many are not worth a look; the risk and its main reason; how the stages so far ended; how many acceptance criteria are met and how many no test checks; and links to the [previews](factory-yaml.md#deploy) it was deployed to.
+2. Why the change is risky, what the agent says it did, and what the [agent review](factory-yaml.md#agent-review) found. If that review went through the ticket's requirements, you see for each whether it is done and how the review knows. An agent says so, and it can be wrong.
+3. **Architecture**, if the change touches the [LikeC4 model](factory-yaml.md#architecture): what it adds, changes and removes, and each view that shows it, drawn before and after. Before, what goes away is marked red; after, what is new green and what changed amber.
+4. The changed files, riskiest first.
+5. **Most likely not worth a look:** closed, with the reason. These are lock files, test snapshots, files that were generated before already, files that only moved, and files where only spaces around lines changed. High-risk files, binary files and files with something unusual, such as a new symbolic link or invisible characters, are never put here.
 
 If the agent has worked on the ticket more than once, choose to see only what is new since an earlier run.
 

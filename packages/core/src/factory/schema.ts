@@ -107,6 +107,19 @@ const Environment = z
     network: NetworkProfiles.optional().meta({
       description: "Network profiles the scripts may use, besides the stage's.",
     }),
+    url: z
+      .string()
+      .trim()
+      .regex(
+        /^https?:\/\/[^\s<>]*(<ticket>[^\s<>]*)*$/,
+        "must be an http(s) address; `<ticket>` is the only placeholder",
+      )
+      .optional()
+      .meta({
+        description:
+          "Where the deployed ticket can be looked at, such as `https://<ticket>.preview.example.com`; " +
+          "`<ticket>` stands for the ticket, as in its branch. Shown to reviewers once it is deployed.",
+      }),
   })
   .strict();
 

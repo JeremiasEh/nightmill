@@ -10,6 +10,7 @@ import {
   type FactoryConfig,
   isDelivered,
   pipelineOf,
+  previewUrl,
   type Stage,
 } from "./config.js";
 import { factoryJsonSchema } from "./json-schema.js";
@@ -112,6 +113,24 @@ describe("defaults", () => {
     );
     expect(stage(config, "build", "agent").gate).toEqual({ mode: "review", approvers: [] });
     expect(stage(config, "deploy", "deploy").environments[0]?.gate.mode).toBe("review");
+  });
+
+  it("shows where a deployed ticket can be looked at, and only at http(s) addresses", () => {
+    const config = valid(
+      withStages(
+        "  build: { agent: developer }\n  deploy:\n    environments:\n      pr: { url: 'https://<ticket>.preview.example.com/' }\n",
+      ),
+    );
+    const [pr] = stage(config, "deploy", "deploy").environments;
+    expect(pr && previewUrl(pr, "0001-cart")).toBe("https://0001-cart.preview.example.com/");
+    for (const url of ["javascript:alert(1)", "https://<branch>.example.com", "ftp://x"]) {
+      const errors = invalid(
+        withStages(
+          `  build: { agent: developer }\n  deploy:\n    environments:\n      pr: { url: '${url}' }\n`,
+        ),
+      );
+      expect(errors[0]?.path).toBe("stages.deploy.environments.pr.url");
+    }
   });
 
   it("accepts a manual stage without agent, and passes plugin settings through", () => {

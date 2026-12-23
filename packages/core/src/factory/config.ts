@@ -139,7 +139,13 @@ export interface Environment {
   gate: Gate;
   /** Deploys and checks, at the ticket's branch; without it a human deploys. */
   run?: { command: string; network: string[] };
+  /** Where a deployed ticket can be looked at; `<ticket>` stands for it. */
+  url?: string;
 }
+
+/** The address of a ticket deployed to an environment; `ticket` is its part of the branch name. */
+export const previewUrl = (environment: Environment, ticket: string): string | undefined =>
+  environment.url?.replaceAll("<ticket>", encodeURIComponent(ticket));
 
 /** The run that deploys to an environment of a deploy stage. */
 export const deployName = (stage: string, environment: string) => `${stage}.${environment}`;
@@ -255,7 +261,12 @@ function normalizeStage(input: ValidInput, name: string, stage: ValidStage): Sta
           command: suitesScript(steps, "step"),
           network: [...new Set([...base.network, ...list(env.network)])],
         };
-        return { name: envName, gate: gate(env.gate, env.approvers), ...(run && { run }) };
+        return {
+          name: envName,
+          gate: gate(env.gate, env.approvers),
+          ...(run && { run }),
+          ...(env.url !== undefined && { url: env.url }),
+        };
       }),
     };
   }
