@@ -847,6 +847,17 @@
         "description": "A test suite."
       }
     },
+    "evidence": {
+      "description": "The record of how each change came to be, for audits.",
+      "type": "object",
+      "properties": {
+        "comment": {
+          "description": "When a ticket is done, post its signed evidence package to its change request as a comment. It shows the policy, the people who decided, the models and the costs: think twice in a public repository.",
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
     "protected": {
       "description": "Paths no agent may change, such as tests people wrote: a run that changes one is refused. E.g. `tests/acceptance/**`.",
       "minItems": 1,

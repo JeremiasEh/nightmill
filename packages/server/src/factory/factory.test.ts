@@ -1868,6 +1868,7 @@ stages:
   it("keeps the evidence of a change: its files, reviews, decisions and runs, signed", async () => {
     const config = factoryConfig(`
 protected: [tests/acceptance/**]
+evidence: { comment: true }
 stages:
   implement: { agent: developer, gate: review, agentReview: true }
 `);
@@ -1925,6 +1926,21 @@ stages:
         randomUUID(),
       ),
     ).toBeUndefined();
+
+    // Once the ticket is done, its change request gets the package: a summary, and the record to check.
+    await until(
+      () => t.state("EV-1"),
+      (s) => s.status === "done",
+    );
+    const posted = await until(
+      async () => t.scm.comments.find(({ body }) => body.startsWith("## nightmill evidence")),
+      (comment) => comment !== undefined,
+    );
+    expect(posted?.id).toBe(evidence?.change?.id);
+    expect(posted?.body).toContain("- **Decisions:** approved by test");
+    expect(posted?.body).toContain("Not signed: the instance has no secrets key.");
+    const json = posted?.body.match(/```json\n([\s\S]*)\n```/)?.[1] ?? "{}";
+    expect(JSON.parse(json)).toMatchObject({ ticket: { externalId: "EV-1" }, signature: null });
   });
 
   it("refuses a run that changes a protected path, and tells the agent which those are", async () => {

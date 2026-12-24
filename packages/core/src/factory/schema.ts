@@ -611,6 +611,20 @@ export const FactoryInput = z
       description:
         "Test suites that `suites` of a stage name: a shell script each, run in the project's sandbox.",
     }),
+    evidence: z
+      .object({
+        comment: z
+          .boolean()
+          .optional()
+          .meta({
+            description:
+              "When a ticket is done, post its signed evidence package to its change request as a comment. " +
+              "It shows the policy, the people who decided, the models and the costs: think twice in a public repository.",
+          }),
+      })
+      .strict()
+      .optional()
+      .meta({ description: "The record of how each change came to be, for audits." }),
     protected: z
       .array(PathPattern)
       .min(1)
