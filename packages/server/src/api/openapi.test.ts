@@ -60,6 +60,7 @@ describe.skipIf(!databaseUrl)("the API reference", () => {
       startEval: unused,
       readChanges: unused,
       emergency: unused,
+      notifications: unused,
       tasks: async () => [],
       budgetOf: () => undefined,
       publicUrl: `http://${HOST}`,

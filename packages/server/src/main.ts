@@ -18,6 +18,7 @@ import { readChanges } from "./factory/changes.js";
 import { startEval } from "./factory/evals.js";
 import { EvidenceSigner, readEvidence } from "./factory/evidence.js";
 import { Factory } from "./factory/factory.js";
+import { Notifier } from "./factory/notify.js";
 import { type RecordingStorage, Recordings } from "./factory/recordings.js";
 import { Stops } from "./factory/stops.js";
 import { BackupCopies } from "./instance/backup-copies.js";
@@ -86,6 +87,11 @@ async function main(): Promise<void> {
   if (!secrets.available) logger.warn("secrets cannot be set in nightmill: run ./setup.sh");
   // Evidence packages are signed with a key from the secrets key: the same for as long as it is.
   const stops = new Stops(pool);
+  const notifier = new Notifier({
+    channels: Object.entries(config.notifications).map(([name, channel]) => ({ name, ...channel })),
+    secret: pluginSecrets(config.secretsDirectory, "notifications", secrets),
+    logger,
+  });
   const seed = secrets.derive("evidence signing key");
   const signer = seed === undefined ? undefined : new EvidenceSigner(seed);
 
@@ -132,6 +138,7 @@ async function main(): Promise<void> {
     ...(config.http.publicUrl === undefined ? {} : { publicUrl: config.http.publicUrl }),
     evidence: { ...(signer && { signer }), version: process.env.NIGHTMILL_VERSION ?? "dev" },
     stops,
+    notifier,
   });
   const engine: Engine = new Engine({
     pool,
@@ -234,6 +241,11 @@ async function main(): Promise<void> {
             (scope === "group" && (project.groups ?? []).includes(name)) ||
             (scope === "project" && project.slug === name),
         ),
+    },
+    notifications: {
+      channels: () =>
+        Object.entries(config.notifications).map(([name, channel]) => ({ name, ...channel })),
+      test: (name) => notifier.test(name, config.http.publicUrl ?? null),
     },
     readEvidence: async (projectId, ticketId) => {
       const evidence = await readEvidence(

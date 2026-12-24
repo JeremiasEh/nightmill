@@ -14,6 +14,7 @@ import type {
   ModelPriceView,
   NewApiTokenView,
   NewPasswordView,
+  NotificationChannelView,
   OnboardingView,
   PersonalTokenView,
   PricesView,
@@ -613,3 +614,10 @@ export const liftStop = ({ scope, name }: Pick<StopView, "scope" | "name">) =>
     "DELETE",
     `/stops?${new URLSearchParams({ scope, ...(scope === "instance" ? {} : { name }) })}`,
   );
+export const notificationsQuery = queryOptions({
+  queryKey: ["notifications"],
+  queryFn: ({ signal }) =>
+    request<{ channels: NotificationChannelView[] }>("GET", "/notifications", { signal }),
+});
+export const testNotification = (name: string) =>
+  request<{ sent: true }>("POST", `/notifications/${encodeURIComponent(name)}/test`);

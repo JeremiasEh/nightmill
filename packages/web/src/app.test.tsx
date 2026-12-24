@@ -2103,6 +2103,27 @@ describe("settings", () => {
     });
   });
 
+  it("lists where nightmill tells that tickets wait, and sends a test message", async () => {
+    answers["GET /settings"] = () => [200, view];
+    answers["GET /settings/versions"] = () => [200, { versions }];
+    answers["GET /notifications"] = () => [
+      200,
+      {
+        channels: [
+          { name: "team", kind: "slack", projects: ["shop"], events: ["gate", "question"] },
+        ],
+      },
+    ];
+    answers["POST /notifications/team/test"] = () => [200, { sent: true }];
+    open("/settings");
+    const user = userEvent.setup();
+    expect(
+      (await screen.findByText(/Slack, for gates, questions of shop/)).textContent,
+    ).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Send a test message" }));
+    expect((await screen.findByText("Sent to team.")).textContent).toBeTruthy();
+  });
+
   it("changes nothing that nightmill.yaml locks", async () => {
     answers["GET /settings"] = () => [200, { ...view, locked: true }];
     answers["GET /settings/versions"] = () => [200, { versions }];
