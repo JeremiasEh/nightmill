@@ -38,6 +38,7 @@ import {
   readEvals,
   readQuality,
 } from "../factory/evals.js";
+import type { SignedEvidence } from "../factory/evidence.js";
 import { branchSegment } from "../factory/factory.js";
 import { LIST_PRICES } from "../factory/price-list.js";
 import { defaultPriceOf, priceOf } from "../factory/prices.js";
@@ -211,6 +212,10 @@ export interface ApiOptions {
   startEval: (projectId: string, input: EvalInput, userId: string) => Promise<{ eval: string }>;
   /** A ticket's changes for its review. Throws `NoChangesError` if there are none. */
   readChanges: (projectId: string, ticketId: string, since?: string) => Promise<Changes>;
+  /** A ticket's evidence package, signed if the instance can; undefined if there is no such ticket. */
+  readEvidence?: (projectId: string, ticketId: string) => Promise<SignedEvidence | undefined>;
+  /** The key that signs evidence packages; undefined if they are not signed. */
+  evidenceKey?: { algorithm: "ed25519"; keyId: string; publicKey: string };
   /** A file a run of the project recorded, if it is still kept. */
   readRecording?: (
     projectId: string,
@@ -469,6 +474,8 @@ export const TOKEN_ROUTES: ReadonlySet<string> = new Set([
   "GET /api/v1/tickets",
   "GET /api/v1/tickets/:id",
   "GET /api/v1/tickets/:id/changes",
+  "GET /api/v1/tickets/:id/evidence",
+  "GET /api/v1/evidence/key",
   "GET /api/v1/runs/:id/log",
   "POST /api/v1/tickets/:id/decision",
   "POST /api/v1/tickets/:id/answers",
@@ -2666,6 +2673,32 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
     }
   });
 
+  // How the change came to be and who let it through, to keep for audits.
+  app.get("/api/v1/tickets/:id/evidence", async (request, reply) => {
+    const { id, project } = await ticketOf(request);
+    const { rows } = await pool.query<{ project: string; externalId: string }>(
+      `select project_id as project, external_id as "externalId" from tickets where id = $1`,
+      [id],
+    );
+    const row = rows[0];
+    if (row === undefined || options.readEvidence === undefined)
+      throw new ApiError(404, "no such ticket");
+    if (!options.isConfigured(project)) {
+      throw new ApiError(409, "the ticket's project is no longer configured");
+    }
+    const evidence = await options.readEvidence(row.project, id);
+    if (evidence === undefined) throw new ApiError(404, "no such ticket");
+    const name = `evidence-${project}-${row.externalId}`.replace(/[^A-Za-z0-9._-]/g, "_");
+    return reply.header("content-disposition", `inline; filename="${name}.json"`).send(evidence);
+  });
+
+  app.get("/api/v1/evidence/key", async () => {
+    if (options.evidenceKey === undefined) {
+      throw new ApiError(404, "evidence packages are not signed: the instance has no secrets key");
+    }
+    return options.evidenceKey;
+  });
+
   // What a run recorded, such as a video of its tests: only videos and pictures, never run.
   app.get("/api/v1/tickets/:id/recordings/:run/*", async (request, reply) => {
     const { run, "*": file } = parse(RecordingParams, request.params);
@@ -3281,6 +3314,15 @@ export const ROUTE_DOCS: Readonly<Record<string, RouteDoc>> = {
     summary: "What the agent changed, riskiest files first",
     query: ChangesQuery,
     answer: "Changes, as in factory/changes.ts",
+  },
+  "GET /api/v1/tickets/:id/evidence": {
+    summary:
+      "The ticket's evidence package: how its change came to be and who let it through, signed",
+    answer: "SignedEvidence, as in factory/evidence.ts",
+  },
+  "GET /api/v1/evidence/key": {
+    summary: "The public key that signs evidence packages",
+    answer: '`{ algorithm: "ed25519", keyId, publicKey }`, the key as PEM',
   },
   "GET /api/v1/runs/:id/log": {
     summary: "What the agent did in a run",

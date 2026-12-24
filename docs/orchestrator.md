@@ -101,6 +101,18 @@ events (`replay`) after a crash.
 | `publish`    | Pushes the run's branch, opens or updates the change request |
 | `report`     | Tells the tracker the ticket's status and stage              |
 
+## Evidence packages
+
+Each ticket has an evidence package: one record of how its change came to be and who let it through, to keep with the change for audits. It is on the ticket page (**Evidence**), at `GET /api/v1/tickets/:id/evidence`, and from `nightmill evidence <ticket>`. It holds:
+
+- the ticket, and the change request as last published: its commit, base, branch and the paths it changes, also in the project's other repositories;
+- the policy: each stage with its kind, gate and approvers, the [protected paths](factory-yaml.md#protected-acceptance-tests), the repositories hidden from agents, and up to which risk nothing waits for a person. This is the project's configuration when the package is made, not when the change was;
+- the latest risk rating with its reasons, the acceptance criteria as last verified (each with how it is known and its tests), and breaches of the architecture rules;
+- what the reviewing and verifying agents decided, and what people decided: approvals and change requests with their comments, answers, takeovers, retries, merges and cancellations, each with who and when;
+- every run with its status, agent, model, tokens, cost, times, recordings, and a SHA-256 of the instructions the agent got, to tell versions of a prompt apart. It does not hold the runs' output: a failed run's output may be [protected tests](factory-yaml.md#protected-acceptance-tests).
+
+**Signed.** nightmill signs the package with Ed25519, over the record without `signature` as canonical JSON (keys sorted, no spaces). The key is derived from the instance's secrets key (`secrets/server/secrets_key`), so it stays the same for as long as that key does; `keyId` names it. `GET /api/v1/evidence/key` gives its public key, and `nightmill evidence --check <file>` checks a kept package against it. Without a secrets key, packages are not signed (`signature: null`).
+
 ## Persistence and the job queue
 
 The engine (`@nightmill/server`) stores tickets in Postgres and carries out

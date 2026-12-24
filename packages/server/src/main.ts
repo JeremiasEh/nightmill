@@ -16,6 +16,7 @@ import { createApi, OIDC_CALLBACK } from "./api/server.js";
 import { Engine } from "./engine/engine.js";
 import { readChanges } from "./factory/changes.js";
 import { startEval } from "./factory/evals.js";
+import { EvidenceSigner, readEvidence } from "./factory/evidence.js";
 import { Factory } from "./factory/factory.js";
 import { type RecordingStorage, Recordings } from "./factory/recordings.js";
 import { BackupCopies } from "./instance/backup-copies.js";
@@ -82,6 +83,9 @@ async function main(): Promise<void> {
   }
   const secrets = new SecretStore({ pool, key: await readSecretsKey(config.secretsDirectory) });
   if (!secrets.available) logger.warn("secrets cannot be set in nightmill: run ./setup.sh");
+  // Evidence packages are signed with a key from the secrets key: the same for as long as it is.
+  const seed = secrets.derive("evidence signing key");
+  const signer = seed === undefined ? undefined : new EvidenceSigner(seed);
 
   const runner = await RemoteRunner.connect({
     socketPath: config.runner.socket,
@@ -213,6 +217,22 @@ async function main(): Promise<void> {
       }),
     readChanges: async (projectId, ticketId, since) =>
       readChanges({ pool, mirror }, await projects.get(projectId), ticketId, since),
+    readEvidence: async (projectId, ticketId) => {
+      const evidence = await readEvidence(
+        { pool, mirror, version: process.env.NIGHTMILL_VERSION ?? "dev" },
+        await projects.get(projectId),
+        ticketId,
+      );
+      if (evidence === undefined) return undefined;
+      return signer === undefined ? { ...evidence, signature: null } : signer.sign(evidence);
+    },
+    ...(signer && {
+      evidenceKey: {
+        algorithm: "ed25519" as const,
+        keyId: signer.keyId,
+        publicKey: signer.publicKey,
+      },
+    }),
     readRecording: async (projectId, runId, file) =>
       recordings.read((await projects.get(projectId)).repo, runId, file),
     recordings: async () => ({

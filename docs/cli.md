@@ -97,6 +97,10 @@ then prints one entry per line. Colors are used only in a terminal, and never wi
 A command exits with 0 when it worked, 1 when nightmill refused or could not be reached, and 2 when
 it was used wrongly.
 
+## Evidence for audits
+
+`nightmill evidence SHOP-12 > SHOP-12.json` keeps the ticket's [evidence package](orchestrator.md#evidence-packages): its change, the policy, risk, acceptance criteria, reviews, decisions and runs, signed by the instance. `nightmill evidence --check SHOP-12.json` says whether it is unchanged since, and exits with 1 if not.
+
 ## Taking a ticket over
 
 Sometimes it is quicker to fix something yourself than to explain it. `nightmill take SHOP-12`
