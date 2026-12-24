@@ -19,6 +19,7 @@ import { startEval } from "./factory/evals.js";
 import { EvidenceSigner, readEvidence } from "./factory/evidence.js";
 import { Factory } from "./factory/factory.js";
 import { type RecordingStorage, Recordings } from "./factory/recordings.js";
+import { Stops } from "./factory/stops.js";
 import { BackupCopies } from "./instance/backup-copies.js";
 import { listBackups } from "./instance/backups.js";
 import {
@@ -84,6 +85,7 @@ async function main(): Promise<void> {
   const secrets = new SecretStore({ pool, key: await readSecretsKey(config.secretsDirectory) });
   if (!secrets.available) logger.warn("secrets cannot be set in nightmill: run ./setup.sh");
   // Evidence packages are signed with a key from the secrets key: the same for as long as it is.
+  const stops = new Stops(pool);
   const seed = secrets.derive("evidence signing key");
   const signer = seed === undefined ? undefined : new EvidenceSigner(seed);
 
@@ -129,6 +131,7 @@ async function main(): Promise<void> {
     prices: config.prices,
     ...(config.http.publicUrl === undefined ? {} : { publicUrl: config.http.publicUrl }),
     evidence: { ...(signer && { signer }), version: process.env.NIGHTMILL_VERSION ?? "dev" },
+    stops,
   });
   const engine: Engine = new Engine({
     pool,
@@ -218,6 +221,20 @@ async function main(): Promise<void> {
       }),
     readChanges: async (projectId, ticketId, since) =>
       readChanges({ pool, mirror }, await projects.get(projectId), ticketId, since),
+    emergency: {
+      stops,
+      known: (scope, name) =>
+        scope === "group"
+          ? Object.hasOwn(config.library.groups, name)
+          : config.projects.some(({ slug }) => slug === name),
+      stopRuns: (scope, name) =>
+        factory.stopRuns(
+          (project) =>
+            scope === "instance" ||
+            (scope === "group" && (project.groups ?? []).includes(name)) ||
+            (scope === "project" && project.slug === name),
+        ),
+    },
     readEvidence: async (projectId, ticketId) => {
       const evidence = await readEvidence(
         { pool, mirror, version: process.env.NIGHTMILL_VERSION ?? "dev" },

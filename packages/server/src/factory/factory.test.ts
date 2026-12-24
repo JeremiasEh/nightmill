@@ -49,6 +49,7 @@ import { branchSegment, Factory, type InputBundles } from "./factory.js";
 import type { Project } from "./projects.js";
 import { type RecordedFile, type RecordingStorage, Recordings } from "./recordings.js";
 import { RunLogs } from "./run-logs.js";
+import { Stops } from "./stops.js";
 
 const gitEnv = {
   ...process.env,
@@ -467,6 +468,7 @@ describe.skipIf(!databaseUrl)("Factory", () => {
       logs,
       pool: db.pool,
       projects: { get: async () => project, list: async () => [project] },
+      stops: new Stops(db.pool),
       runner,
       bundles,
       mirror,
@@ -1670,6 +1672,33 @@ stages:
     expect((await t.state("I-3")).status).toBe("cancelled");
   });
 
+  it("stops a run whose image is being built when its runs are stopped, and holds its ticket", async () => {
+    const t = await setUp(commitFile("a.txt", "a\n"), sandbox, box);
+    t.runner.build = async (cancelled) => {
+      await cancelled;
+      return { type: "end", reason: "exited", exitCode: 0, image: "sha256:built" };
+    };
+    t.tracker.tickets.push({ externalId: "I-4", title: "Image", body: "", labels: [] });
+    await t.poll();
+    await until(
+      async () => t.runner.builds.length,
+      (n) => n === 1,
+    );
+    try {
+      await new Stops(db.pool).stop("instance", "", "maintenance", { name: "ada@example.com" });
+      expect(await t.factory.stopRuns(() => true)).toBe(1);
+      const held = await until(
+        () => t.state("I-4"),
+        (s) => s.phase === "blocked",
+      );
+      expect(held).toMatchObject({ held: true });
+      expect(held.reason).toContain("all runs are stopped by ada@example.com: maintenance");
+      expect(t.runner.specs).toHaveLength(0);
+    } finally {
+      await db.pool.query("delete from stops");
+    }
+  });
+
   it("finishes when the pull request is merged, and cancels when it is closed", async () => {
     const t = await setUp(commitFile("a.txt", "a\n"));
     t.tracker.tickets.push({ externalId: "M-1", title: "Merge me", body: "", labels: [] });
@@ -1941,6 +1970,46 @@ stages:
     expect(posted?.body).toContain("Not signed: the instance has no secrets key.");
     const json = posted?.body.match(/```json\n([\s\S]*)\n```/)?.[1] ?? "{}";
     expect(JSON.parse(json)).toMatchObject({ ticket: { externalId: "EV-1" }, signature: null });
+  });
+
+  it("holds runs while an emergency stop covers the project, and goes on once it is lifted", async () => {
+    const t = await setUp(commitFile("feature.txt", "v1\n"));
+    const stops = new Stops(db.pool);
+    await stops.stop("group", "careful", "not this one", { name: "ada@example.com" });
+    await stops.stop("project", "shop", "an agent leaks secrets", { name: "ada@example.com" });
+    try {
+      t.tracker.tickets.push({ externalId: "STOP-1", title: "Stopped", body: "", labels: [] });
+      await t.poll();
+      const held = await until(
+        () => t.state("STOP-1"),
+        (s) => s.phase === "blocked",
+      );
+      expect(held).toMatchObject({ held: true });
+      expect(held.reason).toContain(
+        "the project's runs are stopped by ada@example.com: an agent leaks secrets",
+      );
+      expect(t.agent.tasks).toHaveLength(0);
+      // Still held while it is stopped.
+      await t.poll();
+      expect((await t.state("STOP-1")).phase).toBe("blocked");
+      expect(await stops.resume("project", "shop", { name: "ada@example.com" })).toBe(true);
+      expect(await stops.resume("project", "shop", { name: "ada@example.com" })).toBe(false);
+      await t.poll();
+      await until(
+        () => t.state("STOP-1"),
+        (s) => s.phase === "gate",
+      );
+      expect(t.agent.tasks).toHaveLength(1);
+      const { rows } = await db.pool.query<{ action: string; subject: string }>(
+        `select action, subject from audit_events where action like 'runs.%' order by id desc limit 2`,
+      );
+      expect(rows).toEqual([
+        { action: "runs.resumed", subject: "project shop" },
+        { action: "runs.stopped", subject: "project shop" },
+      ]);
+    } finally {
+      await db.pool.query("delete from stops");
+    }
   });
 
   it("refuses a run that changes a protected path, and tells the agent which those are", async () => {

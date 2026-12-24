@@ -1,6 +1,7 @@
 import type { SettingsVersionView, SettingsView } from "@nightmill/server/api";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ChangeEvent, type FormEvent, useState } from "react";
+import { EmergencyStop } from "../components/emergency-stop.js";
 import { Message } from "../components/message.js";
 import { Badge } from "../components/ui/badge.js";
 import { Button } from "../components/ui/button.js";
@@ -43,6 +44,7 @@ function Settings() {
         there), or is the default. Every change is a new version, and nightmill restarts to apply
         it.
       </p>
+      <EmergencyStop />
       {current.isError && (
         <Message error>Cannot read the settings: {current.error.message}</Message>
       )}

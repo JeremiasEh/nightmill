@@ -97,6 +97,10 @@ then prints one entry per line. Colors are used only in a terminal, and never wi
 A command exits with 0 when it worked, 1 when nightmill refused or could not be reached, and 2 when
 it was used wrongly.
 
+## Emergency stop
+
+`nightmill stop -m "an agent pushes secrets"` stops all runs, and holds every run to come, until `nightmill resume`. With `--project shop` or `--group regulated`, only theirs. `nightmill stops` says what is stopped, why and by whom. Stopping and resuming need an administrator; see [Emergency stop](deployment.md#emergency-stop).
+
 ## Evidence for audits
 
 `nightmill evidence SHOP-12 > SHOP-12.json` keeps the ticket's [evidence package](orchestrator.md#evidence-packages): its change, the policy, risk, acceptance criteria, reviews, decisions and runs, signed by the instance. `nightmill evidence --check SHOP-12.json` says whether it is unchanged since, and exits with 1 if not.

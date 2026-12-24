@@ -618,6 +618,28 @@ export const auditEvents = pgTable(
 );
 
 /**
+ * Emergency stops an administrator set: while one covers a project, no run of
+ * it starts, and those that ran were stopped. `name` is empty for the instance.
+ */
+export const stops = pgTable(
+  "stops",
+  {
+    scope: text("scope").notNull(),
+    name: text("name").notNull().default(""),
+    reason: text("reason").notNull(),
+    stoppedById: uuid("stopped_by_id").references(() => users.id, { onDelete: "set null" }),
+    /** Their e-mail address, or `the command line`. */
+    stoppedByName: text("stopped_by_name").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.scope, t.name] }),
+    check("stops_scope", sql`${t.scope} in ('instance', 'group', 'project')`),
+    check("stops_instance_unnamed", sql`(${t.scope} = 'instance') = (${t.name} = '')`),
+  ],
+);
+
+/**
  * The guided setup of the instance: what the administrators answered, and
  * whether they finished it. One row: settings are the instance's too.
  */

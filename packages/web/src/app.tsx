@@ -18,6 +18,7 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import { type ReactNode, useEffect } from "react";
+import { StopBanner } from "./components/emergency-stop.js";
 import { Message } from "./components/message.js";
 import { SettingsSearch } from "./components/settings-search.js";
 import { Badge } from "./components/ui/badge.js";
@@ -297,6 +298,7 @@ function Layout() {
       </header>
       <main className="mx-auto max-w-[100rem] p-4">
         {leave.isError && <Message error>Cannot log out: {leave.error.message}</Message>}
+        <StopBanner admin={session.data.role === "admin"} />
         {session.data.role === "admin" && <AdminNav />}
         {session.data.role === "admin" && <GuideOpener />}
         <Outlet />

@@ -44,6 +44,7 @@ import { LIST_PRICES } from "../factory/price-list.js";
 import { defaultPriceOf, priceOf } from "../factory/prices.js";
 import { resolveApprovers } from "../factory/resolve.js";
 import type { RunLogs } from "../factory/run-logs.js";
+import type { StopScope, Stops } from "../factory/stops.js";
 import {
   AGENT_PLUGINS,
   AgentChange,
@@ -212,6 +213,14 @@ export interface ApiOptions {
   startEval: (projectId: string, input: EvalInput, userId: string) => Promise<{ eval: string }>;
   /** A ticket's changes for its review. Throws `NoChangesError` if there are none. */
   readChanges: (projectId: string, ticketId: string, since?: string) => Promise<Changes>;
+  /** Emergency stops, and what they act on; without, there are none. */
+  emergency?: {
+    stops: Stops;
+    /** Whether there is such a project group or project. */
+    known: (scope: "group" | "project", name: string) => boolean;
+    /** Stops what runs now where a stop covers; how many it stopped. */
+    stopRuns: (scope: StopScope, name: string) => Promise<number>;
+  };
   /** A ticket's evidence package, signed if the instance can; undefined if there is no such ticket. */
   readEvidence?: (projectId: string, ticketId: string) => Promise<SignedEvidence | undefined>;
   /** The key that signs evidence packages; undefined if they are not signed. */
@@ -321,6 +330,12 @@ const ProjectParams = z.object({
     .max(64)
     .regex(/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/),
 });
+const StopTarget = z.strictObject({
+  scope: z.enum(["instance", "group", "project"]),
+  /** The project group's or project's name; not for the instance. */
+  name: z.string().max(64).optional(),
+});
+const StopInput = StopTarget.extend({ reason: z.string().trim().min(1).max(500) });
 const LibraryMinimum = z.strictObject({
   gate: z.enum(["auto", "review"]),
   autoApprove: z.enum(["none", "low", "medium"]),
@@ -492,6 +507,9 @@ export const TOKEN_ROUTES: ReadonlySet<string> = new Set([
   "GET /api/v1/tickets/:id/changes",
   "GET /api/v1/tickets/:id/evidence",
   "GET /api/v1/evidence/key",
+  "GET /api/v1/stops",
+  "PUT /api/v1/stops",
+  "DELETE /api/v1/stops",
   "GET /api/v1/runs/:id/log",
   "POST /api/v1/tickets/:id/decision",
   "POST /api/v1/tickets/:id/answers",
@@ -1119,6 +1137,41 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       } catch (error) {
         return fail(reply, error);
       }
+    });
+  }
+
+  // Emergency stop: no run starts where one covers, and those that ran are stopped.
+  const emergency = options.emergency;
+  if (emergency !== undefined) {
+    const target = (scope: StopScope, name: string | undefined): string => {
+      if (scope === "instance") return "";
+      if (name === undefined || !emergency.known(scope, name)) {
+        throw new ApiError(
+          404,
+          `there is no ${scope === "group" ? "project group" : "project"} ${name ?? ""}`.trim(),
+        );
+      }
+      return name;
+    };
+    app.get("/api/v1/stops", async () => ({
+      stops: (await emergency.stops.list()).map((stop) => ({ ...stop, at: stop.at.toISOString() })),
+    }));
+    app.put("/api/v1/stops", { config: { role: "admin" } }, async (request) => {
+      const { scope, name, reason } = parse(StopInput, request.body);
+      const at = target(scope, name);
+      await emergency.stops.stop(scope, at, reason, actorOf(request));
+      const stopped = await emergency.stopRuns(scope, at);
+      logger.warn("runs stopped", { scope, name: at, reason, stopped });
+      return { stopped };
+    });
+    app.delete("/api/v1/stops", { config: { role: "admin" } }, async (request) => {
+      const { scope, name } = parse(StopTarget, request.query);
+      const at = target(scope, name);
+      if (!(await emergency.stops.resume(scope, at, actorOf(request)))) {
+        throw new ApiError(404, "nothing is stopped there");
+      }
+      logger.info("runs resumed", { scope, name: at });
+      return { resumed: true };
     });
   }
 
@@ -3353,6 +3406,21 @@ export const ROUTE_DOCS: Readonly<Record<string, RouteDoc>> = {
     summary: "What the agent changed, riskiest files first",
     query: ChangesQuery,
     answer: "Changes, as in factory/changes.ts",
+  },
+  "GET /api/v1/stops": {
+    summary: "The emergency stops that are set",
+    answer: "`{ stops: { scope, name, reason, by, at }[] }`",
+  },
+  "PUT /api/v1/stops": {
+    summary:
+      "Stops all runs of the instance, a project group or a project, and holds those to come (admin)",
+    body: StopInput,
+    answer: "`{ stopped }`: how many running runs it stopped",
+  },
+  "DELETE /api/v1/stops": {
+    summary: "Lifts an emergency stop: the tickets it held go on (admin)",
+    query: StopTarget,
+    answer: "`{ resumed: true }`",
   },
   "GET /api/v1/tickets/:id/evidence": {
     summary:
