@@ -4,6 +4,7 @@
  * applied, and model aliases resolved to `<provider>/<model>`.
  */
 
+import { matchesGlob } from "node:path/posix";
 import type { z } from "zod";
 import type { GateKind, GateMode } from "../domain.js";
 import { type ArchitectureRule, parseRule } from "./architecture-rules.js";
@@ -134,6 +135,8 @@ export interface TestStage extends StageBase {
    * then a human runs the tests and approves.
    */
   run?: { command: string; network: string[]; recordings?: string[] };
+  /** Its suites are protected acceptance tests: no agent gets their output. */
+  hidden?: true;
 }
 
 /** Deploys to environments in order. The stage's own gate is unused; each environment has one. */
@@ -214,10 +217,17 @@ export interface FactoryConfig {
   /** Test suites by name, as `suites` in `factory.yaml` defines them. */
   suites: Record<
     string,
-    { description?: string; command: string; network: string[]; recordings?: string }
+    { description?: string; command: string; network: string[]; recordings?: string; hidden?: true }
   >;
   /** `org://<name>`: skills of the organization's library. */
   skills: string[];
+  /** Paths no agent may change; a run that changes one is refused. */
+  protected?: string[];
+}
+
+/** Whether `path` is one no agent may change in this project. */
+export function isProtected(config: Pick<FactoryConfig, "protected">, path: string): boolean {
+  return (config.protected ?? []).some((pattern) => path === pattern || matchesGlob(path, pattern));
 }
 
 /**
@@ -329,7 +339,14 @@ function normalizeStage(input: ValidInput, name: string, stage: ValidStage): Sta
       network: [...new Set([...base.network, ...defined.flatMap((suite) => list(suite.network))])],
       ...(recordings.length > 0 && { recordings }),
     };
-    return { ...withGate, kind: "tests", suites: stage.suites, ...(run && { run }) };
+    const hidden = defined.length > 0 && defined.every((suite) => suite.hidden === true);
+    return {
+      ...withGate,
+      kind: "tests",
+      suites: stage.suites,
+      ...(run && { run }),
+      ...(hidden && { hidden: true as const }),
+    };
   }
   return { ...withGate, kind: "manual", ...optional("gateKind", stage.gateKind) };
 }
@@ -486,10 +503,12 @@ function normalizeOwn(input: ValidInput, defaults: FactoryDefaults): FactoryConf
           command: suite.command,
           network: list(suite.network),
           ...optional("recordings", suite.recordings),
+          ...(suite.hidden && { hidden: true as const }),
         },
       ]),
     ),
     skills: input.skills ?? [],
+    ...optional("protected", input.protected),
   };
 }
 

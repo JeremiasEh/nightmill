@@ -23,6 +23,8 @@ export interface Project {
   scm: ScmHost;
   /** Its other repositories, which its agents read; with `write`, change too. */
   related?: { name: string; repo: RepoRef; scm: ScmHost; write?: true }[];
+  /** Repositories no agent gets: only test suites and deploy steps, at `.git/repos/<name>`. */
+  hidden?: { name: string; repo: RepoRef; scm: ScmHost }[];
   tracker: Tracker;
   /** Name of the tracker plugin, as stored with the tickets. */
   trackerName: string;

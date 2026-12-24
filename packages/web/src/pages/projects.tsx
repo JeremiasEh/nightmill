@@ -180,7 +180,8 @@ function ProjectCard({
             <span key={other.name}>
               {index > 0 && ", "}
               <ExternalLink href={other.url}>{other.repository}</ExternalLink> ({other.name}
-              {other.write && ", and change it"})
+              {other.write && ", and change it"}
+              {other.hidden && ", hidden from agents: only tests and deploys get it"})
             </span>
           ))}
           .
@@ -524,11 +525,12 @@ function ProjectForm({
   const own =
     project.tracker.settings || !["git", project.tracker.issues].includes(project.tracker.plugin);
   const [others, setOthers] = useState(() =>
-    project.repositories.map(({ name, repository, scm, write }) => ({
+    project.repositories.map(({ name, repository, scm, write, hidden }) => ({
       name,
       repository,
       scm,
       write,
+      hidden,
     })),
   );
   const choices = useQuery(repositoriesQuery).data?.repositories ?? [];
@@ -554,7 +556,7 @@ function ProjectForm({
       repositories: Object.fromEntries(
         others
           .filter(({ name, repository }) => name.trim() !== "" || repository.trim() !== "")
-          .map(({ name, repository, scm, write }) => {
+          .map(({ name, repository, scm, write, hidden }) => {
             const path = repository
               .trim()
               .replace(/^https?:\/\//, "")
@@ -563,7 +565,12 @@ function ProjectForm({
             const host = choices.find((choice) => choice.repository === path)?.scm ?? scm;
             return [
               name.trim(),
-              { repository: path, ...(host ? { scm: host } : {}), ...(write && { write }) },
+              {
+                repository: path,
+                ...(host ? { scm: host } : {}),
+                ...(write && { write }),
+                ...(hidden && { hidden }),
+              },
             ];
           }),
       ),
@@ -710,12 +717,29 @@ function ProjectForm({
                 onChange={(event) =>
                   setOthers((all) =>
                     all.map((each, at) =>
-                      at === index ? { ...each, write: event.target.checked } : each,
+                      at === index ? { ...each, write: event.target.checked, hidden: false } : each,
                     ),
                   )
                 }
               />
               may change it
+            </label>
+            <label
+              className="flex items-center gap-1 text-xs"
+              title="No agent gets it: only test suites and deploy steps, such as protected acceptance tests"
+            >
+              <input
+                type="checkbox"
+                checked={other.hidden}
+                onChange={(event) =>
+                  setOthers((all) =>
+                    all.map((each, at) =>
+                      at === index ? { ...each, hidden: event.target.checked, write: false } : each,
+                    ),
+                  )
+                }
+              />
+              hidden from agents
             </label>
             <Button
               type="button"
@@ -731,7 +755,10 @@ function ProjectForm({
             type="button"
             variant="outline"
             onClick={() =>
-              setOthers((all) => [...all, { name: "", repository: "", scm: null, write: false }])
+              setOthers((all) => [
+                ...all,
+                { name: "", repository: "", scm: null, write: false, hidden: false },
+              ])
             }
           >
             Add a repository

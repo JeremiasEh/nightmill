@@ -1700,6 +1700,8 @@ describe("people", () => {
     await user.type(within(shop).getByLabelText("Name of repository 2"), "api");
     await user.type(within(shop).getByLabelText("Repository 2"), "https://github.com/acme/api.git");
     await user.click(within(shop).getAllByLabelText("may change it")[1] as HTMLElement);
+    // Protected acceptance tests: never an agent's, and so never one it changes.
+    await user.click(within(shop).getAllByLabelText("hidden from agents")[0] as HTMLElement);
     await user.click(within(shop).getByRole("button", { name: "Save" }));
     expect((await within(shop).findByRole("status")).textContent).toMatch(/restarts/);
     expect(sent).toEqual([
@@ -1716,7 +1718,7 @@ describe("people", () => {
           reviewer: [],
         },
         repositories: {
-          design: { repository: "gitlab.com/acme/design", scm: "gitlab" },
+          design: { repository: "gitlab.com/acme/design", scm: "gitlab", hidden: true },
           api: { repository: "github.com/acme/api", write: true },
         },
       },

@@ -406,7 +406,7 @@ export class ConfiguredProjects implements Projects {
     }
 
     const tracker = await this.#tracker(projectId, project, repo, branch);
-    const related = await Promise.all(
+    const others = await Promise.all(
       Object.entries(project.repositories).map(async ([name, other]) => {
         const [otherHost, ...otherPath] = other.repository.split("/") as [string, ...string[]];
         return {
@@ -414,8 +414,14 @@ export class ConfiguredProjects implements Projects {
           repo: { host: otherHost, path: otherPath.join("/") },
           scm: await this.#host(other.scm ?? this.#scmName(project)),
           ...(other.write && { write: true as const }),
+          ...(other.hidden && { hidden: true as const }),
         };
       }),
+    );
+    // Hidden ones stay out of everything agents see: their models, risk, reviews and prompts.
+    const related = others.filter((other) => !other.hidden);
+    const hidden = others.flatMap(({ name, repo, scm, hidden: secret }) =>
+      secret ? [{ name, repo, scm }] : [],
     );
     // Commands get the same tools as the project's agents.
     const stages = [...factory.config.stages, ...factory.config.tasks.map(({ stage }) => stage)];
@@ -432,7 +438,8 @@ export class ConfiguredProjects implements Projects {
       config: factory.config,
       repo,
       scm,
-      ...(related.length > 0 && { related }),
+      ...(related.length > 0 && { related: related.map(({ hidden: _, ...other }) => other) }),
+      ...(hidden.length > 0 && { hidden }),
       tracker,
       trackerName: project.tracker.plugin,
       trackerHooked: SCM_TRACKERS.has(project.tracker.plugin),

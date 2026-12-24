@@ -1271,3 +1271,31 @@ describe("taking a ticket over by hand", () => {
     ]);
   });
 });
+
+describe("protected acceptance tests", () => {
+  const pipeline = factory(`suites:
+  acceptance: { command: pnpm test, hidden: true }
+stages:
+  implement: { agent: developer, gate: auto }
+  acceptance: { suites: [acceptance], gate: auto }
+`);
+
+  it("send the work back without their output", () => {
+    const { commands, state } = run(pipeline, [
+      { type: "ticket.imported" },
+      { type: "run.succeeded", ...ref(1) },
+      { type: "change.published", ...ref(1) },
+      {
+        type: "run.failed",
+        stage: "acceptance",
+        attempt: 1,
+        reason: "expected 42, got 41 in checkout.test.ts",
+      },
+    ]);
+    const start = commands.filter((command) => command.type === "start-run").at(-1);
+    const body = start?.type === "start-run" ? (start.feedback[0]?.body ?? "") : "";
+    expect(body).toContain("The protected acceptance tests of stage `acceptance` failed");
+    expect(body).not.toContain("checkout.test.ts");
+    expect(JSON.stringify(state)).not.toContain("checkout.test.ts");
+  });
+});

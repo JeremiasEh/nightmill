@@ -16,6 +16,7 @@ import {
   gatePrincipals,
   isAssessName,
   isDelivered,
+  isProtected,
   isReviewName,
   type PublishedChange,
   pipelineOf,
@@ -222,6 +223,18 @@ export function branchSegment(externalId: string): string {
   return slug.endsWith(".lock") ? `${slug}-` : slug;
 }
 
+/** Tells the agent which paths it must leave alone, if the project protects any. */
+function protectedNote(patterns: readonly string[] | undefined): string {
+  if (patterns === undefined || patterns.length === 0) return "";
+  return [
+    "## Protected paths",
+    "",
+    "Do not change, add, move or delete anything at these paths: a run that does is refused. If one of them seems wrong, say so in your summary instead.",
+    "",
+    ...patterns.map((pattern) => `- \`${pattern}\``),
+  ].join("\n");
+}
+
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -237,6 +250,16 @@ function describeEnd(end: { reason: string; exitCode?: number; message?: string 
  * tracker for progress. Each step can be repeated after a crash: what is
  * done already is recognized and not done twice.
  */
+/** One of a project's other repositories, as a run gets it. */
+interface RelatedRepo {
+  name: string;
+  repo: RepoRef;
+  tag: string;
+  sha: string;
+  write?: true;
+  base?: string;
+}
+
 export class Factory {
   readonly #options: FactoryOptions;
   readonly #prefix: string;
@@ -450,6 +473,7 @@ export class Factory {
       notes: [
         this.#handOver(project, ticket, stage),
         await this.#criteria(project, ticket, stage, head, body),
+        protectedNote(project.config.protected),
       ]
         .filter(Boolean)
         .join("\n\n"),
@@ -754,10 +778,14 @@ export class Factory {
     const writes =
       stage.kind === "agent" && !stage.verifies && about === undefined && replay === null;
     const looks = replay === null && !writes;
-    const related =
-      stage.kind === "agent" || (stage.kind === "command" && stage.atBranch === true)
+    const atTicket = stage.kind === "command" && stage.atBranch === true;
+    const related: RelatedRepo[] = [
+      ...(stage.kind === "agent" || atTicket
         ? await this.#related(project, branch, writes ? "write" : looks ? "look" : "read")
-        : [];
+        : []),
+      // Protected acceptance tests and the like: for suites and deploy steps only, never an agent.
+      ...(atTicket ? await this.#hidden(project) : []),
+    ];
     const tags: Record<string, string> = {
       ...(target && {
         [target.repository === undefined
@@ -1219,6 +1247,23 @@ export class Factory {
         if (name in elsewhere) await this.#options.mirror.dropResult(repo, runId).catch(() => {});
       }
     };
+    // Tests people wrote, and the like: no agent changes them, however it reasons.
+    const changedHere = await this.#options.mirror.changedPaths(project.repo, base, sha);
+    const touched = changedHere.filter((path) => isProtected(project.config, path));
+    if (touched.length > 0) {
+      await this.#options.mirror.dropResult(project.repo, runId);
+      await dropElsewhere();
+      const named = touched
+        .slice(0, 5)
+        .map((path) => `\`${path}\``)
+        .join(", ");
+      const more = touched.length > 5 ? ` and ${touched.length - 5} more` : "";
+      await this.#finish(context, runId, ref, {
+        ok: false,
+        reason: `the run changed protected paths, which no agent may change: ${named}${more}`,
+      });
+      return;
+    }
     // A stage that delivers documents changes nothing else; a merge brings in what others changed.
     const delivered = deliveredPaths(
       this.#stage(project, ticket, ref.stage),
@@ -1546,6 +1591,25 @@ export class Factory {
    * `branch` there for those it may change, to change it (`write`) or to look
    * at what the ticket's work changed from `base` (`look`).
    */
+  /** The project's repositories hidden from agents, at the heads of their default branches. */
+  async #hidden(
+    project: Project,
+  ): Promise<{ name: string; repo: RepoRef; tag: string; sha: string }[]> {
+    const { mirror } = this.#options;
+    return Promise.all(
+      (project.hidden ?? []).map(async ({ name, repo, scm }) => {
+        await mirror.sync(repo, await scm.remote(repo));
+        const head = await mirror.head(repo, await scm.defaultBranch(repo));
+        if (head === undefined) {
+          throw new Error(
+            `the hidden repository ${name} (${repo.host}/${repo.path}) has no default branch`,
+          );
+        }
+        return { name, repo, tag: relatedTag(name), sha: head };
+      }),
+    );
+  }
+
   async #related(
     project: Project,
     branch: string,

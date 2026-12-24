@@ -9,6 +9,7 @@ import {
   deliveredPaths,
   type FactoryConfig,
   isDelivered,
+  isProtected,
   pipelineOf,
   previewUrl,
   type Stage,
@@ -468,6 +469,42 @@ tasks:
     const error: FactoryError = { path: "stages.a.gate", message: "bad", line: 3, column: 9 };
     expect(formatFactoryError(error, "factory.yaml")).toBe("factory.yaml:3:9 stages.a.gate: bad");
     expect(formatFactoryError({ path: "", message: "bad" })).toBe("factory.yaml bad");
+  });
+});
+
+describe("protected acceptance tests", () => {
+  const header = `models:
+  default: anthropic/claude-sonnet
+protected: [tests/acceptance/**, factory.yaml]
+suites:
+  unit: { command: pnpm test }
+  acceptance: { command: cd "$NIGHTMILL_REPOS/acceptance" && pnpm test, hidden: true }
+`;
+
+  it("marks a stage of hidden suites, and protects paths from agents", () => {
+    const config = valid(
+      withStages(
+        "  implementation: { agent: developer }\n  tests: { suites: [unit] }\n  acceptance: { suites: [acceptance] }\n",
+        header,
+      ),
+    );
+    expect(stage(config, "acceptance", "tests").hidden).toBe(true);
+    expect(stage(config, "tests", "tests").hidden).toBeUndefined();
+    expect(config.protected).toEqual(["tests/acceptance/**", "factory.yaml"]);
+    expect(isProtected(config, "tests/acceptance/cart/checkout.test.ts")).toBe(true);
+    expect(isProtected(config, "factory.yaml")).toBe(true);
+    expect(isProtected(config, "tests/unit/cart.test.ts")).toBe(false);
+  });
+
+  it("keeps hidden suites out of stages that run others", () => {
+    const [error] = invalid(
+      withStages(
+        "  implementation: { agent: developer }\n  tests: { suites: [unit, acceptance] }\n",
+        header,
+      ),
+    );
+    expect(error).toMatchObject({ path: "stages.tests.suites" });
+    expect(error?.message).toContain("put the hidden ones into a stage of their own");
   });
 });
 

@@ -93,6 +93,33 @@ stages:
 - **They run the ticket's code,** which an agent wrote, with the suites' `network` and no model credential. Give them only what that code may reach.
 - A stage that names a suite without a `command` here waits for a human, who runs the tests and approves.
 
+### Protected acceptance tests
+
+An agent that writes the code and its tests can make both wrong in the same way, and pass. Protected acceptance tests are written by people and checked independently of the agent: the agent never sees them, never sees their output, and cannot change them.
+
+```yaml
+protected: [tests/acceptance/**, factory.yaml] # no agent changes these
+suites:
+  unit: { command: pnpm test, network: npm }
+  acceptance:
+    hidden: true # no agent gets its output
+    command: |
+      pnpm install --frozen-lockfile && pnpm build
+      cd "$NIGHTMILL_REPOS/acceptance"
+      pnpm install --frozen-lockfile
+      APP_DIR="$OLDPWD" pnpm test # the tests find the ticket's build there
+    network: npm
+stages:
+  implementation: { agent: developer, gate: auto }
+  tests: { suites: [unit], gate: auto }
+  acceptance: { suites: [acceptance], gate: review }
+```
+
+- **The tests live where no agent looks:** in a repository of the project marked `hidden: true` (see [several repositories](deployment.md#several-repositories); in the web interface: **hidden from agents**). No agent run gets it, not even the agents that review or verify. Only test suites and deploy steps do, at `.git/repos/<name>`, at the head of its default branch. Tests in the project's own repository are not hidden: an agent gets its whole history.
+- **A hidden suite's output goes to people only.** When it fails, the agent is told that the protected acceptance tests failed and to check its work against the ticket and its acceptance criteria again, without any of their output; the work goes back as for other [tests](#tests). People see the whole output in the run's log. A stage runs only hidden suites or none, so that no other suite's output can carry theirs.
+- **`protected`** lists paths in the project's repository, or globs, that no agent may change: a run that changes, adds or deletes one is refused, and the agent is told beforehand which they are. Use it for tests people wrote in the repository, and for `factory.yaml` itself. A person changes them as always.
+- **What it does not do:** the code the agent wrote runs next to the hidden tests in the suite's sandbox, which keeps nothing but [recordings](#recordings). Choose the suite's `network` accordingly. The gate of the stage still decides, as for any stage.
+
 ### Recordings
 
 A suite that drives the ticket's screens, such as with Playwright, can leave videos and screenshots for the reviewers: they see the change work without starting it.

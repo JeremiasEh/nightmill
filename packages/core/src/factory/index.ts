@@ -31,6 +31,7 @@ export {
   gatePrincipals,
   isAssessName,
   isDelivered,
+  isProtected,
   isReviewName,
   type ManualStage,
   normalizeFactory,

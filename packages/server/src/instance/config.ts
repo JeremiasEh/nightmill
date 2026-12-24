@@ -236,9 +236,18 @@ export const OtherRepositories = z
        * merged together with the project's.
        */
       write: z.boolean().optional(),
+      /**
+       * No agent ever gets it: only test suites and deploy steps, such as
+       * protected acceptance tests.
+       */
+      hidden: z.boolean().optional(),
     }),
   )
-  .refine((entries) => Object.keys(entries).length <= 10, "at most 10");
+  .refine((entries) => Object.keys(entries).length <= 10, "at most 10")
+  .refine(
+    (entries) => Object.values(entries).every((entry) => !(entry.hidden && entry.write)),
+    "a repository hidden from agents cannot be one they change (`hidden` and `write`)",
+  );
 
 const ProjectConfig = z.strictObject({
   slug: Name,
