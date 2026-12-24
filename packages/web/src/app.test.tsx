@@ -205,6 +205,10 @@ describe("login", () => {
     await user.clear(screen.getByLabelText("Password"));
     await user.type(screen.getByLabelText("Password"), "right{Enter}");
     await screen.findByRole("heading", { name: "Add a cart" });
+    // Its record for audits, as a file.
+    expect(screen.getByRole("link", { name: "Evidence" }).getAttribute("href")).toBe(
+      "/api/v1/tickets/t1/evidence",
+    );
   });
 
   it("offers the login of a provider, and says why it did not work", async () => {

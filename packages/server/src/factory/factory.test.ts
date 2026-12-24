@@ -1,4 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -43,6 +44,7 @@ import type { SpanRecord, Tracer } from "../telemetry.js";
 import type { Budget } from "./budget.js";
 import { readChanges } from "./changes.js";
 import { readEvals, readQuality, startEval } from "./evals.js";
+import { EvidenceSigner, readEvidence, verifyEvidence } from "./evidence.js";
 import { branchSegment, Factory, type InputBundles } from "./factory.js";
 import type { Project } from "./projects.js";
 import { type RecordedFile, type RecordingStorage, Recordings } from "./recordings.js";
@@ -1861,6 +1863,68 @@ stages:
       expect(JSON.stringify(task)).not.toContain("the secret answer");
     }
     expect(t.agent.tasks[1]?.feedback[0]?.body).toContain("The protected acceptance tests");
+  });
+
+  it("keeps the evidence of a change: its files, reviews, decisions and runs, signed", async () => {
+    const config = factoryConfig(`
+protected: [tests/acceptance/**]
+stages:
+  implement: { agent: developer, gate: review, agentReview: true }
+`);
+    const t = await setUp(commitFile("feature.txt", "v1\n"), config);
+    t.agent.answers = [
+      `\`\`\`json\n${JSON.stringify({ verdict: "approve", comments: [] })}\n\`\`\``,
+    ];
+    t.tracker.tickets.push({ externalId: "EV-1", title: "Evidence", body: "", labels: [] });
+    await t.poll();
+    await until(
+      () => t.state("EV-1"),
+      (s) => s.phase === "gate",
+    );
+    const id = await t.ticketId("EV-1");
+    await t.submit(id, {
+      type: "gate.decided",
+      stage: "implement",
+      decision: "approved",
+      feedback: [{ author: "ada", body: "Fine." }],
+    });
+    await until(
+      () => t.state("EV-1"),
+      (s) => s.phase !== "gate",
+    );
+    const evidence = await readEvidence(
+      { pool: db.pool, mirror: t.mirror, version: "1.2.3" },
+      t.project,
+      id,
+    );
+    expect(evidence).toMatchObject({
+      format: "nightmill.evidence/v1",
+      instance: { version: "1.2.3" },
+      ticket: { externalId: "EV-1", title: "Evidence" },
+      change: { files: ["feature.txt"] },
+      policy: {
+        stages: [{ name: "implement", kind: "agent", gate: "review", approvers: [] }],
+        protected: ["tests/acceptance/**"],
+      },
+      reviews: [{ stage: reviewName("implement"), approved: true, kind: "review" }],
+      decisions: [
+        { action: "approved", stage: "implement", feedback: ["Fine."], by: { type: "user" } },
+      ],
+    });
+    const implement = evidence?.runs.find(({ stage }) => stage === "implement");
+    expect(implement?.instructions).toMatch(/^[0-9a-f]{64}$/);
+    // Signed, it shows any change made after.
+    const signer = new EvidenceSigner(Buffer.alloc(32, 7));
+    const signed = signer.sign(evidence as NonNullable<typeof evidence>);
+    expect(verifyEvidence(signed, signer.publicKey)).toBe(true);
+    expect(verifyEvidence({ ...signed, decisions: [] }, signer.publicKey)).toBe(false);
+    expect(
+      await readEvidence(
+        { pool: db.pool, mirror: t.mirror, version: "1" },
+        t.project,
+        randomUUID(),
+      ),
+    ).toBeUndefined();
   });
 
   it("refuses a run that changes a protected path, and tells the agent which those are", async () => {

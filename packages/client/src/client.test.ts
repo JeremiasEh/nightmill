@@ -1,3 +1,4 @@
+import { generateKeyPairSync, sign } from "node:crypto";
 import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -5,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Api } from "./api.js";
 import {
   type Context,
+  canonicalJson,
+  checkEvidence,
   decide,
   findTicket,
   giveBack,
@@ -279,6 +282,34 @@ describe("the command line", () => {
     });
     expect(lines.at(-1)).toBe("Approved: SHOP-12 is now running at deploy.");
     await expect(decide(given, TICKET, "rejected", " ")).rejects.toThrow("say what to change");
+  });
+
+  it("checks that a kept evidence package is unchanged since nightmill signed it", async () => {
+    const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+    const record = {
+      format: "nightmill.evidence/v1",
+      ticket: { title: "Cart", externalId: "SHOP-12" },
+    };
+    expect(canonicalJson(record)).toBe(
+      '{"format":"nightmill.evidence/v1","ticket":{"externalId":"SHOP-12","title":"Cart"}}',
+    );
+    const value = sign(null, Buffer.from(canonicalJson(record)), privateKey).toString("base64");
+    const kept = { ...record, signature: { algorithm: "ed25519", keyId: "k1", value } };
+    const { fetcher } = fakeNightmill({
+      "GET /evidence/key": [
+        200,
+        { keyId: "k1", publicKey: publicKey.export({ format: "pem", type: "spki" }).toString() },
+      ],
+    });
+    const { context: checking, lines } = context(fetcher);
+    expect(await checkEvidence(checking, JSON.stringify(kept))).toBe(true);
+    expect(lines.at(-1)).toBe("valid: unchanged since nightmill signed it with key k1");
+    const changed = { ...kept, ticket: { ...record.ticket, title: "Something else" } };
+    expect(await checkEvidence(checking, JSON.stringify(changed))).toBe(false);
+    const other = { ...kept, signature: { ...kept.signature, keyId: "k0" } };
+    expect(await checkEvidence(checking, JSON.stringify(other))).toBe(false);
+    expect(lines.at(-1)).toBe("signed by another key (k0) than this instance's (k1)");
+    await expect(checkEvidence(checking, "nope")).rejects.toThrow("it is no JSON");
   });
 
   it("takes a ticket over, says how to get at its branch, and gives it back", async () => {

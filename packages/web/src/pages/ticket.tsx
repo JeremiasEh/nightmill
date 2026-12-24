@@ -77,6 +77,16 @@ function Ticket({ ticket, error }: { ticket: TicketDetailView; error: Error | nu
           </span>
         )}
         <span>{formatCost(ticket.costMicroUsd)}</span>
+        {!ticket.replay && (
+          <a
+            href={`/api/v1/tickets/${encodeURIComponent(ticket.id)}/evidence`}
+            download
+            className="text-primary underline underline-offset-4"
+            title="How the change came to be and who let it through, signed: a record for audits"
+          >
+            Evidence
+          </a>
+        )}
         {ticket.replay && (
           <Link
             to="/tickets/$id"

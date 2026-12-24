@@ -1,3 +1,4 @@
+import { createPublicKey, verify } from "node:crypto";
 import { type Api, ApiError } from "./api.js";
 import { age, dollars, logLine, type Paint, shorten, table, where } from "./format.js";
 import type { ChangesView, RunLogView, RunView, TicketDetailView, TicketView } from "./types.js";
@@ -287,4 +288,58 @@ export async function cancel(context: Context, reference: string): Promise<void>
   const ticket = await findTicket(context.api, reference);
   const after = await context.api.post<TicketView>(`/tickets/${ticket.id}/cancel`);
   context.out(`${after.externalId} is ${after.status}.`);
+}
+
+/** Prints a ticket's evidence package, as nightmill signed it: a record to keep for audits. */
+export async function evidence(context: Context, reference: string): Promise<void> {
+  const ticket = await findTicket(context.api, reference);
+  const found = await context.api.get<unknown>(`/tickets/${ticket.id}/evidence`);
+  context.out(JSON.stringify(found, null, 2));
+}
+
+/**
+ * Checks a kept evidence package against the key nightmill signs them with:
+ * true if nothing in it changed since.
+ */
+export async function checkEvidence(context: Context, text: string): Promise<boolean> {
+  let signed: { signature?: { algorithm: string; keyId: string; value: string } | null };
+  try {
+    signed = JSON.parse(text) as typeof signed;
+  } catch {
+    throw new UsageError("that is not an evidence package: it is no JSON");
+  }
+  const { signature, ...rest } = signed;
+  if (signature === undefined || signature === null) {
+    context.out("not signed: the instance had no key to sign with");
+    return false;
+  }
+  const key = await context.api.get<{ keyId: string; publicKey: string }>("/evidence/key");
+  if (key.keyId !== signature.keyId) {
+    context.out(`signed by another key (${signature.keyId}) than this instance's (${key.keyId})`);
+    return false;
+  }
+  const valid =
+    signature.algorithm === "ed25519" &&
+    verify(
+      null,
+      Buffer.from(canonicalJson(rest)),
+      createPublicKey(key.publicKey),
+      Buffer.from(signature.value, "base64"),
+    );
+  context.out(
+    valid
+      ? context.paint.green(`valid: unchanged since nightmill signed it with key ${key.keyId}`)
+      : context.paint.red("not valid: it changed since nightmill signed it"),
+  );
+  return valid;
+}
+
+/** As the server makes it: JSON with sorted keys and no spaces. */
+export function canonicalJson(value: unknown): string {
+  if (value === null || typeof value !== "object") return JSON.stringify(value) ?? "null";
+  if (Array.isArray(value)) return `[${value.map((item) => canonicalJson(item)).join(",")}]`;
+  const entries = Object.entries(value as Record<string, unknown>)
+    .filter(([, item]) => item !== undefined)
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  return `{${entries.map(([key, item]) => `${JSON.stringify(key)}:${canonicalJson(item)}`).join(",")}}`;
 }

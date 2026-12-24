@@ -523,6 +523,44 @@
         }
       }
     },
+    "/api/v1/evidence/key": {
+      "get": {
+        "operationId": "getEvidenceKey",
+        "tags": ["Other"],
+        "summary": "The public key that signs evidence packages",
+        "description": "Needs the role viewer; an API token reaches it too.\n\nAnswers `{ algorithm: \"ed25519\", keyId, publicKey }`, the key as PEM.",
+        "x-nightmill-role": "viewer",
+        "x-nightmill-token": true,
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ algorithm: \"ed25519\", keyId, publicKey }`, the key as PEM",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/health": {
       "get": {
         "operationId": "getHealth",
@@ -4895,6 +4933,54 @@
         "responses": {
           "200": {
             "description": "TicketDetailView",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tickets/{id}/evidence": {
+      "get": {
+        "operationId": "getTicketsIdEvidence",
+        "tags": ["Tickets"],
+        "summary": "The ticket's evidence package: how its change came to be and who let it through, signed",
+        "description": "Needs the role viewer; an API token reaches it too.\n\nAnswers SignedEvidence, as in factory/evidence.ts.",
+        "x-nightmill-role": "viewer",
+        "x-nightmill-token": true,
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "SignedEvidence, as in factory/evidence.ts",
             "content": {
               "application/json": {
                 "schema": {}

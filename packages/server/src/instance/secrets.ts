@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Secret } from "@nightmill/sdk";
@@ -69,6 +69,15 @@ export class SecretStore {
   /** Without a key, secrets cannot be stored, only read from files. */
   get available(): boolean {
     return this.#key !== undefined;
+  }
+
+  /**
+   * 32 bytes for `purpose`, derived from the key, such as the seed of a signing
+   * key; undefined without the key. A new key gives new bytes.
+   */
+  derive(purpose: string): Buffer | undefined {
+    if (this.#key === undefined) return undefined;
+    return Buffer.from(hkdfSync("sha256", this.#key, Buffer.alloc(0), `nightmill ${purpose}`, 32));
   }
 
   #requireKey(): Buffer {

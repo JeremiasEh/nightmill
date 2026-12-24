@@ -153,6 +153,8 @@ describe.skipIf(!databaseUrl)("API", () => {
         if (since !== undefined) throw new NoChangesError("there is no such earlier state");
         return { sha: `${projectId} ${ticketId}` } as never;
       },
+      readEvidence: async (projectId, ticketId) =>
+        ({ ticket: { id: ticketId, project: projectId }, signature: null }) as never,
       readRecording: async (_projectId, _runId, { path, stored }) =>
         path.endsWith("gone.png") ? undefined : Buffer.from(`bytes of ${stored ?? path}`),
       tasks: async () =>
@@ -747,6 +749,19 @@ describe.skipIf(!databaseUrl)("API", () => {
       expect((await call("GET", `/tickets/${id}/changes?since=main`)).statusCode).toBe(400);
       const foreign = await ticket(ids.otherProject, ids.otherOrg);
       expect((await call("GET", `/tickets/${foreign}/changes`)).statusCode).toBe(404);
+    });
+
+    it("gives the evidence package to whoever may see the ticket, as a file to keep", async () => {
+      const id = await ticket();
+      const evidence = await call("GET", `/tickets/${id}/evidence`);
+      expect(evidence.json()).toEqual({ ticket: { id, project: ids.project }, signature: null });
+      expect(evidence.headers["content-disposition"]).toMatch(
+        /^inline; filename="evidence-shop-[^"]+\.json"$/,
+      );
+      const foreign = await ticket(ids.otherProject, ids.otherOrg);
+      expect((await call("GET", `/tickets/${foreign}/evidence`)).statusCode).toBe(404);
+      // Without a secrets key, nothing signs them.
+      expect((await call("GET", "/evidence/key")).statusCode).toBe(404);
     });
 
     it("serves what a run recorded, only as a video or picture, to whoever may see the ticket", async () => {
