@@ -134,6 +134,13 @@
       "when": 1798056045107,
       "tag": "0018_personal_tokens",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1798154037216,
+      "tag": "0019_emergency_stop",
+      "breakpoints": true
     }
   ]
 }

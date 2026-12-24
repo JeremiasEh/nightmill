@@ -610,3 +610,13 @@ export interface AgentsView {
   changeable: boolean;
   source: "file" | "store" | "default";
 }
+
+/** `GET /stops`: an emergency stop that is set. */
+export interface StopView {
+  scope: "instance" | "group" | "project";
+  /** The project group's or project's name; empty for the instance. */
+  name: string;
+  reason: string;
+  by: string;
+  at: string;
+}

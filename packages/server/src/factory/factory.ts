@@ -89,6 +89,7 @@ import { repoPath, resolveApprovers, resolveHosts, resolvePrinciples } from "./r
 import { decideFromReviews, type ReviewDecision } from "./reviews.js";
 import { riskNote } from "./risk.js";
 import type { RunLogs } from "./run-logs.js";
+import { type Stop, type Stops, stopReason } from "./stops.js";
 import { TaskWatcher } from "./tasks.js";
 
 /** Where run bundles go: the directory the runner reads them from. */
@@ -115,6 +116,8 @@ export interface FactoryOptions {
   prices?: Prices;
   /** Where people open the web interface; checks link to it. */
   publicUrl?: string;
+  /** Emergency stops: none without. */
+  stops?: Stops;
   /** Signs evidence packages, which then name this version of nightmill. */
   evidence?: { signer?: EvidenceSigner; version: string };
   /** Sends a span for each finished run, if traces are sent anywhere. */
@@ -729,6 +732,7 @@ export class Factory {
     }
 
     const { pool } = this.#options;
+    if (await this.#holdIfStopped(context, project, run.id, ref)) return;
     const usedUp = agent && (await budgetUsedUp(pool, project.id, project.budget));
     if (usedUp !== undefined) {
       await pool.query(
@@ -980,6 +984,8 @@ export class Factory {
       limits: this.#options.run.limits,
     };
 
+    // Its image may have taken a while: a stop set meanwhile still counts.
+    if (await this.#holdIfStopped(context, project, run.id, ref)) return;
     const started = await this.#options.pool.query(
       `update runs set status = 'running', started_at = now(), base_commit = $2
        where id = $1 and status = 'queued'`,
@@ -1525,14 +1531,76 @@ export class Factory {
         AGENT,
       );
     } else {
+      // Stopped by an emergency stop: the ticket waits for it to be lifted, rather than fail.
+      const stop =
+        outcome.cancelled === true
+          ? await this.#stopFor(await this.#options.projects.get(context.projectId))
+          : undefined;
+      if (stop !== undefined) {
+        await context.submit({ type: "run.held", ...ref, reason: stopReason(stop) }, SYSTEM);
+        return;
+      }
       await context.submit({ type: "run.failed", ...ref, reason: outcome.reason }, AGENT);
     }
   }
 
+  async #stopFor(project: Project): Promise<Stop | undefined> {
+    return this.#options.stops?.covering(project);
+  }
+
+  /** Holds a run that is about to start while a stop covers its project; true if it did. */
+  async #holdIfStopped(
+    context: CommandContext,
+    project: Project,
+    runId: string,
+    ref: RunRef,
+  ): Promise<boolean> {
+    const stop = await this.#stopFor(project);
+    if (stop === undefined) return false;
+    const reason = stopReason(stop);
+    await this.#options.pool.query(
+      "update runs set status = 'cancelled', error = $2, finished_at = now() where id = $1",
+      [runId, reason],
+    );
+    context.logger.info("holding a run: its runs are stopped", { ticketId: context.ticketId });
+    await context.submit({ type: "run.held", ...ref, reason }, SYSTEM);
+    return true;
+  }
+
   /**
-   * Shows the result of a command at the commit that started it, so that a
-   * pull request can wait for it. Must not keep the ticket from going on.
+   * Stops what runs now in the projects a stop covers. Their tickets wait, as
+   * those whose runs would start; they go on once it is lifted.
    */
+  async stopRuns(covered: (project: Project) => boolean): Promise<number> {
+    const { pool, runner, projects } = this.#options;
+    const ids = (await projects.list()).filter(covered).map(({ id }) => id);
+    if (ids.length === 0) return 0;
+    const { rows } = await pool.query<{ id: string; status: string }>(
+      `select r.id, r.status::text as status from runs r join tickets t on t.id = r.ticket_id
+       where t.project_id = any($1) and r.status in ('queued', 'running')`,
+      [ids],
+    );
+    let stopped = 0;
+    for (const { id, status } of rows) {
+      if (status === "queued") {
+        // Only one whose image is built: the others are held when their job starts them.
+        const build = await runner.attach?.(`image-${id}`).catch(() => undefined);
+        if (build === undefined) continue;
+        await pool.query(
+          "update runs set status = 'cancelled' where id = $1 and status = 'queued'",
+          [id],
+        );
+        await build.cancel();
+      } else {
+        const handle = await runner.attach?.(id).catch(() => undefined);
+        if (handle === undefined) continue;
+        await handle.cancel();
+      }
+      stopped++;
+    }
+    return stopped;
+  }
+
   /** The ticket's signed evidence package, as a comment on its change request. Only once: it is not tried again. */
   async #postEvidence(project: Project, context: CommandContext): Promise<void> {
     const { pool, mirror, evidence, publicUrl } = this.#options;
@@ -1558,6 +1626,10 @@ export class Factory {
     }
   }
 
+  /**
+   * Shows the result of a command at the commit that started it, so that a
+   * pull request can wait for it. Must not keep the ticket from going on.
+   */
   async #reportCheck(
     context: CommandContext,
     ref: RunRef,
@@ -2192,6 +2264,7 @@ export class Factory {
       [project.id],
     );
     if (rows.length === 0) return;
+    if ((await this.#stopFor(project)) !== undefined) return;
     if ((await budgetUsedUp(pool, project.id, project.budget)) !== undefined) return;
     for (const { id } of rows) await store.submit(id, { type: "ticket.retried" }, SYSTEM);
   }

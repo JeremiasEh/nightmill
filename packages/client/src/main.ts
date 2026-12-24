@@ -12,8 +12,11 @@ import {
   findTicket,
   giveBack,
   logs,
+  resume,
   retry,
   show,
+  stop,
+  stops,
   take,
   tickets,
   UsageError,
@@ -47,6 +50,12 @@ export const HELP = `nightmill: follow nightmill's tickets and runs, and decide 
   nightmill retry <ticket>            run a blocked stage again
   nightmill cancel <ticket>           stop working on a ticket
 
+  nightmill stop [--project p | --group g] -m "reason"
+                                      emergency stop: stops all runs (admins)
+  nightmill resume [--project p | --group g]
+                                      lets them go on
+  nightmill stops                     what is stopped
+
 A ticket is its id in the tracker, such as SHOP-12, or <project>/SHOP-12.
 --json prints what nightmill answers, for scripts. NIGHTMILL_URL and
 NIGHTMILL_TOKEN, such as an API token in CI, win over the sign-in.
@@ -77,6 +86,7 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv = process.env)
     strict: true,
     options: {
       project: { type: "string" },
+      group: { type: "string" },
       status: { type: "string" },
       all: { type: "boolean" },
       stage: { type: "string" },
@@ -203,6 +213,15 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv = process.env)
       return 0;
     case "give-back":
       await giveBack(context, need(), values.message ?? "");
+      return 0;
+    case "stop":
+      await stop(context, { project: values.project, group: values.group }, values.message ?? "");
+      return 0;
+    case "resume":
+      await resume(context, { project: values.project, group: values.group });
+      return 0;
+    case "stops":
+      await stops(context);
       return 0;
     case "evidence":
       if (values.check !== undefined) {

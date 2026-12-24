@@ -400,6 +400,15 @@ prices: # US dollars per million tokens
 - **Disk space:** keep 10 GB free on Docker's disk. The database is there too, and stops when it is full.
 - **One instance:** a second `server` on the same database refuses to start.
 
+### Emergency stop
+
+When agents do something they must not, an administrator stops their runs: all of them, a [project group's](#project-groups) or one project's. Under Admin → Settings → **Emergency stop**, with `nightmill stop -m "why"` (`--project shop`, `--group regulated`), or `PUT /api/v1/stops`.
+
+- What runs now is cancelled, and runs whose image is being built are too. No run starts while the stop covers its project; that goes for agents, tests and deploys alike.
+- Their tickets wait, blocked with the reason and who stopped them, and nothing is lost. **Resume** (`nightmill resume`, with the same `--project` or `--group`) lifts the stop, and the tickets go on by themselves within a minute.
+- Every page shows a banner while a stop is set. Stopping and resuming are in the audit log (`runs.stopped`, `runs.resumed`) and the server log.
+- A run cancelled half-way leaves no result: its stage runs again from the start after the resume. Changes it already published, and gates waiting for people, stay as they are.
+
 ## Updates
 
 **Told in the web interface:** nightmill asks GitHub for its latest release a minute after it starts and then twice a day. When there is a newer one, administrators see a dot at Admin, and Setup says what is new and how to update. The request carries no data about the instance, only what any visitor to GitHub sends; nightmill reads only the version number from the answer and links to its release notes itself. `updates.check: false` turns it off. A checkout, which has no release version, is never told.

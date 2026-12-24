@@ -13,6 +13,7 @@ import { Engine } from "../engine/engine.js";
 import { NoChangesError } from "../factory/changes.js";
 import { EvalRefusedError } from "../factory/evals.js";
 import { RunLogs } from "../factory/run-logs.js";
+import { Stops } from "../factory/stops.js";
 import { ProjectSetupError } from "../instance/project-setup.js";
 import { S3Error } from "../instance/s3.js";
 import { SecretStore } from "../instance/secrets.js";
@@ -749,6 +750,57 @@ describe.skipIf(!databaseUrl)("API", () => {
       expect((await call("GET", `/tickets/${id}/changes?since=main`)).statusCode).toBe(400);
       const foreign = await ticket(ids.otherProject, ids.otherOrg);
       expect((await call("GET", `/tickets/${foreign}/changes`)).statusCode).toBe(404);
+    });
+
+    it("lets administrators stop all runs, or those of a group or project, and resume them", async () => {
+      const stopped: string[] = [];
+      const api = await createApi({
+        ...options,
+        emergency: {
+          stops: new Stops(db.pool),
+          known: (scope, name) => (scope === "group" ? name === "regulated" : name === "shop"),
+          stopRuns: async (scope, name) => {
+            stopped.push(`${scope} ${name}`);
+            return 2;
+          },
+        },
+      });
+      try {
+        const stop = (body: unknown, headers?: Record<string, string>) =>
+          call("PUT", "/stops", { body, ...(headers && { headers }) }, api);
+        expect((await stop({ scope: "project", name: "shop", reason: "leaks" })).json()).toEqual({
+          stopped: 2,
+        });
+        expect((await stop({ scope: "instance", reason: "maintenance" })).statusCode).toBe(200);
+        expect((await stop({ scope: "group", name: "nobody", reason: "x" })).statusCode).toBe(404);
+        expect((await stop({ scope: "project", name: "shop", reason: " " })).statusCode).toBe(400);
+        expect(stopped).toEqual(["project shop", "instance "]);
+        const listed = (await call("GET", "/stops", {}, api)).json().stops;
+        expect(
+          listed.map(({ scope, name, reason }: Record<string, string>) => [scope, name, reason]),
+        ).toEqual([
+          ["instance", "", "maintenance"],
+          ["project", "shop", "leaks"],
+        ]);
+        // Everyone sees what is stopped; only administrators change it.
+        const as = await login(
+          "stop@example.com",
+          await accounts.add("stop@example.com", "S", "operations"),
+        );
+        const headers = { cookie: as.cookie };
+        expect((await call("GET", "/stops", { headers }, api)).json().stops).toHaveLength(2);
+        expect((await stop({ scope: "instance", reason: "x" }, headers)).statusCode).toBe(403);
+        await accounts.remove("stop@example.com");
+        expect((await call("DELETE", "/stops?scope=instance", {}, api)).json()).toEqual({
+          resumed: true,
+        });
+        expect((await call("DELETE", "/stops?scope=instance", {}, api)).statusCode).toBe(404);
+        expect((await call("DELETE", "/stops?scope=project&name=shop", {}, api)).statusCode).toBe(
+          200,
+        );
+      } finally {
+        await db.pool.query("delete from stops");
+      }
     });
 
     it("gives the evidence package to whoever may see the ticket, as a file to keep", async () => {

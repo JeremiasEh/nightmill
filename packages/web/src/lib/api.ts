@@ -29,6 +29,7 @@ import type {
   SessionView,
   SettingsVersionView,
   SettingsView,
+  StopView,
   TaskView,
   TicketDetailView,
   TicketView,
@@ -598,3 +599,17 @@ export const ticketQuery = (id: string) =>
       request<TicketDetailView>("GET", `/tickets/${encodeURIComponent(id)}`, { signal }),
     refetchInterval: 3000,
   });
+
+export const stopsQuery = queryOptions({
+  queryKey: ["stops"],
+  queryFn: ({ signal }) => request<{ stops: StopView[] }>("GET", "/stops", { signal }),
+  refetchInterval: 30_000,
+});
+/** Emergency stop: stops all runs where it says, and holds those to come. */
+export const setStop = (stop: { scope: StopView["scope"]; name?: string; reason: string }) =>
+  request<{ stopped: number }>("PUT", "/stops", { body: stop });
+export const liftStop = ({ scope, name }: Pick<StopView, "scope" | "name">) =>
+  request<{ resumed: true }>(
+    "DELETE",
+    `/stops?${new URLSearchParams({ scope, ...(scope === "instance" ? {} : { name }) })}`,
+  );

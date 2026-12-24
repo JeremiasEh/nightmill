@@ -343,3 +343,58 @@ export function canonicalJson(value: unknown): string {
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   return `{${entries.map(([key, item]) => `${JSON.stringify(key)}:${canonicalJson(item)}`).join(",")}}`;
 }
+
+/** Where an emergency stop acts: the instance, or a project group or project. */
+export interface StopWhere {
+  group?: string | undefined;
+  project?: string | undefined;
+}
+
+function stopTarget({ group, project }: StopWhere): { scope: string; name?: string } {
+  if (group !== undefined && project !== undefined) {
+    throw new UsageError("name a project group or a project, not both");
+  }
+  if (group !== undefined) return { scope: "group", name: group };
+  if (project !== undefined) return { scope: "project", name: project };
+  return { scope: "instance" };
+}
+
+const STOPPED_WHERE = (scope: string, name: string) =>
+  scope === "instance"
+    ? "all runs"
+    : scope === "group"
+      ? `the project group ${name}`
+      : `the project ${name}`;
+
+/** Stops all runs where it says, and holds those to come, until `resume`. */
+export async function stop(context: Context, where: StopWhere, reason: string): Promise<void> {
+  if (reason.trim() === "") throw new UsageError('say why, with -m "reason"');
+  const target = stopTarget(where);
+  const { data } = await context.api.request<{ stopped: number }>("PUT", "/stops", {
+    ...target,
+    reason,
+  });
+  context.out(
+    `Stopped ${STOPPED_WHERE(target.scope, target.name ?? "")}: ${data.stopped} running run${data.stopped === 1 ? "" : "s"} stopped, and none starts until \`nightmill resume\`.`,
+  );
+}
+
+export async function resume(context: Context, where: StopWhere): Promise<void> {
+  const { scope, name } = stopTarget(where);
+  const query = new URLSearchParams({ scope, ...(name !== undefined && { name }) });
+  await context.api.request("DELETE", `/stops?${query}`);
+  context.out(`Resumed ${STOPPED_WHERE(scope, name ?? "")}: their tickets go on.`);
+}
+
+export async function stops(context: Context): Promise<void> {
+  const found = await context.api.get<{
+    stops: { scope: string; name: string; reason: string; by: string; at: string }[];
+  }>("/stops");
+  if (context.json) return context.out(JSON.stringify(found, null, 2));
+  if (found.stops.length === 0) return context.out("Nothing is stopped.");
+  for (const each of found.stops) {
+    context.out(
+      `${context.paint.red(STOPPED_WHERE(each.scope, each.name))}: ${each.reason} (${each.by}, ${age(each.at, context.now())} ago)`,
+    );
+  }
+}

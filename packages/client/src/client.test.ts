@@ -12,7 +12,10 @@ import {
   findTicket,
   giveBack,
   logs,
+  resume,
   show,
+  stop,
+  stops,
   take,
   tickets,
   UsageError,
@@ -282,6 +285,39 @@ describe("the command line", () => {
     });
     expect(lines.at(-1)).toBe("Approved: SHOP-12 is now running at deploy.");
     await expect(decide(given, TICKET, "rejected", " ")).rejects.toThrow("say what to change");
+  });
+
+  it("stops all runs, or those of a project, says what is stopped, and resumes", async () => {
+    const { fetcher, seen } = fakeNightmill({
+      "PUT /stops": [200, { stopped: 1 }],
+      "DELETE /stops?scope=project&name=shop": [200, { resumed: true }],
+      "GET /stops": [
+        200,
+        {
+          stops: [
+            {
+              scope: "project",
+              name: "shop",
+              reason: "leaks",
+              by: "ada@example.com",
+              at: new Date(0).toISOString(),
+            },
+          ],
+        },
+      ],
+    });
+    const { context: here, lines } = context(fetcher);
+    await stop(here, { project: "shop" }, "leaks");
+    expect(seen.at(-1)?.body).toEqual({ scope: "project", name: "shop", reason: "leaks" });
+    expect(lines.at(-1)).toBe(
+      "Stopped the project shop: 1 running run stopped, and none starts until `nightmill resume`.",
+    );
+    await stops(here);
+    expect(lines.at(-1)).toMatch(/^the project shop: leaks \(ada@example.com, \d+d ago\)$/);
+    await resume(here, { project: "shop" });
+    expect(lines.at(-1)).toBe("Resumed the project shop: their tickets go on.");
+    await expect(stop(here, {}, " ")).rejects.toThrow('say why, with -m "reason"');
+    await expect(resume(here, { project: "a", group: "b" })).rejects.toThrow("not both");
   });
 
   it("checks that a kept evidence package is unchanged since nightmill signed it", async () => {

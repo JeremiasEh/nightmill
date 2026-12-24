@@ -2111,6 +2111,43 @@ describe("settings", () => {
     expect(screen.queryByLabelText("Upload…")).toBeNull();
     expect(screen.queryByRole("button", { name: "Go back to this version…" })).toBeNull();
   });
+
+  it("stops all runs in an emergency, shows it on every page, and resumes", async () => {
+    answers["GET /settings"] = () => [200, view];
+    answers["GET /settings/versions"] = () => [200, { versions }];
+    let stops: unknown[] = [];
+    const sent: unknown[] = [];
+    answers["GET /stops"] = () => [200, { stops }];
+    answers["PUT /stops"] = ({ body }) => {
+      sent.push(body);
+      stops = [
+        {
+          scope: "instance",
+          name: "",
+          reason: "An agent leaks secrets",
+          by: "jo@example.com",
+          at: "2026-12-24T22:00:00.000Z",
+        },
+      ];
+      return [200, { stopped: 3 }];
+    };
+    answers["DELETE /stops"] = () => {
+      stops = [];
+      return [200, { resumed: true }];
+    };
+    open("/settings");
+    const user = userEvent.setup();
+    await user.type(await screen.findByLabelText("Why"), "An agent leaks secrets");
+    await user.click(screen.getByRole("button", { name: "Stop runs" }));
+    expect((await screen.findByText(/Stopped: 3 running runs stopped/)).textContent).toBeTruthy();
+    expect(sent).toEqual([{ scope: "instance", reason: "An agent leaks secrets" }]);
+    const banner = await screen.findByText("All runs are stopped");
+    expect(banner.closest("[role=alert]")?.textContent).toContain(
+      "An agent leaks secrets (jo@example.com)",
+    );
+    await user.click(screen.getByRole("button", { name: "Resume" }));
+    await waitFor(() => expect(screen.queryByText("All runs are stopped")).toBeNull());
+  });
 });
 
 describe("audit log", () => {
