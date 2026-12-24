@@ -38,6 +38,8 @@ export interface Evidence {
   };
   /** The change request as last published; null before there is one. */
   change: {
+    /** Its id on the code host. */
+    id: string;
     url: string;
     sha: string;
     base: string | null;
@@ -225,6 +227,7 @@ export async function readEvidence(
         ? []
         : await mirror.changedPaths(project.repo, base, published.sha).catch(() => []);
     change = {
+      id: published.id,
       url: published.url,
       sha: published.sha,
       base,
@@ -338,4 +341,67 @@ export function verifyEvidence(signed: SignedEvidence, publicKey: string): boole
     createPublicKey(publicKey),
     Buffer.from(signature.value, "base64"),
   );
+}
+
+/** Code hosts take comments up to some size; GitHub's is 65,536 characters. */
+const MOST_IN_COMMENT = 60_000;
+
+/**
+ * The evidence package as a comment on the change request: what matters at a
+ * glance, and the signed record itself, which `nightmill evidence --check`
+ * takes as it is.
+ */
+export function evidenceComment(signed: SignedEvidence, ticketUrl?: string): string {
+  const { ticket, risk, criteria, reviews, decisions, runs, signature } = signed;
+  const met = criteria.filter(({ met }) => met === "yes").length;
+  const models = [...new Set(runs.flatMap(({ model }) => (model === null ? [] : [model])))];
+  const decided = decisions.map(
+    ({ action, by, at }) =>
+      `${action} by ${plain(by.name)} (${at.slice(0, 16).replace("T", " ")} UTC)`,
+  );
+  const lines = [
+    "## nightmill evidence",
+    "",
+    `- **Ticket:** ${plain(ticket.externalId)}: ${plain(ticket.title)}`,
+    `- **Risk:** ${risk === null ? "not rated" : risk.level}`,
+    `- **Acceptance criteria:** ${criteria.length === 0 ? "none verified" : `${met} of ${criteria.length} met`}`,
+    `- **Agent reviews:** ${reviews.length === 0 ? "none" : `${reviews.filter(({ approved }) => approved).length} of ${reviews.length} approved`}`,
+    `- **Decisions:** ${decided.length === 0 ? "none by people" : decided.join("; ")}`,
+    `- **Runs:** ${runs.length}${models.length > 0 ? `, with ${models.map((model) => `\`${model.replace(/`/g, "")}\``).join(", ")}` : ""}; $${(signed.costMicroUsd / 1e6).toFixed(2)}`,
+    "",
+    signature === null
+      ? "Not signed: the instance has no secrets key."
+      : `Signed with Ed25519, key \`${signature.keyId}\`. Save the JSON below as a file, and \`nightmill evidence --check <file>\` tells whether it is unchanged since.`,
+  ];
+  const json = JSON.stringify(signed, null, 2);
+  if (json.length > MOST_IN_COMMENT) {
+    lines.push(
+      "",
+      `The package is too large for a comment${ticketUrl === undefined ? "" : `: download it from ${ticketUrl}`}.`,
+    );
+  } else {
+    // A fence longer than any run of backticks in the record, so that nothing in it ends the block.
+    const fence = "`".repeat(
+      Math.max(3, ...[...json.matchAll(/`+/g)].map(([run]) => run.length + 1)),
+    );
+    lines.push(
+      "",
+      "<details><summary>Evidence package (JSON)</summary>",
+      "",
+      `${fence}json`,
+      json,
+      fence,
+      "",
+      "</details>",
+    );
+  }
+  return lines.join("\n");
+}
+
+/** Text that is shown as it is: no formatting, links or mentions. */
+function plain(text: string): string {
+  return text
+    .replace(/[\\`*_[\]<>#|~]/g, (character) => `\\${character}`)
+    .replace(/@/g, "@\u200b")
+    .replace(/\s+/g, " ");
 }

@@ -21,18 +21,20 @@ are only checked by nightmill itself.
 
 ## Top level
 
-| Field        | Required | Description                                                                                                                                 |
-| ------------ | -------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `version`    | yes      | Format version, currently `1`.                                                                                                              |
-| `stages`     | yes      | The pipeline. Stages run in the order they are listed.                                                                                      |
-| `models`     | no       | Model aliases, e.g. `planner: anthropic/claude-opus`. `default` is the fallback. The company's [models](deployment.md#models) come with it. |
-| `sandbox`    | no       | Tools for the agents' sandbox: `dockerfile` and the `network` its build may use. See [project images](project-images.md).                   |
-| `risk`       | no       | Who rates changes, and which ones need no human; see [Risk](#risk).                                                                         |
-| `tasks`      | no       | Work nightmill starts by itself, such as updating dependencies. See [tasks](tasks.md).                                                      |
-| `extends`    | no       | `org://defaults`: all principles and skills of the organization's [library](#principles).                                                   |
-| `suites`     | no       | Test suites, each a shell script, that test stages run; see [Tests](#tests).                                                                |
-| `principles` | no       | Guidelines for every agent: `repo://<path or glob>`, or `org://<name>` from the [library](#principles).                                     |
-| `skills`     | no       | Skills of the organization's [library](#skills) the agents may use: `org://<name>`.                                                         |
+| Field        | Required | Description                                                                                                                                     |
+| ------------ | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `version`    | yes      | Format version, currently `1`.                                                                                                                  |
+| `stages`     | yes      | The pipeline. Stages run in the order they are listed.                                                                                          |
+| `models`     | no       | Model aliases, e.g. `planner: anthropic/claude-opus`. `default` is the fallback. The company's [models](deployment.md#models) come with it.     |
+| `sandbox`    | no       | Tools for the agents' sandbox: `dockerfile` and the `network` its build may use. See [project images](project-images.md).                       |
+| `risk`       | no       | Who rates changes, and which ones need no human; see [Risk](#risk).                                                                             |
+| `tasks`      | no       | Work nightmill starts by itself, such as updating dependencies. See [tasks](tasks.md).                                                          |
+| `extends`    | no       | `org://defaults`: all principles and skills of the organization's [library](#principles).                                                       |
+| `suites`     | no       | Test suites, each a shell script, that test stages run; see [Tests](#tests).                                                                    |
+| `principles` | no       | Guidelines for every agent: `repo://<path or glob>`, or `org://<name>` from the [library](#principles).                                         |
+| `skills`     | no       | Skills of the organization's [library](#skills) the agents may use: `org://<name>`.                                                             |
+| `protected`  | no       | Paths or globs no agent may change; see [protected acceptance tests](#protected-acceptance-tests).                                              |
+| `evidence`   | no       | `comment: true`: once a ticket is done, its signed [evidence package](orchestrator.md#evidence-packages) goes to its pull request as a comment. |
 
 Names of stages, environments, agents, model aliases, MCP servers and network profiles use lower
 case letters, digits and single dashes, e.g. `code-review`.

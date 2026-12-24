@@ -113,6 +113,8 @@ Each ticket has an evidence package: one record of how its change came to be and
 
 **Signed.** nightmill signs the package with Ed25519, over the record without `signature` as canonical JSON (keys sorted, no spaces). The key is derived from the instance's secrets key (`secrets/server/secrets_key`), so it stays the same for as long as that key does; `keyId` names it. `GET /api/v1/evidence/key` gives its public key, and `nightmill evidence --check <file>` checks a kept package against it. Without a secrets key, packages are not signed (`signature: null`).
 
+**On the pull request.** With `evidence: { comment: true }` in `factory.yaml`, nightmill comments on the ticket's pull request once the ticket is done, after the merge and any deploys after it. The comment sums the package up (risk, acceptance criteria met, agent reviews, who decided what, runs, models and cost) and holds the signed package as JSON, which `nightmill evidence --check` takes once saved as a file. A package too large for a comment is only linked. It is off by default: the comment shows everyone who can read the repository the policy, the people who decided, the models and the costs. nightmill posts it once; if the code host refuses it, the server log says so, and the package is still on the ticket.
+
 ## Persistence and the job queue
 
 The engine (`@nightmill/server`) stores tickets in Postgres and carries out

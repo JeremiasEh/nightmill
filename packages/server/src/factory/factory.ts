@@ -78,6 +78,7 @@ import { assessPrompt, DEFAULT_ASSESS_PROMPT, parseRating } from "./assessment.j
 import { budgetUsedUp } from "./budget.js";
 import { acceptanceCriteria, criteriaNote } from "./criteria.js";
 import { composePrompt, evalReport, readEvals } from "./evals.js";
+import { type EvidenceSigner, evidenceComment, readEvidence } from "./evidence.js";
 import { LEARN_PROMPT, learningNotes } from "./learning.js";
 import { type MergeResult, mergeApproved, type RelatedTarget } from "./merging.js";
 import { costOf, type Prices } from "./prices.js";
@@ -114,6 +115,8 @@ export interface FactoryOptions {
   prices?: Prices;
   /** Where people open the web interface; checks link to it. */
   publicUrl?: string;
+  /** Signs evidence packages, which then name this version of nightmill. */
+  evidence?: { signer?: EvidenceSigner; version: string };
   /** Sends a span for each finished run, if traces are sent anywhere. */
   tracer?: Tracer | undefined;
   /** What test suites recorded; by default in the git copies, for 7 days after the ticket. */
@@ -304,6 +307,9 @@ export class Factory {
         status: command.status,
         ...(command.stage === undefined ? {} : { stage: command.stage }),
       });
+      if (command.status === "done" && project.config.evidence?.comment) {
+        await this.#postEvidence(project, context);
+      }
     },
   };
 
@@ -1527,6 +1533,31 @@ export class Factory {
    * Shows the result of a command at the commit that started it, so that a
    * pull request can wait for it. Must not keep the ticket from going on.
    */
+  /** The ticket's signed evidence package, as a comment on its change request. Only once: it is not tried again. */
+  async #postEvidence(project: Project, context: CommandContext): Promise<void> {
+    const { pool, mirror, evidence, publicUrl } = this.#options;
+    try {
+      const found = await readEvidence(
+        { pool, mirror, version: evidence?.version ?? "dev" },
+        project,
+        context.ticketId,
+      );
+      if (found?.change == null) return;
+      const signed = evidence?.signer?.sign(found) ?? { ...found, signature: null };
+      const url = publicUrl && new URL(`/tickets/${context.ticketId}`, publicUrl).href;
+      await project.scm.comment(
+        project.repo,
+        found.change.id,
+        evidenceComment(signed, url || undefined),
+      );
+    } catch (error) {
+      context.logger.warn("cannot post the evidence package to the change request", {
+        ticketId: context.ticketId,
+        reason: errorMessage(error),
+      });
+    }
+  }
+
   async #reportCheck(
     context: CommandContext,
     ref: RunRef,

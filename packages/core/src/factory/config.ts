@@ -223,6 +223,8 @@ export interface FactoryConfig {
   skills: string[];
   /** Paths no agent may change; a run that changes one is refused. */
   protected?: string[];
+  /** `comment`: the evidence package goes to the change request once the ticket is done. */
+  evidence?: { comment?: true };
 }
 
 /** Whether `path` is one no agent may change in this project. */
@@ -509,6 +511,7 @@ function normalizeOwn(input: ValidInput, defaults: FactoryDefaults): FactoryConf
     ),
     skills: input.skills ?? [],
     ...optional("protected", input.protected),
+    ...(input.evidence?.comment && { evidence: { comment: true as const } }),
   };
 }
 

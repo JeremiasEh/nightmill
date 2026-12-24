@@ -128,6 +128,7 @@ async function main(): Promise<void> {
     run: { isolation, limits },
     prices: config.prices,
     ...(config.http.publicUrl === undefined ? {} : { publicUrl: config.http.publicUrl }),
+    evidence: { ...(signer && { signer }), version: process.env.NIGHTMILL_VERSION ?? "dev" },
   });
   const engine: Engine = new Engine({
     pool,
