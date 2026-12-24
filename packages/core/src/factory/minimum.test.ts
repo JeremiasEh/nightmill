@@ -63,3 +63,66 @@ describe("the organization's minimum gates", () => {
     expect(config.risk).toMatchObject({ autoApprove: "low", autoMerge: true });
   });
 });
+
+describe("the organization's required checks", () => {
+  const CODE = `
+version: 1
+models: { default: anthropic/claude-opus-5-5 }
+suites: { unit: { command: pnpm test }, org-secrets: { command: "true" } }
+stages:
+  implementation: { agent: developer, gate: auto }
+  tests: { suites: [unit], gate: auto }
+`;
+
+  it("run in a stage of their own right after the last stage that changes code", () => {
+    const config = parse(CODE, {
+      minimum: {
+        stages: ["security-review"],
+        suites: {
+          secrets: { command: "gitleaks detect", network: [] },
+          licences: { command: "license-check", network: ["npm"] },
+        },
+      },
+    });
+    expect(config.stages.map(({ name }) => name)).toEqual([
+      "implementation",
+      "required-checks",
+      "security-review",
+      "tests",
+    ]);
+    const checks = config.stages[1];
+    expect(checks).toMatchObject({
+      kind: "tests",
+      required: true,
+      suites: ["org-licences", "org-secrets"],
+      gate: { mode: "auto" },
+      run: { network: ["npm"] },
+    });
+    expect(checks?.kind === "tests" && checks.run?.command).toContain("gitleaks detect");
+    // The project's suite by that name gives way to the organization's.
+    expect(config.suites["org-secrets"]).toMatchObject({
+      command: "gitleaks detect",
+      required: true,
+    });
+    expect(config.limited).toContain(
+      "suites: `org-secrets` is the organization's required check, not the project's",
+    );
+    expect(config.limited).toContain(
+      "stages: `required-checks` added after `implementation`, because the organization requires `org-licences`, `org-secrets`",
+    );
+  });
+
+  it("wait for a human where the minimum raises gates, and are left out without code", () => {
+    const suites = { secrets: { command: "gitleaks detect", network: [] } };
+    const raised = parse(CODE, { minimum: { gate: "review", suites } });
+    expect(raised.stages[1]).toMatchObject({ name: "required-checks", gate: { mode: "review" } });
+    const plan = parse(
+      `version: 1\nmodels: { default: a/b }\nstages:\n  plan: { agent: planner, delivers: [docs/plan.md] }\n`,
+      { minimum: { suites } },
+    );
+    expect(plan.stages).toHaveLength(1);
+    expect(plan.limited).toEqual([
+      "stages: no stage changes code, so the organization's required checks are left out",
+    ]);
+  });
+});

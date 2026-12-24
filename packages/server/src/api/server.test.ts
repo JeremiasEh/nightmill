@@ -2847,7 +2847,7 @@ describe.skipIf(!databaseUrl)("API", () => {
         principles: [],
         skills: [],
         mcp: [],
-        minimum: { gate: "auto", autoApprove: "medium", autoMerge: true, stages: [] },
+        minimum: { gate: "auto", autoApprove: "medium", autoMerge: true, stages: [], suites: {} },
         models: { aliases: {}, allowed: [] },
         groups: [],
         projects: [],
@@ -2891,7 +2891,7 @@ describe.skipIf(!databaseUrl)("API", () => {
         principles: [{ name: "security", text: "x", required: false }],
         skills: [],
         mcp: [],
-        minimum: { gate: "auto", autoApprove: "medium", autoMerge: true, stages: [] },
+        minimum: { gate: "auto", autoApprove: "medium", autoMerge: true, stages: [], suites: {} },
         models: { aliases: {}, allowed: [] },
         groups: [],
         projects: [],
@@ -2941,7 +2941,7 @@ describe.skipIf(!databaseUrl)("API", () => {
           principles: [{ name: "pci", ...pci }],
           skills: [],
           mcp: [],
-          minimum: { ...minimum, stages: [] },
+          minimum: { ...minimum, stages: [], suites: {} },
           models: { aliases: {}, allowed: [] },
         },
       ]);
@@ -2965,10 +2965,28 @@ describe.skipIf(!databaseUrl)("API", () => {
       expect((await call("GET", "/library", {}, api)).json().minimum).toEqual({
         ...minimum,
         stages,
+        suites: {},
       });
       expect((await settingsStore.history())[0]?.comment).toBe(
         "minimum gates: auto gates count as review, approve up to low risk by itself, no merging by itself, required stages security-review, docs-review",
       );
+      // Required checks and the network profiles projects may use; left out, they stay.
+      const suites = { secrets: { command: "gitleaks detect", network: [] } };
+      const checked = { ...minimum, suites, networks: ["npm"] };
+      expect((await call("PUT", "/library/minimum", { body: checked }, api)).statusCode).toBe(200);
+      expect((await settingsStore.history())[0]?.comment).toBe(
+        "minimum gates: auto gates count as review, approve up to low risk by itself, no merging by itself, required checks secrets, only the network profiles npm",
+      );
+      expect((await call("PUT", "/library/minimum", { body: minimum }, api)).statusCode).toBe(200);
+      expect((await call("GET", "/library", {}, api)).json().minimum).toMatchObject({
+        suites,
+        networks: ["npm"],
+      });
+      const any = { ...minimum, suites: {}, networks: null };
+      expect((await call("PUT", "/library/minimum", { body: any }, api)).statusCode).toBe(200);
+      const after = (await call("GET", "/library", {}, api)).json().minimum;
+      expect(after.suites).toEqual({});
+      expect(after.networks).toBeUndefined();
       // Without `stages`, they stay as they are.
       expect((await call("PUT", "/library/minimum", { body: minimum }, api)).statusCode).toBe(200);
       expect((await call("GET", "/library", {}, api)).json().minimum.stages).toEqual(stages);

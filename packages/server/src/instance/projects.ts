@@ -390,6 +390,7 @@ export class ConfiguredProjects implements Projects {
         }
       },
       networks,
+      ...(library.minimum.networks !== undefined && { allowedNetworks: library.minimum.networks }),
       approvers,
       mcp: [...new Set([...project.mcp, ...library.mcp])],
       principles: Object.keys(library.principles),
@@ -489,5 +490,7 @@ export function minimumOf(settings: LibraryContent["minimum"]): Minimum {
     ...(settings.autoApprove !== "medium" && { autoApprove: settings.autoApprove }),
     ...(!settings.autoMerge && { autoMerge: false as const }),
     ...(settings.stages.length > 0 && { stages: settings.stages }),
+    ...(Object.keys(settings.suites).length > 0 && { suites: settings.suites }),
+    ...(settings.networks !== undefined && { networks: settings.networks }),
   };
 }

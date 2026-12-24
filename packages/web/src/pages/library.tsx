@@ -445,9 +445,22 @@ function MinimumSection({
   const group = useContext(Scope);
   const client = useQueryClient();
   const save = useMutation({
-    mutationFn: (value: LibraryView["minimum"]) => setLibraryMinimum(value, group),
+    mutationFn: (value: Parameters<typeof setLibraryMinimum>[0]) => setLibraryMinimum(value, group),
     onSuccess: () => client.invalidateQueries({ queryKey: ["library"] }),
   });
+  const [checks, setChecks] = useState(() =>
+    Object.entries(minimum.suites ?? {}).map(([name, suite]) => ({
+      name,
+      command: suite.command,
+      network: suite.network.join(", "),
+    })),
+  );
+  const [limitNetworks, setLimitNetworks] = useState(minimum.networks !== undefined);
+  const words = (text: string) =>
+    text
+      .split(/[\s,]+/)
+      .map((word) => word.trim())
+      .filter(Boolean);
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
@@ -458,8 +471,21 @@ function MinimumSection({
       stages: builtinStages
         .map(({ name }) => name)
         .filter((name) => data.get(`stage-${name}`) === "on"),
+      suites: Object.fromEntries(
+        checks
+          .filter(({ name, command }) => name.trim() !== "" || command.trim() !== "")
+          .map(({ name, command, network }) => [
+            name.trim(),
+            { command: command.trim(), network: words(network) },
+          ]),
+      ),
+      networks: limitNetworks ? words(String(data.get("networks") ?? "")) : null,
     });
   };
+  const setCheck = (at: number, field: "name" | "command" | "network", value: string) =>
+    setChecks((all) =>
+      all.map((each, index) => (index === at ? { ...each, [field]: value } : each)),
+    );
   return (
     <section className="mb-8" aria-labelledby="minimum-title">
       <h2 id="minimum-title" className="font-semibold text-lg">
@@ -532,6 +558,82 @@ function MinimumSection({
                   </span>
                 </label>
               ))}
+            </fieldset>
+            <fieldset className="space-y-2">
+              <legend className="text-sm">Required checks</legend>
+              <p className="text-muted-foreground text-sm">
+                Commands every pipeline runs, such as secret scanning or licence checks: a shell
+                script each, in the project's sandbox, in a stage of their own right after the last
+                stage that changes code. If one fails, the work goes back as for failed tests.
+              </p>
+              {checks.map((check, index) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: rows have no identity of their own
+                <div key={index} className="space-y-2 rounded-md border p-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Input
+                      aria-label={`Name of check ${index + 1}`}
+                      value={check.name}
+                      onChange={(event) => setCheck(index, "name", event.target.value)}
+                      placeholder="secret-scan"
+                      className="w-48"
+                      required
+                    />
+                    <Input
+                      aria-label={`Network profiles of check ${index + 1}`}
+                      value={check.network}
+                      onChange={(event) => setCheck(index, "network", event.target.value)}
+                      placeholder="network profiles (optional)"
+                      className="w-64"
+                    />
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      onClick={() => setChecks((all) => all.filter((_, at) => at !== index))}
+                    >
+                      Remove
+                    </Button>
+                  </div>
+                  <Textarea
+                    aria-label={`Command of check ${index + 1}`}
+                    value={check.command}
+                    onChange={(event) => setCheck(index, "command", event.target.value)}
+                    placeholder="gitleaks detect --no-banner"
+                    className="font-mono text-xs"
+                    rows={2}
+                    required
+                  />
+                </div>
+              ))}
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setChecks((all) => [...all, { name: "", command: "", network: "" }])}
+              >
+                Add a check
+              </Button>
+            </fieldset>
+            <fieldset className="space-y-2">
+              <legend className="text-sm">Network profiles</legend>
+              <label className="flex items-start gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={limitNetworks}
+                  onChange={(event) => setLimitNetworks(event.target.checked)}
+                  className="mt-1"
+                />
+                <span>
+                  Projects may only use these profiles from <code>nightmill.yaml</code>: a{" "}
+                  <code>factory.yaml</code> that names another is not taken.
+                </span>
+              </label>
+              {limitNetworks && (
+                <Input
+                  aria-label="Allowed network profiles"
+                  name="networks"
+                  defaultValue={(minimum.networks ?? []).join(", ")}
+                  placeholder="npm, pypi"
+                />
+              )}
             </fieldset>
           </fieldset>
           {save.isError && (

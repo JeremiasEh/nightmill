@@ -7,6 +7,8 @@ export interface Offer {
   agents: readonly string[];
   /** Hosts of each network profile. */
   networks: Readonly<Record<string, readonly string[]>>;
+  /** The only profiles the organization's minimum gates allow; undefined: any. */
+  allowedNetworks?: readonly string[];
   /** Logins behind `role:<name>` and `group:<name>`. */
   approvers: Readonly<Record<string, readonly string[]>>;
   /** MCP servers this project may use. */
@@ -130,6 +132,18 @@ export function checkOffer(config: FactoryConfig, offer: Offer): string[] {
       problems.push(`${where}: ${(error as Error).message}`);
     }
   };
+  // The organization's own checks may use what it gives them; the project's stages only what it allows.
+  const network = (where: string, profiles: readonly string[], required = false) => {
+    attempt(where, () => resolveHosts(profiles, offer.networks));
+    const allowed = offer.allowedNetworks;
+    if (allowed === undefined || required) return;
+    const refused = profiles.filter((profile) => !allowed.includes(profile));
+    if (refused.length > 0) {
+      problems.push(
+        `${where}: the organization does not allow the network profile${refused.length > 1 ? "s" : ""} ${refused.map((p) => `\`${p}\``).join(", ")}; ${allowed.length === 0 ? "it allows none" : `it allows only ${allowed.map((p) => `\`${p}\``).join(", ")}`}`,
+      );
+    }
+  };
   if (config.extends !== undefined && config.extends !== DEFAULTS) {
     problems.push(`extends: there is only ${DEFAULTS}, the organization's library`);
   }
@@ -155,17 +169,18 @@ export function checkOffer(config: FactoryConfig, offer: Offer): string[] {
     if (prompt !== undefined) attempt("risk.assess.prompt", () => repoPath(prompt));
   }
   if (sandbox !== undefined) {
-    attempt("sandbox.network", () => resolveHosts(sandbox.network, offer.networks));
+    network("sandbox.network", sandbox.network);
   }
   for (const [name, suite] of Object.entries(config.suites)) {
-    attempt(`suites.${name}.network`, () => resolveHosts(suite.network, offer.networks));
+    network(`suites.${name}.network`, suite.network, suite.required === true);
   }
   const stages = [
     ...config.stages.map((stage) => ({ where: `stages.${stage.name}`, stage })),
     ...config.tasks.map(({ name, stage }) => ({ where: `tasks.${name}`, stage })),
   ];
   for (const { where, stage } of stages) {
-    attempt(`${where}.network`, () => resolveHosts(stage.network, offer.networks));
+    // A tests stage's run uses its suites' profiles, checked above; its own come from the project.
+    network(`${where}.network`, stage.network, stage.kind === "tests" && stage.required === true);
     if ("gate" in stage) {
       attempt(`${where}.approvers`, () => resolveApprovers(stage.gate.approvers, offer.approvers));
     }
@@ -173,8 +188,7 @@ export function checkOffer(config: FactoryConfig, offer: Offer): string[] {
       for (const { name, gate, run } of stage.environments) {
         const at = `${where}.environments.${name}`;
         attempt(`${at}.approvers`, () => resolveApprovers(gate.approvers, offer.approvers));
-        if (run !== undefined)
-          attempt(`${at}.network`, () => resolveHosts(run.network, offer.networks));
+        if (run !== undefined) network(`${at}.network`, run.network);
       }
     }
     if (stage.kind !== "agent") continue;
@@ -197,7 +211,7 @@ export function checkOffer(config: FactoryConfig, offer: Offer): string[] {
       const problem = offer.cannotRun?.(review.agent, review.model);
       if (problem !== undefined) problems.push(`${where}.agentReview.model: ${problem}`);
     }
-    attempt(`${where}.agentReview.network`, () => resolveHosts(review.network, offer.networks));
+    network(`${where}.agentReview.network`, review.network);
     const instructions = review.prompt;
     if (instructions !== undefined) {
       attempt(`${where}.agentReview.prompt`, () => repoPath(instructions));

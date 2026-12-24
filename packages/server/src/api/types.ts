@@ -497,6 +497,13 @@ export interface LibraryContentView {
     autoMerge: boolean;
     /** nightmill's built-in stages every pipeline has, by name. */
     stages: string[];
+    /** Checks every pipeline runs, by name. */
+    suites: Record<
+      string,
+      { description?: string | undefined; command: string; network: string[] }
+    >;
+    /** The only network profiles projects may use; left out: any. */
+    networks?: string[] | undefined;
   };
   /** Model aliases its projects get, and which models they may use (empty: any). */
   models: ModelRulesView;

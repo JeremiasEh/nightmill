@@ -2,8 +2,14 @@
  * The organization's minimum gates: what no project's `factory.yaml` can go
  * below. They only ever make a pipeline stricter.
  */
-import { applyRequiredStages, type BuiltinStage } from "./builtin-stages.js";
-import type { FactoryConfig, Gate, Stage } from "./config.js";
+import { applyRequiredStages, type BuiltinStage, changesCode } from "./builtin-stages.js";
+import {
+  type FactoryConfig,
+  type Gate,
+  type Stage,
+  suitesScript,
+  type TestStage,
+} from "./config.js";
 import { AUTO_APPROVE, type AutoApprove } from "./risk.js";
 
 export interface Minimum {
@@ -15,12 +21,92 @@ export interface Minimum {
   autoMerge?: false;
   /** Built-in stages every pipeline has: added after the last stage that changes code where missing. */
   stages?: readonly BuiltinStage[];
+  /**
+   * Checks every pipeline runs, such as secret scanning: a shell command each,
+   * run in a stage of their own right after the last stage that changes code.
+   */
+  suites?: Readonly<Record<string, RequiredSuite>>;
+  /** The only network profiles projects' stages, suites and sandboxes may use; undefined: any. */
+  networks?: readonly string[];
+}
+
+export interface RequiredSuite {
+  description?: string | undefined;
+  command: string;
+  network: readonly string[];
+}
+
+/** The name of the stage that runs the organization's required checks, where the project has none by it. */
+export const REQUIRED_CHECKS = "required-checks";
+
+/**
+ * Adds a stage that runs the organization's checks right after the last stage
+ * that changes code. Their suites are named `org-<name>`, and replace any of
+ * the project's by that name.
+ */
+export function applyRequiredSuites(
+  config: FactoryConfig,
+  required: Readonly<Record<string, RequiredSuite>>,
+): FactoryConfig {
+  const entries = Object.entries(required).sort(([a], [b]) => a.localeCompare(b));
+  if (entries.length === 0) return config;
+  const notes = [...(config.limited ?? [])];
+  const last = config.stages.findLastIndex(changesCode);
+  if (last === -1) {
+    notes.push("stages: no stage changes code, so the organization's required checks are left out");
+    return { ...config, limited: notes };
+  }
+  const suites = { ...config.suites };
+  const names = entries.map(([name, suite]) => {
+    const own = `org-${name}`;
+    if (Object.hasOwn(config.suites, own)) {
+      notes.push(`suites: \`${own}\` is the organization's required check, not the project's`);
+    }
+    suites[own] = {
+      ...(suite.description !== undefined && { description: suite.description }),
+      command: suite.command,
+      network: [...suite.network],
+      required: true,
+    };
+    return own;
+  });
+  const taken = new Set(config.stages.map((stage) => stage.name));
+  let name = REQUIRED_CHECKS;
+  for (let n = 2; taken.has(name); n++) name = `${REQUIRED_CHECKS}-${n}`;
+  const after = config.stages[last] as Stage;
+  notes.push(
+    `stages: \`${name}\` added after \`${after.name}\`, because the organization requires ${names.map((suite) => `\`${suite}\``).join(", ")}`,
+  );
+  const stage: TestStage = {
+    name,
+    kind: "tests",
+    description: "Checks the organization requires of every change.",
+    gate: { mode: "auto", approvers: [] },
+    network: [],
+    settings: {},
+    suites: names,
+    run: {
+      command: suitesScript(
+        names.map((suite) => ({ name: suite, command: suites[suite]?.command ?? "" })),
+      ),
+      network: [...new Set(names.flatMap((suite) => suites[suite]?.network ?? []))],
+    },
+    required: true,
+  };
+  return {
+    ...config,
+    suites,
+    stages: [...config.stages.slice(0, last + 1), stage, ...config.stages.slice(last + 1)],
+    limited: notes,
+  };
 }
 
 /** The configuration within the minimum, with a note for each thing it changed. */
 export function applyMinimum(own: FactoryConfig, minimum: Minimum): FactoryConfig {
   // Added first, so that the gates of what it adds are raised as well.
-  const config = minimum.stages?.length ? applyRequiredStages(own, minimum.stages) : own;
+  const withStages = minimum.stages?.length ? applyRequiredStages(own, minimum.stages) : own;
+  // After the built-in stages, so that the checks come first: an agent reviews checked work.
+  const config = minimum.suites ? applyRequiredSuites(withStages, minimum.suites) : withStages;
   const notes: string[] = [...(config.limited ?? [])];
   const raise = (where: string, gate: Gate): Gate => {
     if (minimum.gate !== "review" || gate.mode !== "auto") return gate;
