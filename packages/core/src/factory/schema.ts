@@ -335,6 +335,15 @@ const Suite = z
           "A folder the suite writes videos and screenshots to, such as Playwright's `test-results`: " +
           "nightmill keeps those (WebM, MP4, PNG, JPEG, GIF) and shows them on the review page, also when the suite fails.",
       }),
+    hidden: z
+      .boolean()
+      .optional()
+      .meta({
+        description:
+          "A protected acceptance suite: no agent gets its output, only that it failed. Keep its tests in a " +
+          "repository hidden from agents (`hidden: true` among the project's repositories). A stage runs only " +
+          "hidden suites or none.",
+      }),
   })
   .strict()
   .meta({ description: "A test suite." });
@@ -602,6 +611,15 @@ export const FactoryInput = z
       description:
         "Test suites that `suites` of a stage name: a shell script each, run in the project's sandbox.",
     }),
+    protected: z
+      .array(PathPattern)
+      .min(1)
+      .optional()
+      .meta({
+        description:
+          "Paths no agent may change, such as tests people wrote: a run that changes one is refused. " +
+          "E.g. `tests/acceptance/**`.",
+      }),
     skills: z
       .array(z.string().regex(/^org:\/\/[a-z][a-z0-9]*(-[a-z0-9]+)*$/, "must be `org://<name>`"))
       .optional()
@@ -722,6 +740,13 @@ function checkStage(
     issue(
       kinds[1] ?? "agent",
       `a stage has only one of agent, suites or environments, not ${kinds.join(" and ")}`,
+    );
+  }
+  const hidden = (stage.suites ?? []).filter((suite) => config.suites?.[suite]?.hidden === true);
+  if (hidden.length > 0 && hidden.length < (stage.suites ?? []).length) {
+    issue(
+      "suites",
+      `runs hidden suites (${hidden.join(", ")}) and others: put the hidden ones into a stage of their own, so that no agent sees their output`,
     );
   }
   const isManual = stage.gate === "manual";

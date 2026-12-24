@@ -1811,6 +1811,80 @@ stages:
     );
   }, 150_000);
 
+  it("gives a hidden repository to the protected tests only, and keeps their output from the agent", async () => {
+    const config = factoryConfig(`
+suites:
+  acceptance:
+    hidden: true
+    command: 'cat .git/repos/acceptance/expected.txt && test "$(cat a.txt)" = "$(cat .git/repos/acceptance/expected.txt)"'
+stages:
+  implement: { agent: developer, gate: auto }
+  acceptance: { suites: [acceptance], gate: review }
+`);
+    const seen: string[] = [];
+    let runs = 0;
+    const t = await setUp(async (work) => {
+      seen.push(git(work, "tag", "--list"));
+      // Wrong at first, right once sent back.
+      await writeFile(path.join(work, "a.txt"), ++runs === 1 ? "wrong\n" : "the secret answer\n");
+      git(work, "add", ".");
+      git(work, "commit", "--quiet", "-m", "Write a.txt");
+      return "succeeded";
+    }, config);
+    const bare = path.join(dir, "acceptance.git");
+    git(dir, "init", "--quiet", "--bare", "--initial-branch=main", bare);
+    const seed = path.join(dir, "acceptance-seed");
+    git(dir, "clone", "--quiet", bare, seed);
+    await writeFile(path.join(seed, "expected.txt"), "the secret answer\n");
+    git(seed, "add", ".");
+    git(seed, "commit", "--quiet", "-m", "First");
+    git(seed, "push", "--quiet", "origin", "HEAD:main");
+    t.project.hidden = [
+      {
+        name: "acceptance",
+        repo: { host: "example.com", path: "acme/acceptance" },
+        scm: new FakeScm(bare),
+      },
+    ];
+    t.tracker.tickets.push({ externalId: "HID-1", title: "Hidden", body: "", labels: [] });
+    await t.poll();
+    const waiting = await until(
+      () => t.state("HID-1"),
+      (s) => s.phase === "gate" && s.stage === "acceptance",
+    );
+    expect(waiting.status).toBe("waiting");
+    expect(runs).toBe(2);
+    // The agents never got the repository, nor what the tests printed.
+    expect(seen.join("\n")).not.toContain("acceptance");
+    for (const task of t.agent.tasks) {
+      expect(task.repositories ?? []).toEqual([]);
+      expect(JSON.stringify(task)).not.toContain("the secret answer");
+    }
+    expect(t.agent.tasks[1]?.feedback[0]?.body).toContain("The protected acceptance tests");
+  });
+
+  it("refuses a run that changes a protected path, and tells the agent which those are", async () => {
+    const config = factoryConfig(`
+protected: [tests/acceptance/**]
+stages:
+  implement: { agent: developer, gate: review }
+`);
+    const t = await setUp(commitFile("tests/acceptance/cart.test.ts", "weakened\n"), config, {
+      "tests/acceptance/cart.test.ts": "strict\n",
+    });
+    t.tracker.tickets.push({ externalId: "PROT-1", title: "Protected", body: "", labels: [] });
+    await t.poll();
+    const blocked = await until(
+      () => t.state("PROT-1"),
+      (s) => s.phase === "blocked",
+    );
+    expect(blocked.reason).toContain(
+      "the run changed protected paths, which no agent may change: `tests/acceptance/cart.test.ts`",
+    );
+    expect(t.agent.tasks[0]?.prompt).toContain("## Protected paths");
+    expect(t.scm.changes).toHaveLength(0);
+  });
+
   it("reads the architecture model of the project's other repositories as part of its own", async () => {
     const SPEC = "specification {\n  element container\n  element database\n}\n";
     const MODEL =

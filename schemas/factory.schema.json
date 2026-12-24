@@ -834,6 +834,10 @@
             "description": "A folder the suite writes videos and screenshots to, such as Playwright's `test-results`: nightmill keeps those (WebM, MP4, PNG, JPEG, GIF) and shows them on the review page, also when the suite fails.",
             "type": "string",
             "pattern": "^(?!\\/)(?!.*(^|\\/)\\.\\.(\\/|$))[A-Za-z0-9._/-]+$"
+          },
+          "hidden": {
+            "description": "A protected acceptance suite: no agent gets its output, only that it failed. Keep its tests in a repository hidden from agents (`hidden: true` among the project's repositories). A stage runs only hidden suites or none.",
+            "type": "boolean"
           }
         },
         "required": [
@@ -841,6 +845,15 @@
         ],
         "additionalProperties": false,
         "description": "A test suite."
+      }
+    },
+    "protected": {
+      "description": "Paths no agent may change, such as tests people wrote: a run that changes one is refused. E.g. `tests/acceptance/**`.",
+      "minItems": 1,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^(?!\\/)\\S+$"
       }
     },
     "skills": {

@@ -98,6 +98,8 @@ export interface ProjectSettingsView {
     scm: string | null;
     /** Its agents change it, too. */
     write: boolean;
+    /** No agent gets it: only test suites and deploy steps, such as protected acceptance tests. */
+    hidden: boolean;
   }[];
   tracker: {
     /** `git`, `github`, `gitlab`, `jira`, `linear` or another plugin. */

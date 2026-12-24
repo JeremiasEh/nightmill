@@ -160,7 +160,10 @@ projects:
       api: { repository: github.com/acme/orders-api }
       design: { repository: gitlab.com/acme/design-system, scm: gitlab } # on another host
       lib: { repository: github.com/acme/shop-lib, write: true } # its agents change it, too
+      acceptance: { repository: github.com/acme/shop-acceptance, hidden: true } # only tests get it
 ```
+
+A repository with `hidden: true` (in the web interface: **hidden from agents**) is never given to an agent, also not to those that review, verify or rate the work, and it is no part of the architecture model or the risk. Only [test suites](factory-yaml.md#tests) and deploy steps get it, as below. It holds [protected acceptance tests](factory-yaml.md#protected-acceptance-tests); it cannot also be `write`.
 
 In the web interface, set them under Projects → **Change**; a repository picked from the suggestions is read on its own code host.
 

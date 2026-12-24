@@ -647,7 +647,14 @@ function testsFailed(
   before: TicketState,
   reason: string,
   options: OrchestratorOptions,
+  hidden = false,
 ): Transition {
+  if (hidden) {
+    // The agent must not learn the tests from their output: it gets only that they failed.
+    const body = `The protected acceptance tests of stage \`${before.stage}\` failed. You cannot see them or their output, and must not try to find them. Check your work against the ticket and its acceptance criteria once more, including edge cases and error handling, and fix what does not meet them.`;
+    const why = "the protected acceptance tests failed; their output is in the run's log";
+    return sendBack(config, before, [{ author: TESTS, body }], "the tests failed", why, options);
+  }
   const feedback: Feedback = {
     author: TESTS,
     body: [
@@ -903,7 +910,9 @@ export function decide(
       if (config.unattended) {
         return to(state, { ...state, status: "cancelled", reason: event.reason }, []);
       }
-      if (stage?.kind === "tests") return testsFailed(config, state, event.reason, options);
+      if (stage?.kind === "tests") {
+        return testsFailed(config, state, event.reason, options, stage.hidden === true);
+      }
       // Whether it is the code or the environment, a human looks; a retry deploys again.
       if (stage?.kind === "deploy") {
         const reason = `deploying to ${state.environment} failed: ${event.reason}`;
