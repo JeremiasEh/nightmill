@@ -79,13 +79,22 @@ describe("InstanceConfig", () => {
       library: {
         principles: { security: { text: "s", required: true } },
         mcp: ["docs"],
-        minimum: { autoApprove: "low" },
+        minimum: {
+          autoApprove: "low",
+          suites: { secrets: { command: "gitleaks detect" } },
+          networks: ["npm", "pypi"],
+        },
         groups: {
           regulated: {
             projects: ["shop"],
             principles: { pci: { text: "p", required: true } },
             mcp: ["vault"],
-            minimum: { gate: "review", autoMerge: false },
+            minimum: {
+              gate: "review",
+              autoMerge: false,
+              suites: { licences: { command: "license-check", network: ["npm"] } },
+              networks: ["npm"],
+            },
           },
           strict: {
             projects: ["shop"],
@@ -98,15 +107,28 @@ describe("InstanceConfig", () => {
     expect(shop.groups).toEqual(["regulated", "strict"]);
     expect(Object.keys(shop.principles)).toEqual(["security", "pci"]);
     expect(shop.mcp).toEqual(["docs", "vault"]);
+    // Checks add up; of the network lists, only what all allow.
     expect(shop.minimum).toEqual({
       gate: "review",
       autoApprove: "none",
       autoMerge: false,
       stages: ["security-review"],
+      suites: {
+        secrets: { command: "gitleaks detect", network: [] },
+        licences: { command: "license-check", network: ["npm"] },
+      },
+      networks: ["npm"],
     });
     const blog = libraryFor(config.library, "blog");
     expect(blog).toMatchObject({ groups: [], mcp: ["docs"] });
-    expect(blog.minimum).toEqual({ gate: "auto", autoApprove: "low", autoMerge: true, stages: [] });
+    expect(blog.minimum).toEqual({
+      gate: "auto",
+      autoApprove: "low",
+      autoMerge: true,
+      stages: [],
+      suites: { secrets: { command: "gitleaks detect", network: [] } },
+      networks: ["npm", "pypi"],
+    });
   });
 
   it("gives each project the company's models, its groups' and its own", () => {

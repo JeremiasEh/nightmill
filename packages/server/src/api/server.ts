@@ -327,6 +327,22 @@ const LibraryMinimum = z.strictObject({
   autoMerge: z.boolean(),
   /** Left out: as they are. */
   stages: BuiltinStages.optional(),
+  /** Checks every pipeline runs, by name; left out: as they are. */
+  suites: z
+    .record(
+      z
+        .string()
+        .max(64)
+        .regex(/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/, "use lowercase letters, digits and dashes"),
+      z.strictObject({
+        description: z.string().trim().min(1).max(500).optional(),
+        command: z.string().trim().min(1).max(10_000),
+        network: z.array(z.string().max(64)).max(20).default([]),
+      }),
+    )
+    .optional(),
+  /** The only network profiles projects may use; null: any; left out: as they are. */
+  networks: z.array(z.string().max(64)).max(50).nullable().optional(),
 });
 const GroupParams = z.object({
   group: z
@@ -1390,6 +1406,20 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
                   ? "no built-in stages required"
                   : `required stages ${minimum.stages.join(", ")}`,
               ]),
+          ...(minimum.suites === undefined
+            ? []
+            : [
+                Object.keys(minimum.suites).length === 0
+                  ? "no checks required"
+                  : `required checks ${Object.keys(minimum.suites).join(", ")}`,
+              ]),
+          ...(minimum.networks === undefined
+            ? []
+            : [
+                minimum.networks === null
+                  ? "any network profile"
+                  : `only the network profiles ${minimum.networks.join(", ") || "(none)"}`,
+              ]),
         ];
         return changeLibrary(
           request,
@@ -1398,9 +1428,18 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
           (stored) => objectOf(stored),
           (stored) => [
             {
-              ...minimum,
-              ...(minimum.stages === undefined &&
-                Array.isArray(stored.stages) && { stages: stored.stages }),
+              gate: minimum.gate,
+              autoApprove: minimum.autoApprove,
+              autoMerge: minimum.autoMerge,
+              ...(minimum.stages === undefined
+                ? Array.isArray(stored.stages) && { stages: stored.stages }
+                : { stages: minimum.stages }),
+              ...(minimum.suites === undefined
+                ? stored.suites !== undefined && { suites: stored.suites }
+                : Object.keys(minimum.suites).length > 0 && { suites: minimum.suites }),
+              ...(minimum.networks === undefined
+                ? stored.networks !== undefined && { networks: stored.networks }
+                : minimum.networks !== null && { networks: minimum.networks }),
             },
             `minimum gates: ${said.join(", ")}`,
           ],

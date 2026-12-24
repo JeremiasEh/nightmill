@@ -2261,7 +2261,7 @@ describe("audit log", () => {
         principles: [],
         skills: [],
         mcp: [],
-        minimum: { gate: "auto", autoApprove: "medium", autoMerge: true, stages: [] },
+        minimum: { gate: "auto", autoApprove: "medium", autoMerge: true, stages: [], suites: {} },
         models,
         limited: [],
         builtinStages: [],
@@ -2468,6 +2468,12 @@ describe("audit log", () => {
     );
     await user.click(screen.getByLabelText(/Projects may merge by themselves/));
     await user.click(screen.getByLabelText(/Security review/));
+    // A check every pipeline runs, and the only network profiles projects may use.
+    await user.click(screen.getByRole("button", { name: "Add a check" }));
+    await user.type(screen.getByLabelText("Name of check 1"), "secrets");
+    await user.type(screen.getByLabelText("Command of check 1"), "gitleaks detect");
+    await user.click(screen.getByLabelText(/Projects may only use these profiles/));
+    await user.type(screen.getByLabelText("Allowed network profiles"), "npm, pypi");
     await user.click(screen.getByRole("button", { name: "Save the minimum" }));
     expect(await screen.findByText("shop: risk: does not merge by itself")).toBeTruthy();
     expect(sent.at(-1)).toEqual({
@@ -2475,6 +2481,8 @@ describe("audit log", () => {
       autoApprove: "low",
       autoMerge: false,
       stages: ["security-review"],
+      suites: { secrets: { command: "gitleaks detect", network: [] } },
+      networks: ["npm", "pypi"],
     });
 
     // A project group, with its own part of the library.

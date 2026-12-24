@@ -342,6 +342,24 @@ const LIBRARY = {
        * stage that changes code, where the pipeline does not use them yet.
        */
       stages: BuiltinStages.default([]),
+      /**
+       * Checks every pipeline runs and no project can drop, such as secret
+       * scanning or licence checks: a shell command each, run in the project's
+       * sandbox right after the last stage that changes code.
+       */
+      suites: z
+        .record(
+          Name,
+          z.strictObject({
+            description: z.string().trim().min(1).max(500).optional(),
+            command: z.string().trim().min(1).max(10_000),
+            /** Network profiles it may reach, such as for its tool's database. */
+            network: z.array(Name).default([]),
+          }),
+        )
+        .default({}),
+      /** The only network profiles projects may use; left out: any. */
+      networks: z.array(Name).optional(),
     })
     .prefault({}),
 };
@@ -652,8 +670,19 @@ export function libraryFor(
         "none",
       autoMerge: parts.every((part) => part.minimum.autoMerge),
       stages: [...new Set(parts.flatMap((part) => part.minimum.stages))],
+      // Of two with the same name, the one of the group later by name.
+      suites: Object.assign({}, ...parts.map((part) => part.minimum.suites)),
+      ...strictestNetworks(parts.map((part) => part.minimum.networks)),
     },
   };
+}
+
+/** Only the profiles every list that is there allows; no list: any. */
+function strictestNetworks(lists: (string[] | undefined)[]): { networks?: string[] } {
+  const given = lists.filter((list): list is string[] => list !== undefined);
+  if (given.length === 0) return {};
+  const [first = [], ...rest] = given;
+  return { networks: first.filter((profile) => rest.every((list) => list.includes(profile))) };
 }
 
 /**

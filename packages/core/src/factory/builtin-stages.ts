@@ -53,7 +53,7 @@ export type BuiltinStage = keyof typeof BUILTIN_STAGES;
 export const BUILTIN_STAGE_NAMES = Object.keys(BUILTIN_STAGES) as BuiltinStage[];
 
 /** A stage that may change code: an agent that neither only looks nor only writes documents. */
-function changesCode(stage: FactoryConfig["stages"][number]): stage is AgentStage {
+export function changesCode(stage: FactoryConfig["stages"][number]): stage is AgentStage {
   return stage.kind === "agent" && !stage.verifies && !deliversDocuments(stage.delivers);
 }
 

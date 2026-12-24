@@ -178,8 +178,11 @@ export const setLibraryEntry = (
   request<{ version: number }>("PUT", `${libraryPath(group)}/${kind}/${encodeURIComponent(name)}`, {
     body: input,
   });
-export const setLibraryMinimum = (minimum: LibraryView["minimum"], group?: string) =>
-  request<{ version: number }>("PUT", `${libraryPath(group)}/minimum`, { body: minimum });
+/** `networks: null`: projects may use any network profile. */
+export const setLibraryMinimum = (
+  minimum: Omit<LibraryView["minimum"], "networks"> & { networks: string[] | null },
+  group?: string,
+) => request<{ version: number }>("PUT", `${libraryPath(group)}/minimum`, { body: minimum });
 export const setLibraryModels = (models: ModelRules, group?: string) =>
   request<{ version: number }>("PUT", `${libraryPath(group)}/models`, { body: models });
 /** A project's own models; empty ones make it follow the library again. */

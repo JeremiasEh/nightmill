@@ -111,3 +111,38 @@ skills: [org://release-notes, org://deploy]
     expect(resolvePrinciples(["org://style", "repo://a.md"], ["a.md"])).toEqual(["a.md"]);
   });
 });
+
+describe("the network profiles the organization allows", () => {
+  const check = (yaml: string, allowedNetworks: string[], minimum = {}) => {
+    const result = parseFactoryYaml(
+      `version: 1\nmodels: { default: anthropic/claude-opus-5-5 }\n${yaml}`,
+      { minimum },
+    );
+    if (!result.ok) throw new Error(JSON.stringify(result.errors));
+    return checkOffer(result.config, { ...offer, allowedNetworks });
+  };
+
+  it("refuses a factory.yaml that names another, wherever it does", () => {
+    const yaml = `sandbox: { dockerfile: repo://.nightmill/Dockerfile, network: [empty] }
+suites: { unit: { command: pnpm test, network: [npm] } }
+stages:
+  implement: { agent: developer, network: [empty], agentReview: { network: [empty] } }
+  tests: { suites: [unit] }
+`;
+    expect(check(yaml, ["npm", "empty"])).toEqual([]);
+    expect(check(yaml, ["npm"])).toEqual([
+      "sandbox.network: the organization does not allow the network profile `empty`; it allows only `npm`",
+      "stages.implement.network: the organization does not allow the network profile `empty`; it allows only `npm`",
+      "stages.implement.agentReview.network: the organization does not allow the network profile `empty`; it allows only `npm`",
+    ]);
+    expect(check(yaml, [])).toContain(
+      "suites.unit.network: the organization does not allow the network profile `npm`; it allows none",
+    );
+  });
+
+  it("lets its own required checks use what it gives them", () => {
+    const yaml = "stages:\n  implement: { agent: developer }\n";
+    const minimum = { suites: { licences: { command: "license-check", network: ["npm"] } } };
+    expect(check(yaml, [], minimum)).toEqual([]);
+  });
+});

@@ -137,6 +137,8 @@ export interface TestStage extends StageBase {
   run?: { command: string; network: string[]; recordings?: string[] };
   /** Its suites are protected acceptance tests: no agent gets their output. */
   hidden?: true;
+  /** The organization's required checks: added by its minimum gates, not the project. */
+  required?: true;
 }
 
 /** Deploys to environments in order. The stage's own gate is unused; each environment has one. */
@@ -217,7 +219,15 @@ export interface FactoryConfig {
   /** Test suites by name, as `suites` in `factory.yaml` defines them. */
   suites: Record<
     string,
-    { description?: string; command: string; network: string[]; recordings?: string; hidden?: true }
+    {
+      description?: string;
+      command: string;
+      network: string[];
+      recordings?: string;
+      hidden?: true;
+      /** One of the organization's required checks. */
+      required?: true;
+    }
   >;
   /** `org://<name>`: skills of the organization's library. */
   skills: string[];

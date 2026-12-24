@@ -128,7 +128,7 @@ Whoever may use Docker on the host may use all of them.
 | `run.timeoutSeconds`                        | `3600`                  | Time limit of a run, at most three hours                                                                                                                                                                                                   |
 | `library.principles.<name>`                 | none                    | A principle of the organization, `text` and `required`; see [The library](#the-library)                                                                                                                                                    |
 | `library.groups.<name>`                     | none                    | A [project group](#project-groups): `description`, `projects`, and its own principles, skills, `mcp` and `minimum`                                                                                                                         |
-| `library.minimum`                           | allows all              | What no project goes below: `gate`, `autoApprove`, `autoMerge`, `stages`; see [Minimum gates](#minimum-gates)                                                                                                                              |
+| `library.minimum`                           | allows all              | What no project goes below: `gate`, `autoApprove`, `autoMerge`, `stages`, required check `suites`, allowed `networks`; see [Minimum gates](#minimum-gates)                                                                                 |
 | `library.mcp`                               | none                    | [MCP servers](mcp.md) every project may name, besides its own `mcp`                                                                                                                                                                        |
 | `library.models`                            | any model               | Model `aliases` (such as `default`) and `allowed` models of all projects; also in groups and under `projects`; see [Models](#models)                                                                                                       |
 | `library.skills.<name>`                     | none                    | A skill of the organization, `description`, `text` and `required`; see [The library](#the-library)                                                                                                                                         |
@@ -272,10 +272,16 @@ library:
     autoApprove: low # the most risk a project approves by itself: none, low or medium
     autoMerge: false # no project merges by itself
     stages: [security-review] # built-in stages every pipeline has
+    suites: # checks every pipeline runs
+      secrets: { command: gitleaks detect --no-banner }
+      licences: { command: npx license-checker --failOn GPL, network: [npm] }
+    networks: [npm, pypi] # the only network profiles projects may use
 ```
 
 - A stricter setting in `factory.yaml` stays as it is.
 - Each of the [built-in stages](factory-yaml.md#built-in-stages) under `stages` that a pipeline does not use after its last stage that changes code is added right after that stage, with that stage's agent and model and an `auto` gate (raised by `gate: review`). A pipeline in which no stage changes code gets none. Admin → Library offers them as checkboxes.
+- **Required checks** (`suites`) are commands, not prompts: each a shell script, run in the project's sandbox as `org-<name>` in a stage `required-checks` right after the last stage that changes code (before the built-in stages, which then review checked work), with the network profiles it names. If one fails, the work goes back to that stage as for failed [tests](factory-yaml.md#tests); its gate is `auto` (raised by `gate: review`). No `factory.yaml` can drop it, and a project's own suite named `org-<name>` gives way to it. Of several project groups, the checks add up. A pipeline in which no stage changes code, and [tasks](tasks.md), get none. A check runs in the project's sandbox, next to the code it checks, so it is as good as the tools it finds there: where that matters, let the command fetch its tool itself and check its checksum, rather than trust what the project's image has.
+- **Network profiles** (`networks`): a `factory.yaml` whose stages, suites, agent reviews, deploys or sandbox name a profile not on the list is not taken: the project stops with a message naming the profile, as `nightmill check` shows. The required checks may use any profile. Of several lists (the company's and its groups'), only what all of them allow counts. Left out, any profile is allowed.
 - `nightmill check` and Admin → Library list what the minimum changes in each project, for example `implementation: the gate auto counts as review`.
 - In a [task](tasks.md) that nobody watches, what would now wait for a human ends its ticket instead.
 - Paths that must always count as high risk go under `risk.critical` here; a project's own `critical` paths add to them, and cannot take them away.
