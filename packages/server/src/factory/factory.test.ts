@@ -1958,6 +1958,45 @@ stages:
     });
     const implement = evidence?.runs.find(({ stage }) => stage === "implement");
     expect(implement?.instructions).toMatch(/^[0-9a-f]{64}$/);
+    expect(evidence?.policy).toMatchObject({
+      recorded: expect.any(String),
+      changedDuringTicket: false,
+      organization: [],
+      configHash: expect.stringMatching(/^[0-9a-f]{64}$/),
+    });
+    // It says how the project worked then, not how it works when the record is made.
+    const before = t.project.config;
+    t.project.config = { ...before, protected: [] };
+    try {
+      const later = await readEvidence(
+        { pool: db.pool, mirror: t.mirror, version: "1.2.3" },
+        t.project,
+        id,
+      );
+      expect(later?.policy.protected).toEqual(["tests/acceptance/**"]);
+      expect(later?.policy.configHash).toBe(evidence?.policy.configHash);
+      await db.pool.query(
+        `update runs set policy = jsonb_set(policy, '{configHash}', '"earlier"')
+         where ticket_id = $1 and stage = 'implement'`,
+        [id],
+      );
+      const changed = await readEvidence(
+        { pool: db.pool, mirror: t.mirror, version: "1.2.3" },
+        t.project,
+        id,
+      );
+      expect(changed?.policy.changedDuringTicket).toBe(true);
+      // Tickets from before nightmill kept it: as configured now, and said so.
+      await db.pool.query("update runs set policy = null where ticket_id = $1", [id]);
+      const old = await readEvidence(
+        { pool: db.pool, mirror: t.mirror, version: "1.2.3" },
+        t.project,
+        id,
+      );
+      expect(old?.policy).toMatchObject({ recorded: null, protected: [] });
+    } finally {
+      t.project.config = before;
+    }
     // Signed, it shows any change made after.
     const signer = new EvidenceSigner(Buffer.alloc(32, 7));
     const signed = signer.sign(evidence as NonNullable<typeof evidence>);

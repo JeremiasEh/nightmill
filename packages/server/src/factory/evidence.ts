@@ -48,14 +48,16 @@ export interface Evidence {
     /** The paths it changes in the project's repository. */
     files: string[];
   } | null;
-  /** How the project works, as configured when the record was made. */
-  policy: {
-    stages: { name: string; kind: string; gate: string; approvers: string[] }[];
-    /** Paths no agent may change. */
-    protected: string[];
-    /** Repositories only test suites and deploys get, with protected acceptance tests. */
-    hiddenRepositories: string[];
-    autoApprove: string | null;
+  /**
+   * How the project worked when the ticket's last run started, with the
+   * organization's rules applied; as configured when the record was made
+   * only for tickets from before nightmill kept it (`recorded: null`).
+   */
+  policy: Policy & {
+    /** When it was recorded: the start of the ticket's last run. */
+    recorded: string | null;
+    /** Whether an earlier run of the ticket worked under another one. */
+    changedDuringTicket: boolean;
   };
   /** The latest rating of the change's risk. */
   risk: Risk | null;
@@ -110,6 +112,41 @@ export interface Signature {
 export interface SignedEvidence extends Evidence {
   /** Null where the instance has no key to sign with. */
   signature: Signature | null;
+}
+
+/** How a project works for a ticket, as a run starts: what the evidence calls `policy`. */
+export interface Policy {
+  stages: { name: string; kind: string; gate: string; approvers: string[] }[];
+  /** Paths no agent may change. */
+  protected: string[];
+  /** Repositories only test suites and deploys get, with protected acceptance tests. */
+  hiddenRepositories: string[];
+  autoApprove: string | null;
+  /** What the organization's rules changed in the project, and the exceptions that counted. */
+  organization: string[];
+  /** SHA-256 of the whole configuration that counted, as canonical JSON. */
+  configHash: string;
+}
+
+/** The policy a ticket's run works under. */
+export function policyOf(project: Pick<Project, "config" | "hidden">, task: string | null): Policy {
+  const { stages } = pipelineOf(project.config, task);
+  return {
+    stages: stages.map((stage) => ({
+      name: stage.name,
+      kind: stage.kind,
+      gate: "gate" in stage ? stage.gate.mode : "none",
+      approvers: "gate" in stage ? stage.gate.approvers : [],
+    })),
+    protected: project.config.protected ?? [],
+    hiddenRepositories: (project.hidden ?? []).map(({ name }) => name),
+    autoApprove:
+      project.config.risk?.autoApprove === undefined
+        ? null
+        : String(project.config.risk.autoApprove),
+    organization: project.config.limited ?? [],
+    configHash: createHash("sha256").update(canonicalJson(project.config)).digest("hex"),
+  };
 }
 
 /** The events that are a person's doing, by their type, with what they did. */
@@ -173,8 +210,11 @@ export async function readEvidence(
     startedAt: Date | null;
     finishedAt: Date | null;
     recordings: { path: string }[] | null;
+    policy: Policy | null;
+    createdAt: Date;
   }>(
-    `select stage, attempt, status::text as status, agent_runtime as agent, model,
+    `select stage, attempt, status::text as status, agent_runtime as agent, model, policy,
+       created_at as "createdAt",
        input->>'instructions' as instructions, input_tokens::float8 as "inputTokens",
        output_tokens::float8 as "outputTokens", cost_microusd::float8 as "costMicroUsd",
        started_at as "startedAt", finished_at as "finishedAt", recordings
@@ -244,7 +284,18 @@ export async function readEvidence(
     };
   }
 
-  const { stages } = pipelineOf(project.config, ticket.task);
+  const kept = runs.rows.filter(({ policy }) => policy !== null);
+  const last = kept.at(-1);
+  const policy: Evidence["policy"] =
+    last?.policy == null
+      ? { ...policyOf(project, ticket.task), recorded: null, changedDuringTicket: false }
+      : {
+          ...last.policy,
+          recorded: last.createdAt.toISOString(),
+          changedDuringTicket: kept.some(
+            ({ policy: each }) => each?.configHash !== last.policy?.configHash,
+          ),
+        };
   const runRows = runs.rows.map((run) => ({
     stage: run.stage,
     attempt: run.attempt,
@@ -277,20 +328,7 @@ export async function readEvidence(
       createdAt: ticket.createdAt.toISOString(),
     },
     change,
-    policy: {
-      stages: stages.map((stage) => ({
-        name: stage.name,
-        kind: stage.kind,
-        gate: "gate" in stage ? stage.gate.mode : "none",
-        approvers: "gate" in stage ? stage.gate.approvers : [],
-      })),
-      protected: project.config.protected ?? [],
-      hiddenRepositories: (project.hidden ?? []).map(({ name }) => name),
-      autoApprove:
-        project.config.risk?.autoApprove === undefined
-          ? null
-          : String(project.config.risk.autoApprove),
-    },
+    policy,
     risk,
     criteria,
     breaches,

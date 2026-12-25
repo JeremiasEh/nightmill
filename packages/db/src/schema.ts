@@ -409,6 +409,8 @@ export const runs = pgTable(
      * it, the file is in the git copy.
      */
     recordings: jsonb("recordings").$type<{ path: string; bytes: number; stored?: string }[]>(),
+    /** How the project worked as the run started, with the organization's rules: for evidence. */
+    policy: jsonb("policy"),
     /** When the recordings go: set once the ticket is over, or a later run of the stage records. */
     recordingsExpireAt: timestamp("recordings_expire_at", { withTimezone: true }),
     error: text("error"),
