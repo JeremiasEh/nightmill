@@ -624,6 +624,15 @@ export const notificationsQuery = queryOptions({
 export const testNotification = (name: string) =>
   request<{ sent: true }>("POST", `/notifications/${encodeURIComponent(name)}/test`);
 
+/** Follows the audit log's hash chain. */
+export const verifyAuditLog = () =>
+  request<{
+    ok: boolean;
+    entries: number;
+    head: { seq: number; hash: string; at: string } | null;
+    broken?: { seq: number; reason: string };
+  }>("GET", "/audit/verify");
+
 /** Lets a project off one of the library's rules until a day. */
 export const setException = (exception: Omit<PolicyExceptionView, "active">) =>
   request<{ version: number }>("PUT", "/library/exceptions", { body: exception });

@@ -12,6 +12,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { Engine } from "../engine/engine.js";
 import { NoChangesError } from "../factory/changes.js";
 import { EvalRefusedError } from "../factory/evals.js";
+import { EvidenceSigner, verifyEvidence } from "../factory/evidence.js";
 import { RunLogs } from "../factory/run-logs.js";
 import { Stops } from "../factory/stops.js";
 import { ProjectSetupError } from "../instance/project-setup.js";
@@ -3492,6 +3493,33 @@ describe.skipIf(!databaseUrl)("API", () => {
       );
       await expect(db.pool.query("delete from audit_events")).rejects.toThrow(/append-only/);
       await expect(db.pool.query("truncate audit_events")).rejects.toThrow(/append-only/);
+    });
+
+    it("says whether the hash chain holds, signed, and gives the entries to a SIEM", async () => {
+      const signer = new EvidenceSigner(Buffer.alloc(32, 3));
+      const api = await createApi({ ...options, auditSigner: signer });
+      const check = (await call("GET", "/audit/verify", {}, api)).json();
+      expect(check).toMatchObject({ ok: true, head: { seq: check.entries } });
+      expect(check.entries).toBeGreaterThan(0);
+      expect(verifyEvidence(check, signer.publicKey)).toBe(true);
+      expect(verifyEvidence({ ...check, entries: check.entries + 1 }, signer.publicKey)).toBe(
+        false,
+      );
+      const page = (await call("GET", "/audit/export?after=0&limit=2", {}, api)).json();
+      expect(page.entries.map(({ seq }: { seq: number }) => seq)).toEqual([1, 2]);
+      expect(page.next).toBe(2);
+      const all = (await call("GET", "/audit/export?after=2&limit=1000", {}, api)).json();
+      expect(all.entries.at(-1).hash).toBe(check.head.hash);
+      // Without a key, unsigned; and for administrators only.
+      expect((await call("GET", "/audit/verify")).json().signature).toBeNull();
+      const as = await login(
+        "chain@example.com",
+        await accounts.add("chain@example.com", "C", "operations"),
+      );
+      const headers = { cookie: as.cookie };
+      expect((await call("GET", "/audit/verify", { headers }, api)).statusCode).toBe(403);
+      expect((await call("GET", "/audit/export", { headers }, api)).statusCode).toBe(403);
+      await accounts.remove("chain@example.com");
     });
 
     it("pages back in time, for administrators only", async () => {

@@ -608,6 +608,13 @@ export const auditEvents = pgTable(
     subject: text("subject"),
     details: jsonb("details").notNull().default({}),
     createdAt: createdAt(),
+    /**
+     * Its place in the hash chain, and the chain's hash up to it: SHA-256 over
+     * the hash before it and this entry (`nightmill_audit_digest`). A trigger
+     * sets both; a row changed, removed or put in shows as a broken chain.
+     */
+    seq: bigint("seq", { mode: "number" }).notNull().unique(),
+    hash: text("hash").notNull(),
   },
   (t) => [
     check(

@@ -265,6 +265,76 @@
         }
       }
     },
+    "/api/v1/audit/export": {
+      "get": {
+        "operationId": "getAuditExport",
+        "tags": ["People"],
+        "summary": "Audit entries after `after`, oldest first, with their place in the hash chain (admin): for a SIEM",
+        "description": "Needs the role admin.\n\nAnswers `{ entries: { seq, hash, at, actor, action, subject, details }[], next }`: ask again with `after=next`.",
+        "x-nightmill-role": "admin",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ entries: { seq, hash, at, actor, action, subject, details }[], next }`: ask again with `after=next`",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/audit/verify": {
+      "get": {
+        "operationId": "getAuditVerify",
+        "tags": ["People"],
+        "summary": "Follows the audit log's hash chain and says whether it holds, signed with the evidence key (admin)",
+        "description": "Needs the role admin.\n\nAnswers `{ ok, entries, head: { seq, hash, at } | null, broken?: { seq, reason }, checkedAt, signature }`.",
+        "x-nightmill-role": "admin",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ ok, entries, head: { seq, hash, at } | null, broken?: { seq, reason }, checkedAt, signature }`",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/cli/logins": {
       "post": {
         "operationId": "postCliLogins",

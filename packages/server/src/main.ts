@@ -263,6 +263,7 @@ async function main(): Promise<void> {
         keyId: signer.keyId,
         publicKey: signer.publicKey,
       },
+      auditSigner: signer,
     }),
     readRecording: async (projectId, runId, file) =>
       recordings.read((await projects.get(projectId)).repo, runId, file),
