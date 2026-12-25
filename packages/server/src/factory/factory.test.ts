@@ -37,6 +37,7 @@ import type {
   TrackedTicket,
   Tracker,
 } from "@nightmill/sdk";
+import { Secret } from "@nightmill/sdk";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { Engine } from "../engine/engine.js";
 import { readLessons } from "../engine/lessons.js";
@@ -46,6 +47,7 @@ import { readChanges } from "./changes.js";
 import { readEvals, readQuality, startEval } from "./evals.js";
 import { EvidenceSigner, readEvidence, verifyEvidence } from "./evidence.js";
 import { branchSegment, Factory, type InputBundles } from "./factory.js";
+import { type Channel, Notifier } from "./notify.js";
 import type { Project } from "./projects.js";
 import { type RecordedFile, type RecordingStorage, Recordings } from "./recordings.js";
 import { RunLogs } from "./run-logs.js";
@@ -394,6 +396,10 @@ describe.skipIf(!databaseUrl)("Factory", () => {
   });
 
   /** A repository, the fakes and an engine running the real factory. */
+  /** Where the factory's notifier sends; none unless a test adds one. */
+  const channels: Channel[] = [];
+  const notified: unknown[] = [];
+
   async function setUp(
     behaviour: Behaviour,
     config = factoryConfig("stages:\n  implement: { agent: developer, gate: review }\n"),
@@ -469,6 +475,15 @@ describe.skipIf(!databaseUrl)("Factory", () => {
       pool: db.pool,
       projects: { get: async () => project, list: async () => [project] },
       stops: new Stops(db.pool),
+      notifier: new Notifier({
+        channels,
+        secret: async () => new Secret("https://hooks.example.com/nightmill"),
+        fetch: (async (_url: URL, init: RequestInit) => {
+          notified.push(JSON.parse(String(init.body)));
+          return new Response("");
+        }) as typeof fetch,
+        logger: silent,
+      }),
       runner,
       bundles,
       mirror,
@@ -2009,6 +2024,31 @@ stages:
       ]);
     } finally {
       await db.pool.query("delete from stops");
+    }
+  });
+
+  it("tells the channels when a ticket waits for a person", async () => {
+    channels.push({ name: "hook", kind: "webhook", projects: ["shop"], events: ["gate"] });
+    notified.length = 0;
+    try {
+      const t = await setUp(commitFile("feature.txt", "v1\n"));
+      t.tracker.tickets.push({ externalId: "NOTE-1", title: "Tell us", body: "", labels: [] });
+      await t.poll();
+      await until(
+        async () => notified.length,
+        (n) => n === 1,
+      );
+      expect(notified[0]).toMatchObject({
+        event: "ticket.waiting",
+        project: "shop",
+        ticket: { externalId: "NOTE-1", title: "Tell us" },
+        for: "gate",
+        stage: "implement",
+        text: "waits for a decision at `implement` (low risk)",
+        link: expect.stringMatching(/^https:\/\/nightmill\.example\.com\/tickets\//),
+      });
+    } finally {
+      channels.length = 0;
     }
   });
 

@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ChangeEvent, type FormEvent, useState } from "react";
 import { EmergencyStop } from "../components/emergency-stop.js";
 import { Message } from "../components/message.js";
+import { Notifications } from "../components/notifications.js";
 import { Badge } from "../components/ui/badge.js";
 import { Button } from "../components/ui/button.js";
 import { Card } from "../components/ui/card.js";
@@ -45,6 +46,7 @@ function Settings() {
         it.
       </p>
       <EmergencyStop />
+      <Notifications />
       {current.isError && (
         <Message error>Cannot read the settings: {current.error.message}</Message>
       )}

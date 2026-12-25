@@ -145,6 +145,7 @@ import type {
   LoginProblem,
   LoginView,
   NewPasswordView,
+  NotificationChannelView,
   PricesView,
   RecordingsSetupView,
   RecordingsSummary,
@@ -225,6 +226,12 @@ export interface ApiOptions {
     known: (scope: "group" | "project", name: string) => boolean;
     /** Stops what runs now where a stop covers; how many it stopped. */
     stopRuns: (scope: StopScope, name: string) => Promise<number>;
+  };
+  /** Where nightmill tells that tickets wait, and a test message to one. */
+  notifications?: {
+    channels: () => NotificationChannelView[];
+    /** Throws, saying why, if the message does not get there. */
+    test: (name: string) => Promise<void>;
   };
   /** A ticket's evidence package, signed if the instance can; undefined if there is no such ticket. */
   readEvidence?: (projectId: string, ticketId: string) => Promise<SignedEvidence | undefined>;
@@ -1192,6 +1199,25 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       }
       logger.info("runs resumed", { scope, name: at });
       return { resumed: true };
+    });
+  }
+
+  const notifications = options.notifications;
+  if (notifications !== undefined) {
+    app.get("/api/v1/notifications", { config: { role: "admin" } }, async () => ({
+      channels: notifications.channels(),
+    }));
+    app.post("/api/v1/notifications/:name/test", { config: { role: "admin" } }, async (request) => {
+      const { name } = parse(z.object({ name: z.string().max(64) }), request.params);
+      if (!notifications.channels().some((channel) => channel.name === name)) {
+        throw new ApiError(404, `there is no channel ${name}`);
+      }
+      try {
+        await notifications.test(name);
+      } catch (error) {
+        throw new ApiError(502, `the message did not get there: ${(error as Error).message}`);
+      }
+      return { sent: true };
     });
   }
 
@@ -3494,6 +3520,14 @@ export const ROUTE_DOCS: Readonly<Record<string, RouteDoc>> = {
     summary: "Lifts an emergency stop: the tickets it held go on (admin)",
     query: StopTarget,
     answer: "`{ resumed: true }`",
+  },
+  "GET /api/v1/notifications": {
+    summary: "Where nightmill tells that tickets wait for a person (admin)",
+    answer: "`{ channels: NotificationChannelView[] }`",
+  },
+  "POST /api/v1/notifications/:name/test": {
+    summary: "Sends a test message to a channel (admin)",
+    answer: "`{ sent: true }`, or 502 with why it did not get there",
   },
   "PUT /api/v1/library/exceptions": {
     summary:

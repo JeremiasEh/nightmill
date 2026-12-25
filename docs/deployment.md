@@ -111,6 +111,7 @@ Whoever may use Docker on the host may use all of them.
 | `networks.<name>`                           | `npm`                   | A network profile: the hosts a stage with it may reach                                                                                                                                                                                     |
 | `approvers."role:<name>"`, `"group:<name>"` | none                    | The logins behind an approver in `factory.yaml`                                                                                                                                                                                            |
 | `risk`                                      | none                    | Who rates changes and which need no human, for all projects; see [Risk](factory-yaml.md#risk)                                                                                                                                              |
+| `notifications.<name>`                      | none                    | Slack, Microsoft Teams or a webhook told when a ticket waits for a person: `kind`, `projects`, `events`; see [Notifications](#notifications)                                                                                               |
 | `projects[].slug`                           | required                | Short name                                                                                                                                                                                                                                 |
 | `projects[].repository`                     | required                | Such as `github.com/acme/shop`                                                                                                                                                                                                             |
 | `projects[].scm`                            | the only one            | Which host under `scm`                                                                                                                                                                                                                     |
@@ -356,6 +357,23 @@ The project starts working once the pull request is merged: the pipeline always 
 | `none`   | none: every change waits for a human                                                  |
 | `low`    | a small model rates each change; low risk is approved and merged once the checks pass |
 | `medium` | the same for low and medium risk; high risk always waits                              |
+
+## Notifications
+
+nightmill tells a chat or another service when a ticket waits for a person: at a gate, with a question the agent asks, or blocked. So nobody has to watch the inbox.
+
+```yaml
+notifications:
+  team: { kind: slack } # all projects, all three reasons
+  ops: { kind: teams, projects: [shop], events: [gate] }
+  pager: { kind: webhook, events: [blocked] }
+```
+
+- **The address is a secret,** `notifications_<name>`, set under Admin → Secrets or as a file in `secrets/server/`: for Slack an [incoming webhook](https://api.slack.com/messaging/webhooks), for Microsoft Teams the address of a workflow "when a Teams webhook request is received", for `webhook` any `https://` address.
+- **What a message says:** the project, ticket and title, what it waits for (the gate with its risk, the questions, or the first line of why it is blocked, never a run's output), who may decide, as `factory.yaml` names them (such as `role:architect`), and a link to the ticket when `http.publicUrl` is set. Text from tickets is escaped, so a title mentions nobody.
+- **A webhook** gets JSON: `event: ticket.waiting`, `project`, `ticket` (`id`, `externalId`, `title`, `url`), `for` (`gate`, `question`, `blocked`), `stage`, `text`, `approvers`, `link`. With the secret `notifications_<name>_signing_key`, nightmill signs it: `X-Nightmill-Signature: sha256=<HMAC-SHA256 of the body, in hex>`.
+- **Once per wait.** A ticket that goes on and waits again is told again. Tickets that wait for a [stop](#emergency-stop) or for the budget are not told: they go on by themselves. A message that does not get there is in the server log (without the address), and is not sent again.
+- Admin → Settings lists the channels, with **Send a test message** for each.
 
 ## Secrets stored in nightmill
 

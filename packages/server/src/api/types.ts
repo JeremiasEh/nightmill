@@ -623,6 +623,15 @@ export interface StopView {
   at: string;
 }
 
+/** `GET /notifications`: a place nightmill tells when a ticket waits for a person. */
+export interface NotificationChannelView {
+  name: string;
+  kind: "slack" | "teams" | "webhook";
+  /** Only these projects; empty: all. */
+  projects: string[];
+  events: ("gate" | "question" | "blocked")[];
+}
+
 /** A project let off one of the library's rules, until the end of `expires` (UTC). */
 export interface PolicyExceptionView {
   project: string;

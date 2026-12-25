@@ -538,6 +538,29 @@ export const InstanceConfig = z
       .default({}),
     /** For all projects, setting by setting, as far as their `factory.yaml` says nothing else. */
     risk: RiskInput.optional(),
+    /**
+     * Where nightmill says that a ticket waits for a person: at a gate, with
+     * a question, or blocked. The address is the secret
+     * `notifications_<name>`, never here.
+     */
+    notifications: z
+      .record(
+        z
+          .string()
+          .regex(/^[a-z0-9]+(_[a-z0-9]+)*$/, "use lowercase letters, digits and underscores"),
+        z.strictObject({
+          /** `slack` and `teams`: their incoming webhooks; `webhook`: JSON to any address. */
+          kind: z.enum(["slack", "teams", "webhook"]),
+          /** Only these projects; left out: all. */
+          projects: z.array(z.string()).default([]),
+          /** Only these reasons; left out: all of them. */
+          events: z
+            .array(z.enum(["gate", "question", "blocked"]))
+            .min(1)
+            .default(["gate", "question", "blocked"]),
+        }),
+      )
+      .default({}),
     /** What the organization gives its projects: all of them, and those of each project group. */
     library: z
       .strictObject({

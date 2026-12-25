@@ -15,6 +15,7 @@ import type {
   ModelPriceView,
   NewApiTokenView,
   NewPasswordView,
+  NotificationChannelView,
   OnboardingView,
   PersonalTokenView,
   PolicyExceptionView,
@@ -615,6 +616,13 @@ export const liftStop = ({ scope, name }: Pick<StopView, "scope" | "name">) =>
     "DELETE",
     `/stops?${new URLSearchParams({ scope, ...(scope === "instance" ? {} : { name }) })}`,
   );
+export const notificationsQuery = queryOptions({
+  queryKey: ["notifications"],
+  queryFn: ({ signal }) =>
+    request<{ channels: NotificationChannelView[] }>("GET", "/notifications", { signal }),
+});
+export const testNotification = (name: string) =>
+  request<{ sent: true }>("POST", `/notifications/${encodeURIComponent(name)}/test`);
 
 /** Lets a project off one of the library's rules until a day. */
 export const setException = (exception: Omit<PolicyExceptionView, "active">) =>
