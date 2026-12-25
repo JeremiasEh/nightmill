@@ -24,7 +24,16 @@ const evidence: Evidence = {
     related: [],
     files: ["a.ts"],
   },
-  policy: { stages: [], protected: [], hiddenRepositories: [], autoApprove: null },
+  policy: {
+    stages: [],
+    protected: [],
+    hiddenRepositories: [],
+    autoApprove: null,
+    organization: [],
+    configHash: "0".repeat(64),
+    recorded: null,
+    changedDuringTicket: false,
+  },
   risk: { level: "low", reasons: [] } as unknown as Evidence["risk"],
   criteria: [
     { text: "It adds", met: "yes", evidence: "a.ts" },

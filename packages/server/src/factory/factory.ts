@@ -79,7 +79,13 @@ import { assessPrompt, DEFAULT_ASSESS_PROMPT, parseRating } from "./assessment.j
 import { budgetUsedUp } from "./budget.js";
 import { acceptanceCriteria, criteriaNote } from "./criteria.js";
 import { composePrompt, evalReport, readEvals } from "./evals.js";
-import { type EvidenceSigner, evidenceComment, readEvidence } from "./evidence.js";
+import {
+  type EvidenceSigner,
+  evidenceComment,
+  type Policy,
+  policyOf,
+  readEvidence,
+} from "./evidence.js";
 import { LEARN_PROMPT, learningNotes } from "./learning.js";
 import { type MergeResult, mergeApproved, type RelatedTarget } from "./merging.js";
 import { type Notifier, waitingOf } from "./notify.js";
@@ -410,13 +416,23 @@ export class Factory {
     context: CommandContext,
     stage: AgentStage | CommandStage,
     attempt: number,
+    /** How the project works as it starts, for the ticket's evidence. */
+    policy: Policy,
   ): Promise<RunRow> {
     const by = stage.kind === "agent" ? stage : undefined;
     await this.#options.pool.query(
-      `insert into runs (org_id, ticket_id, stage, attempt, agent_runtime, model)
-       values ($1, $2, $3, $4, $5, $6)
+      `insert into runs (org_id, ticket_id, stage, attempt, agent_runtime, model, policy)
+       values ($1, $2, $3, $4, $5, $6, $7)
        on conflict (ticket_id, stage, attempt) do nothing`,
-      [context.orgId, context.ticketId, stage.name, attempt, by?.agent ?? null, by?.model ?? null],
+      [
+        context.orgId,
+        context.ticketId,
+        stage.name,
+        attempt,
+        by?.agent ?? null,
+        by?.model ?? null,
+        policy,
+      ],
     );
     return this.#findRun(context.ticketId, { stage: stage.name, attempt }) as Promise<RunRow>;
   }
@@ -703,7 +719,12 @@ export class Factory {
       return;
     }
     const stage = this.#stage(project, ticket, command.stage);
-    const run = await this.#runRow(context, stage, command.attempt);
+    const run = await this.#runRow(
+      context,
+      stage,
+      command.attempt,
+      policyOf(project, ticket.replay ? null : ticket.task),
+    );
 
     // An earlier try of this job got this far; finish what it began.
     if (run.status === "succeeded" && about !== undefined) {
