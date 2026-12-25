@@ -5,6 +5,7 @@ import type {
   AuditEventView,
   BackupsView,
   Changes,
+  ComplianceView,
   CopiesView,
   CostView,
   Eval,
@@ -17,6 +18,7 @@ import type {
   NotificationChannelView,
   OnboardingView,
   PersonalTokenView,
+  PolicyExceptionView,
   PricesView,
   ProjectSettingsView,
   ProjectsSettingsView,
@@ -630,3 +632,17 @@ export const verifyAuditLog = () =>
     head: { seq: number; hash: string; at: string } | null;
     broken?: { seq: number; reason: string };
   }>("GET", "/audit/verify");
+
+/** Lets a project off one of the library's rules until a day. */
+export const setException = (exception: Omit<PolicyExceptionView, "active">) =>
+  request<{ version: number }>("PUT", "/library/exceptions", { body: exception });
+export const endException = ({ project, rule }: Pick<PolicyExceptionView, "project" | "rule">) =>
+  request<{ version: number }>(
+    "DELETE",
+    `/library/exceptions?${new URLSearchParams({ project, rule })}`,
+  );
+export const complianceQuery = queryOptions({
+  queryKey: ["compliance"],
+  queryFn: ({ signal }) =>
+    request<{ projects: ComplianceView[] }>("GET", "/compliance", { signal }),
+});

@@ -543,6 +543,44 @@
         }
       }
     },
+    "/api/v1/compliance": {
+      "get": {
+        "operationId": "getCompliance",
+        "tags": ["Other"],
+        "summary": "Each project against the library's rules: whether it meets them, what they change, its exceptions",
+        "description": "Needs the role viewer; an API token reaches it too.\n\nAnswers `{ projects: ComplianceView[] }`.",
+        "x-nightmill-role": "viewer",
+        "x-nightmill-token": true,
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ projects: ComplianceView[] }`",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/costs": {
       "get": {
         "operationId": "getCosts",
@@ -923,6 +961,74 @@
             "schema": {
               "type": "string"
             }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ version }`",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/library/exceptions": {
+      "put": {
+        "operationId": "putLibraryExceptions",
+        "tags": ["Library"],
+        "summary": "Lets a project off one of the library's rules until a day, with a reason and an owner (admin)",
+        "description": "Needs the role admin.\n\nAnswers `{ version }`: the settings version it made.",
+        "x-nightmill-role": "admin",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ version }`: the settings version it made",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteLibraryExceptions",
+        "tags": ["Library"],
+        "summary": "Ends an exception now (admin): `?project=…&rule=…`",
+        "description": "Needs the role admin.\n\nAnswers `{ version }`.",
+        "x-nightmill-role": "admin",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
           }
         ],
         "responses": {

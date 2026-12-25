@@ -1,4 +1,4 @@
-import { createHmac, randomBytes } from "node:crypto";
+import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -836,6 +836,35 @@ describe.skipIf(!databaseUrl)("API", () => {
         (await call("GET", "/notifications", { headers: { cookie: as.cookie } }, api)).statusCode,
       ).toBe(403);
       await accounts.remove("note@example.com");
+    });
+
+    it("shows each project of the reader's organizations against the library's rules", async () => {
+      const api = await createApi({
+        ...options,
+        compliance: async () => [
+          {
+            orgId: ids.org,
+            slug: "shop",
+            groups: ["regulated"],
+            problem: null,
+            notes: ["n"],
+            exceptions: [],
+          },
+          {
+            orgId: randomUUID(),
+            slug: "other",
+            groups: [],
+            problem: "x",
+            notes: [],
+            exceptions: [],
+          },
+        ],
+      });
+      expect((await call("GET", "/compliance", {}, api)).json()).toEqual({
+        projects: [
+          { project: "shop", groups: ["regulated"], problem: null, notes: ["n"], exceptions: [] },
+        ],
+      });
     });
 
     it("gives the evidence package to whoever may see the ticket, as a file to keep", async () => {
@@ -2940,6 +2969,7 @@ describe.skipIf(!databaseUrl)("API", () => {
         projects: [],
         projectModels: {},
         limited: [],
+        exceptions: [],
         builtinStages: expect.arrayContaining([
           expect.objectContaining({ name: "security-review", title: "Security review" }),
         ]),
@@ -2984,6 +3014,7 @@ describe.skipIf(!databaseUrl)("API", () => {
         projects: [],
         projectModels: {},
         limited: [],
+        exceptions: [],
         builtinStages: expect.any(Array),
         changeable: false,
       });
@@ -3081,6 +3112,44 @@ describe.skipIf(!databaseUrl)("API", () => {
       expect((await call("PUT", "/library/minimum", { body: loose }, api)).statusCode).toBe(400);
       const unknown = { ...minimum, stages: ["ghost-review"] };
       expect((await call("PUT", "/library/minimum", { body: unknown }, api)).statusCode).toBe(400);
+    });
+
+    it("lets administrators let a project off a rule until a day, and end it", async () => {
+      await start({
+        scm: { github: {} },
+        projects: [{ slug: "shop", repository: "github.com/acme/shop" }],
+      });
+      const day = (days: number) =>
+        new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+      const exception = {
+        project: "shop",
+        rule: "stage:security-review",
+        reason: "the scanner does not know Elixir yet",
+        owner: "ops@example.com",
+        expires: day(30),
+      };
+      const put = (body: object) => call("PUT", "/library/exceptions", { body }, api);
+      expect((await put(exception)).statusCode).toBe(200);
+      expect((await put({ ...exception, expires: day(60) })).statusCode).toBe(200);
+      expect((await put({ ...exception, expires: day(-2) })).json().error).toBe(
+        "expires: is over already",
+      );
+      expect((await put({ ...exception, expires: day(400) })).json().error).toBe(
+        "expires: at most a year from now",
+      );
+      expect((await put({ ...exception, rule: "everything" })).statusCode).toBe(400);
+      expect((await put({ ...exception, project: "ghost" })).statusCode).toBe(400);
+      expect((await call("GET", "/library", {}, api)).json().exceptions).toEqual([
+        { ...exception, expires: day(60), active: true },
+      ]);
+      const end = "/library/exceptions?project=shop&rule=stage%3Asecurity-review";
+      expect((await call("DELETE", end, {}, api)).statusCode).toBe(200);
+      expect((await call("DELETE", end, {}, api)).statusCode).toBe(404);
+      expect((await settingsStore.history()).map((version) => version.comment)).toEqual([
+        "exception stage:security-review for shop removed",
+        `exception stage:security-review for shop until ${day(60)} changed (ops@example.com): the scanner does not know Elixir yet`,
+        `exception stage:security-review for shop until ${day(30)} added (ops@example.com): the scanner does not know Elixir yet`,
+      ]);
     });
 
     it("keeps the models of all projects, of a group and of one project", async () => {
