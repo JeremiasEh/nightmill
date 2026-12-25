@@ -195,6 +195,99 @@ describe("InstanceConfig", () => {
     ]);
   });
 
+  it("lets a project off the rules its exceptions name, until their last day", () => {
+    const config = InstanceConfig.parse({
+      scm: { github: {} },
+      projects: [project],
+      library: {
+        principles: {
+          security: { text: "s", required: true },
+          style: { text: "t", required: true },
+        },
+        minimum: {
+          gate: "review",
+          stages: ["security-review", "docs-review"],
+          suites: { sast: { command: "scan" } },
+          networks: ["none"],
+        },
+        exceptions: [
+          {
+            project: "shop",
+            rule: "principle:security",
+            reason: "legacy",
+            owner: "ops@example.com",
+            expires: "2027-01-31",
+          },
+          {
+            project: "shop",
+            rule: "stage:security-review",
+            reason: "r",
+            owner: "o",
+            expires: "2027-01-31",
+          },
+          { project: "shop", rule: "check:sast", reason: "r", owner: "o", expires: "2027-01-31" },
+          {
+            project: "shop",
+            rule: "network:registry",
+            reason: "r",
+            owner: "o",
+            expires: "2027-01-31",
+          },
+          { project: "shop", rule: "gate", reason: "r", owner: "o", expires: "2026-12-01" },
+        ],
+      },
+    });
+    const now = new Date("2027-01-31T23:59:00Z");
+    const shop = libraryFor(config.library, "shop", now);
+    expect(shop.principles.security?.required).toBe(false);
+    expect(shop.principles.style?.required).toBe(true);
+    expect(shop.minimum).toMatchObject({
+      // That one ended: the gate counts again.
+      gate: "review",
+      stages: ["docs-review"],
+      suites: {},
+      networks: ["none", "registry"],
+    });
+    expect(shop.exceptions.map(({ rule }) => rule)).toHaveLength(4);
+    // The day after, all count again.
+    const later = libraryFor(config.library, "shop", new Date("2027-02-01T00:00:00Z"));
+    expect(later.principles.security?.required).toBe(true);
+    expect(later.minimum.stages).toEqual(["security-review", "docs-review"]);
+    expect(later.exceptions).toEqual([]);
+
+    const result = InstanceConfig.safeParse({
+      scm: { github: {} },
+      projects: [project],
+      library: {
+        exceptions: [
+          { project: "shop", rule: "everything", reason: "r", owner: "o", expires: "2027-01-31" },
+        ],
+      },
+    });
+    expect(
+      result.error?.issues.map(({ path, message }) => `${path.join(".")}: ${message}`),
+    ).toEqual([
+      "library.exceptions.0.rule: use principle:<name>, skill:<name>, stage:<name>, check:<name>, network:<profile>, gate, autoApprove or autoMerge",
+    ]);
+    const twice = InstanceConfig.safeParse({
+      scm: { github: {} },
+      projects: [project],
+      library: {
+        exceptions: [
+          { project: "ghost", rule: "gate", reason: "r", owner: "o", expires: "2027-01-31" },
+          { project: "shop", rule: "gate", reason: "r", owner: "o", expires: "2027-01-31" },
+          { project: "shop", rule: "gate", reason: "r", owner: "o", expires: "2027-02-28" },
+        ],
+      },
+    });
+    expect(twice.error?.issues.map(({ path, message }) => `${path.join(".")}: ${message}`)).toEqual(
+      [
+        "library.exceptions.0.project: there is no project `ghost`",
+        "library.exceptions.2: is there twice",
+      ],
+    );
+  });
+
   it("checks a project's other repositories", () => {
     const result = InstanceConfig.safeParse({
       scm: { github: {} },

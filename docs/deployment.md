@@ -130,6 +130,7 @@ Whoever may use Docker on the host may use all of them.
 | `library.principles.<name>`                 | none                    | A principle of the organization, `text` and `required`; see [The library](#the-library)                                                                                                                                                    |
 | `library.groups.<name>`                     | none                    | A [project group](#project-groups): `description`, `projects`, and its own principles, skills, `mcp` and `minimum`                                                                                                                         |
 | `library.minimum`                           | allows all              | What no project goes below: `gate`, `autoApprove`, `autoMerge`, `stages`, required check `suites`, allowed `networks`; see [Minimum gates](#minimum-gates)                                                                                 |
+| `library.exceptions`                        | none                    | Projects let off one rule until a day: `project`, `rule`, `reason`, `owner`, `expires`; see [Exceptions](#exceptions)                                                                                                                      |
 | `library.mcp`                               | none                    | [MCP servers](mcp.md) every project may name, besides its own `mcp`                                                                                                                                                                        |
 | `library.models`                            | any model               | Model `aliases` (such as `default`) and `allowed` models of all projects; also in groups and under `projects`; see [Models](#models)                                                                                                       |
 | `library.skills.<name>`                     | none                    | A skill of the organization, `description`, `text` and `required`; see [The library](#the-library)                                                                                                                                         |
@@ -286,6 +287,28 @@ library:
 - `nightmill check` and Admin → Library list what the minimum changes in each project, for example `implementation: the gate auto counts as review`.
 - In a [task](tasks.md) that nobody watches, what would now wait for a human ends its ticket instead.
 - Paths that must always count as high risk go under `risk.critical` here; a project's own `critical` paths add to them, and cannot take them away.
+
+### Exceptions
+
+Sometimes a project cannot meet a rule yet, say a scanner that does not know its language. An administrator lets it off that one rule, with a reason, an owner and a last day, under Admin → Library → Exceptions, or here:
+
+```yaml
+library:
+  exceptions:
+    - project: billing
+      rule: stage:security-review
+      reason: the scanner does not know Elixir yet
+      owner: platform@example.com
+      expires: 2027-03-31 # its last day, in UTC
+```
+
+- **Rules** a project can be let off: a required principle or skill (`principle:<name>`, `skill:<name>`: the project's agents still get it when the project names it), a built-in stage of the minimum (`stage:<name>`), a required check (`check:<name>`), a network profile it may use besides the allowed ones (`network:<profile>`), or the minimum's `gate`, `autoApprove` (up to `medium`) and `autoMerge`. These are all of the company and the project's groups.
+- **It ends by itself:** from the day after `expires`, the rule counts again at the next poll, with no one doing anything. Added under Admin → Library, the last day is at most a year away.
+- **Audited:** each one added, changed or ended is a settings version that names the rule, the project, the owner and the reason (Admin → Settings, and `settings.stored` in the audit log). While it counts, `nightmill check` and the Library list it as `exception: …` among what the library changes.
+
+### Compliance
+
+Admin → Library → Compliance shows each project against the rules, read again from its `factory.yaml` on the spot: whether it meets them, or why not, what the library changes in it, and the exceptions that count. `GET /api/v1/compliance` gives the same, also to [API tokens](api.md#api-tokens), for a report of your own.
 
 ### Models
 

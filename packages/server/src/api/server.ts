@@ -59,6 +59,8 @@ import {
   BuiltinStages,
   COPY_KINDS,
   type CopyKind,
+  EXCEPTION_RULE,
+  exceptionActive,
   InstanceCopies,
   InstanceRecordings,
   type LibraryContent,
@@ -137,6 +139,7 @@ import type {
   AgentsView,
   BackupsView,
   BackupView,
+  ComplianceView,
   LibraryContentView,
   LibraryView,
   LoginProblem,
@@ -206,6 +209,8 @@ export interface ApiOptions {
   tasks: () => Promise<ProjectTask[]>;
   /** What the organization's minimum gates change in each project. */
   limited?: () => Promise<{ orgId: string; slug: string; notes: string[] }[]>;
+  /** Each project against the library's rules, read again. */
+  compliance?: () => Promise<(Omit<ComplianceView, "project"> & { orgId: string; slug: string })[]>;
   /** The models each project uses. */
   models?: () => Promise<{ orgId: string; slug: string; models: string[] }[]>;
   /** Which agents each project's factory.yaml names. */
@@ -366,6 +371,20 @@ const LibraryMinimum = z.strictObject({
   /** The only network profiles projects may use; null: any; left out: as they are. */
   networks: z.array(z.string().max(64)).max(50).nullable().optional(),
 });
+const ExceptionInput = z.strictObject({
+  project: z.string().min(1).max(100),
+  rule: z
+    .string()
+    .regex(
+      EXCEPTION_RULE,
+      "use principle:<name>, skill:<name>, stage:<name>, check:<name>, network:<profile>, gate, autoApprove or autoMerge",
+    ),
+  reason: z.string().trim().min(1).max(500),
+  owner: z.string().trim().min(1).max(200),
+  expires: z.iso.date(),
+});
+const ExceptionTarget = z.object({ project: z.string().min(1), rule: z.string().min(1) });
+
 const GroupParams = z.object({
   group: z
     .string()
@@ -515,6 +534,7 @@ export const TOKEN_ROUTES: ReadonlySet<string> = new Set([
   "GET /api/v1/tickets/:id/evidence",
   "GET /api/v1/evidence/key",
   "GET /api/v1/stops",
+  "GET /api/v1/compliance",
   "PUT /api/v1/stops",
   "DELETE /api/v1/stops",
   "GET /api/v1/runs/:id/log",
@@ -1201,6 +1221,19 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
     });
   }
 
+  const compliance = options.compliance;
+  if (compliance !== undefined) {
+    app.get("/api/v1/compliance", async (request): Promise<{ projects: ComplianceView[] }> => {
+      const { orgIds } = accountOf(request);
+      const all = await compliance();
+      return {
+        projects: all
+          .filter(({ orgId }) => orgIds.includes(orgId))
+          .map(({ orgId: _, slug, ...rest }) => ({ project: slug, ...rest })),
+      };
+    });
+  }
+
   app.get("/api/v1/audit", { config: { role: "admin" } }, async (request) => {
     return readAudit(pool, parse(AuditQuery, request.query));
   });
@@ -1377,6 +1410,10 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
           ),
         ),
         limited,
+        exceptions: current.config.library.exceptions.map((exception) => ({
+          ...exception,
+          active: exceptionActive(exception, new Date()),
+        })),
         builtinStages: Object.entries(BUILTIN_STAGES).map(([name, { title, description }]) => ({
           name,
           title,
@@ -1444,6 +1481,42 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       }
     };
 
+    // Exceptions: an administrator lets a project off one rule, with a reason, an owner and an end.
+    app.put("/api/v1/library/exceptions", { config: { role: "admin" } }, async (request) => {
+      const exception = parse(ExceptionInput, request.body);
+      const today = new Date().toISOString().slice(0, 10);
+      const latest = new Date(Date.now() + 366 * 86_400_000).toISOString().slice(0, 10);
+      if (exception.expires < today) throw new ApiError(400, "expires: is over already");
+      if (exception.expires > latest) throw new ApiError(400, "expires: at most a year from now");
+      return storeLibrary(request, (stored) => {
+        const all = Array.isArray(stored.exceptions)
+          ? (stored.exceptions as (typeof exception)[])
+          : [];
+        const others = all.filter(
+          ({ project, rule }) => project !== exception.project || rule !== exception.rule,
+        );
+        return [
+          { ...stored, exceptions: [...others, exception] },
+          `exception ${exception.rule} for ${exception.project} until ${exception.expires} ${others.length < all.length ? "changed" : "added"} (${exception.owner}): ${exception.reason}`,
+        ];
+      });
+    });
+    app.delete("/api/v1/library/exceptions", { config: { role: "admin" } }, async (request) => {
+      const target = parse(ExceptionTarget, request.query);
+      return storeLibrary(request, (stored) => {
+        const all = Array.isArray(stored.exceptions)
+          ? (stored.exceptions as { project: string; rule: string }[])
+          : [];
+        const others = all.filter(
+          ({ project, rule }) => project !== target.project || rule !== target.rule,
+        );
+        if (others.length === all.length) throw new ApiError(404, "there is no such exception");
+        return [
+          { ...stored, exceptions: others },
+          `exception ${target.rule} for ${target.project} removed`,
+        ];
+      });
+    });
     // The same routes for what all projects get, and for each project group.
     const scopes = [
       { prefix: "/api/v1/library", groupOf: (_: FastifyRequest) => undefined },
@@ -3455,6 +3528,20 @@ export const ROUTE_DOCS: Readonly<Record<string, RouteDoc>> = {
   "POST /api/v1/notifications/:name/test": {
     summary: "Sends a test message to a channel (admin)",
     answer: "`{ sent: true }`, or 502 with why it did not get there",
+  },
+  "PUT /api/v1/library/exceptions": {
+    summary:
+      "Lets a project off one of the library's rules until a day, with a reason and an owner (admin)",
+    answer: "`{ version }`: the settings version it made",
+  },
+  "DELETE /api/v1/library/exceptions": {
+    summary: "Ends an exception now (admin): `?project=…&rule=…`",
+    answer: "`{ version }`",
+  },
+  "GET /api/v1/compliance": {
+    summary:
+      "Each project against the library's rules: whether it meets them, what they change, its exceptions",
+    answer: "`{ projects: ComplianceView[] }`",
   },
   "GET /api/v1/tickets/:id/evidence": {
     summary:

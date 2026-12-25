@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { createContext, type FormEvent, useContext, useState } from "react";
+import { ComplianceSection, ExceptionsSection } from "../components/exceptions.js";
 import { Message } from "../components/message.js";
 import { Badge } from "../components/ui/badge.js";
 import { Button } from "../components/ui/button.js";
@@ -167,6 +168,16 @@ export function LibraryPage() {
             builtinStages={library.data.builtinStages}
             changeable={changeable}
           />
+          {scope === undefined && (
+            <>
+              <ExceptionsSection
+                exceptions={library.data.exceptions ?? []}
+                projects={library.data.projects}
+                changeable={changeable}
+              />
+              <ComplianceSection />
+            </>
+          )}
         </Scope.Provider>
       )}
     </>

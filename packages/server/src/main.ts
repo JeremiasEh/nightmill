@@ -219,6 +219,7 @@ async function main(): Promise<void> {
     budgetOf: (slug) => config.projects.find((project) => project.slug === slug)?.budget,
     tasks: () => projects.tasks(),
     limited: () => projects.limited(),
+    compliance: () => projects.compliance(),
     models: () => projects.models(),
     agentsInUse: () => projects.agentsInUse(),
     startEval: async (projectId, input, userId) =>
