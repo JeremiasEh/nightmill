@@ -38,7 +38,7 @@ import {
   readEvals,
   readQuality,
 } from "../factory/evals.js";
-import type { SignedEvidence } from "../factory/evidence.js";
+import type { EvidenceSigner, SignedEvidence } from "../factory/evidence.js";
 import { branchSegment } from "../factory/factory.js";
 import { LIST_PRICES } from "../factory/price-list.js";
 import { defaultPriceOf, priceOf } from "../factory/prices.js";
@@ -100,7 +100,7 @@ import {
 } from "../telemetry.js";
 import { type Account, AccountError, type Accounts, BusyError } from "./accounts.js";
 import { type Alert, alertCause, MAX_ALERTS, readAlerts, sentrySigned } from "./alerts.js";
-import { type Actor, audit, readAudit } from "./audit.js";
+import { type Actor, audit, exportAudit, readAudit, verifyAudit } from "./audit.js";
 import { CliLogins, CliLoginsBusy } from "./cli-logins.js";
 import { HttpMetrics, readMetrics } from "./metrics.js";
 import { LoginError, Oidc, type OidcSettings } from "./oidc.js";
@@ -232,6 +232,8 @@ export interface ApiOptions {
   readEvidence?: (projectId: string, ticketId: string) => Promise<SignedEvidence | undefined>;
   /** The key that signs evidence packages; undefined if they are not signed. */
   evidenceKey?: { algorithm: "ed25519"; keyId: string; publicKey: string };
+  /** Signs the audit log's check with the evidence key; unsigned without. */
+  auditSigner?: Pick<EvidenceSigner, "sign">;
   /** A file a run of the project recorded, if it is still kept. */
   readRecording?: (
     projectId: string,
@@ -582,6 +584,10 @@ const SecretValue = z.strictObject({
 const AuditQuery = z.strictObject({
   before: z.coerce.number().int().positive().optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
+});
+const AuditExportQuery = z.strictObject({
+  after: z.coerce.number().int().min(0).default(0),
+  limit: z.coerce.number().int().min(1).max(1000).default(500),
 });
 const SettingsChange = z.strictObject({
   /** The version the change was made from. */
@@ -1203,6 +1209,14 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
 
   app.get("/api/v1/audit", { config: { role: "admin" } }, async (request) => {
     return readAudit(pool, parse(AuditQuery, request.query));
+  });
+  // The hash chain: whether it holds, signed so that its head can be kept elsewhere.
+  app.get("/api/v1/audit/verify", { config: { role: "admin" } }, async () => {
+    const check = { ...(await verifyAudit(pool)), checkedAt: new Date().toISOString() };
+    return options.auditSigner ? options.auditSigner.sign(check) : { ...check, signature: null };
+  });
+  app.get("/api/v1/audit/export", { config: { role: "admin" } }, async (request) => {
+    return exportAudit(pool, parse(AuditExportQuery, request.query));
   });
 
   app.get(
@@ -3455,6 +3469,18 @@ export const ROUTE_DOCS: Readonly<Record<string, RouteDoc>> = {
   "POST /api/v1/notifications/:name/test": {
     summary: "Sends a test message to a channel (admin)",
     answer: "`{ sent: true }`, or 502 with why it did not get there",
+  },
+  "GET /api/v1/audit/verify": {
+    summary:
+      "Follows the audit log's hash chain and says whether it holds, signed with the evidence key (admin)",
+    answer:
+      "`{ ok, entries, head: { seq, hash, at } | null, broken?: { seq, reason }, checkedAt, signature }`",
+  },
+  "GET /api/v1/audit/export": {
+    summary:
+      "Audit entries after `after`, oldest first, with their place in the hash chain (admin): for a SIEM",
+    answer:
+      "`{ entries: { seq, hash, at, actor, action, subject, details }[], next }`: ask again with `after=next`",
   },
   "GET /api/v1/tickets/:id/evidence": {
     summary:

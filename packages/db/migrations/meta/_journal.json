@@ -141,6 +141,13 @@
       "when": 1798154037216,
       "tag": "0019_emergency_stop",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1798157488434,
+      "tag": "0020_audit_chain",
+      "breakpoints": true
     }
   ]
 }

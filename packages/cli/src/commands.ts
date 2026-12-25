@@ -50,6 +50,11 @@ export const USAGE = `usage: nightmill <command>
   backup decrypt <name>     decrypt a copy of a backup from standard input to standard
                             output; <name> is the backup's, such as
                             nightmill-20261217T030000Z.dump
+  audit verify              whether the audit log's hash chain is whole, and its last
+                            entry, to write down elsewhere
+  audit export [--after <n>] [-f]
+                            its entries after entry <n> as JSON lines, oldest first,
+                            for a SIEM or \`| logger\` (syslog); -f keeps going
   check                     check every project: access, factory.yaml, tickets
   validate <factory.yaml>   check a local file
   version                   the version of nightmill

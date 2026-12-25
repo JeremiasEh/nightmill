@@ -1,4 +1,5 @@
 export * from "./accounts.js";
+export { type AuditCheck, type ChainedAuditEvent, exportAudit, verifyAudit } from "./audit.js";
 export {
   BUILT_IN_ROLES,
   DEFAULT_ROLES,

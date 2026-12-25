@@ -47,7 +47,9 @@ organizations ─┬─ memberships ── users ─┬─ user_passwords
   read from here. Event types are dotted names such as `ticket.imported` or `gate.decided`.
 - **`audit_events`** — the append-only audit log of the instance: who added, changed or removed
   an account, stored settings, set or removed a secret or the model credential. Never a value of
-  a secret or a password. In the same transaction, or the same statement, as the change.
+  a secret or a password. In the same transaction, or the same statement, as the change. A
+  trigger gives each entry `seq` and `hash` (SHA-256 over the hash before it and the entry, by
+  `nightmill_audit_digest`), one entry at a time, so the log is a hash chain.
 - **`gate_decisions`** — `approved` or `rejected`, with an optional comment. `auto` gates are
   decided by nightmill (no user); `review` and `manual` gates always name the deciding user.
 

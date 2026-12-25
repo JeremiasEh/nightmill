@@ -29,6 +29,7 @@ import {
   withoutSettings,
 } from "@nightmill/server";
 import type { Pool } from "pg";
+import { runAuditCommand } from "./audit-command.js";
 import { runTicketCommand, runUserCommand, USAGE, UsageError } from "./commands.js";
 import { runConfigCommand } from "./config-command.js";
 import { runSecretCommand } from "./secret-command.js";
@@ -189,6 +190,15 @@ async function main(): Promise<void> {
         },
         write,
       });
+    }
+    if (command === "audit") {
+      const whole = await runAuditCommand(args.slice(1), {
+        pool,
+        write,
+        sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+      });
+      if (!whole) process.exitCode = 1;
+      return;
     }
     const { config } = await store.load();
     if (command === "check") return await check(config, pool, secrets);

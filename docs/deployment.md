@@ -94,6 +94,7 @@ Whether a subscription may be used for automated runs depends on the provider's 
 | `user list`, `user password <email>`, `user remove <email>`, `user role <email> <role>` | Lists accounts, sets a new password, takes away access, changes the role                                                          |
 | `config show`, `config export [--all]`, `config apply <file>`, `config history`         | Shows, exports, stores and lists the [settings stored in nightmill](#settings-stored-in-nightmill)                                |
 | `secret list`, `secret set <name>`, `secret remove <name>`                              | Lists, sets (from standard input) and removes [secrets stored in nightmill](#secrets-stored-in-nightmill); values are never shown |
+| `audit verify`, `audit export [--after <n>] [-f]`                                       | Checks the [audit log's hash chain](#tamper-evident-audit-log), and prints its entries as JSON lines                              |
 | `check`                                                                                 | Checks access, `factory.yaml` and tickets of every project                                                                        |
 | `validate <factory.yaml>`                                                               | Checks a local file                                                                                                               |
 | `version`                                                                               | The version that is running                                                                                                       |
@@ -426,6 +427,15 @@ When agents do something they must not, an administrator stops their runs: all o
 - Their tickets wait, blocked with the reason and who stopped them, and nothing is lost. **Resume** (`nightmill resume`, with the same `--project` or `--group`) lifts the stop, and the tickets go on by themselves within a minute.
 - Every page shows a banner while a stop is set. Stopping and resuming are in the audit log (`runs.stopped`, `runs.resumed`) and the server log.
 - A run cancelled half-way leaves no result: its stage runs again from the start after the resume. Changes it already published, and gates waiting for people, stay as they are.
+
+### Tamper-evident audit log
+
+Each entry of the audit log (Admin → Audit log) has a number and a hash: SHA-256 over the hash of the entry before and this entry. The database sets both as it writes the entry, and refuses to change or remove one. An entry changed, removed or put in afterwards, by someone who got past that, breaks the chain from there.
+
+- **Check it:** `docker compose exec server nightmill audit verify` says whether the chain is whole, and gives the last entry's number and hash. It exits with 1 if the chain is broken, and names the first entry where it breaks. Admin → Audit log has the same as `GET /api/v1/audit/verify`, signed with the instance's [evidence key](orchestrator.md#evidence-packages).
+- **Keep its head elsewhere:** someone who can write to the database could also make every hash after a change anew. A number and hash written down outside nightmill, or entries already in a SIEM, show that: the chain from there on no longer leads to them.
+- **To a SIEM:** `nightmill audit export` prints the entries as JSON lines, oldest first: `seq`, `hash`, `at`, `actor`, `action`, `subject`, `details`. `--after <n>` starts after entry `n`, and `-f` keeps going with new entries every ten seconds. For syslog: `docker compose exec -T server nightmill audit export -f | logger -t nightmill-audit`. `GET /api/v1/audit/export?after=<n>` gives the same to an administrator logged in.
+- Entries from before this version got their place in the chain when it was installed, in the order they were written.
 
 ## Updates
 

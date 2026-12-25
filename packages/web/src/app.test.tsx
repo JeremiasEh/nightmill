@@ -2223,6 +2223,20 @@ describe("audit log", () => {
     expect((await rows()).at(-1)).toBe("the command line added jo@example.com as an administrator");
     expect(asked).toEqual(["", "?before=3"]);
     expect(screen.queryByRole("button", { name: "Show older" })).toBeNull();
+
+    answers["GET /audit/verify"] = () => [
+      200,
+      {
+        ok: false,
+        entries: 3,
+        head: { seq: 3, hash: "ab".repeat(32), at: AT },
+        broken: { seq: 4, reason: "entry 4 is missing" },
+      },
+    ];
+    await user.click(screen.getByRole("button", { name: "Check that nothing was changed" }));
+    expect((await screen.findByRole("status")).textContent).toContain(
+      "The log is broken at entry 4: entry 4 is missing.",
+    );
   });
 
   it("warns of models without a price, and keeps the administrators' prices", async () => {

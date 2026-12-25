@@ -100,9 +100,16 @@ export interface Evidence {
   costMicroUsd: number;
 }
 
+/** Over the record without it, as canonical JSON. */
+export interface Signature {
+  algorithm: "ed25519";
+  keyId: string;
+  value: string;
+}
+
 export interface SignedEvidence extends Evidence {
-  /** Over the record without it, as canonical JSON; null where the instance has no key to sign with. */
-  signature: { algorithm: "ed25519"; keyId: string; value: string } | null;
+  /** Null where the instance has no key to sign with. */
+  signature: Signature | null;
 }
 
 /** The events that are a person's doing, by their type, with what they did. */
@@ -325,14 +332,18 @@ export class EvidenceSigner {
     this.keyId = createHash("sha256").update(spki).digest("hex").slice(0, 16);
   }
 
-  sign(evidence: Evidence): SignedEvidence {
-    const value = sign(null, Buffer.from(canonicalJson(evidence)), this.#key).toString("base64");
-    return { ...evidence, signature: { algorithm: "ed25519", keyId: this.keyId, value } };
+  /** The record with its signature: evidence, or the head of the audit log. */
+  sign<T extends object>(record: T): T & { signature: Signature } {
+    const value = sign(null, Buffer.from(canonicalJson(record)), this.#key).toString("base64");
+    return { ...record, signature: { algorithm: "ed25519", keyId: this.keyId, value } };
   }
 }
 
 /** Whether `signed` is unchanged since `publicKey` (PEM) signed it. */
-export function verifyEvidence(signed: SignedEvidence, publicKey: string): boolean {
+export function verifyEvidence<T extends { signature: Signature | null }>(
+  signed: T,
+  publicKey: string,
+): boolean {
   const { signature, ...evidence } = signed;
   if (signature === null || signature.algorithm !== "ed25519") return false;
   return verify(
