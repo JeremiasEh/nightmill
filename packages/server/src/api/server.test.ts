@@ -803,6 +803,40 @@ describe.skipIf(!databaseUrl)("API", () => {
       }
     });
 
+    it("lists the notification channels, and sends a test message, for administrators", async () => {
+      const tested: string[] = [];
+      const api = await createApi({
+        ...options,
+        notifications: {
+          channels: () => [{ name: "team", kind: "slack", projects: [], events: ["gate"] }],
+          test: async (name) => {
+            tested.push(name);
+            if (tested.length > 1) throw new Error("hooks.slack.com answered 404");
+          },
+        },
+      });
+      expect((await call("GET", "/notifications", {}, api)).json().channels).toEqual([
+        { name: "team", kind: "slack", projects: [], events: ["gate"] },
+      ]);
+      expect((await call("POST", "/notifications/team/test", {}, api)).json()).toEqual({
+        sent: true,
+      });
+      const failed = await call("POST", "/notifications/team/test", {}, api);
+      expect(failed.statusCode).toBe(502);
+      expect(failed.json().error).toBe(
+        "the message did not get there: hooks.slack.com answered 404",
+      );
+      expect((await call("POST", "/notifications/ghost/test", {}, api)).statusCode).toBe(404);
+      const as = await login(
+        "note@example.com",
+        await accounts.add("note@example.com", "N", "operations"),
+      );
+      expect(
+        (await call("GET", "/notifications", { headers: { cookie: as.cookie } }, api)).statusCode,
+      ).toBe(403);
+      await accounts.remove("note@example.com");
+    });
+
     it("gives the evidence package to whoever may see the ticket, as a file to keep", async () => {
       const id = await ticket();
       const evidence = await call("GET", `/tickets/${id}/evidence`);

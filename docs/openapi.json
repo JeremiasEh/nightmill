@@ -1805,6 +1805,86 @@
         }
       }
     },
+    "/api/v1/notifications": {
+      "get": {
+        "operationId": "getNotifications",
+        "tags": ["Other"],
+        "summary": "Where nightmill tells that tickets wait for a person (admin)",
+        "description": "Needs the role admin.\n\nAnswers `{ channels: NotificationChannelView[] }`.",
+        "x-nightmill-role": "admin",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ channels: NotificationChannelView[] }`",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/notifications/{name}/test": {
+      "post": {
+        "operationId": "postNotificationsNameTest",
+        "tags": ["Other"],
+        "summary": "Sends a test message to a channel (admin)",
+        "description": "Needs the role admin.\n\nAnswers `{ sent: true }`, or 502 with why it did not get there.",
+        "x-nightmill-role": "admin",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ sent: true }`, or 502 with why it did not get there",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/onboarding": {
       "get": {
         "operationId": "getOnboarding",

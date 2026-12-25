@@ -1,0 +1,199 @@
+import { createHmac } from "node:crypto";
+import { type FactoryConfig, type Gate, gatePrincipals, type TicketState } from "@nightmill/core";
+import type { Logger, Secret } from "@nightmill/sdk";
+
+/** What makes a ticket wait for a person. */
+export type WaitingFor = "gate" | "question" | "blocked";
+export const WAITING_FOR: readonly WaitingFor[] = ["gate", "question", "blocked"];
+
+/** A place nightmill tells when a ticket waits for a person, as `notifications.<name>` sets it. */
+export interface Channel {
+  name: string;
+  kind: "slack" | "teams" | "webhook";
+  /** Only these projects; empty: all. */
+  projects: readonly string[];
+  /** Only these reasons to wait. */
+  events: readonly WaitingFor[];
+}
+
+/** One ticket that waits, as a message tells it. */
+export interface Waiting {
+  project: string;
+  ticket: { id: string; externalId: string; title: string; url: string | null };
+  for: WaitingFor;
+  stage: string | null;
+  /** One line: what it waits for. */
+  text: string;
+  /** Who may decide, as `factory.yaml` names them; empty: anyone the project's roles allow. */
+  approvers: string[];
+  /** The ticket's page in nightmill, if the instance knows its address. */
+  link: string | null;
+}
+
+/** What a ticket waits for, or undefined if it does not wait for a person. */
+export function waitingOf(
+  config: FactoryConfig,
+  state: TicketState,
+): { for: WaitingFor; text: string; approvers: string[] } | undefined {
+  if (state.status !== "waiting" || state.held) return undefined;
+  const stage = config.stages.find(({ name }) => name === state.stage);
+  if (state.phase === "gate") {
+    let gate: Gate | undefined = stage && "gate" in stage ? stage.gate : undefined;
+    if (stage?.kind === "deploy" && state.environment !== undefined) {
+      gate = stage.environments.find(({ name }) => name === state.environment)?.gate ?? gate;
+    }
+    const where =
+      state.environment === undefined
+        ? `\`${state.stage}\``
+        : `\`${state.stage}\` → ${state.environment}`;
+    const risk = state.risk === undefined ? "" : ` (${state.risk.level} risk)`;
+    return {
+      for: "gate",
+      text: `waits for a decision at ${where}${risk}`,
+      approvers: gate === undefined ? [] : gatePrincipals(config, gate, state.risk),
+    };
+  }
+  if (state.phase === "question") {
+    const count = state.questions?.length ?? 0;
+    return {
+      for: "question",
+      text: `the agent of \`${state.stage}\` asks ${count === 1 ? "a question" : `${count} questions`}`,
+      approvers: [],
+    };
+  }
+  if (state.phase === "blocked") {
+    // Only the first line: the rest may be a run's output, which is not for a chat.
+    const why = (state.reason ?? "it cannot go on by itself").split("\n")[0]?.slice(0, 300) ?? "";
+    return { for: "blocked", text: `is blocked at \`${state.stage}\`: ${why}`, approvers: [] };
+  }
+  return undefined;
+}
+
+/** Tells the channels about tickets that wait. A message that cannot be sent is logged, not tried again. */
+export class Notifier {
+  readonly #channels: readonly Channel[];
+  readonly #secret: (name: string) => Promise<Secret>;
+  readonly #fetch: typeof fetch;
+  readonly #logger: Logger;
+
+  constructor(options: {
+    channels: readonly Channel[];
+    /** `notifications_<name>`, by `<name>`. */
+    secret: (name: string) => Promise<Secret>;
+    fetch?: typeof fetch;
+    logger: Logger;
+  }) {
+    this.#channels = options.channels;
+    this.#secret = options.secret;
+    this.#fetch = options.fetch ?? fetch;
+    this.#logger = options.logger;
+  }
+
+  get any(): boolean {
+    return this.#channels.length > 0;
+  }
+
+  async send(waiting: Waiting): Promise<void> {
+    const to = this.#channels.filter(
+      (channel) =>
+        channel.events.includes(waiting.for) &&
+        (channel.projects.length === 0 || channel.projects.includes(waiting.project)),
+    );
+    await Promise.all(to.map((channel) => this.#deliver(channel, waiting)));
+  }
+
+  /** A message that says the channel works; throws if it does not. */
+  async test(name: string, link: string | null): Promise<void> {
+    const channel = this.#channels.find((each) => each.name === name);
+    if (channel === undefined) throw new Error(`there is no channel ${name}`);
+    await this.#post(channel, {
+      project: "nightmill",
+      ticket: { id: "test", externalId: "TEST", title: "A test message", url: null },
+      for: "gate",
+      stage: null,
+      text: "says hello: notifications reach this channel",
+      approvers: [],
+      link,
+    });
+  }
+
+  async #deliver(channel: Channel, waiting: Waiting): Promise<void> {
+    try {
+      await this.#post(channel, waiting);
+    } catch (error) {
+      this.#logger.warn("cannot send a notification", {
+        channel: channel.name,
+        ticketId: waiting.ticket.id,
+        reason: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
+  async #post(channel: Channel, waiting: Waiting): Promise<void> {
+    const address = new URL((await this.#secret(channel.name)).reveal());
+    if (address.protocol !== "https:") throw new Error("the address must start with https://");
+    const signing =
+      channel.kind === "webhook"
+        ? await this.#secret(`${channel.name}_signing_key`).catch(() => undefined)
+        : undefined;
+    const body = JSON.stringify(payload(channel.kind, waiting));
+    const response = await this.#fetch(address, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "user-agent": "nightmill",
+        ...(signing && {
+          "x-nightmill-signature": `sha256=${createHmac("sha256", signing.reveal()).update(body).digest("hex")}`,
+        }),
+      },
+      body,
+      redirect: "error",
+      signal: AbortSignal.timeout(10_000),
+    });
+    // The address is a secret: never in the message.
+    if (!response.ok) throw new Error(`${address.host} answered ${response.status}`);
+  }
+}
+
+/** The line a chat shows, without anything the chat would take as markup. */
+export function messageText(waiting: Waiting, plain: (text: string) => string = (t) => t): string {
+  const who =
+    waiting.approvers.length > 0 ? ` Who may decide: ${waiting.approvers.join(", ")}.` : "";
+  return `${plain(waiting.project)} ${plain(waiting.ticket.externalId)} "${plain(waiting.ticket.title)}" ${plain(waiting.text)}.${plain(who)}`;
+}
+
+function payload(kind: Channel["kind"], waiting: Waiting): unknown {
+  if (kind === "slack") {
+    const text = messageText(waiting, slackEscape);
+    return { text: waiting.link === null ? text : `${text} <${waiting.link}|Open in nightmill>` };
+  }
+  if (kind === "teams") {
+    return {
+      type: "message",
+      attachments: [
+        {
+          contentType: "application/vnd.microsoft.card.adaptive",
+          content: {
+            $schema: "http://adaptivecards.io/schemas/adaptive-card.json",
+            type: "AdaptiveCard",
+            version: "1.4",
+            body: [{ type: "TextBlock", text: messageText(waiting, markdownEscape), wrap: true }],
+            ...(waiting.link !== null && {
+              actions: [{ type: "Action.OpenUrl", title: "Open in nightmill", url: waiting.link }],
+            }),
+          },
+        },
+      ],
+    };
+  }
+  return { event: "ticket.waiting", ...waiting };
+}
+
+/** Slack's three characters, and no mentions such as `<!channel>`. */
+function slackEscape(text: string): string {
+  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+function markdownEscape(text: string): string {
+  return text.replace(/[\\`*_[\]<>#|~]/g, (character) => `\\${character}`);
+}

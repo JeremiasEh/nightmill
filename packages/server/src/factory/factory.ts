@@ -36,6 +36,7 @@ import {
   reviewName,
   riskRules,
   type TicketEvent,
+  type TicketState,
 } from "@nightmill/core";
 import type { RunInput } from "@nightmill/db";
 import type { GitMirror } from "@nightmill/git";
@@ -81,6 +82,7 @@ import { composePrompt, evalReport, readEvals } from "./evals.js";
 import { type EvidenceSigner, evidenceComment, readEvidence } from "./evidence.js";
 import { LEARN_PROMPT, learningNotes } from "./learning.js";
 import { type MergeResult, mergeApproved, type RelatedTarget } from "./merging.js";
+import { type Notifier, waitingOf } from "./notify.js";
 import { costOf, type Prices } from "./prices.js";
 import type { Project, Projects } from "./projects.js";
 import { parseQuestions, QUESTIONS_NOTE, questionsMarkdown } from "./questions.js";
@@ -118,6 +120,8 @@ export interface FactoryOptions {
   publicUrl?: string;
   /** Emergency stops: none without. */
   stops?: Stops;
+  /** Tells chats and webhooks when a ticket waits for a person. */
+  notifier?: Notifier;
   /** Signs evidence packages, which then name this version of nightmill. */
   evidence?: { signer?: EvidenceSigner; version: string };
   /** Sends a span for each finished run, if traces are sent anywhere. */
@@ -304,6 +308,9 @@ export class Factory {
       ]);
       if (command.status === "done" || command.status === "cancelled") {
         await this.recordings.ticketOver(context.ticketId);
+      }
+      if (command.status === "waiting" && ticket.replay === null) {
+        await this.#notify(project, ticket, context);
       }
       if (ticket.task !== null || ticket.replay !== null) return;
       await project.tracker.reportProgress(ticket.externalId, {
@@ -1599,6 +1606,40 @@ export class Factory {
       stopped++;
     }
     return stopped;
+  }
+
+  /** Tells the channels that a ticket waits for a person. Never keeps the report from going on. */
+  async #notify(project: Project, ticket: TicketRow, context: CommandContext): Promise<void> {
+    const { notifier, pool, publicUrl } = this.#options;
+    if (notifier === undefined || !notifier.any) return;
+    try {
+      const { rows } = await pool.query<{ state: TicketState }>(
+        `select payload->'state' as state from ticket_events
+         where ticket_id = $1 and payload ? 'state' order by id desc limit 1`,
+        [context.ticketId],
+      );
+      const state = rows[0]?.state;
+      if (state === undefined) return;
+      const waiting = waitingOf(this.#pipeline(project, ticket), state);
+      if (waiting === undefined) return;
+      await notifier.send({
+        project: project.slug,
+        ticket: {
+          id: context.ticketId,
+          externalId: ticket.externalId,
+          title: ticket.title,
+          url: ticket.url,
+        },
+        stage: state.stage ?? null,
+        ...waiting,
+        link: publicUrl ? new URL(`/tickets/${context.ticketId}`, publicUrl).href : null,
+      });
+    } catch (error) {
+      context.logger.warn("cannot tell that the ticket waits", {
+        ticketId: context.ticketId,
+        reason: errorMessage(error),
+      });
+    }
   }
 
   /** The ticket's signed evidence package, as a comment on its change request. Only once: it is not tried again. */

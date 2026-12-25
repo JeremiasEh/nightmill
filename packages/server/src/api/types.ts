@@ -620,3 +620,12 @@ export interface StopView {
   by: string;
   at: string;
 }
+
+/** `GET /notifications`: a place nightmill tells when a ticket waits for a person. */
+export interface NotificationChannelView {
+  name: string;
+  kind: "slack" | "teams" | "webhook";
+  /** Only these projects; empty: all. */
+  projects: string[];
+  events: ("gate" | "question" | "blocked")[];
+}
