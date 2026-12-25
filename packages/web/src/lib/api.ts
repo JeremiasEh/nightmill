@@ -5,6 +5,7 @@ import type {
   AuditEventView,
   BackupsView,
   Changes,
+  ComplianceView,
   CopiesView,
   CostView,
   Eval,
@@ -16,6 +17,7 @@ import type {
   NewPasswordView,
   OnboardingView,
   PersonalTokenView,
+  PolicyExceptionView,
   PricesView,
   ProjectSettingsView,
   ProjectsSettingsView,
@@ -613,3 +615,17 @@ export const liftStop = ({ scope, name }: Pick<StopView, "scope" | "name">) =>
     "DELETE",
     `/stops?${new URLSearchParams({ scope, ...(scope === "instance" ? {} : { name }) })}`,
   );
+
+/** Lets a project off one of the library's rules until a day. */
+export const setException = (exception: Omit<PolicyExceptionView, "active">) =>
+  request<{ version: number }>("PUT", "/library/exceptions", { body: exception });
+export const endException = ({ project, rule }: Pick<PolicyExceptionView, "project" | "rule">) =>
+  request<{ version: number }>(
+    "DELETE",
+    `/library/exceptions?${new URLSearchParams({ project, rule })}`,
+  );
+export const complianceQuery = queryOptions({
+  queryKey: ["compliance"],
+  queryFn: ({ signal }) =>
+    request<{ projects: ComplianceView[] }>("GET", "/compliance", { signal }),
+});

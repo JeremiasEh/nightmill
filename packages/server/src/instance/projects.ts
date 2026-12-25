@@ -3,6 +3,7 @@ import { codexPlugin } from "@nightmill/agent-codex";
 import { openCodePlugin } from "@nightmill/agent-opencode";
 import {
   agentsOf,
+  type FactoryConfig,
   formatFactoryError,
   type Minimum,
   modelsOf,
@@ -38,10 +39,12 @@ import {
 import { AGENT_IMAGES } from "./agent-settings.js";
 import { type ConfiguredAgent, runtimeFor } from "./agents.js";
 import {
+  exceptionActive,
   type InstanceConfig,
   type LibraryContent,
   libraryFor,
   modelsFor,
+  type PolicyException,
   type ProjectConfig,
 } from "./config.js";
 import { pluginSecrets, type SecretStore } from "./secrets.js";
@@ -283,7 +286,6 @@ export class ConfiguredProjects implements Projects {
     return this.#loaded.get(projectId) ?? this.load(projectId);
   }
 
-  /** The tasks of all projects, as last read. A project that could not be read has none. */
   /** What the organization's minimum gates change in each project, where they change something. */
   async limited(): Promise<{ orgId: string; slug: string; notes: string[] }[]> {
     const read = [...this.#entries.keys()].map(async (projectId) => {
@@ -308,6 +310,40 @@ export class ConfiguredProjects implements Projects {
   }
 
   /** Which agents each project names, as far as its factory.yaml can be read. */
+  /**
+   * Each project against the library's rules, read again from its git copy:
+   * whether its `factory.yaml` meets them, what they change, and its
+   * exceptions, those that ended included.
+   */
+  async compliance(now = new Date()): Promise<ProjectCompliance[]> {
+    const { library } = this.#options.config;
+    const read = [...this.#entries].map(async ([projectId, { orgId, project }]) => {
+      const exceptions = library.exceptions
+        .filter((exception) => exception.project === project.slug)
+        .map((exception) => ({ ...exception, active: exceptionActive(exception, now) }));
+      const base = {
+        orgId,
+        slug: project.slug,
+        groups: libraryFor(library, project.slug, now).groups,
+        exceptions,
+      };
+      try {
+        const loaded = await this.load(projectId, { sync: false });
+        const notes = (loaded.config.limited ?? []).filter(
+          (note) => !note.startsWith("exception: "),
+        );
+        return { ...base, problem: null, notes };
+      } catch (error) {
+        return {
+          ...base,
+          problem: error instanceof Error ? error.message : String(error),
+          notes: [],
+        };
+      }
+    });
+    return (await Promise.all(read)).sort((a, b) => a.slug.localeCompare(b.slug));
+  }
+
   async agentsInUse(): Promise<{ slug: string; agents: string[] }[]> {
     const read = [...this.#entries.keys()].map(async (projectId) => {
       const project = await this.get(projectId).catch(() => undefined);
@@ -436,7 +472,7 @@ export class ConfiguredProjects implements Projects {
       id: projectId,
       orgId,
       slug: project.slug,
-      config: factory.config,
+      config: withExceptions(factory.config, library.exceptions),
       repo,
       scm,
       ...(related.length > 0 && { related: related.map(({ hidden: _, ...other }) => other) }),
@@ -469,6 +505,31 @@ export class ConfiguredProjects implements Projects {
     this.#loaded.set(projectId, loaded);
     return loaded;
   }
+}
+
+/** A project against the library's rules, as `compliance()` finds it. */
+export interface ProjectCompliance {
+  orgId: string;
+  slug: string;
+  groups: string[];
+  /** Why its `factory.yaml` cannot be used as it is; null if it can. */
+  problem: string | null;
+  /** What the library changes in it. */
+  notes: string[];
+  exceptions: (PolicyException & { active: boolean })[];
+}
+
+/** Says, among what the library changes, which of its rules the project is let off, and until when. */
+function withExceptions(
+  config: FactoryConfig,
+  exceptions: readonly PolicyException[],
+): FactoryConfig {
+  if (exceptions.length === 0) return config;
+  const notes = exceptions.map(
+    ({ rule, reason, owner, expires }) =>
+      `exception: \`${rule}\` does not count until ${expires} (${owner}): ${reason}`,
+  );
+  return { ...config, limited: [...(config.limited ?? []), ...notes] };
 }
 
 /** The minimum as `factory.yaml` resolution takes it: only what limits anything. */

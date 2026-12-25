@@ -2403,6 +2403,68 @@ describe("audit log", () => {
     );
   });
 
+  it("lets a project off a rule until a day, and shows each project's compliance", async () => {
+    let exceptions: unknown[] = [];
+    answers["GET /library"] = () => [
+      200,
+      {
+        principles: [],
+        skills: [],
+        mcp: [],
+        minimum: { gate: "auto", autoApprove: "medium", autoMerge: true, stages: [] },
+        models: { aliases: {}, allowed: [] },
+        limited: [],
+        builtinStages: [],
+        groups: [],
+        projects: ["shop", "blog"],
+        projectModels: {},
+        exceptions,
+        changeable: true,
+      },
+    ];
+    answers["GET /compliance"] = () => [
+      200,
+      {
+        projects: [
+          {
+            project: "blog",
+            groups: [],
+            problem: "factory.yaml: no stage",
+            notes: [],
+            exceptions: [],
+          },
+          { project: "shop", groups: ["regulated"], problem: null, notes: [], exceptions },
+        ],
+      },
+    ];
+    const sent: unknown[] = [];
+    answers["PUT /library/exceptions"] = ({ body }) => {
+      sent.push(body);
+      exceptions = [{ ...(body as object), active: true }];
+      return [200, { version: 2 }];
+    };
+    open("/library");
+    const user = userEvent.setup();
+    expect(await screen.findByText("No project is let off a rule.")).toBeTruthy();
+    expect(await screen.findByText("does not meet them")).toBeTruthy();
+    expect(screen.getByText("factory.yaml: no stage")).toBeTruthy();
+    await user.type(screen.getByLabelText("Rule"), "stage:security-review");
+    await user.type(screen.getByLabelText("Reason"), "No scanner for Elixir");
+    await user.type(screen.getByLabelText("Owner"), "ops@example.com");
+    await user.type(screen.getByLabelText("Last day"), "2027-01-31");
+    await user.click(screen.getByRole("button", { name: "Add the exception" }));
+    expect(await screen.findByRole("button", { name: "End it now" })).toBeTruthy();
+    expect(sent).toEqual([
+      {
+        project: "shop",
+        rule: "stage:security-review",
+        reason: "No scanner for Elixir",
+        owner: "ops@example.com",
+        expires: "2027-01-31",
+      },
+    ]);
+  });
+
   it("keeps the organization's principles in the library", async () => {
     let principles = [{ name: "security", text: "Never log secrets.", required: true }];
     let skills: unknown[] = [];

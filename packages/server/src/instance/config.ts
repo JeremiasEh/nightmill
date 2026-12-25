@@ -364,6 +364,29 @@ const LIBRARY = {
     .prefault({}),
 };
 
+/**
+ * What a project may leave out of the library's rules: `principle:<name>`,
+ * `skill:<name>` (required ones), `stage:<built-in stage>`, `check:<name>`
+ * (required checks), `network:<profile>`, or the minimum's `gate`,
+ * `autoApprove` and `autoMerge`.
+ */
+export const EXCEPTION_RULE =
+  /^(?:(?:principle|skill|stage|check|network):[a-z][a-z0-9]*(?:-[a-z0-9]+)*|gate|autoApprove|autoMerge)$/;
+const PolicyException = z.strictObject({
+  project: Name,
+  rule: z
+    .string()
+    .regex(
+      EXCEPTION_RULE,
+      "use principle:<name>, skill:<name>, stage:<name>, check:<name>, network:<profile>, gate, autoApprove or autoMerge",
+    ),
+  reason: z.string().trim().min(1).max(500),
+  /** Who answers for it: an e-mail address or a name. */
+  owner: z.string().trim().min(1).max(200),
+  /** Its last day, `YYYY-MM-DD`. */
+  expires: z.iso.date(),
+});
+
 /** `nightmill.yaml`: one nightmill instance and the projects it works on. */
 export const InstanceConfig = z
   .strictObject({
@@ -520,6 +543,11 @@ export const InstanceConfig = z
       .strictObject({
         ...LIBRARY,
         /**
+         * Projects let off one of the library's rules, each with a reason, an
+         * owner and the day it ends: from then on, the rule counts again.
+         */
+        exceptions: z.array(PolicyException).max(500).default([]),
+        /**
          * Project groups, such as `regulated` or `internal-tools`: what their
          * projects get besides what all projects get.
          */
@@ -634,15 +662,91 @@ export const InstanceConfig = z
         }
       });
     }
+    const exempted = new Set<string>();
+    config.library.exceptions.forEach(({ project, rule }, index) => {
+      if (!slugs.has(project)) {
+        issue(["library", "exceptions", index, "project"], `there is no project \`${project}\``);
+      }
+      const key = `${project} ${rule}`;
+      if (exempted.has(key)) issue(["library", "exceptions", index], "is there twice");
+      exempted.add(key);
+    });
   });
 export type InstanceConfig = z.infer<typeof InstanceConfig>;
-export type LibraryContent = Omit<InstanceConfig["library"], "groups">;
+export type LibraryContent = Omit<InstanceConfig["library"], "groups" | "exceptions">;
+export type PolicyException = z.infer<typeof PolicyException>;
+
+/** Whether an exception still counts on `now`: until the end of its last day, in UTC. */
+export function exceptionActive(exception: PolicyException, now: Date): boolean {
+  return now.toISOString().slice(0, 10) <= exception.expires;
+}
 
 /**
  * What the library gives one project: what all projects get, and what its
  * project groups give. Lists add up; of the minimums, the strictest counts.
  */
 export function libraryFor(
+  library: InstanceConfig["library"],
+  slug: string,
+  now = new Date(),
+): LibraryContent & { groups: string[]; exceptions: PolicyException[] } {
+  const own = library.exceptions.filter(
+    (exception) => exception.project === slug && exceptionActive(exception, now),
+  );
+  const merged = mergedLibrary(library, slug);
+  return own.length === 0
+    ? { ...merged, exceptions: [] }
+    : { ...exempt(merged, own), exceptions: own };
+}
+
+/** The library without the rules its exceptions let the project off. */
+function exempt<L extends LibraryContent>(library: L, exceptions: readonly PolicyException[]): L {
+  const off = new Set(exceptions.map(({ rule }) => rule));
+  const named = (kind: string) =>
+    new Set(
+      [...off]
+        .filter((rule) => rule.startsWith(`${kind}:`))
+        .map((rule) => rule.slice(kind.length + 1)),
+    );
+  const [principles, skills, stages, checks, networks] = [
+    "principle",
+    "skill",
+    "stage",
+    "check",
+    "network",
+  ].map(named) as [Set<string>, Set<string>, Set<string>, Set<string>, Set<string>];
+  const notRequired = <E extends { required: boolean }>(
+    entries: Record<string, E>,
+    names: Set<string>,
+  ) =>
+    Object.fromEntries(
+      Object.entries(entries).map(([name, entry]) => [
+        name,
+        names.has(name) ? { ...entry, required: false } : entry,
+      ]),
+    );
+  const { minimum } = library;
+  return {
+    ...library,
+    principles: notRequired(library.principles, principles),
+    skills: notRequired(library.skills, skills),
+    minimum: {
+      ...minimum,
+      ...(off.has("gate") && { gate: "auto" as const }),
+      ...(off.has("autoApprove") && { autoApprove: "medium" as const }),
+      ...(off.has("autoMerge") && { autoMerge: true }),
+      stages: minimum.stages.filter((stage) => !stages.has(stage)),
+      suites: Object.fromEntries(
+        Object.entries(minimum.suites).filter(([name]) => !checks.has(name)),
+      ),
+      ...(minimum.networks !== undefined && {
+        networks: [...new Set([...minimum.networks, ...networks])],
+      }),
+    },
+  };
+}
+
+function mergedLibrary(
   library: InstanceConfig["library"],
   slug: string,
 ): LibraryContent & { groups: string[] } {

@@ -525,6 +525,8 @@ export interface LibraryView extends LibraryContentView {
   limited: { project: string; notes: string[] }[];
   /** nightmill's built-in stages, which the minimum can require. */
   builtinStages: { name: string; title: string; description: string }[];
+  /** Projects let off one of the rules, those that ended included. */
+  exceptions: PolicyExceptionView[];
   /** Whether it can be changed here; not where nightmill.yaml sets it, or locks the settings. */
   changeable: boolean;
 }
@@ -619,4 +621,28 @@ export interface StopView {
   reason: string;
   by: string;
   at: string;
+}
+
+/** A project let off one of the library's rules, until the end of `expires` (UTC). */
+export interface PolicyExceptionView {
+  project: string;
+  /** `principle:<name>`, `skill:<name>`, `stage:<name>`, `check:<name>`, `network:<profile>`, `gate`, `autoApprove` or `autoMerge`. */
+  rule: string;
+  reason: string;
+  owner: string;
+  /** `YYYY-MM-DD`: its last day. */
+  expires: string;
+  /** False once it ended: the rule counts again. */
+  active: boolean;
+}
+
+/** `GET /compliance`: a project against the library's rules. */
+export interface ComplianceView {
+  project: string;
+  groups: string[];
+  /** Why its `factory.yaml` cannot be used as it is; null if it meets the rules. */
+  problem: string | null;
+  /** What the library changes in it. */
+  notes: string[];
+  exceptions: PolicyExceptionView[];
 }
