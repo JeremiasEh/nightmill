@@ -22,6 +22,7 @@ tauri-plugin-notification = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-positioner = { version = "2", features = ["tray-icon"] }
 tauri-plugin-single-instance = "2"
+tauri-plugin-updater = "2"
 # The system's TLS: it trusts the certificate authorities in the Keychain, such as a company's own.
 reqwest = { version = "0.12", features = ["json"] }
 keyring = { version = "3", features = ["apple-native"] }

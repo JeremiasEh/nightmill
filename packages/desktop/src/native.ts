@@ -52,7 +52,10 @@ export interface SignIn {
 
 export interface Update {
   version: string;
+  /** The release, for its notes, or to download it by hand. */
   url: string;
+  /** Whether the app installs it itself: signed with the updater's key. */
+  installable: boolean;
 }
 
 /** nightmill's answer: a status and its JSON. */
@@ -111,6 +114,8 @@ export const native = {
     invoke<TicketView>("give_back", { ticket, project, message }),
   openCheckout: (project: string) => invoke<void>("open_checkout", { project }),
   checkUpdate: () => invoke<Update | null>("check_update"),
+  /** Downloads the update, checks its signature, and restarts into it. */
+  installUpdate: () => invoke<void>("install_update"),
   quit: () => invoke<void>("quit"),
 };
 

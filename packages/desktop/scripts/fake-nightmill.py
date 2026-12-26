@@ -1,8 +1,10 @@
 """A stand-in for nightmill's API, for the app's smoke test in CI: one ticket
 waits for a decision, one runs. Logs each request and whether it carried the
-expected token."""
+expected token. With a folder as second argument, it also offers the update in
+it: `/latest.json` and `/updates/<file>`, as a release would."""
 
 import json
+import os
 import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
@@ -38,8 +40,30 @@ ANSWERS = {
 }
 
 
+UPDATES = sys.argv[2] if len(sys.argv) > 2 else None
+
+
 class Handler(BaseHTTPRequestHandler):
+    def send_file(self, path, kind):
+        print(f"update GET {self.path}", flush=True)
+        if UPDATES is None or not os.path.isfile(path):
+            self.send_response(404)
+            self.end_headers()
+            return
+        with open(path, "rb") as file:
+            body = file.read()
+        self.send_response(200)
+        self.send_header("content-type", kind)
+        self.send_header("content-length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def do_GET(self):
+        if self.path == "/latest.json":
+            return self.send_file(os.path.join(UPDATES or "", "latest.json"), "application/json")
+        if self.path.startswith("/updates/"):
+            name = os.path.basename(self.path)
+            return self.send_file(os.path.join(UPDATES or "", name), "application/gzip")
         authorized = self.headers.get("authorization") == TOKEN
         print(f"{'token' if authorized else 'NO-TOKEN'} GET {self.path}", flush=True)
         answer = ANSWERS.get(self.path)

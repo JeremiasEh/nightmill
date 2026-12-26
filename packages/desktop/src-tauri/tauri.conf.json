@@ -47,5 +47,11 @@
       "minimumSystemVersion": "12.0",
       "signingIdentity": "-"
     }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "",
+      "endpoints": ["https://github.com/JeremiasEh/nightmill/releases/latest/download/latest.json"]
+    }
   }
 }

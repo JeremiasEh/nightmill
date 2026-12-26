@@ -5,6 +5,8 @@
 set -uo pipefail
 app=$1
 out=${2:-$RUNNER_TEMP}
+# A folder with an update to offer: latest.json and the signed app.
+updates=${3:-}
 here=$(cd "$(dirname "$0")" && pwd)
 url=http://localhost:7080
 
@@ -18,7 +20,7 @@ fail() {
   exit 1
 }
 
-python3 "$here/fake-nightmill.py" 7080 > "$out/requests.log" 2>&1 &
+python3 "$here/fake-nightmill.py" 7080 ${updates:+"$updates"} > "$out/requests.log" 2>&1 &
 server=$!
 trap 'kill $server 2>/dev/null || true; pkill -x nightmill-desktop || true' EXIT
 
@@ -53,4 +55,11 @@ open "$app"
 sleep 5
 screencapture -x "$out/screen.png" || true
 pgrep -x nightmill-desktop > /dev/null || fail "the app stopped when it was opened again"
+
+if [ -n "$updates" ]; then
+  grep -q "^update GET /latest.json" "$out/requests.log" || fail "the app did not look for an update"
+  # Installing it is not tried: clicking into the panel needs accessibility
+  # access, which the runner's shell lacks.
+  echo "The app looked for an update, at the address its updater was given."
+fi
 cat "$out/app.log" "$out/requests.log"

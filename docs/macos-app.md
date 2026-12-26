@@ -43,7 +43,7 @@ gh attestation verify nightmill-macos.dmg --repo JeremiasEh/nightmill
 
 **macOS 12 to 14:** in Applications, Control-click **nightmill** (or click it with two fingers), choose **Open**, and **Open** again in the dialog.
 
-macOS remembers this: from then on the app opens as any other, also at login. A **new version** is new to macOS: allow it once again in the same way.
+macOS remembers this: from then on the app opens as any other, also at login. A new version that you download yourself is new to macOS: allow it once again in the same way. Updates the app installs itself, below, do not come from a browser download.
 
 **From Terminal**, after checking the download as above, instead of the steps:
 
@@ -57,6 +57,17 @@ This removes the mark that macOS puts on downloaded files, which is what makes i
 
 - **Notifications:** the first notification asks whether nightmill may send them. If you said no: **System Settings → Notifications → nightmill**.
 - **Keychain:** the app keeps its token there. After an update macOS may ask whether the new version may use it, because the app is signed ad hoc and each version has a signature of its own: choose **Always Allow** and enter your login password.
+
+### Updates
+
+When a newer version is out, the panel says so. Where the release is signed for the app's updater, choose **Install and restart**: the app downloads it, checks its signature against the key built into it, puts it in place of itself, and starts again. It never updates without being asked. Otherwise, or if installing fails, **Download it** opens the release, to install it as the first time.
+
+The updater's signature is nightmill's own, not Apple's. It shows that the update was signed with the project's key, so nobody else can hand the app an update, but macOS does not know that key.
+
+- macOS protects apps in Applications from being changed by other apps. If it says that nightmill was prevented from modifying apps, allow it under **System Settings → Privacy & Security → App Management**, or download the update instead.
+- After an update, macOS may ask once whether the new version may use the Keychain; see above.
+
+**Tell me when a newer app is out** in the settings turns this off: the app then never asks.
 
 ### Build it yourself
 
@@ -133,7 +144,7 @@ The gear in the panel:
 | Notify me                             | Desktop notifications when something new waits for you, and of emergency stops; on by default                    |
 | Open at login                         | Starts the app when you log in                                                                                   |
 | Open the web interface in the browser | Instead of a window of the app; the app's window keeps the instance's pages, links elsewhere open in the browser |
-| Tell me when a newer app is out       | Asks GitHub's releases once a day, and shows a link in the panel; the app never updates itself                   |
+| Tell me when a newer app is out       | Asks the latest release once a day; the panel then offers to install it, or links to it ([Updates](#updates))    |
 | Open checkouts in                     | The editor for taking over                                                                                       |
 | Checkouts                             | The folder of each project, for taking over                                                                      |
 
@@ -144,7 +155,8 @@ The settings are in `~/Library/Application Support/io.nightmill.app/app.json`; t
 - The token is in the Keychain, and only the app's native side sends it, only to the address you signed in to, never after a redirect. It reaches what [API tokens](api.md#api-tokens) reach, as you.
 - The panel is the app's own page. The web interface, in its own window, is the instance's page and can call nothing of the app; links to other sites open in your browser.
 - Plain `http` only to this computer; otherwise HTTPS, with the certificate authorities your Mac trusts, such as your company's.
-- The app sends nothing anywhere else, except the daily question for a newer version to `api.github.com`, which you can turn off.
+- The app sends nothing anywhere else, except the daily question for a newer version to GitHub (the latest release, and `api.github.com`), which you can turn off.
+- An update is installed only when you choose it, and only if its signature matches the updater's public key built into the app.
 - Taking over runs git in the folder you chose, on the branch nightmill names; branch names are checked before git sees them.
 
 ## Not yet

@@ -336,6 +336,31 @@ function Taken({ ticket, state, now }: { ticket: TicketView; state: AppState; no
   );
 }
 
+/** A newer app: installed by the app if it is signed for it, otherwise a link to download it. */
+function UpdateNotice({ update }: { update: Update }) {
+  const { busy, error, run } = useAction();
+  return (
+    <div className="space-y-2 rounded-md border p-2 text-xs">
+      <p>
+        nightmill app {update.version} is out.{" "}
+        <button
+          type="button"
+          className="cursor-pointer underline"
+          onClick={() => native.openLink(update.url)}
+        >
+          {update.installable ? "What is new" : "Download it"}
+        </button>
+      </p>
+      {update.installable && (
+        <Button disabled={busy} onClick={() => run(native.installUpdate)}>
+          {busy ? "Installing…" : "Install and restart"}
+        </Button>
+      )}
+      <Said error={error} done={null} />
+    </div>
+  );
+}
+
 function Stops({ stops, admin }: { stops: StopView[]; admin: boolean }) {
   const { busy, error, run } = useAction();
   if (stops.length === 0) return null;
@@ -501,18 +526,7 @@ export function Panel({
         </Button>
       </header>
       <main className="flex-1 space-y-4 overflow-y-auto p-3">
-        {update && (
-          <p className="rounded-md border p-2 text-xs">
-            nightmill app {update.version} is out.{" "}
-            <button
-              type="button"
-              className="cursor-pointer underline"
-              onClick={() => native.openLink(update.url)}
-            >
-              Download it
-            </button>
-          </p>
-        )}
+        {update && <UpdateNotice update={update} />}
         <Stops stops={snapshot.stops} admin={admin} />
         {snapshot.error && (
           <p role="alert" className="text-destructive text-sm">
