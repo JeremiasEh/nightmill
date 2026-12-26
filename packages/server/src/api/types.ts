@@ -18,6 +18,7 @@ import type {
 } from "../architecture/model.js";
 import type { BudgetStatus } from "../factory/budget.js";
 import type { Changes, FileChange } from "../factory/changes.js";
+import type { DeliveryWeek } from "../factory/delivery.js";
 import type { Eval, EvalItem, Outcome, Quality } from "../factory/evals.js";
 import type { Role } from "./roles.js";
 
@@ -530,6 +531,11 @@ export interface SharedBudgetView {
   budgets: BudgetStatus[];
 }
 
+/** How projects deliver over the weeks: all of them, each project group, each project. */
+export interface DeliveryView {
+  scopes: { kind: "all" | "group" | "project"; name: string; weeks: DeliveryWeek[] }[];
+}
+
 export interface RunRulesView {
   max?: number | undefined;
   priority?: "high" | "normal" | "low" | undefined;
@@ -706,3 +712,5 @@ export interface LibraryPreviewView {
   before: { problem: string | null; notes: string[] };
   after: { problem: string | null; notes: string[] };
 }
+
+export type { DeliveryWeek };

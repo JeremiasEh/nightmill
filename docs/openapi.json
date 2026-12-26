@@ -691,6 +691,57 @@
         }
       }
     },
+    "/api/v1/delivery": {
+      "get": {
+        "operationId": "getDelivery",
+        "tags": ["Other"],
+        "summary": "How the projects deliver, week by week (UTC, from Monday): accepted tickets, lead time, autonomy, interventions, rework, cost and production alerts; for all projects, each group and each project",
+        "description": "Needs the role viewer; an API token reaches it too.\n\nAnswers `{ scopes: { kind, name, weeks: DeliveryWeek[] }[] }`.",
+        "x-nightmill-role": "viewer",
+        "x-nightmill-token": true,
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "weeks",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": 12,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 52
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ scopes: { kind, name, weeks: DeliveryWeek[] }[] }`",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/evidence/key": {
       "get": {
         "operationId": "getEvidenceKey",

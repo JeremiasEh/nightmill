@@ -2885,6 +2885,70 @@ describe("the pipeline of a ticket", () => {
   });
 });
 
+describe("delivery", () => {
+  it("shows how all projects, a group or a project deliver, week by week", async () => {
+    const quiet = {
+      merged: 0,
+      leadTimeHours: { median: null, p85: null },
+      autonomous: 0,
+      interventions: 0,
+      rework: 0,
+      costMicroUsd: 0,
+      alerts: 0,
+    };
+    const busy = {
+      week: "2026-12-21",
+      merged: 4,
+      leadTimeHours: { median: 5.4, p85: 60 },
+      autonomous: 3,
+      interventions: 1,
+      rework: 1,
+      costMicroUsd: 8e6,
+      alerts: 2,
+    };
+    const asked: string[] = [];
+    answers["GET /delivery"] = ({ url }) => {
+      asked.push(url.searchParams.get("weeks") ?? "");
+      return [
+        200,
+        {
+          scopes: [
+            { kind: "all", name: "all projects", weeks: [{ ...quiet, week: "2026-12-14" }, busy] },
+            { kind: "group", name: "web", weeks: [{ ...quiet, week: "2026-12-14" }, busy] },
+            {
+              kind: "project",
+              name: "shop",
+              weeks: [
+                { ...quiet, week: "2026-12-14" },
+                { ...quiet, week: "2026-12-21" },
+              ],
+            },
+          ],
+        },
+      ];
+    };
+    const { router } = open("/delivery");
+    expect(await screen.findByText("Accepted tickets")).toBeTruthy();
+    const figure = (label: string) =>
+      screen.getByText(label, { selector: "dt" }).nextElementSibling?.textContent;
+    expect(figure("Accepted tickets")).toBe("4");
+    expect(figure("Autonomous")).toBe("75%");
+    expect(figure("With interventions")).toBe("25%");
+    expect(figure("Cost per accepted ticket")).toBe("$2.00");
+    expect(figure("Production alerts per accepted ticket")).toBe("0.50");
+    const rows = screen.getAllByRole("row").map((row) => row.textContent);
+    // The latest week first.
+    expect(rows[1]).toBe("2026-12-214" + "5 h / 2.5 d" + "75%25%25%$2.002");
+    expect(rows[2]).toBe("2026-12-140– / –––––0");
+
+    await userEvent.selectOptions(screen.getByLabelText("Of"), "project:shop");
+    await waitFor(() => expect(figure("Accepted tickets")).toBe("0"));
+    expect(router.state.location.search).toEqual({ scope: "project:shop" });
+    await userEvent.selectOptions(screen.getByLabelText("Over"), "26");
+    await waitFor(() => expect(asked.at(-1)).toBe("26"));
+  });
+});
+
 describe("costs", () => {
   it("shows budgets and what stages and models cost in the chosen period", async () => {
     const cost = { project: "shop", model: "m-1", runs: 3, inputTokens: 1200, outputTokens: 300 };

@@ -1,7 +1,14 @@
 import { createPublicKey, verify } from "node:crypto";
 import { type Api, ApiError } from "./api.js";
 import { age, dollars, logLine, type Paint, shorten, table, where } from "./format.js";
-import type { ChangesView, RunLogView, RunView, TicketDetailView, TicketView } from "./types.js";
+import type {
+  ChangesView,
+  DeliveryView,
+  RunLogView,
+  RunView,
+  TicketDetailView,
+  TicketView,
+} from "./types.js";
 
 /** What a command works with: the API, where it writes, and the clock. */
 export interface Context {
@@ -410,4 +417,61 @@ export async function stops(context: Context): Promise<void> {
       `${context.paint.red(STOPPED_WHERE(each.scope, each.name))}: ${each.reason} (${each.by}, ${age(each.at, context.now())} ago)`,
     );
   }
+}
+
+/** How all projects, a group or a project delivered, week by week, the latest first. */
+export async function delivery(
+  context: Context,
+  options: { project?: string | undefined; group?: string | undefined; weeks?: string | undefined },
+): Promise<void> {
+  if (options.project !== undefined && options.group !== undefined) {
+    throw new UsageError("give --project or --group, not both");
+  }
+  const weeks = options.weeks ?? "12";
+  if (!/^\d+$/.test(weeks) || Number(weeks) < 1 || Number(weeks) > 52) {
+    throw new UsageError("--weeks is a number from 1 to 52");
+  }
+  const { scopes } = await context.api.get<DeliveryView>(`/delivery?weeks=${weeks}`);
+  const [kind, name] =
+    options.project !== undefined
+      ? (["project", options.project] as const)
+      : options.group !== undefined
+        ? (["group", options.group] as const)
+        : (["all", "all projects"] as const);
+  const scope = scopes.find((each) => each.kind === kind && each.name === name);
+  if (scope === undefined) {
+    throw new UsageError(`there is no ${kind} ${name} that you may see`);
+  }
+  if (context.json) return context.out(JSON.stringify(scope, null, 2));
+  const share = (part: number, whole: number) =>
+    whole === 0 ? "-" : `${Math.round((part / whole) * 100)}%`;
+  const hours = (value: number | null) =>
+    value === null ? "-" : value < 48 ? `${Math.round(value)} h` : `${(value / 24).toFixed(1)} d`;
+  const { paint } = context;
+  context.out(
+    table([
+      [
+        "WEEK OF",
+        "ACCEPTED",
+        "LEAD TIME",
+        "AUTONOMOUS",
+        "INTERVENED",
+        "REWORK",
+        "PER TICKET",
+        "ALERTS",
+      ].map(paint.dim),
+      ...[...scope.weeks]
+        .reverse()
+        .map((week) => [
+          week.week,
+          String(week.merged),
+          hours(week.leadTimeHours.median),
+          share(week.autonomous, week.merged),
+          share(week.interventions, week.merged),
+          share(week.rework, week.merged),
+          week.merged === 0 ? "-" : dollars(week.costMicroUsd / week.merged),
+          String(week.alerts),
+        ]),
+    ]),
+  );
 }

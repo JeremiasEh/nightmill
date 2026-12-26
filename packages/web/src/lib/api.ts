@@ -8,6 +8,7 @@ import type {
   ComplianceView,
   CopiesView,
   CostView,
+  DeliveryView,
   Eval,
   GitHubAppForm,
   LibraryPreviewView,
@@ -577,6 +578,15 @@ export const costsQuery = (period: CostPeriod) =>
         { signal },
       ),
     refetchInterval: 15_000,
+  });
+
+export const DELIVERY_WEEKS = [4, 12, 26, 52] as const;
+export type DeliveryWeeks = (typeof DELIVERY_WEEKS)[number];
+export const deliveryQuery = (weeks: number) =>
+  queryOptions({
+    queryKey: ["delivery", weeks],
+    queryFn: ({ signal }) => request<DeliveryView>("GET", `/delivery?weeks=${weeks}`, { signal }),
+    refetchInterval: 60_000,
   });
 
 export const qualityQuery = queryOptions({

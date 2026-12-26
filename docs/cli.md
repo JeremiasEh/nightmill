@@ -89,6 +89,7 @@ name, use `<project>/SHOP-12`. nightmill's own id works too.
 | `nightmill give-back <ticket> [-m "…"]`                       | Gives a ticket you took over back to the agent, with what you did and what is left.                        |
 | `nightmill retry <ticket>`                                    | Runs a blocked stage again. Needs an administrator.                                                        |
 | `nightmill cancel <ticket>`                                   | Stops work on the ticket. Needs an administrator.                                                          |
+| `nightmill delivery [--project p \| --group g] [--weeks n]`   | How they deliver, week by week; see [Delivery](quality.md#delivery).                                       |
 | `nightmill costs [--from day] [--to day]`                     | What finished runs cost, as CSV, by UTC day, project, stage and model; by default this month.              |
 | `nightmill whoami`                                            | Who you are signed in as, where, and with which roles.                                                     |
 

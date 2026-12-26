@@ -27,6 +27,8 @@ import {
   ApiError,
   COST_PERIODS,
   type CostPeriod,
+  DELIVERY_WEEKS,
+  type DeliveryWeeks,
   inboxQuery,
   logout,
   onboardingQuery,
@@ -42,6 +44,7 @@ import { AuditPage } from "./pages/audit.js";
 import { BoardPage } from "./pages/board.js";
 import { CliLoginPage } from "./pages/cli-login.js";
 import { CostsPage } from "./pages/costs.js";
+import { DeliveryPage } from "./pages/delivery.js";
 import { InboxPage } from "./pages/inbox.js";
 import { LibraryPage } from "./pages/library.js";
 import { LoginPage } from "./pages/login.js";
@@ -106,6 +109,16 @@ const costs = createRoute({
   component: CostsPage,
 });
 const tasks = createRoute({ getParentRoute: () => root, path: "/tasks", component: TasksPage });
+const delivery = createRoute({
+  getParentRoute: () => root,
+  path: "/delivery",
+  validateSearch: (search: Record<string, unknown>): { scope?: string; weeks?: DeliveryWeeks } => {
+    const weeks = DELIVERY_WEEKS.find((candidate) => candidate === Number(search.weeks));
+    const scope = typeof search.scope === "string" ? search.scope : undefined;
+    return { ...(scope && { scope }), ...(weeks && { weeks }) };
+  },
+  component: DeliveryPage,
+});
 const quality = createRoute({
   getParentRoute: () => root,
   path: "/quality",
@@ -175,6 +188,7 @@ const routeTree = root.addChildren([
   inbox,
   tasks,
   quality,
+  delivery,
   costs,
   account,
   apiReference,
@@ -271,6 +285,7 @@ function Layout() {
             </NavLink>
             <NavLink to="/tasks">Tasks</NavLink>
             <NavLink to="/quality">Quality</NavLink>
+            <NavLink to="/delivery">Delivery</NavLink>
             <NavLink to="/costs">Costs</NavLink>
             {session.data.role === "admin" && <AdminLink />}
             <NavLink to="/account" className="md:hidden" title="Your account">
@@ -400,6 +415,7 @@ function NavLink({
     | "/inbox"
     | "/tasks"
     | "/quality"
+    | "/delivery"
     | "/costs"
     | "/account"
     | "/people"

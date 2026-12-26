@@ -137,6 +137,10 @@ The [tasks](tasks.md) of all projects: what starts them and when, what became of
 
 How the work of each stage was received, by model and prompt. Admins can repeat earlier runs with others and compare; see [Quality](quality.md).
 
+## Delivery
+
+How all projects, a project group or a project delivered, week by week over the last 4 to 52 weeks: accepted tickets, lead time, the share done without a person, with interventions and with rework, cost per accepted ticket and production alerts. See [Delivery](quality.md#delivery).
+
 ## Costs
 
 What finished runs cost today, this month or in total, by project, stage and model, and how much of each project's [budget](deployment.md#budgets) is used, and of the [budgets above projects](deployment.md#budgets-above-projects). **Download as CSV** saves the period's costs by day, project, stage and model.
