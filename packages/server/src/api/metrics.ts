@@ -101,11 +101,38 @@ export class HttpMetrics {
 export async function readMetrics(
   pool: Pool,
   orgIds: readonly string[],
-  { http, version }: { http: HttpMetrics; version: string },
+  {
+    http,
+    version,
+    auditForwarding,
+  }: {
+    http: HttpMetrics;
+    version: string;
+    /** Where the audit log goes, and how far each got. */
+    auditForwarding?: { name: string; behind: number; error: string | null }[];
+  },
 ): Promise<string> {
   const out = new Exposition();
   out.family("nightmill_build_info", "gauge", "Always 1; the version is a label.");
   out.sample("nightmill_build_info", { version }, 1);
+  if (auditForwarding !== undefined && auditForwarding.length > 0) {
+    out.family(
+      "nightmill_audit_forward_behind",
+      "gauge",
+      "Audit entries a target of audit.forward has yet to get.",
+    );
+    for (const target of auditForwarding) {
+      out.sample("nightmill_audit_forward_behind", { target: target.name }, target.behind);
+    }
+    out.family(
+      "nightmill_audit_forward_failing",
+      "gauge",
+      "1 while the last try to send to a target of audit.forward failed.",
+    );
+    for (const target of auditForwarding) {
+      out.sample("nightmill_audit_forward_failing", { target: target.name }, target.error ? 1 : 0);
+    }
+  }
 
   const tickets = await pool.query<{ project: string; status: string; count: string }>(
     `select p.slug as project, t.status, count(*) as count

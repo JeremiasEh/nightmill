@@ -620,6 +620,31 @@ export const InstanceConfig = z
         }),
       )
       .default({}),
+    /**
+     * The audit log, sent on as it grows, such as to a SIEM. Only in this
+     * file, so that nobody signed in can turn it off or send it elsewhere. The
+     * address is the secret `audit_<name>`; `audit_<name>_header` adds a
+     * header such as `Authorization: Splunk <token>`, `audit_<name>_signing_key`
+     * signs the body.
+     */
+    audit: z
+      .strictObject({
+        forward: z
+          .record(
+            z
+              .string()
+              .regex(/^[a-z0-9]+(_[a-z0-9]+)*$/, "use lowercase letters, digits and underscores"),
+            z.strictObject({
+              /** `https`: JSON to an address; `otlp`: OpenTelemetry logs, such as to a collector. */
+              kind: z.enum(["https", "otlp"]),
+              /** For `https`: one entry a line, an array, or Splunk's HTTP Event Collector. */
+              format: z.enum(["ndjson", "json", "splunk"]).default("ndjson"),
+            }),
+          )
+          .refine((targets) => Object.keys(targets).length <= 5, "at most 5")
+          .default({}),
+      })
+      .prefault({}),
     /** What the organization gives its projects: all of them, and those of each project group. */
     library: z
       .strictObject({

@@ -600,7 +600,8 @@ export interface NewPasswordView {
 export interface ApiTokenView {
   id: string;
   name: string;
-  role: Role;
+  /** `audit`: reads the audit log and nothing else, such as for a SIEM. */
+  role: Role | "audit";
   /** E-mail address of the administrator who made it. */
   createdBy: string;
   createdAt: string;

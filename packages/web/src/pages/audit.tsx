@@ -3,7 +3,7 @@ import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { Message } from "../components/message.js";
 import { Button } from "../components/ui/button.js";
 import { Card } from "../components/ui/card.js";
-import { auditPage, sessionQuery, verifyAuditLog } from "../lib/api.js";
+import { auditForwardingQuery, auditPage, sessionQuery, verifyAuditLog } from "../lib/api.js";
 import { formatAge, formatDateTime } from "../lib/format.js";
 import { useNow } from "../lib/use-now.js";
 
@@ -102,6 +102,42 @@ function ChainCheck() {
   );
 }
 
+/** Where the audit log goes besides nightmill, set in nightmill.yaml, and how far it got. */
+function Forwarding() {
+  const now = useNow(60_000);
+  const forwarding = useQuery(auditForwardingQuery);
+  const targets = forwarding.data?.targets ?? [];
+  if (targets.length === 0) return null;
+  return (
+    <section aria-labelledby="forwarding-title" className="mb-4 max-w-4xl">
+      <h2 id="forwarding-title" className="mb-2 font-semibold text-base">
+        Sent on
+      </h2>
+      <Card className="divide-y text-sm">
+        {targets.map((target) => (
+          <div key={target.name} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 p-3">
+            <span className="font-medium">{target.name}</span>
+            <span className="text-muted-foreground">
+              {target.kind === "otlp" ? "OpenTelemetry logs" : "HTTPS"}
+            </span>
+            <span>
+              {target.behind === 0
+                ? "up to date"
+                : `${target.behind} ${target.behind === 1 ? "entry" : "entries"} to go`}
+              {target.sentAt && `, last sent ${formatAge(target.sentAt, now)} ago`}
+            </span>
+            {target.error && (
+              <span role="alert" className="w-full text-destructive">
+                Failing: {target.error}
+              </span>
+            )}
+          </div>
+        ))}
+      </Card>
+    </section>
+  );
+}
+
 function Audit() {
   const now = useNow(60_000);
   const log = useInfiniteQuery({
@@ -122,6 +158,7 @@ function Audit() {
         is on each ticket.
       </p>
       <ChainCheck />
+      <Forwarding />
       {log.isError && <Message error>Cannot read the audit log: {log.error.message}</Message>}
       {log.isSuccess && events.length === 0 && <Message>Nothing has happened yet.</Message>}
       {events.length > 0 && (

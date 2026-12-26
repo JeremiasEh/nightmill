@@ -24,6 +24,8 @@ nightmill answers only to its own address (`http.publicUrl`), against DNS rebind
 | `nightmill_runs_total`: finished runs                                         | counter   | `project`, `stage`, `model`, `status` |
 | `nightmill_runs_active`: queued or going on                                   | gauge     | `project`, `stage`, `status`          |
 | `nightmill_model_failovers_total`: runs on a fallback model                   | counter   | `project`, `from`, `to`               |
+| `nightmill_audit_forward_behind`: audit entries a target has yet to get       | gauge     | `target`                              |
+| `nightmill_audit_forward_failing`: 1 while sending to a target fails          | gauge     | `target`                              |
 | `nightmill_model_tokens_total`                                                | counter   | `project`, `model`, `direction`       |
 | `nightmill_model_cost_usd_total`                                              | counter   | `project`, `model`                    |
 | `nightmill_run_duration_seconds` (`_sum`, `_count`)                           | summary   | `project`, `stage`                    |

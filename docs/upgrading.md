@@ -17,6 +17,7 @@ Before any update, back up: `docker compose run --rm backup now` (see [Backups](
 
 - [Budgets above projects](deployment.md#budgets-above-projects), for project groups and all projects, with alerts, and costs as CSV.
 - `history` in `factory.yaml`: [shallow workspaces](factory-yaml.md#large-repositories) for large repositories.
+- The audit log [sent to a SIEM](deployment.md#sending-it-to-a-siem) by nightmill itself (HTTPS, Splunk, OpenTelemetry), or fetched with an [audit token](deployment.md#audit-tokens).
 - [Delivery](quality.md#delivery): lead time, autonomy, rework, cost per accepted ticket and production alerts, week by week.
 - [Runs at once](deployment.md#runs-at-once): limits and priorities per project and project group.
 - [Fallback models](deployment.md#models) when a model's provider fails.
