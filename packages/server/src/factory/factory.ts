@@ -823,6 +823,8 @@ export class Factory {
 
     const { pool } = this.#options;
     if (await this.#holdIfStopped(context, project, run.id, ref)) return;
+    // Reviews and risk ratings are not held: a held one would fall to a human.
+    if (about === undefined && (await this.#holdIfFull(context, project, run.id, ref))) return;
     const usedUp = agent && (await budgetUsedUp(pool, project.id, project.budget));
     if (usedUp !== undefined) {
       await pool.query(
@@ -1658,6 +1660,51 @@ export class Factory {
   }
 
   /**
+   * Holds a run that is about to start while its project, or one of its
+   * groups, runs as many at once as it may; true if it did. Runs that began
+   * before it count, so of two that start together the later one waits.
+   */
+  async #holdIfFull(
+    context: CommandContext,
+    project: Project,
+    runId: string,
+    ref: RunRef,
+  ): Promise<boolean> {
+    for (const limit of project.runLimits ?? []) {
+      const active = await this.#activeRuns(limit.projects, runId);
+      if (active < limit.max) continue;
+      const reason = `waits for a free run: ${limit.scope} runs at most ${limit.max} at a time`;
+      await this.#options.pool.query(
+        "update runs set status = 'cancelled', error = $2, finished_at = now() where id = $1",
+        [runId, reason],
+      );
+      context.logger.info("holding a run: its limit of runs at once is reached", {
+        ticketId: context.ticketId,
+        scope: limit.scope,
+      });
+      await context.submit({ type: "run.held", ...ref, reason }, SYSTEM);
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * The runs of these projects that wait for the runner or go on, of tickets
+   * still at work. With `before`, only those that began before that run.
+   */
+  async #activeRuns(projects: readonly string[], before?: string): Promise<number> {
+    const { rows } = await this.#options.pool.query<{ count: number }>(
+      `select count(*)::int as count from runs r
+       join tickets t on t.id = r.ticket_id join projects p on p.id = t.project_id
+       left join runs own on own.id = $2
+       where p.slug = any($1) and r.status in ('queued', 'running') and t.status = 'running'
+         and ($2::uuid is null or (r.id <> own.id and (r.created_at, r.id) < (own.created_at, own.id)))`,
+      [projects, before ?? null],
+    );
+    return rows[0]?.count ?? 0;
+  }
+
+  /**
    * Stops what runs now in the projects a stop covers. Their tickets wait, as
    * those whose runs would start; they go on once it is lifted.
    */
@@ -2390,7 +2437,14 @@ export class Factory {
     if (rows.length === 0) return;
     if ((await this.#stopFor(project)) !== undefined) return;
     if ((await budgetUsedUp(pool, project.id, project.budget)) !== undefined) return;
-    for (const { id } of rows) await store.submit(id, { type: "ticket.retried" }, SYSTEM);
+    // Only as many as its limits of runs at once leave room for; the oldest first.
+    let room = rows.length;
+    for (const limit of project.runLimits ?? []) {
+      room = Math.min(room, limit.max - (await this.#activeRuns(limit.projects)));
+    }
+    for (const { id } of rows.slice(0, Math.max(0, room))) {
+      await store.submit(id, { type: "ticket.retried" }, SYSTEM);
+    }
   }
 
   async #readReviews(store: TicketStore, project: Project): Promise<void> {

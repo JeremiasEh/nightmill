@@ -160,6 +160,36 @@ describe.skipIf(!databaseUrl)("Engine", () => {
     expect(await updatedAt("New title")).not.toEqual(first);
   });
 
+  it("queues runs by their project's priority, behind those of less busy projects", async () => {
+    await db.pool.query("delete from graphile_worker._private_jobs");
+    await db.pool.query("update tickets set status = 'done' where project_id = $1", [projectId]);
+    let level: "high" | "normal" | "low" = "low";
+    // Not started: only what it queues counts.
+    const idle = new Engine({
+      pool: db.pool,
+      configFor: async () => phase1,
+      handlers: happyHandlers(),
+      logger: silent,
+      priorityFor: async () => level,
+    });
+    await idle.migrate();
+    const priority = async (ticketId: string) =>
+      (
+        await db.pool.query<{ priority: number }>(
+          `select priority from graphile_worker._private_jobs
+           where payload->>'ticketId' = $1 and payload->'command'->>'type' = 'start-run'`,
+          [ticketId],
+        )
+      ).rows[0]?.priority;
+    const first = await importTicket(idle);
+    expect(await priority(first.ticketId)).toBe(20);
+    level = "high";
+    // One ticket of the project is at work already: one further back.
+    const second = await importTicket(idle);
+    expect(await priority(second.ticketId)).toBe(-19);
+    await db.pool.query("delete from graphile_worker._private_jobs");
+  });
+
   it("loses no job when a worker takes the one it replaces at the same moment", async () => {
     // Not started: the test plays the worker.
     const idle = newEngine(happyHandlers());

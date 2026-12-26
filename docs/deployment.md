@@ -395,6 +395,27 @@ docker compose exec -T server nightmill secret set github_private_key < your-app
 docker compose exec server nightmill secret list
 ```
 
+## Runs at once
+
+`runner.maxConcurrentRuns` is how many runs all projects have at once. So that one project with many tickets cannot keep all runners busy, limit how many runs a project or a project group may have, and say whose runs go first. Under Admin → Library → Runs at once, or here:
+
+```yaml
+library:
+  runs: { max: 2 } # each project at most 2 at once
+  groups:
+    internal-tools:
+      projects: [wiki, lab]
+      runs: { max: 1, priority: low } # wiki and lab together at most 1
+projects:
+  - slug: shop
+    repository: github.com/acme/shop
+    runs: { max: 4, priority: high } # its own, before the library's
+```
+
+- **A limit:** a run beyond it waits, with the reason (`waits for a free run: group internal-tools runs at most 1 at a time`), and starts by itself within a minute of one being free, the oldest first. A project's own `max` replaces the library's. Each of its groups' limits counts as well, for all of the group's projects together. Agent reviews and risk ratings of a change are not held, because a held one would fall to a human.
+- **Priority** (`high`, `normal`, `low`): whose runs a free runner takes first. The project's counts, else the highest of its groups', else the library's; without any, `normal`. [Replays](web.md#quality) come after `normal`. Within the same priority, a project with fewer runs at work goes before one with many, so the others don't wait behind one project's queue.
+- `PUT /api/v1/library/runs`, `/library/groups/:group/runs` and `/projects/:slug/runs` change them; `null` leaves a value to the level above.
+
 ## Budgets
 
 ```yaml

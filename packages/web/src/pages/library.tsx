@@ -15,6 +15,7 @@ import {
   libraryQuery,
   type MinimumChange,
   previewLibraryMinimum,
+  type RunRules,
   removeLibraryEntry,
   removeLibraryGroup,
   sessionQuery,
@@ -22,6 +23,7 @@ import {
   setLibraryGroup,
   setLibraryMcp,
   setLibraryMinimum,
+  setLibraryRuns,
 } from "../lib/api.js";
 import { ModelsSection } from "./models.js";
 
@@ -165,6 +167,7 @@ export function LibraryPage() {
           <Section kind="principles" entries={content.principles} changeable={changeable} />
           <Section kind="skills" entries={content.skills} changeable={changeable} />
           <McpSection servers={content.mcp} changeable={changeable} />
+          <RunsSection runs={content.runs} changeable={changeable} />
           <MinimumSection
             minimum={content.minimum}
             limited={group ? [] : library.data.limited}
@@ -807,6 +810,109 @@ function McpSection({ servers, changeable }: { servers: string[]; changeable: bo
           {servers.length === 0
             ? "None: each project may use only those its own entry allows."
             : servers.map((name) => <Badge key={name}>{name}</Badge>)}
+          {changeable && (
+            <Button className="ml-auto h-8" variant="outline" onClick={() => setEditing(true)}>
+              Change…
+            </Button>
+          )}
+        </Card>
+      )}
+    </section>
+  );
+}
+
+const PRIORITY_LABEL = { high: "High", normal: "Normal", low: "Low" } as const;
+
+/** How many runs at once, and whose runs a free runner takes first. */
+function RunsSection({ runs, changeable }: { runs: RunRules; changeable: boolean }) {
+  const group = useContext(Scope);
+  const client = useQueryClient();
+  const [editing, setEditing] = useState(false);
+  const save = useMutation({
+    mutationFn: (value: Parameters<typeof setLibraryRuns>[0]) => setLibraryRuns(value, group),
+    onSuccess: async () => {
+      await client.invalidateQueries({ queryKey: ["library"] });
+      setEditing(false);
+    },
+  });
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const max = String(form.get("max") ?? "").trim();
+    const priority = String(form.get("priority") ?? "");
+    save.mutate({
+      max: max === "" ? null : Number(max),
+      priority: priority === "" ? null : (priority as keyof typeof PRIORITY_LABEL),
+    });
+  };
+  const limit = group ? `all projects in ${group} together` : "each project";
+  return (
+    <section className="mb-8" aria-labelledby="runs-title">
+      <h2 id="runs-title" className="font-semibold text-lg">
+        Runs at once
+      </h2>
+      <p className="mt-1 mb-3 max-w-2xl text-muted-foreground text-sm">
+        So that one project cannot keep all runners busy: how many runs {limit} may have at once,
+        and whose runs a free runner takes first. Runs beyond the limit wait, and start once one is
+        free. Among those of the same priority, projects with fewer runs at work go first.
+      </p>
+      {editing ? (
+        <Card className="p-4">
+          <form onSubmit={submit} className="flex flex-wrap items-end gap-4">
+            <div className="space-y-2">
+              <label htmlFor="runs-max" className="block text-sm">
+                At most at once
+              </label>
+              <Input
+                id="runs-max"
+                name="max"
+                type="number"
+                min={1}
+                max={1000}
+                defaultValue={runs.max ?? ""}
+                placeholder="no limit"
+                className="w-32"
+              />
+            </div>
+            <div className="space-y-2">
+              <label htmlFor="runs-priority" className="block text-sm">
+                Priority
+              </label>
+              <select
+                id="runs-priority"
+                name="priority"
+                defaultValue={runs.priority ?? ""}
+                className="h-9 rounded-md border bg-background px-2 text-sm"
+              >
+                <option value="">{group ? "As for all projects" : "Normal"}</option>
+                {Object.entries(PRIORITY_LABEL).map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="flex gap-2">
+              <Button type="submit" disabled={save.isPending}>
+                {save.isPending ? "Saving…" : "Save"}
+              </Button>
+              <Button type="button" variant="outline" onClick={() => setEditing(false)}>
+                Cancel
+              </Button>
+            </div>
+            {save.isError && (
+              <p role="alert" className="w-full text-destructive text-sm">
+                {save.error.message}
+              </p>
+            )}
+          </form>
+        </Card>
+      ) : (
+        <Card className="flex flex-wrap items-center gap-2 p-4 text-sm">
+          <span>
+            {runs.max === undefined ? "No limit" : `At most ${runs.max} at once`}
+            {runs.priority && `, priority ${runs.priority}`}
+          </span>
           {changeable && (
             <Button className="ml-auto h-8" variant="outline" onClick={() => setEditing(true)}>
               Change…

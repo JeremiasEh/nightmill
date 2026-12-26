@@ -2344,6 +2344,7 @@ describe("audit log", () => {
         groups: [],
         projects: ["shop"],
         projectModels,
+        projectRuns: {},
         changeable: true,
       },
     ];
@@ -2467,11 +2468,13 @@ describe("audit log", () => {
         mcp: [],
         minimum: { gate: "auto", autoApprove: "medium", autoMerge: true, stages: [] },
         models: { aliases: {}, allowed: [] },
+        runs: {},
         limited: [],
         builtinStages: [],
         groups: [],
         projects: ["shop", "blog"],
         projectModels: {},
+        projectRuns: {},
         exceptions,
         changeable: true,
       },
@@ -2526,6 +2529,7 @@ describe("audit log", () => {
     let minimum = { gate: "auto", autoApprove: "medium", autoMerge: true, stages: [] as string[] };
     let limited: unknown[] = [];
     let groups: { name: string; projects: string[]; [key: string]: unknown }[] = [];
+    let runs: { max?: number; priority?: string } = {};
     answers["GET /library"] = () => [
       200,
       {
@@ -2534,6 +2538,7 @@ describe("audit log", () => {
         mcp,
         minimum,
         models: { aliases: {}, allowed: [] },
+        runs,
         limited,
         builtinStages: [
           {
@@ -2546,6 +2551,7 @@ describe("audit log", () => {
         groups,
         projects: ["shop", "blog"],
         projectModels: {},
+        projectRuns: {},
         changeable: true,
       },
     ];
@@ -2595,6 +2601,20 @@ describe("audit log", () => {
       required: true,
       description: "When release notes are asked for.",
     });
+
+    // How many runs at once each project may have.
+    answers["PUT /library/runs"] = ({ body }) => {
+      sent.push(body);
+      runs = { max: (body as { max: number }).max };
+      return [200, { version: 4 }];
+    };
+    const runsAtOnce = await screen.findByRole("region", { name: "Runs at once" });
+    expect(within(runsAtOnce).getByText("No limit")).toBeTruthy();
+    await user.click(within(runsAtOnce).getByRole("button", { name: "Change…" }));
+    await user.type(screen.getByLabelText("At most at once"), "2");
+    await user.click(within(runsAtOnce).getByRole("button", { name: "Save" }));
+    expect(await within(runsAtOnce).findByText("At most 2 at once")).toBeTruthy();
+    expect(sent.at(-1)).toEqual({ max: 2, priority: null });
 
     answers["PUT /library/mcp"] = ({ body }) => {
       sent.push(body);
@@ -2665,6 +2685,7 @@ describe("audit log", () => {
       mcp: [],
       minimum,
       models: { aliases: {}, allowed: [] },
+      runs: {},
     };
     answers["PUT /library/groups/regulated"] = ({ body }) => {
       sent.push(body);

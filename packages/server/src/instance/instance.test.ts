@@ -7,7 +7,13 @@ import { createTestDatabase, databaseUrl, type TestDatabase } from "@nightmill/d
 import { GitMirror } from "@nightmill/git";
 import { definePlugin, type ScmHost, SDK_VERSION } from "@nightmill/sdk";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { InstanceConfig, libraryFor, modelsFor, readInstanceConfig } from "./config.js";
+import {
+  InstanceConfig,
+  libraryFor,
+  modelsFor,
+  readInstanceConfig,
+  runRulesFor,
+} from "./config.js";
 import { openPool } from "./instance.js";
 import { builtinPlugins, ConfiguredProjects } from "./projects.js";
 
@@ -189,6 +195,41 @@ describe("InstanceConfig", () => {
     expect(() =>
       InstanceConfig.parse({ library: { models: { allowed: ["openai/gpt-*-mini"] } } }),
     ).toThrow(/only at the end/);
+  });
+
+  it("gives each project its limits of runs at once and its priority", () => {
+    const config = InstanceConfig.parse({
+      scm: { github: {} },
+      projects: [
+        project,
+        { slug: "blog", repository: "example.com/acme/blog" },
+        { slug: "lab", repository: "example.com/acme/lab", runs: { max: 5, priority: "low" } },
+      ],
+      library: {
+        runs: { max: 2 },
+        groups: {
+          web: { projects: ["shop", "blog"], runs: { max: 3, priority: "normal" } },
+          urgent: { projects: ["shop"], runs: { priority: "high" } },
+        },
+      },
+    });
+    expect(runRulesFor(config, "shop")).toEqual({
+      limits: [
+        { scope: "shop", max: 2, projects: ["shop"] },
+        { scope: "group web", max: 3, projects: ["shop", "blog"] },
+      ],
+      // The highest of its groups'.
+      priority: "high",
+    });
+    expect(runRulesFor(config, "lab")).toEqual({
+      limits: [{ scope: "lab", max: 5, projects: ["lab"] }],
+      priority: "low",
+    });
+    expect(runRulesFor(InstanceConfig.parse({ scm: { github: {} } }), "x")).toEqual({
+      limits: [],
+      priority: "normal",
+    });
+    expect(() => InstanceConfig.parse({ library: { runs: { max: 0 } } })).toThrow();
   });
 
   it("refuses names used twice in the library, and groups of unknown projects", () => {

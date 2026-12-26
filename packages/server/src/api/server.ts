@@ -346,6 +346,26 @@ const ModelRulesInput = z.strictObject({
   /** Left out: they stay as they are. */
   fallbacks: z.record(z.string().max(200), z.array(z.string().max(200)).max(5)).optional(),
 });
+/** A limit of runs at once and a priority; `null` or left out: as the level above. */
+const RunRulesInput = z.strictObject({
+  max: z.int().positive().max(1000).nullable().optional(),
+  priority: z.enum(["high", "normal", "low"]).nullable().optional(),
+});
+function runsToStore(
+  input: z.infer<typeof RunRulesInput>,
+): { max?: number; priority?: "high" | "normal" | "low" } | undefined {
+  const runs = {
+    ...(input.max != null && { max: input.max }),
+    ...(input.priority != null && { priority: input.priority }),
+  };
+  return Object.keys(runs).length === 0 ? undefined : runs;
+}
+function describeRuns(runs: { max?: number; priority?: string }): string {
+  return [
+    runs.max === undefined ? "no limit of runs at once" : `at most ${runs.max} at once`,
+    `priority ${runs.priority ?? "as the level above"}`,
+  ].join(", ");
+}
 /** The models as stored: the fallbacks stored before stay when the change leaves them out. */
 function modelsToStore(
   models: z.infer<typeof ModelRulesInput>,
@@ -1419,6 +1439,7 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       mcp: part.mcp,
       minimum: part.minimum,
       models: part.models,
+      runs: part.runs,
     });
     app.get("/api/v1/library", async (request): Promise<LibraryView> => {
       const current = await library.load();
@@ -1439,6 +1460,11 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
           }))
           .sort(byName),
         projects: current.config.projects.map(({ slug }) => slug).sort(),
+        projectRuns: Object.fromEntries(
+          current.config.projects.flatMap(({ slug, runs }) =>
+            runs === undefined ? [] : [[slug, runs]],
+          ),
+        ),
         projectModels: Object.fromEntries(
           current.config.projects.flatMap(({ slug, models }) =>
             models === undefined ? [] : [[slug, models]],
@@ -1470,7 +1496,7 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
     const changeLibrary = async <T>(
       request: FastifyRequest,
       group: string | undefined,
-      part: LibraryKind | "mcp" | "minimum" | "models",
+      part: LibraryKind | "mcp" | "minimum" | "models" | "runs",
       /** The part as stored now, or undefined. */
       read: (stored: unknown) => T,
       /** The part as it is to be, and what that is for the history. */
@@ -1669,6 +1695,16 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
           ],
         );
       });
+      app.put(`${prefix}/runs`, admin, async (request) => {
+        const runs = runsToStore(parse(RunRulesInput, request.body)) ?? {};
+        return changeLibrary(
+          request,
+          groupOf(request),
+          "runs",
+          () => undefined,
+          () => [runs, `runs: ${describeRuns(runs)}`],
+        );
+      });
       app.put(`${prefix}/models`, admin, async (request) => {
         const models = parse(ModelRulesInput, request.body);
         return changeLibrary(request, groupOf(request), "models", objectOf, (stored) => {
@@ -1697,10 +1733,13 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       });
     }
 
-    // A project's own models: before those of the library.
-    app.put("/api/v1/projects/:slug/models", { config: { role: "admin" } }, async (request) => {
-      const { slug } = parse(ProjectParams, request.params);
-      const models = parse(ModelRulesInput, request.body);
+    /** Changes one part of a project stored in nightmill; `undefined` takes it away. */
+    const changeProject = async (
+      request: FastifyRequest,
+      slug: string,
+      key: string,
+      change: (before: unknown) => [value: unknown, comment: string],
+    ) => {
       const current = await library.load();
       if (current.locked || current.sources.projects === "file") {
         throw new ApiError(409, "nightmill.yaml sets the projects: change it there");
@@ -1710,25 +1749,47 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       const stored = Array.isArray(document.projects) ? [...(document.projects as Stored[])] : [];
       const at = stored.findIndex((each) => objectOf(each).slug === slug);
       if (at < 0) throw new ApiError(404, `there is no project ${slug} stored in nightmill`);
-      const { models: before, ...rest } = objectOf(stored[at]);
-      const kept = modelsToStore(models, before);
-      const empty =
-        Object.keys(kept.aliases).length === 0 &&
-        kept.allowed.length === 0 &&
-        kept.fallbacks === undefined;
-      stored[at] = empty ? rest : { ...rest, models: kept };
+      const { [key]: before, ...rest } = objectOf(stored[at]);
+      const [value, comment] = change(before);
+      stored[at] = value === undefined ? rest : { ...rest, [key]: value };
       try {
         const version = await library.write({
           base: latest?.version ?? 0,
           document: { ...document, projects: stored },
           author: { id: accountOf(request).id, name: accountOf(request).email },
-          comment: `project ${slug}: models ${empty ? "as the library's" : describeModels(kept)}`,
+          comment: `project ${slug}: ${comment}`,
         });
         return { version };
       } catch (error) {
         if (!(error instanceof SettingsError)) throw error;
         throw new ApiError(error.code === "invalid" ? 400 : 409, error.message);
       }
+    };
+
+    // A project's own limit of runs at once and priority: before those of its groups and the library.
+    app.put("/api/v1/projects/:slug/runs", { config: { role: "admin" } }, async (request) => {
+      const { slug } = parse(ProjectParams, request.params);
+      const runs = runsToStore(parse(RunRulesInput, request.body));
+      return changeProject(request, slug, "runs", () => [
+        runs,
+        `runs ${runs === undefined ? "as its groups' and the library's" : describeRuns(runs)}`,
+      ]);
+    });
+
+    // A project's own models: before those of the library.
+    app.put("/api/v1/projects/:slug/models", { config: { role: "admin" } }, async (request) => {
+      const { slug } = parse(ProjectParams, request.params);
+      const models = parse(ModelRulesInput, request.body);
+      return changeProject(request, slug, "models", (before) => {
+        const kept = modelsToStore(models, before);
+        const empty =
+          Object.keys(kept.aliases).length === 0 &&
+          kept.allowed.length === 0 &&
+          kept.fallbacks === undefined;
+        return empty
+          ? [undefined, "models as the library's"]
+          : [kept, `models ${describeModels(kept)}`];
+      });
     });
 
     // Project groups themselves: what they are for, and their projects.
@@ -3204,6 +3265,11 @@ function libraryDocs(prefix: string, part: string): Record<string, RouteDoc> {
       body: ModelRulesInput,
       answer: "`{ version }`",
     },
+    [`PUT ${prefix}/runs`]: {
+      summary: `Sets how many runs may go on at once, and their priority${part}`,
+      body: RunRulesInput,
+      answer: "`{ version }`",
+    },
     [`PUT ${prefix}/mcp`]: {
       summary: `Sets the MCP servers projects may name${part}`,
       body: LibraryMcp,
@@ -3340,6 +3406,11 @@ export const ROUTE_DOCS: Readonly<Record<string, RouteDoc>> = {
   "PUT /api/v1/projects/:slug/models": {
     summary: "Sets which models a project may use",
     body: ModelRulesInput,
+    answer: "`{ version }`",
+  },
+  "PUT /api/v1/projects/:slug/runs": {
+    summary: "Sets a project's own limit of runs at once, and its priority",
+    body: RunRulesInput,
     answer: "`{ version }`",
   },
   "GET /api/v1/tokens": {

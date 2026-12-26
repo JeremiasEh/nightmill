@@ -53,6 +53,8 @@ export interface EngineOptions {
   pollIntervalMs?: number;
   /** For tests. */
   maxAttempts?: Partial<Record<Command["type"], number>>;
+  /** Whose runs a free runner takes first. Default: all `normal`. */
+  priorityFor?: (projectId: string) => Promise<"high" | "normal" | "low">;
   /**
    * Work done every minute, such as importing tickets and reading reviews.
    * Never twice at the same time; a missed minute is not made up.
@@ -87,6 +89,7 @@ export class Engine {
       ...(options.orchestrator ? { orchestrator: options.orchestrator } : {}),
       runSlots: options.runSlots ?? 4,
       ...(options.maxAttempts ? { maxAttempts: options.maxAttempts } : {}),
+      ...(options.priorityFor ? { priorityFor: options.priorityFor } : {}),
     });
   }
 

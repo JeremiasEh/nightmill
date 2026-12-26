@@ -46,6 +46,7 @@ import {
   modelsFor,
   type PolicyException,
   type ProjectConfig,
+  runRulesFor,
 } from "./config.js";
 import { pluginSecrets, type SecretStore } from "./secrets.js";
 
@@ -495,6 +496,10 @@ export class ConfiguredProjects implements Projects {
       groups: library.groups,
       modelLimits: models.allowed,
       modelFallbacks: models.fallbacks,
+      ...(() => {
+        const runs = runRulesFor(config, project.slug);
+        return { runLimits: runs.limits, priority: runs.priority };
+      })(),
       organizationPrinciples: organizationPrinciples(factory.config, library.principles).map(
         (name) => ({ name, text: library.principles[name]?.text ?? "" }),
       ),

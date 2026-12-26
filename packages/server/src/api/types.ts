@@ -509,6 +509,16 @@ export interface LibraryContentView {
   };
   /** Model aliases its projects get, and which models they may use (empty: any). */
   models: ModelRulesView;
+  /**
+   * Runs at once, at most (for all projects: each project's; for a group: all
+   * of its projects' together), and whose runs a free runner takes first.
+   */
+  runs: RunRulesView;
+}
+
+export interface RunRulesView {
+  max?: number | undefined;
+  priority?: "high" | "normal" | "low" | undefined;
 }
 
 export interface ModelRulesView {
@@ -523,6 +533,8 @@ export interface LibraryView extends LibraryContentView {
   groups: (LibraryContentView & { name: string; description: string | null; projects: string[] })[];
   /** The slugs of all projects, to put into groups. */
   projects: string[];
+  /** Projects with a limit of runs or a priority of their own, by slug. */
+  projectRuns: Record<string, RunRulesView>;
   /** Projects with models of their own, by slug. */
   projectModels: Record<string, ModelRulesView>;
   /** What the minimum gates change, in the projects of the reader's organizations that they change. */

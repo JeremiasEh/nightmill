@@ -47,6 +47,11 @@ export const TASKS = "tasks";
 export const REPLAYS = "replays";
 /** Later than anything that somebody waits for. */
 const REPLAY_PRIORITY = 10;
+/** Of the job queue, where the lower number goes first; replays come after `normal`. */
+const PRIORITIES = { high: -20, normal: 0, low: 20 } as const;
+type RunPriority = keyof typeof PRIORITIES;
+/** The most a project's runs already at work push its next one back. */
+const BUSY_LIMIT = 5;
 
 /** The task's new ticket, or why there is none. */
 export type StartedTask =
@@ -85,6 +90,7 @@ export class TicketStore {
   readonly #pool: Pool;
   readonly #configFor: (projectId: string) => Promise<FactoryConfig>;
   readonly #options: OrchestratorOptions;
+  readonly #priorityFor: ((projectId: string) => Promise<RunPriority>) | undefined;
   readonly #maxAttempts: Partial<Record<Command["type"], number>>;
   readonly #runSlots: number;
 
@@ -97,7 +103,10 @@ export class TicketStore {
     runSlots?: number;
     /** For tests: how often a command's job is tried. */
     maxAttempts?: Partial<Record<Command["type"], number>>;
+    /** Whose runs a free runner takes first. Default: all `normal`. */
+    priorityFor?: (projectId: string) => Promise<RunPriority>;
   }) {
+    this.#priorityFor = options.priorityFor;
     this.#pool = options.pool;
     this.#configFor = options.configFor;
     this.#options = options.orchestrator ?? DEFAULT_OPTIONS;
@@ -334,16 +343,35 @@ export class TicketStore {
     for (const command of transition.commands) {
       const { task, maxAttempts } = COMMAND_TASKS[command.type];
       const job: CommandJob = { ...ref, command };
+      const priority =
+        command.type === "start-run"
+          ? (row.replay ? REPLAY_PRIORITY : 0) + (await this.#runPriority(client, ref, ticketId))
+          : 0;
       await this.#addJob(client, [
         task,
         JSON.stringify(job),
         jobKey(ticketId, command),
         this.#maxAttempts[command.type] ?? maxAttempts,
         this.#queue(ticketId, command.type),
-        row.replay && command.type === "start-run" ? REPLAY_PRIORITY : 0,
+        priority,
       ]);
     }
     return transition;
+  }
+
+  /**
+   * Where a run goes among those that wait for a runner: by its project's
+   * priority, then behind those of projects with fewer runs at work, so that
+   * one project's many tickets do not keep the others waiting.
+   */
+  async #runPriority(client: PoolClient, ref: TicketRef, ticketId: string): Promise<number> {
+    const level = (await this.#priorityFor?.(ref.projectId).catch(() => undefined)) ?? "normal";
+    const { rows } = await client.query<{ busy: number }>(
+      `select count(*)::int as busy from tickets
+       where project_id = $1 and status = 'running' and id <> $2`,
+      [ref.projectId, ticketId],
+    );
+    return PRIORITIES[level] + Math.min(rows[0]?.busy ?? 0, BUSY_LIMIT);
   }
 
   /**
