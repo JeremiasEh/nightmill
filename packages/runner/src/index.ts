@@ -11,3 +11,4 @@ export { RESULT_REFS } from "./result-refs.js";
 export * from "./service/config.js";
 export * from "./service/index.js";
 export * from "./service/server.js";
+export { takeInput } from "./take-input.js";

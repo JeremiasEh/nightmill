@@ -916,6 +916,7 @@ export class Factory {
         branch,
         ...(Object.keys(tags).length > 0 && { tags }),
         ...(related.length > 0 && { borrow: related.map(({ repo }) => repo) }),
+        ...(project.config.history !== undefined && { depth: project.config.history }),
       }),
     );
 

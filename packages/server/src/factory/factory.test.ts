@@ -15,7 +15,7 @@ import {
 import { runMigrations } from "@nightmill/db";
 import { createTestDatabase, databaseUrl, type TestDatabase } from "@nightmill/db/testing";
 import { GitMirror } from "@nightmill/git";
-import { RESULT_REFS } from "@nightmill/runner";
+import { RESULT_REFS, takeInput } from "@nightmill/runner";
 import type {
   AgentEvent,
   AgentRuntime,
@@ -238,6 +238,8 @@ class FakeAgent implements AgentRuntime {
 class FakeRunner implements Runner, ImageBuilder {
   readonly isolations = ["gvisor"] as const;
   specs: RunSpec[] = [];
+  /** Commits of history each run's workspace had, by run. */
+  history = new Map<string, number>();
   constructor(
     readonly dir: string,
     readonly bundles: InputBundles & {
@@ -278,16 +280,30 @@ class FakeRunner implements Runner, ImageBuilder {
   async start(spec: RunSpec): Promise<RunHandle> {
     this.specs.push(spec);
     const task = this.agent.tasks.find((candidate) => candidate.runId === spec.runId) as AgentTask;
-    const { dir, bundles, agent } = this;
+    const { dir, bundles, agent, history } = this;
     const behaviour = this.behaviour;
     return {
       runId: spec.runId,
       cancel: async () => {},
       async *events(): AsyncIterable<RunnerEvent> {
         const work = path.join(dir, `work-${spec.runId}`);
-        const input = path.join(dir, `in-${spec.runId}.bundle`);
-        await writeFile(input, await bundles.read(spec.workspace.bundle));
-        git(dir, "clone", "--quiet", "--branch", spec.workspace.branch, "--", input, work);
+        // As the sandbox takes its input in, in a /transfer of its own.
+        const transfer = path.join(dir, `transfer-${spec.runId}`);
+        await mkdir(transfer, { recursive: true });
+        await writeFile(
+          path.join(transfer, "input.bundle"),
+          await bundles.read(spec.workspace.bundle),
+        );
+        const script = takeInput(work).replaceAll("/transfer/", `${transfer}/`);
+        const prepared = spawnSync(
+          "/bin/sh",
+          ["-c", `set -eu\n${script}`, "prepare", spec.workspace.branch],
+          {
+            encoding: "utf8",
+          },
+        );
+        if (prepared.status !== 0) throw new Error(`prepare failed: ${prepared.stderr}`);
+        history.set(spec.runId, Number(git(work, "rev-list", "--count", "HEAD")));
         const [program, ...args] = spec.command;
         if (program === "/bin/sh") {
           const { status, stdout } = spawnSync(program, args, {
@@ -670,6 +686,35 @@ describe.skipIf(!databaseUrl)("Factory", () => {
       async () => t.tracker.progress.at(-1)?.status,
       (status) => status === "done",
     );
+  });
+
+  it("gives runs only as much history as factory.yaml says", async () => {
+    const t = await setUp(
+      commitFile("feature.txt", "v1\n"),
+      factoryConfig("history: 2\nstages:\n  implement: { agent: developer, gate: review }\n"),
+    );
+    const seed = path.join(dir, "seed");
+    for (const n of [1, 2, 3]) {
+      await writeFile(path.join(seed, `f${n}`), `${n}\n`);
+      git(seed, "add", ".");
+      git(seed, "commit", "--quiet", "-m", `c${n}`);
+    }
+    git(seed, "push", "--quiet", "origin", "HEAD:main");
+    t.tracker.tickets.push({
+      externalId: "HIST-1",
+      title: "Shallow",
+      body: "",
+      labels: [],
+      url: "https://tracker/HIST-1",
+    });
+    await t.poll();
+    await until(
+      () => t.state("HIST-1"),
+      (s) => s.phase === "gate",
+    );
+    const run = t.runner.specs.at(-1)?.runId as string;
+    // Two commits of main; the agent's own came on top.
+    expect(t.runner.history.get(run)).toBe(2);
   });
 
   it("gives the agent the project's other repositories to read", async () => {

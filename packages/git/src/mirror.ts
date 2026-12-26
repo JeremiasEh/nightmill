@@ -287,10 +287,23 @@ export class GitMirror {
    * the `tags`, name to commit, that the run needs besides. A tag may point
    * into one of the mirrors of `borrow`: other repositories it brings along.
    * The mirror's own branches are not touched.
+   *
+   * With `depth`, the history is cut after that many commits of each, as in a
+   * shallow clone. A bundle cannot say that by itself, so it carries a ref
+   * `refs/nightmill/shallow/<n>` for each commit whose parents are left out:
+   * the sandbox lists them in `.git/shallow` before it takes the bundle in. If
+   * the commit where a tag and the branch meet would be cut off, a merge needs
+   * it, and the whole history goes.
    */
   async bundle(
     repo: RepoRef,
-    input: { at: string; branch: string; tags?: Record<string, string>; borrow?: RepoRef[] },
+    input: {
+      at: string;
+      branch: string;
+      tags?: Record<string, string>;
+      borrow?: RepoRef[];
+      depth?: number;
+    },
   ): Promise<Buffer> {
     if (!SHA.test(input.at)) throw new Error(`not a commit id: ${input.at}`);
     const branch = this.#branch(input.branch);
@@ -321,11 +334,79 @@ export class GitMirror {
       for (const [ref, sha] of tags) await this.#run(["update-ref", ref, sha], { gitDir: scratch });
       const file = path.join(scratch, "run.bundle");
       const refs = [`refs/heads/${branch}`, ...tags.map(([ref]) => ref)];
-      await this.#run(["bundle", "create", "--quiet", file, ...refs], { gitDir: scratch });
+      const shallow =
+        input.depth === undefined
+          ? undefined
+          : await this.#shallow(scratch, format, input.at, tags, input.depth);
+      await this.#run(["bundle", "create", "--quiet", file, ...(shallow ?? refs)], {
+        gitDir: shallow ? path.join(scratch, "shallow.git") : scratch,
+      });
       return await readFile(file);
     } finally {
       await rm(scratch, { recursive: true, force: true });
     }
+  }
+
+  /**
+   * A shallow copy of `scratch` in `scratch/shallow.git`, `depth` commits of
+   * each ref deep, with a ref for each commit at its edge: the refs to bundle.
+   * None if nothing is cut off, or if a merge would need what is.
+   */
+  async #shallow(
+    scratch: string,
+    format: string,
+    at: string,
+    tags: (readonly [string, string])[],
+    depth: number,
+  ): Promise<string[] | undefined> {
+    if (!Number.isInteger(depth) || depth < 1) throw new Error(`not a depth: ${depth}`);
+    const shallow = path.join(scratch, "shallow.git");
+    await this.#run(["init", "--quiet", "--bare", `--object-format=${format}`, shallow]);
+    await this.#run(
+      [
+        "fetch",
+        "--quiet",
+        "--no-tags",
+        `--depth=${depth}`,
+        "--",
+        `file://${scratch}`,
+        "+refs/heads/*:refs/heads/*",
+        "+refs/tags/*:refs/tags/*",
+      ],
+      { gitDir: shallow, protocols: ["file"] },
+    );
+    const edge = await readFile(path.join(shallow, "shallow"), "utf8").then(
+      (text) => text.split("\n").filter((line) => SHA.test(line)),
+      () => [],
+    );
+    if (edge.length === 0) return undefined;
+    for (const [, sha] of tags) {
+      // Tags of other repositories have no commit in common with the branch.
+      const base = await this.#run(["merge-base", at, sha], { gitDir: scratch }).then(
+        (out) => out.trim(),
+        () => "",
+      );
+      if (base === "") continue;
+      // A merge finds it only if it can walk to it from both, within what is kept.
+      for (const tip of [at, sha]) {
+        const reached = await this.#run(["merge-base", "--is-ancestor", base, tip], {
+          gitDir: shallow,
+        }).then(
+          () => true,
+          () => false,
+        );
+        if (!reached) return undefined;
+      }
+    }
+    const marks = edge.map((_, index) => `refs/nightmill/shallow/${index}`);
+    for (const [index, sha] of edge.entries()) {
+      await this.#run(["update-ref", marks[index] as string, sha], { gitDir: shallow });
+    }
+    const refs = (await this.#run(["for-each-ref", "--format=%(refname)"], { gitDir: shallow }))
+      .toString()
+      .split("\n")
+      .filter(Boolean);
+    return refs;
   }
 
   /**

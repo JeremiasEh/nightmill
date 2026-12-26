@@ -233,6 +233,8 @@ export interface FactoryConfig {
   skills: string[];
   /** Paths no agent may change; a run that changes one is refused. */
   protected?: string[];
+  /** Commits of history a run's workspace gets; without it, the whole history. */
+  history?: number;
   /** `comment`: the evidence package goes to the change request once the ticket is done. */
   evidence?: { comment?: true };
 }
@@ -521,6 +523,7 @@ function normalizeOwn(input: ValidInput, defaults: FactoryDefaults): FactoryConf
     ),
     skills: input.skills ?? [],
     ...optional("protected", input.protected),
+    ...optional("history", input.history),
     ...(input.evidence?.comment && { evidence: { comment: true as const } }),
   };
 }
