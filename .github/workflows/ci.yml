@@ -88,6 +88,8 @@ jobs:
   # (see docs/macos-app.md).
   desktop:
     runs-on: macos-latest
+    permissions:
+      contents: write # TEMPORARY: hands a screenshot over on a branch
     defaults:
       run:
         working-directory: packages/desktop
@@ -122,6 +124,21 @@ jobs:
           lipo -archs "$app/Contents/MacOS/nightmill-desktop" | grep -q x86_64
           plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist" | grep -qx io.nightmill.app
           ls -la src-tauri/target/universal-apple-darwin/release/bundle/dmg/
+      - name: Start it, and see that it keeps running
+        run: |
+          app=src-tauri/target/universal-apple-darwin/release/bundle/macos/nightmill.app
+          open "$app"
+          sleep 15
+          pgrep -x nightmill-desktop
+          screencapture -x "$RUNNER_TEMP/screen.png" || true
+          osascript -e 'quit app "nightmill"' || pkill -x nightmill-desktop
+      - name: TEMPORARY hand over a screenshot
+        run: |
+          git switch -c ci/desktop-screenshot
+          cp "$RUNNER_TEMP/screen.png" screen.png
+          git add -f screen.png
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -q -m screenshot
+          git push -f origin ci/desktop-screenshot
 
   # The images and the sandbox on arm64, as on Apple silicon and arm servers.
   arm64:

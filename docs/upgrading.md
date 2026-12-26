@@ -15,6 +15,7 @@ Before any update, back up: `docker compose run --rm backup now` (see [Backups](
 
 **What you can now turn on:**
 
+- [The Mac app](macos-app.md): what waits for you in the menu bar, with notifications, decisions, answers and taking over. It needs nothing on the server; download it from the release.
 - [Budgets above projects](deployment.md#budgets-above-projects), for project groups and all projects, with alerts, and costs as CSV.
 - `history` in `factory.yaml`: [shallow workspaces](factory-yaml.md#large-repositories) for large repositories.
 - The audit log [sent to a SIEM](deployment.md#sending-it-to-a-siem) by nightmill itself (HTTPS, Splunk, OpenTelemetry), or fetched with an [audit token](deployment.md#audit-tokens).

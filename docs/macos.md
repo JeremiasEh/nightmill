@@ -14,7 +14,7 @@ Docker Desktop may stay installed; nightmill does not use it. Then install night
 docker --context colima-nightmill compose up -d
 ```
 
-The web interface is at `http://localhost:7080`, as on Linux: the VM forwards the port.
+The web interface is at `http://localhost:7080`, as on Linux: the VM forwards the port. The [Mac app](macos-app.md) connects to it there, and to any other nightmill.
 
 ## The VM
 

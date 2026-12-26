@@ -35,6 +35,7 @@
   h1 { font-size: clamp(24px, 4.4vw, 38px); line-height: 1.25; margin: 64px 0 12px; font-weight: 700; }
   h1 span { color: var(--accent); }
   .lead { color: var(--dim); margin: 0 0 36px; max-width: 46em; }
+  .note { color: var(--dim); font-size: 14px; }
 
   /* The terminal with the animation. */
   .term { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
@@ -165,6 +166,14 @@
   </div>
   <div class="wizard" id="wizard" hidden aria-live="polite"></div>
 
+  <h2 id="mac-app">The app for your Mac</h2>
+  <p>nightmill in the menu bar: it tells you when a change waits for your decision or an agent has a question for you, and you approve, send back or answer right there. Take a ticket over into your own checkout and editor with one click, and give it back when you are done. Connects to any nightmill, yours or your company's.</p>
+  <div class="actions">
+    <a class="btn" href="https://github.com/JeremiasEh/nightmill/releases/latest/download/nightmill-macos.dmg" id="mac-download">Download for macOS</a>
+    <a class="btn ghost" href="docs/macos-app.html">How to install it</a>
+  </div>
+  <p class="note">For Apple silicon and Intel, macOS 12 or later. The app is not signed by Apple yet, so macOS asks once before it opens it: <a href="docs/macos-app.html#install">how to open it, and how to check the download</a>.</p>
+
   <h2>Why nightmill</h2>
   <div class="cols">
     <section>
@@ -173,6 +182,7 @@
         <li>One command installs and updates it</li>
         <li>Set up in the browser: login, GitHub, model key</li>
         <li>The pipeline is one small file in each repository</li>
+        <li>A Mac app in the menu bar: approve, answer and take over from there</li>
       </ul>
     </section>
     <section>

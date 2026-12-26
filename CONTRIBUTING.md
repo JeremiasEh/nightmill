@@ -70,6 +70,24 @@ pnpm --filter @nightmill/web dev   # http://localhost:5173
 Its packages are all `devDependencies`: they end up in the built files, and the nightmill image
 does without them. Components in `src/components/ui` follow [shadcn/ui](https://ui.shadcn.com).
 
+### Mac app
+
+`packages/desktop` is the [Mac app](docs/macos-app.md), built with [Tauri](https://tauri.app): a
+Rust side in `src-tauri` (menu bar, Keychain, requests, notifications, git) and the panel, a page
+in React that uses the web interface's components through `@web/…`. It needs the Xcode Command
+Line Tools and [Rust](https://rustup.rs), on a Mac:
+
+```sh
+cd packages/desktop
+pnpm dev                                   # the app, with the panel reloading as it changes
+pnpm build                                 # src-tauri/target/release/bundle/macos/nightmill.app
+cd src-tauri && cargo fmt && cargo clippy --all-targets && cargo test
+```
+
+The panel's tests run with the others (`pnpm test`), without Rust. CI builds the app on macOS for
+both architectures. It is signed ad hoc: there is no Apple Developer account. A release attaches
+`nightmill-macos.dmg`, its checksum and a build attestation.
+
 ### Changing the factory.yaml schema
 
 The schema is defined with Zod in `packages/core/src/factory/schema.ts`. The JSON Schema for
@@ -122,7 +140,10 @@ to see that it works, and creates the GitHub release. A version such as `v0.2.0-
 pre-release. The agent's image is never published: it contains Claude Code, which only Anthropic
 may distribute.
 
-A second job packs the [developer command line](docs/cli.md) and adds it to the release: an
+Another job builds the [Mac app](docs/macos-app.md) and adds `nightmill-macos.dmg`, its
+`.sha256` and a build attestation to the release; the landing page links to it under that name.
+
+A third job packs the [developer command line](docs/cli.md) and adds it to the release: an
 archive, a `.deb`, an `.rpm`, a Homebrew formula and `install-cli.sh`. Two optional settings of the
 repository publish it further:
 
