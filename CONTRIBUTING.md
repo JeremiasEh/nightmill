@@ -3,6 +3,9 @@
 Thanks for your interest in nightmill! The project is at a very early stage, so the best way to
 help right now is to open an issue or a discussion before starting larger work.
 
+A change belongs in every layer it touches: API, CLIs, web interface, docs, landing page, upgrade
+notes and more. [AGENTS.md](AGENTS.md) has the checklist, for people and coding agents alike.
+
 ## Development setup
 
 You need Node.js 24 and pnpm (the exact version is pinned in `package.json` under
