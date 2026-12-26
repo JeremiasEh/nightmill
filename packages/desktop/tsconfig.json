@@ -11,8 +11,7 @@
     "jsx": "react-jsx",
     "types": ["vite/client"],
     "customConditions": ["source"],
-    "baseUrl": ".",
-    "paths": { "@web/*": ["../web/src/*"] }
+    "paths": { "@web/*": ["./../web/src/*"] }
   },
   "include": ["src"]
 }

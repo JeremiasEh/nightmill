@@ -865,8 +865,7 @@ fn tray(app: &tauri::App) -> tauri::Result<()> {
         ],
     )?;
     TrayIconBuilder::with_id(TRAY)
-        .icon(Image::from_bytes(include_bytes!("../icons/tray.png"))?)
-        .icon_as_template(true)
+        .icon_templated(Image::from_bytes(include_bytes!("../icons/tray.png"))?)
         .tooltip("nightmill")
         .menu(&menu)
         .show_menu_on_left_click(false)
