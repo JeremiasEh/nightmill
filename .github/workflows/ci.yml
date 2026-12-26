@@ -124,15 +124,10 @@ jobs:
           lipo -archs "$app/Contents/MacOS/nightmill-desktop" | grep -q x86_64
           plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist" | grep -qx io.nightmill.app
           ls -la src-tauri/target/universal-apple-darwin/release/bundle/dmg/
-      - name: Start it, and see that it keeps running
-        run: |
-          app=src-tauri/target/universal-apple-darwin/release/bundle/macos/nightmill.app
-          open "$app"
-          sleep 15
-          pgrep -x nightmill-desktop
-          screencapture -x "$RUNNER_TEMP/screen.png" || true
-          osascript -e 'quit app "nightmill"' || pkill -x nightmill-desktop
+      - name: Start it against a stand-in for nightmill
+        run: scripts/smoke.sh src-tauri/target/universal-apple-darwin/release/bundle/macos/nightmill.app
       - name: TEMPORARY hand over a screenshot
+        if: always()
         run: |
           git switch -c ci/desktop-screenshot
           cp "$RUNNER_TEMP/screen.png" screen.png

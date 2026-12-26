@@ -21,6 +21,7 @@ use store::{normalize_url, Instance, Saved, Settings};
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::webview::{DownloadEvent, NewWindowResponse};
 use tauri::{
     AppHandle, Emitter, Manager, RunEvent, State, Url, WebviewUrl, WebviewWindowBuilder,
     WindowEvent,
@@ -52,6 +53,10 @@ struct App {
     told: Mutex<Told>,
     /// The panel stays open while it shows a dialog, such as the folder picker.
     hold: AtomicBool,
+    /// Whether the menu bar icon was clicked, so that its place is known.
+    tray_seen: AtomicBool,
+    /// Whether the panel has the focus now.
+    focused: AtomicBool,
     wake: tokio::sync::Notify,
 }
 
@@ -397,19 +402,30 @@ fn open_web(handle: AppHandle, app: State<'_, App>, path: String) -> Result<(), 
         let _ = window.unminimize();
         return window.set_focus().map_err(|e| e.to_string());
     }
-    let origin = url.origin();
+    let downloads = handle.path().download_dir().ok();
+    // The window may follow the instance's redirects, such as to the company's
+    // sign-in: whatever it shows, it can call nothing of the app (no capability
+    // names it). Links that open a new window, such as to pull requests, go to
+    // the browser.
     WebviewWindowBuilder::new(&handle, WEB, WebviewUrl::External(url))
         .title("nightmill")
         .inner_size(1280.0, 840.0)
         .min_inner_size(720.0, 480.0)
-        // The instance's pages stay in the window; links elsewhere go to the browser.
-        .on_navigation(move |next| {
-            if next.origin() == origin || next.scheme() == "about" {
-                true
-            } else {
+        .on_navigation(|next| matches!(next.scheme(), "https" | "http" | "about" | "blob"))
+        .on_new_window(|next, _| {
+            if matches!(next.scheme(), "https" | "http") {
                 let _ = tauri_plugin_opener::open_url(next.as_str(), None::<&str>);
-                false
             }
+            NewWindowResponse::Deny
+        })
+        // Downloads, such as the costs as CSV, go to the Downloads folder.
+        .on_download(move |_, event| {
+            if let DownloadEvent::Requested { destination, .. } = event {
+                if let (Some(folder), Some(name)) = (&downloads, destination.file_name()) {
+                    *destination = folder.join(name);
+                }
+            }
+            true
         })
         .build()
         .map_err(|e| e.to_string())?;
@@ -830,7 +846,17 @@ async fn keep_asking(handle: AppHandle) {
 
 fn show_panel(handle: &AppHandle) {
     if let Some(panel) = handle.get_webview_window(PANEL) {
-        let _ = panel.move_window(Position::TrayBottomCenter);
+        // Under the menu bar icon once it said where it is; before, top right.
+        let seen = handle.state::<App>().tray_seen.load(Ordering::SeqCst);
+        let _ = panel.move_window(if seen {
+            Position::TrayBottomCenter
+        } else {
+            Position::TopRight
+        });
+        handle.state::<App>().focused.store(false, Ordering::SeqCst);
+        // An app without a Dock icon is brought forward first, or its panel gets no focus.
+        #[cfg(target_os = "macos")]
+        let _ = handle.show();
         let _ = panel.show();
         let _ = panel.set_focus();
     }
@@ -871,6 +897,9 @@ fn tray(app: &tauri::App) -> tauri::Result<()> {
         .show_menu_on_left_click(false)
         .on_tray_icon_event(|tray, event| {
             tauri_plugin_positioner::on_tray_event(tray.app_handle(), &event);
+            if let Some(app) = tray.app_handle().try_state::<App>() {
+                app.tray_seen.store(true, Ordering::SeqCst);
+            }
             if let TrayIconEvent::Click {
                 button: MouseButton::Left,
                 button_state: MouseButtonState::Up,
@@ -929,6 +958,8 @@ pub fn run() {
                 snapshot: Mutex::new(Snapshot::default()),
                 told: Mutex::new(Told::default()),
                 hold: AtomicBool::new(false),
+                tray_seen: AtomicBool::new(false),
+                focused: AtomicBool::new(false),
                 wake: tokio::sync::Notify::new(),
             });
             tray(app)?;
@@ -936,10 +967,18 @@ pub fn run() {
                 let hide = panel.clone();
                 let handle = app.handle().clone();
                 panel.on_window_event(move |event| match event {
-                    WindowEvent::Focused(false)
-                        if !handle.state::<App>().hold.load(Ordering::SeqCst) =>
-                    {
-                        let _ = hide.hide();
+                    WindowEvent::Focused(true) => {
+                        handle.state::<App>().focused.store(true, Ordering::SeqCst);
+                    }
+                    // Clicking elsewhere hides it, as a menu; but only once it had
+                    // the focus, so that it does not vanish if it never got it.
+                    WindowEvent::Focused(false) => {
+                        let app = handle.state::<App>();
+                        if app.focused.swap(false, Ordering::SeqCst)
+                            && !app.hold.load(Ordering::SeqCst)
+                        {
+                            let _ = hide.hide();
+                        }
                     }
                     WindowEvent::CloseRequested { api, .. } => {
                         api.prevent_close();
