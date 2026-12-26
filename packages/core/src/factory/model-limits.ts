@@ -109,3 +109,32 @@ export function modelsOf(config: FactoryConfig): string[] {
   if (assess !== undefined) models.add(assess);
   return [...models].sort();
 }
+
+/**
+ * Whether a run failed because the model's provider did: it was down, overloaded
+ * or turned the run away for its rate limits. Such a run gets another model.
+ */
+export function isProviderFailure(reason: string): boolean {
+  // A status code alone could be a test's; only next to words that say it is the API's.
+  const status =
+    /\b(?:api error|status(?: code)?|http(?:\/[\d.]+)?|upstream|provider)\b\W{0,3}(?:429|500|502|503|504|529)\b/i;
+  // The providers' own words, not an agent's that writes about rate limiting.
+  const words =
+    /rate_limit_error|rate limit (?:exceeded|reached)|exceeded your rate limit|overloaded_error|too many requests|service unavailable|bad gateway|gateway timeout|insufficient_quota|quota exceeded|resource_exhausted/i;
+  return status.test(reason) || words.test(reason);
+}
+
+/**
+ * The model to go on with after `failed` failed for its provider: the next of
+ * `primary`'s fallbacks after the one that failed, among those `usable` takes.
+ */
+export function nextModel(
+  primary: string,
+  failed: string,
+  fallbacks: readonly string[],
+  usable: (model: string) => boolean,
+): string | undefined {
+  const order = [primary, ...fallbacks.filter((model) => model !== primary)];
+  const at = order.indexOf(failed);
+  return order.slice(at + 1).find(usable);
+}

@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { Message } from "../components/message.js";
 import { ModelRulesForm } from "../components/model-rules.js";
+import { Button } from "../components/ui/button.js";
 import { Card } from "../components/ui/card.js";
 import {
   type LibraryView,
@@ -108,7 +109,96 @@ export function ModelsSection({
           </p>
         )}
       </Card>
+      <FallbacksForm
+        id={group ? `fallbacks-${group}` : "fallbacks"}
+        models={models}
+        changeable={changeable}
+        onSave={(fallbacks) => save.mutate({ ...models, fallbacks })}
+        saving={save.isPending}
+      />
     </section>
+  );
+}
+
+/** `model: fallback, fallback`, a line each, as the form shows them. */
+const fallbackLines = (fallbacks: Record<string, string[]>) =>
+  Object.entries(fallbacks)
+    .map(([model, then]) => `${model}: ${then.join(", ")}`)
+    .join("\n");
+
+function parseFallbacks(text: string): Record<string, string[]> | string {
+  const fallbacks: Record<string, string[]> = {};
+  for (const [index, line] of text.split("\n").entries()) {
+    if (line.trim() === "") continue;
+    const [model, rest] = line.split(/:(.*)/s).map((part) => part?.trim() ?? "");
+    const then = (rest ?? "")
+      .split(",")
+      .map((each) => each.trim())
+      .filter(Boolean);
+    if (!model || then.length === 0) {
+      return `line ${index + 1}: write it as \`<provider>/<model>: <provider>/<model>, …\``;
+    }
+    fallbacks[model] = then;
+  }
+  return fallbacks;
+}
+
+/** The models to go on with when a model's provider fails or turns runs away. */
+function FallbacksForm({
+  id,
+  models,
+  changeable,
+  onSave,
+  saving,
+}: {
+  id: string;
+  models: LibraryView["models"];
+  changeable: boolean;
+  onSave: (fallbacks: Record<string, string[]>) => void;
+  saving: boolean;
+}) {
+  const [text, setText] = useState(() => fallbackLines(models.fallbacks ?? {}));
+  const [problem, setProblem] = useState<string>();
+  return (
+    <Card className="mt-3 p-4 text-sm">
+      <form
+        className="space-y-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const parsed = parseFallbacks(text);
+          if (typeof parsed === "string") return setProblem(parsed);
+          setProblem(undefined);
+          onSave(parsed);
+        }}
+      >
+        <label htmlFor={id} className="block font-medium">
+          Fallback models
+        </label>
+        <p className="text-muted-foreground">
+          When a model&apos;s provider fails a run, or turns it away for its rate limits, the
+          stage&apos;s next try goes on with the next of these that the project may use. One line a
+          model, such as <code>anthropic/claude-opus-5-5: bedrock/claude-opus-5-5</code>.
+        </p>
+        <textarea
+          id={id}
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+          disabled={!changeable}
+          rows={3}
+          className="w-full rounded-md border bg-background p-2 font-mono text-xs"
+        />
+        {problem && (
+          <p role="alert" className="text-destructive">
+            {problem}
+          </p>
+        )}
+        {changeable && (
+          <Button type="submit" variant="outline" disabled={saving}>
+            Save the fallbacks
+          </Button>
+        )}
+      </form>
+    </Card>
   );
 }
 

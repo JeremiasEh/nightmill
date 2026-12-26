@@ -213,7 +213,17 @@ function RunTable({
               <td className={cn(cell, "tabular-nums")}>
                 <RunTime run={run} />
               </td>
-              <td className={cell}>{run.model ?? "–"}</td>
+              <td className={cell}>
+                {run.model ?? "–"}
+                {run.failoverFrom && (
+                  <div
+                    className="text-muted-foreground text-xs"
+                    title="The provider of that model failed the try before"
+                  >
+                    instead of {run.failoverFrom}
+                  </div>
+                )}
+              </td>
               <td className={cn(cell, "tabular-nums")}>
                 {formatCount(run.inputTokens)} / {formatCount(run.outputTokens)}
               </td>

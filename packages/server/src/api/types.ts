@@ -221,6 +221,8 @@ export interface RunView {
   status: RunStatus;
   agent: string | null;
   model: string | null;
+  /** The model it ran instead of, because that model's provider failed the try before. */
+  failoverFrom: string | null;
   inputTokens: number;
   outputTokens: number;
   costMicroUsd: number;
@@ -512,6 +514,8 @@ export interface LibraryContentView {
 export interface ModelRulesView {
   aliases: Record<string, string>;
   allowed: string[];
+  /** By model: those to go on with, in order, when its provider fails. */
+  fallbacks?: Record<string, string[]>;
 }
 
 /** What all projects get, at the top, and what each project group gives. */

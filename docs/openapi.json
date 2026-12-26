@@ -1582,6 +1582,21 @@
                       "type": "string",
                       "maxLength": 200
                     }
+                  },
+                  "fallbacks": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "maxLength": 200
+                    },
+                    "additionalProperties": {
+                      "maxItems": 5,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "maxLength": 200
+                      }
+                    }
                   }
                 },
                 "additionalProperties": false
@@ -1830,6 +1845,21 @@
                     "items": {
                       "type": "string",
                       "maxLength": 200
+                    }
+                  },
+                  "fallbacks": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "maxLength": 200
+                    },
+                    "additionalProperties": {
+                      "maxItems": 5,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "maxLength": 200
+                      }
                     }
                   }
                 },
@@ -2778,6 +2808,21 @@
                     "items": {
                       "type": "string",
                       "maxLength": 200
+                    }
+                  },
+                  "fallbacks": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "maxLength": 200
+                    },
+                    "additionalProperties": {
+                      "maxItems": 5,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "maxLength": 200
+                      }
                     }
                   }
                 },

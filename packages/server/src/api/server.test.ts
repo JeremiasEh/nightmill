@@ -2964,7 +2964,7 @@ describe.skipIf(!databaseUrl)("API", () => {
         skills: [],
         mcp: [],
         minimum: { gate: "auto", autoApprove: "medium", autoMerge: true, stages: [], suites: {} },
-        models: { aliases: {}, allowed: [] },
+        models: { aliases: {}, allowed: [], fallbacks: {} },
         groups: [],
         projects: [],
         projectModels: {},
@@ -3009,7 +3009,7 @@ describe.skipIf(!databaseUrl)("API", () => {
         skills: [],
         mcp: [],
         minimum: { gate: "auto", autoApprove: "medium", autoMerge: true, stages: [], suites: {} },
-        models: { aliases: {}, allowed: [] },
+        models: { aliases: {}, allowed: [], fallbacks: {} },
         groups: [],
         projects: [],
         projectModels: {},
@@ -3060,7 +3060,7 @@ describe.skipIf(!databaseUrl)("API", () => {
           skills: [],
           mcp: [],
           minimum: { ...minimum, stages: [], suites: {} },
-          models: { aliases: {}, allowed: [] },
+          models: { aliases: {}, allowed: [], fallbacks: {} },
         },
       ]);
       expect((await call("DELETE", "/library/groups/regulated", {}, api)).statusCode).toBe(200);
@@ -3159,7 +3159,22 @@ describe.skipIf(!databaseUrl)("API", () => {
       });
       const company = { aliases: { default: "openai/gpt-a" }, allowed: ["openai/*"] };
       expect((await call("PUT", "/library/models", { body: company }, api)).statusCode).toBe(200);
-      expect((await call("GET", "/library", {}, api)).json().models).toEqual(company);
+      expect((await call("GET", "/library", {}, api)).json().models).toEqual({
+        ...company,
+        fallbacks: {},
+      });
+      // Fallbacks: a change that leaves them out keeps them.
+      const fallbacks = { "openai/gpt-a": ["azure/gpt-a"] };
+      expect(
+        (await call("PUT", "/library/models", { body: { ...company, fallbacks } }, api)).statusCode,
+      ).toBe(200);
+      expect((await call("PUT", "/library/models", { body: company }, api)).statusCode).toBe(200);
+      expect((await call("GET", "/library", {}, api)).json().models.fallbacks).toEqual(fallbacks);
+      expect((await settingsStore.history())[0]?.comment).toBe(
+        "models: default openai/gpt-a; allowed openai/*; fallbacks openai/gpt-a then azure/gpt-a",
+      );
+      const loose = { ...company, fallbacks: { "openai/gpt-a": ["gpt-b"] } };
+      expect((await call("PUT", "/library/models", { body: loose }, api)).statusCode).toBe(400);
       const bad = { aliases: { default: "gpt-a" }, allowed: [] };
       expect((await call("PUT", "/library/models", { body: bad }, api)).statusCode).toBe(400);
       expect(
@@ -3179,7 +3194,9 @@ describe.skipIf(!databaseUrl)("API", () => {
         comment: "project shop added",
       });
       expect((await call("PUT", "/projects/shop/models", { body: own }, api)).statusCode).toBe(200);
-      expect((await call("GET", "/library", {}, api)).json().projectModels).toEqual({ shop: own });
+      expect((await call("GET", "/library", {}, api)).json().projectModels).toEqual({
+        shop: { ...own, fallbacks: {} },
+      });
       expect((await call("PUT", "/projects/ghost/models", { body: own }, api)).statusCode).toBe(
         404,
       );

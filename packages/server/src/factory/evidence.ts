@@ -90,6 +90,8 @@ export interface Evidence {
     status: string;
     agent: string | null;
     model: string | null;
+    /** The model it ran instead of, because that one's provider failed. */
+    failoverFrom: string | null;
     /** SHA-256 of the instructions the agent got, to compare prompt versions. */
     instructions: string | null;
     inputTokens: number;
@@ -212,8 +214,10 @@ export async function readEvidence(
     recordings: { path: string }[] | null;
     policy: Policy | null;
     createdAt: Date;
+    failoverFrom: string | null;
   }>(
     `select stage, attempt, status::text as status, agent_runtime as agent, model, policy,
+       failover_from as "failoverFrom",
        created_at as "createdAt",
        input->>'instructions' as instructions, input_tokens::float8 as "inputTokens",
        output_tokens::float8 as "outputTokens", cost_microusd::float8 as "costMicroUsd",
@@ -302,6 +306,7 @@ export async function readEvidence(
     status: run.status,
     agent: run.agent,
     model: run.model,
+    failoverFrom: run.failoverFrom,
     instructions:
       run.instructions === null
         ? null

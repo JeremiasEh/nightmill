@@ -214,6 +214,12 @@ export const ModelRules = z.strictObject({
         ),
     )
     .default([]),
+  /**
+   * Models to go on with when a model's provider fails or turns a run away
+   * (rate limits, overload): `anthropic/claude-opus-5-5: [bedrock/…]`, tried
+   * in order on the stage's next try. Only those the project may use count.
+   */
+  fallbacks: z.record(ModelId, z.array(ModelId).min(1).max(5)).default({}),
 });
 export type ModelRules = z.infer<typeof ModelRules>;
 
@@ -784,6 +790,7 @@ function mergedLibrary(
     models: {
       // Of two groups with the same alias, the one later by name.
       aliases: Object.assign({}, ...parts.map((part) => part.models.aliases)),
+      fallbacks: Object.assign({}, ...parts.map((part) => part.models.fallbacks)),
       // The groups' lists replace the company's; the merged result keeps one, see `modelLimitsFor`.
       allowed: limiting.length > 0 ? [] : library.models.allowed,
     },
@@ -820,7 +827,7 @@ function strictestNetworks(lists: (string[] | undefined)[]): { networks?: string
 export function modelsFor(
   config: Pick<InstanceConfig, "library" | "projects">,
   slug: string,
-): { aliases: Record<string, string>; allowed: string[][] } {
+): { aliases: Record<string, string>; allowed: string[][]; fallbacks: Record<string, string[]> } {
   const library = libraryFor(config.library, slug);
   const own = config.projects.find((project) => project.slug === slug)?.models;
   const groups = library.groups
@@ -834,7 +841,11 @@ export function modelsFor(
         : config.library.models.allowed.length > 0
           ? [config.library.models.allowed]
           : [];
-  return { aliases: { ...library.models.aliases, ...own?.aliases }, allowed };
+  return {
+    aliases: { ...library.models.aliases, ...own?.aliases },
+    allowed,
+    fallbacks: { ...library.models.fallbacks, ...own?.fallbacks },
+  };
 }
 
 /**

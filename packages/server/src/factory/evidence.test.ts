@@ -66,6 +66,7 @@ const evidence: Evidence = {
       status: "succeeded",
       agent: "claude-code",
       model: "anthropic/claude-opus-5-5",
+      failoverFrom: null,
       instructions: null,
       inputTokens: 1,
       outputTokens: 1,

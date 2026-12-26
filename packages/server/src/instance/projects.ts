@@ -485,6 +485,7 @@ export class ConfiguredProjects implements Projects {
       ...(project.budget === undefined ? {} : { budget: project.budget }),
       groups: library.groups,
       modelLimits: models.allowed,
+      modelFallbacks: models.fallbacks,
       organizationPrinciples: organizationPrinciples(factory.config, library.principles).map(
         (name) => ({ name, text: library.principles[name]?.text ?? "" }),
       ),

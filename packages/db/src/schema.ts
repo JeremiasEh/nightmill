@@ -411,6 +411,8 @@ export const runs = pgTable(
     recordings: jsonb("recordings").$type<{ path: string; bytes: number; stored?: string }[]>(),
     /** How the project worked as the run started, with the organization's rules: for evidence. */
     policy: jsonb("policy"),
+    /** The model it replaced, because that model's provider failed the try before. */
+    failoverFrom: text("failover_from"),
     /** When the recordings go: set once the ticket is over, or a later run of the stage records. */
     recordingsExpireAt: timestamp("recordings_expire_at", { withTimezone: true }),
     error: text("error"),

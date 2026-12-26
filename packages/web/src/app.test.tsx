@@ -120,6 +120,7 @@ const run = (fields: Partial<RunView> = {}): RunView => ({
   status: "succeeded",
   agent: "developer",
   model: "claude-opus-5-5",
+  failoverFrom: null,
   inputTokens: 1200,
   outputTokens: 300,
   costMicroUsd: 500_000,
@@ -2416,6 +2417,21 @@ describe("audit log", () => {
       }),
     );
 
+    // Models to go on with when a provider fails.
+    const fallbacks = screen.getByLabelText("Fallback models");
+    await user.type(fallbacks, "anthropic/claude-opus-5-5");
+    await user.click(screen.getByRole("button", { name: "Save the fallbacks" }));
+    expect(screen.getByRole("alert").textContent).toMatch(/^line 1: write it as/);
+    await user.type(fallbacks, ": bedrock/claude-opus-5-5, vertex/claude-opus-5-5");
+    await user.click(screen.getByRole("button", { name: "Save the fallbacks" }));
+    await waitFor(() =>
+      expect(sent.at(-1)).toMatchObject({
+        fallbacks: {
+          "anthropic/claude-opus-5-5": ["bedrock/claude-opus-5-5", "vertex/claude-opus-5-5"],
+        },
+      }),
+    );
+
     // One project with OpenAI's model, chosen among those allowed for all.
     await user.selectOptions(screen.getByLabelText("Project"), "shop");
     const own = screen.getByRole("button", { name: "Save the models of shop" }).closest("form");
@@ -2856,7 +2872,10 @@ describe("ticket", () => {
           sha: "a",
           related: [{ name: "lib", id: "3", url: "https://example.com/lib/pull/3", sha: "b" }],
         },
-        runs: [run({ status: "failed", error: "timeout" }), run({ id: "r2", attempt: 2 })],
+        runs: [
+          run({ status: "failed", error: "timeout" }),
+          run({ id: "r2", attempt: 2, model: "vertex/opus", failoverFrom: "claude-opus-5-5" }),
+        ],
         history: [
           {
             id: 1,
@@ -2880,6 +2899,7 @@ describe("ticket", () => {
     ];
     open("/tickets/t1");
     await screen.findByText("second run");
+    expect(screen.getByText("instead of claude-opus-5-5")).toBeTruthy();
     expect(screen.getByText("Bash")).toBeTruthy();
     expect(screen.getByText("Ada (a.ts:3): Rename it")).toBeTruthy();
     expect(screen.getAllByText("7m 5s")).toHaveLength(2);
