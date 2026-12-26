@@ -25,8 +25,22 @@ trap 'kill $server 2>/dev/null || true; pkill -x nightmill-desktop || true' EXIT
 config="$HOME/Library/Application Support/io.nightmill.app"
 mkdir -p "$config"
 printf '{"current":"%s","instances":[{"url":"%s","email":"jo@example.com"}]}\n' "$url" "$url" > "$config/app.json"
-security add-generic-password -U -A -s io.nightmill.app -a "$url" -w nmt_smoke-test-token ||
+# A keychain of its own, with the token trusted for this build of the app, as
+# if the app had kept it there itself: otherwise macOS asks first.
+keychain="$out/smoke.keychain-db"
+security create-keychain -p smoke "$keychain"
+security set-keychain-settings "$keychain"
+security unlock-keychain -p smoke "$keychain"
+before=$(security default-keychain -d user | tr -d ' "')
+security list-keychains -d user -s "$keychain"
+security default-keychain -d user -s "$keychain"
+trap 'kill $server 2>/dev/null || true; pkill -x nightmill-desktop || true; security default-keychain -d user -s "$before"; security delete-keychain "$keychain"' EXIT
+cdhash=$(codesign -dvvv --arch "$(uname -m)" "$app" 2>&1 | sed -n 's/^CDHash=//p')
+security add-generic-password -U -s io.nightmill.app -a "$url" -w nmt_smoke-test-token -T "$app" "$keychain" ||
   fail "cannot put the token into the Keychain"
+security set-generic-password-partition-list -S "apple-tool:,apple:,cdhash:$cdhash" \
+  -s io.nightmill.app -a "$url" -k smoke "$keychain" > /dev/null ||
+  fail "cannot let the app read the token"
 
 "$app/Contents/MacOS/nightmill-desktop" > "$out/app.log" 2>&1 &
 sleep 15
@@ -40,4 +54,3 @@ sleep 5
 screencapture -x "$out/screen.png" || true
 pgrep -x nightmill-desktop > /dev/null || fail "the app stopped when it was opened again"
 cat "$out/app.log" "$out/requests.log"
-security delete-generic-password -s io.nightmill.app -a "$url" > /dev/null

@@ -737,6 +737,10 @@ async fn poll(handle: &AppHandle) {
 
 /// Shows the snapshot: in the menu bar, the panel, and as notifications of what is new.
 fn publish(handle: &AppHandle, snapshot: Snapshot, notify: Option<bool>) {
+    if let Some(error) = &snapshot.error {
+        // For Console.app, or the terminal it was started from.
+        eprintln!("nightmill: {error}");
+    }
     let app = handle.state::<App>();
     let count = snapshot.waiting.len();
     let stopped = !snapshot.stops.is_empty();
