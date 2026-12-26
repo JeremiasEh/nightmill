@@ -29,7 +29,7 @@ import fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest }
 import type { Pool } from "pg";
 import { z } from "zod";
 import type { TicketStore } from "../engine/store.js";
-import { BUDGET_PERIODS, type Budget } from "../factory/budget.js";
+import { BUDGET_PERIODS, type Budget, budgetStatus, spentBy } from "../factory/budget.js";
 import { type Changes, NoChangesError } from "../factory/changes.js";
 import {
   type EvalInput,
@@ -57,6 +57,7 @@ import {
 } from "../instance/agent-settings.js";
 import type { BackupCopies } from "../instance/backup-copies.js";
 import {
+  allSharedBudgets,
   BuiltinStages,
   COPY_KINDS,
   type CopyKind,
@@ -113,7 +114,9 @@ import { collectRoutes, openApiOf, type RouteDoc } from "./openapi.js";
 import { type Pages, servePages } from "./pages.js";
 import {
   type AgentOf,
+  csvField,
   type ProjectTask,
+  readCostRows,
   readCosts,
   readProjects,
   readRunLog,
@@ -155,6 +158,7 @@ import type {
   RolesView,
   SessionView,
   SettingsVersionView,
+  SharedBudgetView,
   TicketDetailView,
   TicketView,
   UpdatesView,
@@ -346,6 +350,31 @@ const ModelRulesInput = z.strictObject({
   /** Left out: they stay as they are. */
   fallbacks: z.record(z.string().max(200), z.array(z.string().max(200)).max(5)).optional(),
 });
+/** What may be spent; without `dayUsd` and `monthUsd`, there is no budget. */
+const BudgetInput = z.strictObject({
+  dayUsd: z.number().positive().max(10_000_000).nullable().optional(),
+  monthUsd: z.number().positive().max(10_000_000).nullable().optional(),
+  alerts: z.array(z.int().min(1).max(100)).max(5).optional(),
+});
+function budgetToStore(
+  input: z.infer<typeof BudgetInput>,
+): { dayUsd?: number; monthUsd?: number; alerts?: number[] } | undefined {
+  if (input.dayUsd == null && input.monthUsd == null) return undefined;
+  return {
+    ...(input.dayUsd != null && { dayUsd: input.dayUsd }),
+    ...(input.monthUsd != null && { monthUsd: input.monthUsd }),
+    ...(input.alerts !== undefined && { alerts: [...new Set(input.alerts)].sort((a, b) => a - b) }),
+  };
+}
+function describeBudget(budget: { dayUsd?: number; monthUsd?: number; alerts?: number[] }): string {
+  return [
+    budget.dayUsd !== undefined && `$${budget.dayUsd} a day`,
+    budget.monthUsd !== undefined && `$${budget.monthUsd} a month`,
+    `alerts at ${(budget.alerts ?? [80, 100]).map((percent) => `${percent}%`).join(", ") || "none"}`,
+  ]
+    .filter(Boolean)
+    .join(", ");
+}
 /** A limit of runs at once and a priority; `null` or left out: as the level above. */
 const RunRulesInput = z.strictObject({
   max: z.int().positive().max(1000).nullable().optional(),
@@ -567,6 +596,7 @@ export const TOKEN_ROUTES: ReadonlySet<string> = new Set([
   "POST /api/v1/projects/:slug/alerts",
   "GET /api/v1/projects",
   "GET /api/v1/costs",
+  "GET /api/v1/costs/export",
   "GET /api/v1/tasks",
   "POST /api/v1/projects/:slug/tasks/:name/start",
   "GET /api/v1/quality",
@@ -607,6 +637,19 @@ const TicketQuery = z.strictObject({
   limit: z.coerce.number().int().min(1).max(500).default(200),
 });
 const CostQuery = z.strictObject({ period: z.enum([...BUDGET_PERIODS, "all"]).default("month") });
+const Day = z.iso.date();
+/** Both days included, in UTC; by default the current month. At most a little over a year. */
+const CostExportQuery = z
+  .strictObject({ from: Day.optional(), to: Day.optional() })
+  .transform(({ from, to }) => {
+    const today = new Date().toISOString().slice(0, 10);
+    return { from: from ?? `${today.slice(0, 8)}01`, to: to ?? today };
+  })
+  .refine(({ from, to }) => from <= to, "`from` is after `to`")
+  .refine(
+    ({ from, to }) => Date.parse(to) - Date.parse(from) <= 400 * 86_400_000,
+    "at most 400 days at once",
+  );
 const Slug = z.object({ slug: z.string() });
 const SecretName = z.object({ name: z.string().max(100) });
 /** As names in nightmill.yaml: lower case, digits and single dashes. */
@@ -1448,15 +1491,17 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
         .filter(({ orgId }) => orgIds.includes(orgId))
         .map(({ slug, notes }) => ({ project: slug, notes }))
         .sort((a, b) => a.project.localeCompare(b.project));
-      const { groups, ...all } = current.config.library;
+      const { groups, budget, ...all } = current.config.library;
       return {
         ...contentView(all),
+        budget: budget ?? null,
         groups: Object.entries(groups)
-          .map(([name, { description, projects, ...content }]) => ({
+          .map(([name, { description, projects, budget, ...content }]) => ({
             name,
             description: description ?? null,
             projects,
             ...contentView(content),
+            budget: budget ?? null,
           }))
           .sort(byName),
         projects: current.config.projects.map(({ slug }) => slug).sort(),
@@ -1496,7 +1541,7 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
     const changeLibrary = async <T>(
       request: FastifyRequest,
       group: string | undefined,
-      part: LibraryKind | "mcp" | "minimum" | "models" | "runs",
+      part: LibraryKind | "mcp" | "minimum" | "models" | "runs" | "budget",
       /** The part as stored now, or undefined. */
       read: (stored: unknown) => T,
       /** The part as it is to be, and what that is for the history. */
@@ -1693,6 +1738,16 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
             },
             `minimum gates: ${said.join(", ")}`,
           ],
+        );
+      });
+      app.put(`${prefix}/budget`, admin, async (request) => {
+        const budget = budgetToStore(parse(BudgetInput, request.body));
+        return changeLibrary(
+          request,
+          groupOf(request),
+          "budget",
+          () => undefined,
+          () => [budget, `budget: ${budget === undefined ? "none" : describeBudget(budget)}`],
         );
       });
       app.put(`${prefix}/runs`, admin, async (request) => {
@@ -2056,7 +2111,43 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
   }));
   app.get("/api/v1/costs", async (request) => {
     const { period } = parse(CostQuery, request.query);
-    return { costs: await readCosts(pool, accountOf(request).orgIds, period) };
+    const { orgIds } = accountOf(request);
+    const shared = options.settings ? allSharedBudgets((await options.settings.load()).config) : [];
+    const budgets: SharedBudgetView[] = [];
+    for (const { scope, budget, projects } of shared) {
+      // Only to those who may see every project it adds up.
+      const { rows } = await pool.query<{ visible: boolean }>(
+        `select coalesce(bool_and(org_id = any($2)), true) as visible from projects
+         where $1::text[] is null or slug = any($1)`,
+        [projects, orgIds],
+      );
+      if (rows[0]?.visible !== true) continue;
+      budgets.push({ scope, budgets: budgetStatus(budget, await spentBy(pool, projects)) });
+    }
+    return { costs: await readCosts(pool, orgIds, period), budgets };
+  });
+  app.get("/api/v1/costs/export", async (request, reply) => {
+    const { from, to } = parse(CostExportQuery, request.query);
+    const rows = await readCostRows(pool, accountOf(request).orgIds, from, to);
+    const header = "day,project,stage,model,runs,input_tokens,output_tokens,cost_usd";
+    const lines = rows.map((row) =>
+      [
+        row.day,
+        row.project,
+        row.stage,
+        row.model,
+        row.runs,
+        row.inputTokens,
+        row.outputTokens,
+        (row.costMicroUsd / 1_000_000).toFixed(6),
+      ]
+        .map(csvField)
+        .join(","),
+    );
+    return reply
+      .type("text/csv; charset=utf-8")
+      .header("content-disposition", `attachment; filename="nightmill-costs-${from}-${to}.csv"`)
+      .send(`${[header, ...lines].join("\r\n")}\r\n`);
   });
   app.get("/api/v1/tasks", async (request) => ({
     tasks: await readTasks(pool, accountOf(request).orgIds, await options.tasks()),
@@ -3265,6 +3356,11 @@ function libraryDocs(prefix: string, part: string): Record<string, RouteDoc> {
       body: ModelRulesInput,
       answer: "`{ version }`",
     },
+    [`PUT ${prefix}/budget`]: {
+      summary: `Sets what may be spent on models, per UTC day and month, and when to alert${part}`,
+      body: BudgetInput,
+      answer: "`{ version }`",
+    },
     [`PUT ${prefix}/runs`]: {
       summary: `Sets how many runs may go on at once, and their priority${part}`,
       body: RunRulesInput,
@@ -3529,7 +3625,13 @@ export const ROUTE_DOCS: Readonly<Record<string, RouteDoc>> = {
   "GET /api/v1/costs": {
     summary: "Cost and tokens by project, stage and model",
     query: CostQuery,
-    answer: "`{ costs: CostView[] }`",
+    answer: "`{ costs: CostView[], budgets: SharedBudgetView[] }`",
+  },
+  "GET /api/v1/costs/export": {
+    summary:
+      "What runs cost, as CSV: by UTC day, project, stage and model, `from` to `to` (both included; default the current month)",
+    query: CostExportQuery,
+    answer: "`text/csv`",
   },
   "GET /api/v1/tasks": {
     summary: "The tasks of all projects, when they are due, and their last ticket",

@@ -30,7 +30,7 @@ export class Api {
     method: "GET" | "POST" | "PUT" | "DELETE",
     route: string,
     body?: unknown,
-  ): Promise<{ status: number; data: T }> {
+  ): Promise<{ status: number; data: T; text: string }> {
     const headers: Record<string, string> = { "user-agent": this.#agent };
     if (this.#token !== undefined) headers.authorization = `Bearer ${this.#token}`;
     if (body !== undefined) headers["content-type"] = "application/json";
@@ -67,11 +67,16 @@ export class Api {
             : `${this.url} answered ${response.status}`;
       throw new ApiError(message, response.status);
     }
-    return { status: response.status, data: data as T };
+    return { status: response.status, data: data as T, text };
   }
 
   async get<T>(route: string): Promise<T> {
     return (await this.request<T>("GET", route)).data;
+  }
+
+  /** The answer as it is, such as CSV. */
+  async getText(route: string): Promise<string> {
+    return (await this.request<unknown>("GET", route)).text;
   }
 
   async post<T>(route: string, body?: unknown): Promise<T> {

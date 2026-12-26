@@ -79,7 +79,14 @@ import {
   reviewPrompt,
 } from "./agent-review.js";
 import { assessPrompt, DEFAULT_ASSESS_PROMPT, parseRating } from "./assessment.js";
-import { budgetUsedUp } from "./budget.js";
+import {
+  budgetStatus,
+  budgetUsedUp,
+  periodStart,
+  type SharedBudget,
+  sharedBudgetUsedUp,
+  spentBy,
+} from "./budget.js";
 import { acceptanceCriteria, criteriaNote } from "./criteria.js";
 import { composePrompt, evalReport, readEvals } from "./evals.js";
 import {
@@ -825,7 +832,7 @@ export class Factory {
     if (await this.#holdIfStopped(context, project, run.id, ref)) return;
     // Reviews and risk ratings are not held: a held one would fall to a human.
     if (about === undefined && (await this.#holdIfFull(context, project, run.id, ref))) return;
-    const usedUp = agent && (await budgetUsedUp(pool, project.id, project.budget));
+    const usedUp = agent && (await this.#budgetUsedUp(project));
     if (usedUp !== undefined) {
       await pool.query(
         "update runs set status = 'cancelled', error = $2, finished_at = now() where id = $1",
@@ -1636,6 +1643,15 @@ export class Factory {
     }
   }
 
+  /** Why the project may not start a run now for its budgets, its own or above it. */
+  async #budgetUsedUp(project: Project): Promise<string | undefined> {
+    const { pool } = this.#options;
+    return (
+      (await budgetUsedUp(pool, project.id, project.budget)) ??
+      (await sharedBudgetUsedUp(pool, project.sharedBudgets))
+    );
+  }
+
   async #stopFor(project: Project): Promise<Stop | undefined> {
     return this.#options.stops?.covering(project);
   }
@@ -2343,11 +2359,60 @@ export class Factory {
    */
   async poll(store: TicketStore): Promise<void> {
     const now = Date.now();
-    for (const project of await this.#options.projects.list()) {
+    const projects = await this.#options.projects.list();
+    for (const project of projects) {
       // While its host's webhooks arrive, they say when to look; now and then all the same.
       const hooked = now - (this.#hookedAt.get(project.scm) ?? 0) < HOOKED_POLL_MS;
       const looked = now - (this.#lookedAt.get(project.id) ?? 0) < HOOKED_POLL_MS;
       await this.#look(store, project, { all: !(hooked && looked) });
+    }
+    await this.#alertBudgets(projects).catch((error) =>
+      this.#options.logger.error("checking the budgets failed", { reason: errorMessage(error) }),
+    );
+  }
+
+  /**
+   * Tells the channels for `budget` when a budget's spending reaches one of
+   * its alerts: once in each day or month, with the highest one reached.
+   */
+  async #alertBudgets(projects: readonly Project[]): Promise<void> {
+    const { notifier, pool, publicUrl } = this.#options;
+    if (notifier === undefined || !notifier.any) return;
+    const budgets = new Map<string, SharedBudget>();
+    for (const project of projects) {
+      if (project.budget !== undefined) {
+        budgets.set(project.slug, {
+          scope: project.slug,
+          budget: project.budget,
+          projects: [project.slug],
+        });
+      }
+      for (const shared of project.sharedBudgets ?? []) budgets.set(shared.scope, shared);
+    }
+    for (const { scope, budget, projects: slugs } of budgets.values()) {
+      const spent = await spentBy(pool, slugs);
+      for (const { period, limitMicroUsd, spentMicroUsd } of budgetStatus(budget, spent)) {
+        const reached = (budget.alerts ?? [80, 100]).filter(
+          (percent) => spentMicroUsd * 100 >= limitMicroUsd * percent,
+        );
+        if (reached.length === 0) continue;
+        const { rows } = await pool.query<{ percent: number }>(
+          `insert into budget_alerts (scope, period, period_start, percent)
+           select $1, $2, ${periodStart(period)}, unnest($3::int[])
+           on conflict do nothing returning percent`,
+          [scope, period, reached],
+        );
+        if (rows.length === 0) continue;
+        await notifier.sendBudget({
+          scope,
+          projects: slugs,
+          period,
+          percent: Math.max(...rows.map(({ percent }) => percent)),
+          spentUsd: spentMicroUsd / 1_000_000,
+          limitUsd: limitMicroUsd / 1_000_000,
+          link: publicUrl ? new URL("/costs", publicUrl).href : null,
+        });
+      }
     }
   }
 
@@ -2436,7 +2501,7 @@ export class Factory {
     );
     if (rows.length === 0) return;
     if ((await this.#stopFor(project)) !== undefined) return;
-    if ((await budgetUsedUp(pool, project.id, project.budget)) !== undefined) return;
+    if ((await this.#budgetUsedUp(project)) !== undefined) return;
     // Only as many as its limits of runs at once leave room for; the oldest first.
     let room = rows.length;
     for (const limit of project.runLimits ?? []) {

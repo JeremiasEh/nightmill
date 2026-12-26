@@ -386,6 +386,19 @@ export async function resume(context: Context, where: StopWhere): Promise<void> 
   context.out(`Resumed ${STOPPED_WHERE(scope, name ?? "")}: their tickets go on.`);
 }
 
+/** What runs cost, as CSV: by UTC day, project, stage and model. */
+export async function costs(
+  context: Context,
+  options: { from?: string | undefined; to?: string | undefined },
+): Promise<void> {
+  const query = new URLSearchParams();
+  if (options.from !== undefined) query.set("from", options.from);
+  if (options.to !== undefined) query.set("to", options.to);
+  const asked = query.size > 0 ? `?${query}` : "";
+  const text = await context.api.getText(`/costs/export${asked}`);
+  context.out(text.replace(/\r\n/g, "\n").replace(/\n$/, ""));
+}
+
 export async function stops(context: Context): Promise<void> {
   const found = await context.api.get<{
     stops: { scope: string; name: string; reason: string; by: string; at: string }[];

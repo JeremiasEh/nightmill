@@ -454,6 +454,47 @@ describe.skipIf(!databaseUrl)("API", () => {
       ]);
     });
 
+    it("exports what runs cost as CSV, by day, project, stage and model", async () => {
+      const mine = await ticket();
+      const foreign = await ticket(ids.otherProject, ids.otherOrg);
+      let attempt = 0;
+      const spend = (org: string, id: string, stage: string, usd: number, ended: string) =>
+        db.pool.query(
+          `insert into runs (org_id, ticket_id, stage, attempt, model, cost_microusd, input_tokens, output_tokens, started_at, finished_at)
+           values ($1, $2, $3, $4, 'anthropic/claude-opus-5-5', $5, 10, 2, '2020-01-01', $6)`,
+          [org, id, stage, ++attempt, usd * 1e6, ended],
+        );
+      await spend(ids.org, mine, "implement", 1.5, "2021-05-31T23:59:59Z");
+      await spend(ids.org, mine, "implement", 2, "2021-06-01T00:00:00Z");
+      await spend(ids.org, mine, "implement", 0.25, "2021-06-01T12:00:00Z");
+      await spend(ids.org, mine, "=HYPERLINK(1)", 1, "2021-06-02T08:00:00Z");
+      await spend(ids.otherOrg, foreign, "implement", 100, "2021-06-01T10:00:00Z");
+
+      const answer = await call("GET", "/costs/export?from=2021-06-01&to=2021-06-30");
+      expect(answer.statusCode).toBe(200);
+      expect(answer.headers["content-type"]).toBe("text/csv; charset=utf-8");
+      expect(answer.headers["content-disposition"]).toBe(
+        'attachment; filename="nightmill-costs-2021-06-01-2021-06-30.csv"',
+      );
+      // Another organization's runs, and those of the day before, are not in it; a spreadsheet takes no formula.
+      expect(answer.body.split("\r\n")).toEqual([
+        "day,project,stage,model,runs,input_tokens,output_tokens,cost_usd",
+        "2021-06-01,shop,implement,anthropic/claude-opus-5-5,2,20,4,2.250000",
+        "2021-06-02,shop,'=HYPERLINK(1),anthropic/claude-opus-5-5,1,10,2,1.000000",
+        "",
+      ]);
+      for (const query of [
+        "from=2026-12-02&to=2026-12-01",
+        "from=2025-01-01&to=2026-12-31",
+        "from=x",
+      ]) {
+        expect((await call("GET", `/costs/export?${query}`)).statusCode, query).toBe(400);
+      }
+      // By default the current month.
+      expect((await call("GET", "/costs/export")).statusCode).toBe(200);
+      await db.pool.query("delete from runs where ticket_id = any($1)", [[mine, foreign]]);
+    });
+
     it("lists tasks and starts them by hand, but not twice", async () => {
       const list = async () => (await call("GET", "/tasks")).json().tasks;
       expect(await list()).toEqual([
@@ -2966,6 +3007,7 @@ describe.skipIf(!databaseUrl)("API", () => {
         minimum: { gate: "auto", autoApprove: "medium", autoMerge: true, stages: [], suites: {} },
         models: { aliases: {}, allowed: [], fallbacks: {} },
         runs: {},
+        budget: null,
         groups: [],
         projects: [],
         projectModels: {},
@@ -3013,6 +3055,7 @@ describe.skipIf(!databaseUrl)("API", () => {
         minimum: { gate: "auto", autoApprove: "medium", autoMerge: true, stages: [], suites: {} },
         models: { aliases: {}, allowed: [], fallbacks: {} },
         runs: {},
+        budget: null,
         groups: [],
         projects: [],
         projectModels: {},
@@ -3066,6 +3109,7 @@ describe.skipIf(!databaseUrl)("API", () => {
           minimum: { ...minimum, stages: [], suites: {} },
           models: { aliases: {}, allowed: [], fallbacks: {} },
           runs: {},
+          budget: null,
         },
       ]);
       expect((await call("DELETE", "/library/groups/regulated", {}, api)).statusCode).toBe(200);
@@ -3276,6 +3320,39 @@ describe.skipIf(!databaseUrl)("API", () => {
         [
           "project shop: models as the library's",
           "project shop: models default ollama/qwen3; allowed ollama/*",
+        ],
+      );
+    });
+
+    it("keeps budgets of all projects and of a group", async () => {
+      await start({ scm: { github: {} } });
+      const latest = await settingsStore.latest();
+      await settingsStore.write({
+        base: latest?.version ?? 0,
+        document: {
+          projects: [{ slug: "shop", repository: "github.com/acme/shop" }],
+          library: { groups: { web: { projects: ["shop"] } } },
+        },
+        author: { name: "t" },
+        comment: "project shop added",
+      });
+      const put = (path: string, body: unknown) => call("PUT", path, { body }, api);
+      expect((await put("/library/budget", { monthUsd: 500 })).statusCode).toBe(200);
+      expect(
+        (await put("/library/groups/web/budget", { dayUsd: 10, alerts: [100, 50, 50] })).statusCode,
+      ).toBe(200);
+      const view = (await call("GET", "/library", {}, api)).json();
+      expect(view.budget).toEqual({ monthUsd: 500, alerts: [80, 100] });
+      expect(view.groups[0].budget).toEqual({ dayUsd: 10, alerts: [50, 100] });
+      expect((await put("/library/budget", { monthUsd: -1 })).statusCode).toBe(400);
+      expect((await put("/library/budget", { monthUsd: 5, alerts: [0] })).statusCode).toBe(400);
+      expect((await put("/library/budget", { monthUsd: null })).statusCode).toBe(200);
+      expect((await call("GET", "/library", {}, api)).json().budget).toBeNull();
+      expect((await settingsStore.history()).map((version) => version.comment).slice(0, 3)).toEqual(
+        [
+          "budget: none",
+          "project group web: budget: $10 a day, alerts at 50%, 100%",
+          "budget: $500 a month, alerts at 80%, 100%",
         ],
       );
     });

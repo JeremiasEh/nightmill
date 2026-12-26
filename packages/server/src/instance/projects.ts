@@ -47,6 +47,7 @@ import {
   type PolicyException,
   type ProjectConfig,
   runRulesFor,
+  sharedBudgetsFor,
 } from "./config.js";
 import { pluginSecrets, type SecretStore } from "./secrets.js";
 
@@ -493,6 +494,7 @@ export class ConfiguredProjects implements Projects {
       networks,
       approvers,
       ...(project.budget === undefined ? {} : { budget: project.budget }),
+      sharedBudgets: sharedBudgetsFor(config, project.slug),
       groups: library.groups,
       modelLimits: models.allowed,
       modelFallbacks: models.fallbacks,

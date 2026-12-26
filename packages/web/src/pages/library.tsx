@@ -19,6 +19,7 @@ import {
   removeLibraryEntry,
   removeLibraryGroup,
   sessionQuery,
+  setLibraryBudget,
   setLibraryEntry,
   setLibraryGroup,
   setLibraryMcp,
@@ -168,6 +169,7 @@ export function LibraryPage() {
           <Section kind="skills" entries={content.skills} changeable={changeable} />
           <McpSection servers={content.mcp} changeable={changeable} />
           <RunsSection runs={content.runs} changeable={changeable} />
+          <BudgetSection budget={content.budget} changeable={changeable} />
           <MinimumSection
             minimum={content.minimum}
             limited={group ? [] : library.data.limited}
@@ -810,6 +812,137 @@ function McpSection({ servers, changeable }: { servers: string[]; changeable: bo
           {servers.length === 0
             ? "None: each project may use only those its own entry allows."
             : servers.map((name) => <Badge key={name}>{name}</Badge>)}
+          {changeable && (
+            <Button className="ml-auto h-8" variant="outline" onClick={() => setEditing(true)}>
+              Change…
+            </Button>
+          )}
+        </Card>
+      )}
+    </section>
+  );
+}
+
+/** What all projects, or a group's projects, may spend together; alerts go to the channels. */
+function BudgetSection({
+  budget,
+  changeable,
+}: {
+  budget: LibraryView["budget"];
+  changeable: boolean;
+}) {
+  const group = useContext(Scope);
+  const client = useQueryClient();
+  const [editing, setEditing] = useState(false);
+  const save = useMutation({
+    mutationFn: (value: Parameters<typeof setLibraryBudget>[0]) => setLibraryBudget(value, group),
+    onSuccess: async () => {
+      await client.invalidateQueries({ queryKey: ["library"] });
+      setEditing(false);
+    },
+  });
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const usd = (name: string) => {
+      const text = String(form.get(name) ?? "").trim();
+      return text === "" ? null : Number(text);
+    };
+    save.mutate({
+      dayUsd: usd("dayUsd"),
+      monthUsd: usd("monthUsd"),
+      alerts: String(form.get("alerts") ?? "")
+        .split(/[\s,%]+/)
+        .filter(Boolean)
+        .map(Number),
+    });
+  };
+  const usd = (value: number) => `$${value.toLocaleString("en-US")}`;
+  return (
+    <section className="mb-8" aria-labelledby="budget-title">
+      <h2 id="budget-title" className="font-semibold text-lg">
+        Budget
+      </h2>
+      <p className="mt-1 mb-3 max-w-2xl text-muted-foreground text-sm">
+        What {group ? `all projects in ${group}` : "all projects"} may spend on models together, per
+        day and month in UTC, besides each project&apos;s own budget. Once it is used up, no new run
+        starts until the next day or month. The notification channels for budgets hear when the
+        spending reaches each alert.
+      </p>
+      {editing ? (
+        <Card className="p-4">
+          <form onSubmit={submit} className="flex flex-wrap items-end gap-4">
+            <div className="space-y-2">
+              <label htmlFor="budget-day" className="block text-sm">
+                Per day (USD)
+              </label>
+              <Input
+                id="budget-day"
+                name="dayUsd"
+                type="number"
+                min={0.01}
+                step="any"
+                defaultValue={budget?.dayUsd ?? ""}
+                placeholder="no limit"
+                className="w-32"
+              />
+            </div>
+            <div className="space-y-2">
+              <label htmlFor="budget-month" className="block text-sm">
+                Per month (USD)
+              </label>
+              <Input
+                id="budget-month"
+                name="monthUsd"
+                type="number"
+                min={0.01}
+                step="any"
+                defaultValue={budget?.monthUsd ?? ""}
+                placeholder="no limit"
+                className="w-32"
+              />
+            </div>
+            <div className="space-y-2">
+              <label htmlFor="budget-alerts" className="block text-sm">
+                Alerts at (%)
+              </label>
+              <Input
+                id="budget-alerts"
+                name="alerts"
+                defaultValue={(budget?.alerts ?? [80, 100]).join(", ")}
+                pattern="[0-9, %]*"
+                className="w-32"
+              />
+            </div>
+            <div className="flex gap-2">
+              <Button type="submit" disabled={save.isPending}>
+                {save.isPending ? "Saving…" : "Save"}
+              </Button>
+              <Button type="button" variant="outline" onClick={() => setEditing(false)}>
+                Cancel
+              </Button>
+            </div>
+            {save.isError && (
+              <p role="alert" className="w-full text-destructive text-sm">
+                {save.error.message}
+              </p>
+            )}
+          </form>
+        </Card>
+      ) : (
+        <Card className="flex flex-wrap items-center gap-2 p-4 text-sm">
+          <span>
+            {budget === null
+              ? "No budget"
+              : [
+                  budget.dayUsd != null && `${usd(budget.dayUsd)} a day`,
+                  budget.monthUsd != null && `${usd(budget.monthUsd)} a month`,
+                  budget.alerts.length > 0 &&
+                    `alerts at ${budget.alerts.map((percent) => `${percent}%`).join(", ")}`,
+                ]
+                  .filter(Boolean)
+                  .join(", ")}
+          </span>
           {changeable && (
             <Button className="ml-auto h-8" variant="outline" onClick={() => setEditing(true)}>
               Change…

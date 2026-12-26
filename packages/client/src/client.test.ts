@@ -8,6 +8,7 @@ import {
   type Context,
   canonicalJson,
   checkEvidence,
+  costs,
   decide,
   findTicket,
   giveBack,
@@ -25,6 +26,10 @@ import { painter } from "./format.js";
 import { signIn } from "./login.js";
 
 type Answer = [number, unknown];
+/** An answer sent as it is, not as JSON. */
+class Raw {
+  constructor(readonly text: string) {}
+}
 interface Seen {
   method: string;
   path: string;
@@ -53,6 +58,7 @@ function fakeNightmill(answers: Record<string, Answer | ((seen: Seen) => Answer)
         : typeof answer === "function"
           ? answer(request)
           : answer;
+    if (body instanceof Raw) return new Response(body.text, { status });
     return new Response(body === undefined ? null : JSON.stringify(body), { status });
   }) as typeof fetch;
   return { fetcher, seen };
@@ -346,6 +352,25 @@ describe("the command line", () => {
     expect(await checkEvidence(checking, JSON.stringify(other))).toBe(false);
     expect(lines.at(-1)).toBe("signed by another key (k0) than this instance's (k1)");
     await expect(checkEvidence(checking, "nope")).rejects.toThrow("it is no JSON");
+  });
+
+  it("prints what runs cost as CSV, for the days asked", async () => {
+    const csv =
+      "day,project,stage,model,runs,input_tokens,output_tokens,cost_usd\r\n2026-12-01,shop,implement,a/m,2,20,4,2.250000\r\n";
+    const { fetcher, seen } = fakeNightmill({
+      "GET /costs/export?from=2026-12-01&to=2026-12-31": [200, new Raw(csv)],
+      "GET /costs/export": [200, new Raw(csv)],
+    });
+    const { context: asking, lines } = context(fetcher);
+    await costs(asking, { from: "2026-12-01", to: "2026-12-31" });
+    expect(lines).toEqual([
+      "day,project,stage,model,runs,input_tokens,output_tokens,cost_usd\n2026-12-01,shop,implement,a/m,2,20,4,2.250000",
+    ]);
+    await costs(asking, {});
+    expect(seen.map(({ path }) => path)).toEqual([
+      "/api/v1/costs/export?from=2026-12-01&to=2026-12-31",
+      "/api/v1/costs/export",
+    ]);
   });
 
   it("takes a ticket over, says how to get at its branch, and gives it back", async () => {

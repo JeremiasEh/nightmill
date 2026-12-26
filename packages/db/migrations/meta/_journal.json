@@ -162,6 +162,13 @@
       "when": 1798273350633,
       "tag": "0022_run_failover",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1798277509902,
+      "tag": "0023_budget_alerts",
+      "breakpoints": true
     }
   ]
 }

@@ -7,6 +7,8 @@ export type BudgetPeriod = (typeof BUDGET_PERIODS)[number];
 export interface Budget {
   dayUsd?: number | undefined;
   monthUsd?: number | undefined;
+  /** In percent of a limit: when the channels for `budget` hear of the spending. */
+  alerts?: readonly number[] | undefined;
 }
 
 export interface BudgetStatus {
@@ -23,6 +25,52 @@ export const spentIn = (period: BudgetPeriod, project: string) =>
   `(select coalesce(sum(r.cost_microusd), 0)::float8 from runs r
     join tickets t on t.id = r.ticket_id
     where t.project_id = ${project} and r.finished_at >= ${periodStart(period)})`;
+
+/** A budget over several projects: those of a group, or all of them. */
+export interface SharedBudget {
+  /** Such as `group web` or `all projects`. */
+  scope: string;
+  budget: Budget;
+  /** The slugs of the projects whose spending counts; null: all of them. */
+  projects: readonly string[] | null;
+}
+
+/** What the runs of these projects (null: all) cost in each current period, in micro-USD. */
+export async function spentBy(
+  pool: Pool,
+  projects: readonly string[] | null,
+): Promise<Record<BudgetPeriod, number>> {
+  const spent = (period: BudgetPeriod) =>
+    `(select coalesce(sum(r.cost_microusd), 0)::float8 from runs r
+      join tickets t on t.id = r.ticket_id join projects p on p.id = t.project_id
+      where ($1::text[] is null or p.slug = any($1)) and r.finished_at >= ${periodStart(period)})`;
+  const { rows } = await pool.query<Record<BudgetPeriod, number>>(
+    `select ${spent("day")} as day, ${spent("month")} as month`,
+    [projects],
+  );
+  return rows[0] as Record<BudgetPeriod, number>;
+}
+
+/** Why the projects' shared budgets let no run start now; undefined if they do. */
+export async function sharedBudgetUsedUp(
+  pool: Pool,
+  budgets: readonly SharedBudget[] | undefined,
+): Promise<string | undefined> {
+  for (const { scope, budget, projects } of budgets ?? []) {
+    const used = budgetStatus(budget, await spentBy(pool, projects)).filter(
+      ({ limitMicroUsd, spentMicroUsd }) => spentMicroUsd >= limitMicroUsd,
+    );
+    const last = used.at(-1);
+    if (last === undefined) continue;
+    const usd = (microUsd: number) => `$${(microUsd / 1_000_000).toFixed(2)}`;
+    return (
+      `the budget of ${scope} for ${last.period === "day" ? "today" : "this month"} is used up: ` +
+      `${usd(last.spentMicroUsd)} of ${usd(last.limitMicroUsd)}. ` +
+      `nightmill goes on by itself when the next ${last.period} begins (UTC) or the limit is raised.`
+    );
+  }
+  return undefined;
+}
 
 /** Each limit of a budget and how much of it is used. */
 export function budgetStatus(

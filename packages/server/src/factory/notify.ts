@@ -12,8 +12,33 @@ export interface Channel {
   kind: "slack" | "teams" | "webhook";
   /** Only these projects; empty: all. */
   projects: readonly string[];
-  /** Only these reasons to wait. */
-  events: readonly WaitingFor[];
+  /** Only these reasons to wait, and `budget` for budget alerts. */
+  events: readonly (WaitingFor | "budget")[];
+}
+
+/** A budget that reached one of its alerts. */
+export interface BudgetAlert {
+  /** Such as `shop`, `group web` or `all projects`. */
+  scope: string;
+  /** The projects whose spending counts; null: all of them. */
+  projects: readonly string[] | null;
+  period: "day" | "month";
+  /** The alert, in percent of the limit. */
+  percent: number;
+  spentUsd: number;
+  limitUsd: number;
+  /** The Costs page, if the instance knows its address. */
+  link: string | null;
+}
+
+/** The line a chat shows for a budget alert. */
+export function budgetText(alert: BudgetAlert): string {
+  const when = alert.period === "day" ? "today" : "this month";
+  const amounts = `$${alert.spentUsd.toFixed(2)} of $${alert.limitUsd.toFixed(2)}`;
+  const whose = alert.scope === "all projects" ? "All projects have" : `${alert.scope} has`;
+  return alert.percent >= 100
+    ? `${whose} used up the budget for ${when} (${amounts}): no new runs start until the next ${alert.period} begins (UTC) or the limit is raised.`
+    : `${whose} used ${alert.percent}% of the budget for ${when} (${amounts}).`;
 }
 
 /** One ticket that waits, as a message tells it. */
@@ -102,6 +127,30 @@ export class Notifier {
     await Promise.all(to.map((channel) => this.#deliver(channel, waiting)));
   }
 
+  /** Tells the channels for `budget` about the projects it concerns; each failure is logged. */
+  async sendBudget(alert: BudgetAlert): Promise<void> {
+    const to = this.#channels.filter(
+      (channel) =>
+        channel.events.includes("budget") &&
+        (channel.projects.length === 0 ||
+          alert.projects === null ||
+          channel.projects.some((project) => alert.projects?.includes(project))),
+    );
+    await Promise.all(
+      to.map(async (channel) => {
+        try {
+          await this.#postBody(channel, budgetPayload(channel.kind, alert));
+        } catch (error) {
+          this.#logger.warn("cannot send a budget alert", {
+            channel: channel.name,
+            scope: alert.scope,
+            reason: error instanceof Error ? error.message : String(error),
+          });
+        }
+      }),
+    );
+  }
+
   /** A message that says the channel works; throws if it does not. */
   async test(name: string, link: string | null): Promise<void> {
     const channel = this.#channels.find((each) => each.name === name);
@@ -130,13 +179,17 @@ export class Notifier {
   }
 
   async #post(channel: Channel, waiting: Waiting): Promise<void> {
+    await this.#postBody(channel, payload(channel.kind, waiting));
+  }
+
+  async #postBody(channel: Channel, message: unknown): Promise<void> {
     const address = new URL((await this.#secret(channel.name)).reveal());
     if (address.protocol !== "https:") throw new Error("the address must start with https://");
     const signing =
       channel.kind === "webhook"
         ? await this.#secret(`${channel.name}_signing_key`).catch(() => undefined)
         : undefined;
-    const body = JSON.stringify(payload(channel.kind, waiting));
+    const body = JSON.stringify(message);
     const response = await this.#fetch(address, {
       method: "POST",
       headers: {
@@ -187,6 +240,33 @@ function payload(kind: Channel["kind"], waiting: Waiting): unknown {
     };
   }
   return { event: "ticket.waiting", ...waiting };
+}
+
+function budgetPayload(kind: Channel["kind"], alert: BudgetAlert): unknown {
+  if (kind === "slack") {
+    const text = slackEscape(budgetText(alert));
+    return { text: alert.link === null ? text : `${text} <${alert.link}|Costs in nightmill>` };
+  }
+  if (kind === "teams") {
+    return {
+      type: "message",
+      attachments: [
+        {
+          contentType: "application/vnd.microsoft.card.adaptive",
+          content: {
+            $schema: "http://adaptivecards.io/schemas/adaptive-card.json",
+            type: "AdaptiveCard",
+            version: "1.4",
+            body: [{ type: "TextBlock", text: markdownEscape(budgetText(alert)), wrap: true }],
+            ...(alert.link !== null && {
+              actions: [{ type: "Action.OpenUrl", title: "Costs in nightmill", url: alert.link }],
+            }),
+          },
+        },
+      ],
+    };
+  }
+  return { event: "budget.alert", ...alert, text: budgetText(alert) };
 }
 
 /** Slack's three characters, and no mentions such as `<!channel>`. */

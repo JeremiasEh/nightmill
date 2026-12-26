@@ -138,6 +138,49 @@ export async function readCosts(
   return rows;
 }
 
+/** What runs cost, by UTC day, project, stage and model, from `from` to `to` (both included). */
+export async function readCostRows(
+  pool: Pool,
+  orgIds: string[],
+  from: string,
+  to: string,
+): Promise<
+  {
+    day: string;
+    project: string;
+    stage: string;
+    model: string;
+    runs: number;
+    inputTokens: number;
+    outputTokens: number;
+    costMicroUsd: number;
+  }[]
+> {
+  const { rows } = await pool.query(
+    `select to_char(r.finished_at at time zone 'UTC', 'YYYY-MM-DD') as day, p.slug as project,
+       r.stage, r.model, count(*)::int as runs,
+       sum(r.input_tokens)::float8 as "inputTokens", sum(r.output_tokens)::float8 as "outputTokens",
+       sum(r.cost_microusd)::float8 as "costMicroUsd"
+     from runs r
+     join tickets t on t.id = r.ticket_id
+     join projects p on p.id = t.project_id
+     where p.org_id = any($1) and r.started_at is not null and r.model is not null
+       and r.finished_at >= ($2::date at time zone 'UTC')
+       and r.finished_at < (($3::date + 1) at time zone 'UTC')
+     group by 1, 2, 3, 4
+     order by 1, 2, 3, 4`,
+    [orgIds, from, to],
+  );
+  return rows;
+}
+
+/** One CSV field: quoted where needed, and never read as a formula by a spreadsheet. */
+export function csvField(value: string | number): string {
+  let text = String(value);
+  if (typeof value === "string" && /^[=+\-@\t\r]/.test(text)) text = `'${text}`;
+  return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+}
+
 const TICKETS = `
   select t.id, p.slug as project, t.external_id as "externalId", t.external_url as url, t.title,
     t.status, t.current_stage as stage, s.state->>'phase' as phase,
