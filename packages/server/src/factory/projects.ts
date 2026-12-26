@@ -44,6 +44,8 @@ export interface Project {
   organizationSkills: OrganizationSkill[];
   /** The lists of models it may use, each of which a model has to be in; none: any. */
   modelLimits?: readonly (readonly string[])[];
+  /** By model: those to go on with when its provider fails, in order. */
+  modelFallbacks?: Readonly<Record<string, readonly string[]>>;
   /** The runtime of the agent a stage names, for the stage's model. */
   agent(name: string, model: string): AgentRuntime;
 }

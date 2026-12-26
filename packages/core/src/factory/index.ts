@@ -58,10 +58,12 @@ export { applyMinimum, type Minimum } from "./minimum.js";
 export {
   agentsOf,
   applyModelLimits,
+  isProviderFailure,
   type ModelLimits,
   modelAllowed,
   modelsOf,
   modelWithin,
+  nextModel,
 } from "./model-limits.js";
 export {
   type FactoryError,

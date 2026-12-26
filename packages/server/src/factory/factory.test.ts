@@ -2564,6 +2564,65 @@ stages:
     ).toThrow();
   });
 
+  it("goes on with a fallback model when the model's provider fails", async () => {
+    let calls = 0;
+    const t = await setUp(async (work, task) => {
+      calls += 1;
+      if (calls === 1) return "failed";
+      return commitFile("a.txt", "a\n")(work, task);
+    });
+    t.agent.says.push('API Error: 529 {"type":"error","error":{"type":"overloaded_error"}}');
+    // The first fallback the project may not use; the next it may.
+    Object.assign(t.project, {
+      modelLimits: [["anthropic/*", "vertex/*"]],
+      modelFallbacks: {
+        "anthropic/claude-opus-5-5": ["bedrock/claude-opus-5-5", "vertex/claude-opus-5-5"],
+      },
+    });
+    t.tracker.tickets.push({ externalId: "O-1", title: "Overloaded", body: "", labels: [] });
+    await t.poll();
+    await until(
+      () => t.state("O-1"),
+      (s) => s.phase === "gate",
+    );
+    expect(t.agent.tasks.map((task) => task.model)).toEqual([
+      "anthropic/claude-opus-5-5",
+      "vertex/claude-opus-5-5",
+    ]);
+    const { rows } = await db.pool.query(
+      `select attempt, model, failover_from as "failoverFrom" from runs
+       where ticket_id = $1 order by attempt`,
+      [await t.ticketId("O-1")],
+    );
+    expect(rows).toEqual([
+      { attempt: 1, model: "anthropic/claude-opus-5-5", failoverFrom: null },
+      { attempt: 2, model: "vertex/claude-opus-5-5", failoverFrom: "anthropic/claude-opus-5-5" },
+    ]);
+  });
+
+  it("tries the same model again when the agent itself failed", async () => {
+    let calls = 0;
+    const t = await setUp(async (work, task) => {
+      calls += 1;
+      if (calls === 1) return "failed";
+      return commitFile("a.txt", "a\n")(work, task);
+    });
+    t.agent.says.push("The tests failed.");
+    Object.assign(t.project, {
+      modelFallbacks: { "anthropic/claude-opus-5-5": ["vertex/claude-opus-5-5"] },
+    });
+    t.tracker.tickets.push({ externalId: "S-1", title: "Same", body: "", labels: [] });
+    await t.poll();
+    await until(
+      () => t.state("S-1"),
+      (s) => s.phase === "gate",
+    );
+    expect(t.agent.tasks.map((task) => task.model)).toEqual([
+      "anthropic/claude-opus-5-5",
+      "anthropic/claude-opus-5-5",
+    ]);
+  });
+
   it("holds runs once the budget is used up, and goes on when there is budget again", async () => {
     // Only what this test spends counts.
     await db.pool.query(

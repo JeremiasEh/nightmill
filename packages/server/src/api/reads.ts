@@ -190,7 +190,7 @@ export async function readTicket(pool: Pool, orgIds: string[], id: string) {
   const runs = await pool.query(
     `select id, stage, attempt, status, agent_runtime as agent, model,
        input_tokens::float8 as "inputTokens", output_tokens::float8 as "outputTokens",
-       cost_microusd::float8 as "costMicroUsd", error,
+       cost_microusd::float8 as "costMicroUsd", error, failover_from as "failoverFrom",
        input is not null and status = 'succeeded' as repeatable,
        created_at as "createdAt", started_at as "startedAt", finished_at as "finishedAt"
      from runs where ticket_id = $1 order by created_at, attempt`,

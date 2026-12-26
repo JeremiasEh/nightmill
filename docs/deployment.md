@@ -322,7 +322,9 @@ library:
     aliases: # what a factory.yaml means by `default`, `fast` or a name of yours
       default: anthropic/claude-opus-5-5 # stages without a model of their own
       fast: anthropic/claude-haiku-5-5 # rates changes, in projects set up here
-    allowed: [anthropic/*, openai/*] # empty: any model of the egress proxy
+    allowed: [anthropic/*, openai/*, bedrock/*] # empty: any model of the egress proxy
+    fallbacks: # when a model's provider fails, the next try goes on with these
+      anthropic/claude-opus-5-5: [bedrock/claude-opus-5-5]
   groups:
     internal-tools:
       projects: [wiki]
@@ -337,6 +339,7 @@ projects:
 - **Allowed:** the most specific list counts: the project's; else those of its groups, each of which a model has to be in; else the company's. A `*` at the end stands for the rest.
 - **Outside them,** a stage uses the project's `default` instead, and the project says so, as with the minimum gates. If its `default` is not allowed either, the project does not load, and says which models are.
 - **Also while it runs:** the [egress proxy](egress.md#what-it-allows) lets each run of the project call only these models, whatever its agent asks for. Replays on the Quality page keep to them too. Claude Code also calls a small model on the side, a Claude Haiku unless its [`smallModel`](agent-claude-code.md#settings) says otherwise: allow that one too, such as `anthropic/claude-haiku-*`, or those calls fail.
+- **Fallbacks:** when a run fails because its model's provider did (it was down, overloaded, or turned the run away for its rate limits, such as `API Error: 529` or `rate_limit_error`), the stage's next try goes on with the first of the model's fallbacks that the project may use and an agent can run. If that one's provider fails too, the next. A run that failed for any other reason, such as failing tests, tries the same model again. The ticket's runs show `instead of …` on such a try, its evidence package has `failoverFrom`, and `nightmill_model_failovers_total` counts them. As with aliases, a project's entry comes before its groups', and those before the company's. Under Admin → Models: one line a model, `model: fallback, fallback`. The egress proxy needs a key for each fallback's provider.
 - **Agents:** a model Claude Code cannot run, such as OpenAI's or your own, runs with OpenCode under the same agent name, with `otherModels` (see [`agents`](#nightmillyaml)). Administrators add, change and remove agents under [Admin → Agents](web.md#agents).
 
 ## Adding projects in the web interface

@@ -151,6 +151,25 @@ export async function readMetrics(
     };
     out.sample("nightmill_runs_total", labels, Number(row.count));
   }
+  const failovers = await pool.query<{ project: string; from: string; to: string; count: string }>(
+    `select p.slug as project, r.failover_from as "from", r.model as "to", count(*) as count
+     from runs r join tickets t on t.id = r.ticket_id join projects p on p.id = t.project_id
+     where r.org_id = any($1) and r.failover_from is not null
+     group by p.slug, r.failover_from, r.model order by 1, 2, 3`,
+    [orgIds],
+  );
+  out.family(
+    "nightmill_model_failovers_total",
+    "counter",
+    "Runs that went on with another model because their model's provider failed.",
+  );
+  for (const row of failovers.rows) {
+    out.sample(
+      "nightmill_model_failovers_total",
+      { project: row.project, from: row.from, to: row.to ?? "" },
+      Number(row.count),
+    );
+  }
   out.family("nightmill_runs_active", "gauge", "Runs waiting for a slot or going on.");
   for (const row of runs.rows) {
     if (finished.has(row.status)) continue;

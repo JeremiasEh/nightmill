@@ -17,7 +17,10 @@ import {
   isAssessName,
   isDelivered,
   isProtected,
+  isProviderFailure,
   isReviewName,
+  modelWithin,
+  nextModel,
   type PublishedChange,
   pipelineOf,
   type Question,
@@ -411,6 +414,59 @@ export class Factory {
     );
   }
 
+  /**
+   * The model a stage's try goes on with when its last try failed because the
+   * provider did: the next of the model's fallbacks the project may use.
+   */
+  async #failover(
+    context: CommandContext,
+    project: Project,
+    stage: AgentStage | CommandStage,
+    attempt: number,
+  ): Promise<{ model: string; from: string } | undefined> {
+    if (stage.kind !== "agent" || attempt <= 1) return undefined;
+    const { rows } = await this.#options.pool.query<{
+      attempt: number;
+      status: string;
+      model: string | null;
+      error: string | null;
+      failoverFrom: string | null;
+    }>(
+      `select attempt, status, model, error, failover_from as "failoverFrom" from runs
+       where ticket_id = $1 and stage = $2 and attempt in ($3, $3 - 1)`,
+      [context.ticketId, stage.name, attempt],
+    );
+    // A run of this try that exists already, such as before a restart, keeps its model.
+    const existing = rows.find((row) => row.attempt === attempt);
+    if (existing !== undefined) {
+      return existing.failoverFrom !== null && existing.model !== null
+        ? { model: existing.model, from: existing.failoverFrom }
+        : undefined;
+    }
+    const fallbacks = project.modelFallbacks?.[stage.model] ?? [];
+    if (fallbacks.length === 0) return undefined;
+    const last = rows.find((row) => row.attempt === attempt - 1);
+    if (last?.status !== "failed" || !isProviderFailure(last.error ?? "")) return undefined;
+    const failed = last.model ?? stage.model;
+    const model = nextModel(stage.model, failed, fallbacks, (candidate) => {
+      if (!modelWithin(candidate, project.modelLimits ?? [])) return false;
+      try {
+        project.agent(stage.agent, candidate);
+        return true;
+      } catch {
+        return false;
+      }
+    });
+    if (model === undefined) return undefined;
+    context.logger.warn("the model's provider failed: the next try uses another model", {
+      ticketId: context.ticketId,
+      stage: stage.name,
+      from: failed,
+      to: model,
+    });
+    return { model, from: failed };
+  }
+
   /** The run's row, created the first time. */
   async #runRow(
     context: CommandContext,
@@ -418,11 +474,13 @@ export class Factory {
     attempt: number,
     /** How the project works as it starts, for the ticket's evidence. */
     policy: Policy,
+    /** The model it replaces, whose provider failed the last try. */
+    failoverFrom?: string,
   ): Promise<RunRow> {
     const by = stage.kind === "agent" ? stage : undefined;
     await this.#options.pool.query(
-      `insert into runs (org_id, ticket_id, stage, attempt, agent_runtime, model, policy)
-       values ($1, $2, $3, $4, $5, $6, $7)
+      `insert into runs (org_id, ticket_id, stage, attempt, agent_runtime, model, policy, failover_from)
+       values ($1, $2, $3, $4, $5, $6, $7, $8)
        on conflict (ticket_id, stage, attempt) do nothing`,
       [
         context.orgId,
@@ -432,6 +490,7 @@ export class Factory {
         by?.agent ?? null,
         by?.model ?? null,
         policy,
+        failoverFrom ?? null,
       ],
     );
     return this.#findRun(context.ticketId, { stage: stage.name, attempt }) as Promise<RunRow>;
@@ -718,12 +777,15 @@ export class Factory {
       await context.submit({ type: "run.failed", ...ref, reason }, AGENT);
       return;
     }
-    const stage = this.#stage(project, ticket, command.stage);
+    const configured = this.#stage(project, ticket, command.stage);
+    const failover = await this.#failover(context, project, configured, command.attempt);
+    const stage = failover === undefined ? configured : { ...configured, model: failover.model };
     const run = await this.#runRow(
       context,
       stage,
       command.attempt,
       policyOf(project, ticket.replay ? null : ticket.task),
+      failover?.from,
     );
 
     // An earlier try of this job got this far; finish what it began.

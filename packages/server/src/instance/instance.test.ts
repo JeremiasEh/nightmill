@@ -140,18 +140,27 @@ describe("InstanceConfig", () => {
         {
           slug: "lab",
           repository: "example.com/acme/lab",
-          models: { aliases: { default: "ollama/qwen3" }, allowed: ["ollama/*"] },
+          models: {
+            aliases: { default: "ollama/qwen3" },
+            allowed: ["ollama/*"],
+            fallbacks: { "ollama/qwen3": ["ollama/qwen3-small"] },
+          },
         },
       ],
       library: {
         models: {
           aliases: { default: "openai/gpt-a", fast: "openai/gpt-mini" },
           allowed: ["openai/*", "anthropic/*"],
+          fallbacks: { "openai/gpt-a": ["azure/gpt-a"], "ollama/qwen3": ["openai/gpt-a"] },
         },
         groups: {
           web: {
             projects: ["shop"],
-            models: { aliases: { fast: "anthropic/claude-haiku-5-5" }, allowed: ["anthropic/*"] },
+            models: {
+              aliases: { fast: "anthropic/claude-haiku-5-5" },
+              allowed: ["anthropic/*"],
+              fallbacks: { "openai/gpt-a": ["anthropic/claude-opus-5-5"] },
+            },
           },
           cheap: { projects: ["shop"], models: { allowed: ["anthropic/claude-haiku-*"] } },
         },
@@ -160,16 +169,22 @@ describe("InstanceConfig", () => {
     expect(modelsFor(config, "blog")).toEqual({
       aliases: { default: "openai/gpt-a", fast: "openai/gpt-mini" },
       allowed: [["openai/*", "anthropic/*"]],
+      fallbacks: { "openai/gpt-a": ["azure/gpt-a"], "ollama/qwen3": ["openai/gpt-a"] },
     });
     // The groups replace the company's list, and each of them limits.
     expect(modelsFor(config, "shop")).toEqual({
       aliases: { default: "openai/gpt-a", fast: "anthropic/claude-haiku-5-5" },
       allowed: [["anthropic/claude-haiku-*"], ["anthropic/*"]],
+      fallbacks: {
+        "openai/gpt-a": ["anthropic/claude-opus-5-5"],
+        "ollama/qwen3": ["openai/gpt-a"],
+      },
     });
     // A project's own list replaces all others.
     expect(modelsFor(config, "lab")).toEqual({
       aliases: { default: "ollama/qwen3", fast: "openai/gpt-mini" },
       allowed: [["ollama/*"]],
+      fallbacks: { "openai/gpt-a": ["azure/gpt-a"], "ollama/qwen3": ["ollama/qwen3-small"] },
     });
     expect(() =>
       InstanceConfig.parse({ library: { models: { allowed: ["openai/gpt-*-mini"] } } }),

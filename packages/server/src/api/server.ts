@@ -343,7 +343,22 @@ const LibraryMcp = z.strictObject({
 const ModelRulesInput = z.strictObject({
   aliases: z.record(z.string().max(64), z.string().max(200)).default({}),
   allowed: z.array(z.string().max(200)).max(100).default([]),
+  /** Left out: they stay as they are. */
+  fallbacks: z.record(z.string().max(200), z.array(z.string().max(200)).max(5)).optional(),
 });
+/** The models as stored: the fallbacks stored before stay when the change leaves them out. */
+function modelsToStore(
+  models: z.infer<typeof ModelRulesInput>,
+  stored: unknown,
+): { aliases: Record<string, string>; allowed: string[]; fallbacks?: Record<string, string[]> } {
+  const kept = objectOfSettings(stored).fallbacks as Record<string, string[]> | undefined;
+  const fallbacks = models.fallbacks ?? kept;
+  return {
+    aliases: models.aliases,
+    allowed: models.allowed,
+    ...(fallbacks !== undefined && Object.keys(fallbacks).length > 0 && { fallbacks }),
+  };
+}
 const ProjectParams = z.object({
   slug: z
     .string()
@@ -1656,13 +1671,10 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       });
       app.put(`${prefix}/models`, admin, async (request) => {
         const models = parse(ModelRulesInput, request.body);
-        return changeLibrary(
-          request,
-          groupOf(request),
-          "models",
-          () => undefined,
-          () => [models, `models: ${describeModels(models)}`],
-        );
+        return changeLibrary(request, groupOf(request), "models", objectOf, (stored) => {
+          const kept = modelsToStore(models, stored);
+          return [kept, `models: ${describeModels(kept)}`];
+        });
       });
       app.put(`${prefix}/mcp`, admin, async (request) => {
         const { servers } = parse(LibraryMcp, request.body);
@@ -1698,15 +1710,19 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       const stored = Array.isArray(document.projects) ? [...(document.projects as Stored[])] : [];
       const at = stored.findIndex((each) => objectOf(each).slug === slug);
       if (at < 0) throw new ApiError(404, `there is no project ${slug} stored in nightmill`);
-      const { models: _, ...rest } = objectOf(stored[at]);
-      const empty = Object.keys(models.aliases).length === 0 && models.allowed.length === 0;
-      stored[at] = empty ? rest : { ...rest, models };
+      const { models: before, ...rest } = objectOf(stored[at]);
+      const kept = modelsToStore(models, before);
+      const empty =
+        Object.keys(kept.aliases).length === 0 &&
+        kept.allowed.length === 0 &&
+        kept.fallbacks === undefined;
+      stored[at] = empty ? rest : { ...rest, models: kept };
       try {
         const version = await library.write({
           base: latest?.version ?? 0,
           document: { ...document, projects: stored },
           author: { id: accountOf(request).id, name: accountOf(request).email },
-          comment: `project ${slug}: models ${empty ? "as the library's" : describeModels(models)}`,
+          comment: `project ${slug}: models ${empty ? "as the library's" : describeModels(kept)}`,
         });
         return { version };
       } catch (error) {
@@ -3149,11 +3165,19 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
 }
 
 /** For the settings' history: `default openai/gpt-x; allowed openai/*`. */
-function describeModels(models: { aliases: Record<string, string>; allowed: string[] }): string {
+function describeModels(models: {
+  aliases: Record<string, string>;
+  allowed: string[];
+  fallbacks?: Record<string, string[]>;
+}): string {
   const aliases = Object.entries(models.aliases).map(([name, model]) => `${name} ${model}`);
+  const fallbacks = Object.entries(models.fallbacks ?? {}).map(
+    ([model, then]) => `${model} then ${then.join(", ")}`,
+  );
   return [
     aliases.length > 0 ? aliases.join(", ") : "no aliases",
     models.allowed.length > 0 ? `allowed ${models.allowed.join(", ")}` : "any model allowed",
+    ...(fallbacks.length > 0 ? [`fallbacks ${fallbacks.join("; ")}`] : []),
   ].join("; ");
 }
 
