@@ -61,10 +61,18 @@ if [ -n "$updates" ]; then
   # Clicking the panel's button needs assistive access for this shell; where
   # the runner has none, the rest is not tried.
   before=$(pgrep -x nightmill-desktop)
+  # Opening it again shows the panel, in case it hid when it lost the focus.
+  open "$app"
+  sleep 3
   # WebKit's buttons carry their text as name, title or description.
   if osascript > "$out/click.log" 2>&1 <<'APPLESCRIPT'
 tell application "System Events" to tell process "nightmill"
   set seen to {}
+  set frontmost to true
+  try
+    set value of attribute "AXEnhancedUserInterface" to true
+  end try
+  if (count of windows) is 0 then error "no window shown"
   repeat with e in (entire contents of window 1)
     try
       if role of e is "AXButton" then
@@ -87,11 +95,13 @@ tell application "System Events" to tell process "nightmill"
           return "clicked"
         end if
         set end of seen to label
+      else if (count of seen) < 25 then
+        set end of seen to "(" & (role of e as text) & ")"
       end if
     end try
   end repeat
   set AppleScript's text item delimiters to ", "
-  error "no Install and restart among the buttons: " & (seen as text)
+  error ((count of windows) as text) & " windows, no Install and restart among: " & (seen as text)
 end tell
 APPLESCRIPT
   then
