@@ -1,0 +1,35 @@
+{
+  "name": "@nightmill/desktop",
+  "version": "0.0.0",
+  "description": "The nightmill app for macOS: what waits for you, in the menu bar.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "web": "vite build"
+  },
+  "devDependencies": {
+    "@nightmill/sdk": "workspace:*",
+    "@nightmill/server": "workspace:*",
+    "@tailwindcss/vite": "^4.3.5",
+    "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/cli": "^2.13.1",
+    "@tauri-apps/plugin-autostart": "^2.7.0",
+    "@tauri-apps/plugin-dialog": "^2.9.0",
+    "@tauri-apps/plugin-notification": "^2.8.1",
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.15",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "clsx": "^2.1.1",
+    "jsdom": "^31.2.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tailwind-merge": "^3.7.3",
+    "tailwindcss": "^4.3.5",
+    "vite": "^8.4.2"
+  }
+}

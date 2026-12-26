@@ -84,6 +84,48 @@ jobs:
       - name: Start the deployment
         run: scripts/smoke-deployment.sh
 
+  # The app for macOS, built as it is released: signed ad hoc, not by Apple
+  # (see docs/macos-app.md).
+  desktop:
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: packages/desktop
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        working-directory: .
+      - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: packages/desktop/src-tauri
+      - run: pnpm exec vite build
+      - name: Format, lint and test the Rust side
+        working-directory: packages/desktop/src-tauri
+        run: |
+          ../../../scripts/annotate-errors.sh cargo fmt --check
+          ../../../scripts/annotate-errors.sh cargo clippy --locked --all-targets --message-format short -- -D warnings
+          ../../../scripts/annotate-errors.sh cargo test --locked
+      - name: Build the app for Apple silicon and Intel
+        run: ../../scripts/annotate-errors.sh pnpm exec tauri build --ci --target universal-apple-darwin --bundles app,dmg -- --locked
+      - name: Check its signature and contents
+        run: |
+          app=src-tauri/target/universal-apple-darwin/release/bundle/macos/nightmill.app
+          codesign --verify --deep --strict "$app"
+          codesign -dv "$app" 2>&1 | grep -q "Signature=adhoc"
+          lipo -archs "$app/Contents/MacOS/nightmill-desktop" | grep -q arm64
+          lipo -archs "$app/Contents/MacOS/nightmill-desktop" | grep -q x86_64
+          plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist" | grep -qx io.nightmill.app
+          plutil -extract LSUIElement raw "$app/Contents/Info.plist" | grep -qx true
+          ls -la src-tauri/target/universal-apple-darwin/release/bundle/dmg/
+      - name: Start it against a stand-in for nightmill
+        run: scripts/smoke.sh src-tauri/target/universal-apple-darwin/release/bundle/macos/nightmill.app
+
   # The images and the sandbox on arm64, as on Apple silicon and arm servers.
   arm64:
     runs-on: ubuntu-24.04-arm

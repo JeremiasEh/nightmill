@@ -81,6 +81,7 @@ Also on the website, easier to read: [nightmill.io/docs](https://nightmill.io/do
 - [Kubernetes](docs/kubernetes.md) — running nightmill on a cluster with the Helm chart
 - [Upgrading](docs/upgrading.md) — what changes for a running instance, release by release
 - [macOS](docs/macos.md) — running nightmill on a Mac, in a small Linux VM
+- [The Mac app](docs/macos-app.md) — what waits for you, in the menu bar: decide, answer, take over
 - [Web interface](docs/web.md) — the board, inbox, review, tasks, quality, costs and ticket pages, and how to open them
 - [Quality](docs/quality.md) — compare models and prompts by repeating earlier runs
 - [Accounts and login](docs/login.md) — roles, passwords, and login through your own provider

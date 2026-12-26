@@ -30,7 +30,7 @@ and why the others don't need a change.
 | Upgrade notes           | `docs/upgrading.md`                                                                                       | What an operator has to do or know when updating: changed defaults, renamed settings, migrations that take long, things that now behave differently                    |
 | Release notes           | The GitHub release (`.github/workflows/release.yml`, from the pull requests' titles)                      | A pull request title that says what changed for users, since it ends up in the notes                                                                                   |
 | Examples                | `examples/`                                                                                               | Example configurations that show the new setting                                                                                                                       |
-| Apps on other platforms | none yet                                                                                                  | Once there are native or cross-platform apps, the same feature belongs there too                                                                                       |
+| Apps on other platforms | `packages/desktop` (the Mac app, Tauri), `docs/macos-app.md`                                              | What people decide or follow: the menu bar panel and its notifications; everything else is the web interface in the app's window                                       |
 
 ## Also
 

@@ -21,7 +21,10 @@ const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 /** The menu: sections, and their pages in order. Pages not named here go under "More". */
 const SECTIONS = [
-  ["Getting started", ["deployment", "web", "upgrading", "macos", "kubernetes", "login"]],
+  [
+    "Getting started",
+    ["deployment", "web", "upgrading", "macos", "macos-app", "kubernetes", "login"],
+  ],
   ["The factory", ["factory", "factory-yaml", "tasks", "quality", "project-images", "mcp"]],
   [
     "Agents and hosts",
