@@ -147,6 +147,7 @@ async function main(): Promise<void> {
     logger,
     orchestrator: config.orchestrator,
     runSlots: config.runner.maxConcurrentRuns,
+    priorityFor: async (projectId) => (await projects.get(projectId)).priority ?? "normal",
     everyMinute: () => factory.poll(engine.store),
     pollProject: (projectId) => factory.pollProject(engine.store, projectId),
   });

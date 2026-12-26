@@ -223,6 +223,21 @@ export const ModelRules = z.strictObject({
 });
 export type ModelRules = z.infer<typeof ModelRules>;
 
+export const RUN_PRIORITIES = ["high", "normal", "low"] as const;
+export type RunPriority = (typeof RUN_PRIORITIES)[number];
+
+/** How many runs at once, and whose runs go first when they wait for a runner. */
+export const RunRules = z.strictObject({
+  /**
+   * Runs at the same time, at most: in the library, each project's; in a
+   * project group, those of all its projects together; in a project, its own.
+   */
+  max: z.int().positive().max(1000).optional(),
+  /** Whose runs a free runner takes first. */
+  priority: z.enum(RUN_PRIORITIES).optional(),
+});
+export type RunRules = z.infer<typeof RunRules>;
+
 /** `<host>/<path>`, such as `github.com/acme/shop`. */
 export const RepositoryPath = z
   .string()
@@ -283,6 +298,8 @@ const ProjectConfig = z.strictObject({
    * library, and its `allowed`, if it has one, replaces theirs.
    */
   models: ModelRules.optional(),
+  /** Its own limit of runs at once, and priority: before those of its groups and the library. */
+  runs: RunRules.optional(),
   /** In US dollars, per calendar day and month in UTC. No new run starts once one is used up. */
   budget: z
     .strictObject({
@@ -300,6 +317,8 @@ export type ProjectConfig = z.infer<typeof ProjectConfig>;
 const LIBRARY = {
   /** The models its projects use and may use. */
   models: ModelRules.prefault({}),
+  /** How many runs at once, and their priority. */
+  runs: RunRules.prefault({}),
   /**
    * Guidelines for the agents. A required one goes to every project it is for;
    * the others to those whose `factory.yaml` names `org://<name>` in
@@ -787,6 +806,8 @@ function mergedLibrary(
   const limiting = groups.filter(([, group]) => group.models.allowed.length > 0);
   return {
     groups: groups.map(([name]) => name),
+    // A group's limit is over all of its projects: see `runRulesFor`.
+    runs: library.runs,
     models: {
       // Of two groups with the same alias, the one later by name.
       aliases: Object.assign({}, ...parts.map((part) => part.models.aliases)),
@@ -845,6 +866,49 @@ export function modelsFor(
     aliases: { ...library.models.aliases, ...own?.aliases },
     allowed,
     fallbacks: { ...library.models.fallbacks, ...own?.fallbacks },
+  };
+}
+
+/** A limit of runs at once, over one project or all of a group's. */
+export interface RunLimit {
+  /** Such as `shop` or `group web`, to say why a run waits. */
+  scope: string;
+  max: number;
+  /** The slugs of the projects whose runs count. */
+  projects: string[];
+}
+
+/**
+ * The limits a project's runs have to fit in: its own, else the library's for
+ * each project; and those of each of its groups, for all their projects
+ * together. Its priority: its own, else the highest of its groups', else the
+ * library's.
+ */
+export function runRulesFor(
+  config: Pick<InstanceConfig, "library" | "projects">,
+  slug: string,
+): { limits: RunLimit[]; priority: RunPriority } {
+  const own = config.projects.find((project) => project.slug === slug)?.runs;
+  const groups = libraryFor(config.library, slug).groups.flatMap((name) => {
+    const group = config.library.groups[name];
+    return group === undefined ? [] : [{ name, group }];
+  });
+  const max = own?.max ?? config.library.runs.max;
+  const limits: RunLimit[] = [
+    ...(max === undefined ? [] : [{ scope: slug, max, projects: [slug] }]),
+    ...groups.flatMap(({ name, group }) =>
+      group.runs.max === undefined
+        ? []
+        : [{ scope: `group ${name}`, max: group.runs.max, projects: group.projects }],
+    ),
+  ];
+  const ofGroups = groups
+    .map(({ group }) => group.runs.priority)
+    .filter((priority) => priority !== undefined)
+    .sort((a, b) => RUN_PRIORITIES.indexOf(a) - RUN_PRIORITIES.indexOf(b))[0];
+  return {
+    limits,
+    priority: own?.priority ?? ofGroups ?? config.library.runs.priority ?? "normal",
   };
 }
 

@@ -2623,6 +2623,49 @@ stages:
     ]);
   });
 
+  it("holds runs beyond the project's limit of runs at once, and goes on when one is free", async () => {
+    const t = await setUp(commitFile("a.txt", "a\n"));
+    Object.assign(t.project, {
+      runLimits: [
+        { scope: "shop", max: 2, projects: ["shop"] },
+        { scope: "group web", max: 1, projects: ["shop", "blog"] },
+      ],
+    });
+    const add = (externalId: string) =>
+      t.tracker.tickets.push({ externalId, title: externalId, body: "", labels: [] });
+    add("SLOT-1");
+    await t.poll();
+    await until(
+      () => t.state("SLOT-1"),
+      (s) => s.phase === "gate",
+    );
+    // As if L-1's run still went on.
+    const first = await t.ticketId("SLOT-1");
+    await db.pool.query("update tickets set status = 'running' where id = $1", [first]);
+    await db.pool.query("update runs set status = 'running' where ticket_id = $1", [first]);
+    add("SLOT-2");
+    await t.poll();
+    const held = await until(
+      () => t.state("SLOT-2"),
+      (s) => s.held === true,
+    );
+    expect(held.reason).toBe("waits for a free run: group web runs at most 1 at a time");
+    expect(t.runner.specs).toHaveLength(1);
+    // Still no room: it keeps waiting.
+    await t.poll();
+    expect(await t.state("SLOT-2")).toEqual(held);
+
+    // L-1's run is over.
+    await db.pool.query("update tickets set status = 'waiting' where id = $1", [first]);
+    await db.pool.query("update runs set status = 'succeeded' where ticket_id = $1", [first]);
+    await t.poll();
+    await until(
+      () => t.state("SLOT-2"),
+      (s) => s.phase === "gate",
+    );
+    expect(t.runner.specs).toHaveLength(2);
+  });
+
   it("holds runs once the budget is used up, and goes on when there is budget again", async () => {
     // Only what this test spends counts.
     await db.pool.query(

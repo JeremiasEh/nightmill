@@ -2965,9 +2965,11 @@ describe.skipIf(!databaseUrl)("API", () => {
         mcp: [],
         minimum: { gate: "auto", autoApprove: "medium", autoMerge: true, stages: [], suites: {} },
         models: { aliases: {}, allowed: [], fallbacks: {} },
+        runs: {},
         groups: [],
         projects: [],
         projectModels: {},
+        projectRuns: {},
         limited: [],
         exceptions: [],
         builtinStages: expect.arrayContaining([
@@ -3010,9 +3012,11 @@ describe.skipIf(!databaseUrl)("API", () => {
         mcp: [],
         minimum: { gate: "auto", autoApprove: "medium", autoMerge: true, stages: [], suites: {} },
         models: { aliases: {}, allowed: [], fallbacks: {} },
+        runs: {},
         groups: [],
         projects: [],
         projectModels: {},
+        projectRuns: {},
         limited: [],
         exceptions: [],
         builtinStages: expect.any(Array),
@@ -3061,6 +3065,7 @@ describe.skipIf(!databaseUrl)("API", () => {
           mcp: [],
           minimum: { ...minimum, stages: [], suites: {} },
           models: { aliases: {}, allowed: [], fallbacks: {} },
+          runs: {},
         },
       ]);
       expect((await call("DELETE", "/library/groups/regulated", {}, api)).statusCode).toBe(200);
@@ -3271,6 +3276,44 @@ describe.skipIf(!databaseUrl)("API", () => {
         [
           "project shop: models as the library's",
           "project shop: models default ollama/qwen3; allowed ollama/*",
+        ],
+      );
+    });
+
+    it("keeps limits of runs at once and priorities, for all projects, a group and a project", async () => {
+      await start({ scm: { github: {} } });
+      const latest = await settingsStore.latest();
+      await settingsStore.write({
+        base: latest?.version ?? 0,
+        document: {
+          projects: [{ slug: "shop", repository: "github.com/acme/shop" }],
+          library: { groups: { web: { projects: ["shop"] } } },
+        },
+        author: { name: "t" },
+        comment: "project shop added",
+      });
+      const put = (path: string, body: unknown) => call("PUT", path, { body }, api);
+      expect((await put("/library/runs", { max: 2 })).statusCode).toBe(200);
+      expect((await put("/library/groups/web/runs", { max: 3, priority: "high" })).statusCode).toBe(
+        200,
+      );
+      expect((await put("/projects/shop/runs", { priority: "low" })).statusCode).toBe(200);
+      const view = (await call("GET", "/library", {}, api)).json();
+      expect(view.runs).toEqual({ max: 2 });
+      expect(view.groups[0].runs).toEqual({ max: 3, priority: "high" });
+      expect(view.projectRuns).toEqual({ shop: { priority: "low" } });
+      expect((await put("/library/runs", { max: 0 })).statusCode).toBe(400);
+      expect((await put("/library/runs", { priority: "urgent" })).statusCode).toBe(400);
+      expect((await put("/projects/ghost/runs", { max: 1 })).statusCode).toBe(404);
+      // Nothing of its own: as its groups and the library say.
+      expect((await put("/projects/shop/runs", { priority: null })).statusCode).toBe(200);
+      expect((await call("GET", "/library", {}, api)).json().projectRuns).toEqual({});
+      expect((await settingsStore.history()).map((version) => version.comment).slice(0, 4)).toEqual(
+        [
+          "project shop: runs as its groups' and the library's",
+          "project shop: runs no limit of runs at once, priority low",
+          "project group web: runs: at most 3 at once, priority high",
+          "runs: at most 2 at once, priority as the level above",
         ],
       );
     });

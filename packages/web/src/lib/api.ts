@@ -194,6 +194,12 @@ export const previewLibraryMinimum = (minimum: MinimumChange, group?: string) =>
   request<{ preview: LibraryPreviewView[] }>("PUT", `${libraryPath(group)}/minimum?preview=true`, {
     body: minimum,
   });
+export type RunRules = LibraryView["runs"];
+/** How many runs at once, and their priority; `null` leaves it to the level above. */
+export const setLibraryRuns = (
+  runs: { max: number | null; priority: RunRules["priority"] | null },
+  group?: string,
+) => request<{ version: number }>("PUT", `${libraryPath(group)}/runs`, { body: runs });
 export const setLibraryModels = (models: ModelRules, group?: string) =>
   request<{ version: number }>("PUT", `${libraryPath(group)}/models`, { body: models });
 /** A project's own models; empty ones make it follow the library again. */

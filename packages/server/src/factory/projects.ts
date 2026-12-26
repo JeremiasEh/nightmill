@@ -46,6 +46,10 @@ export interface Project {
   modelLimits?: readonly (readonly string[])[];
   /** By model: those to go on with when its provider fails, in order. */
   modelFallbacks?: Readonly<Record<string, readonly string[]>>;
+  /** Limits of runs at once its runs have to fit in: its own, and its groups'. */
+  runLimits?: readonly { scope: string; max: number; projects: readonly string[] }[];
+  /** Whose runs a free runner takes first. Default `normal`. */
+  priority?: "high" | "normal" | "low";
   /** The runtime of the agent a stage names, for the stage's model. */
   agent(name: string, model: string): AgentRuntime;
 }
