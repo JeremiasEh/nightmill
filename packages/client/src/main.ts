@@ -7,6 +7,7 @@ import {
   cancel,
   changes,
   checkEvidence,
+  costs,
   decide,
   evidence,
   findTicket,
@@ -41,6 +42,8 @@ export const HELP = `nightmill: follow nightmill's tickets and runs, and decide 
   nightmill open <ticket>             the ticket's page in the browser
   nightmill evidence <ticket>         its evidence package, signed, to keep for audits
   nightmill evidence --check <file>   whether a kept one is unchanged since
+  nightmill costs [--from day] [--to day]
+                                      what runs cost, as CSV; by default this month
 
   nightmill approve <ticket> [-m comment]
   nightmill request-changes <ticket> -m "what to change"
@@ -95,6 +98,8 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv = process.env)
       message: { type: "string", short: "m" },
       json: { type: "boolean" },
       check: { type: "string" },
+      from: { type: "string" },
+      to: { type: "string" },
       "no-browser": { type: "boolean" },
       help: { type: "boolean", short: "h" },
       version: { type: "boolean", short: "v" },
@@ -228,6 +233,9 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv = process.env)
         return (await checkEvidence(context, readFileSync(values.check, "utf8"))) ? 0 : 1;
       }
       await evidence(context, need());
+      return 0;
+    case "costs":
+      await costs(context, { from: values.from, to: values.to });
       return 0;
     case "retry":
       await retry(context, need());

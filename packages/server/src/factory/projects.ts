@@ -7,7 +7,7 @@ import type {
   ScmHost,
   Tracker,
 } from "@nightmill/sdk";
-import type { Budget } from "./budget.js";
+import type { Budget, SharedBudget } from "./budget.js";
 import type { Offer } from "./resolve.js";
 
 /** A project with everything resolved that the factory needs to work on it. */
@@ -48,6 +48,8 @@ export interface Project {
   modelFallbacks?: Readonly<Record<string, readonly string[]>>;
   /** Limits of runs at once its runs have to fit in: its own, and its groups'. */
   runLimits?: readonly { scope: string; max: number; projects: readonly string[] }[];
+  /** The budgets above it that its runs count against: its groups', and that of all projects. */
+  sharedBudgets?: readonly SharedBudget[];
   /** Whose runs a free runner takes first. Default `normal`. */
   priority?: "high" | "normal" | "low";
   /** The runtime of the agent a stage names, for the stage's model. */

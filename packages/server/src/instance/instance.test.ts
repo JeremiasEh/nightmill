@@ -13,6 +13,7 @@ import {
   modelsFor,
   readInstanceConfig,
   runRulesFor,
+  sharedBudgetsFor,
 } from "./config.js";
 import { openPool } from "./instance.js";
 import { builtinPlugins, ConfiguredProjects } from "./projects.js";
@@ -230,6 +231,28 @@ describe("InstanceConfig", () => {
       priority: "normal",
     });
     expect(() => InstanceConfig.parse({ library: { runs: { max: 0 } } })).toThrow();
+  });
+
+  it("gives each project the budgets above it: its groups', and that of all projects", () => {
+    const config = InstanceConfig.parse({
+      scm: { github: {} },
+      projects: [project, { slug: "blog", repository: "example.com/acme/blog" }],
+      library: {
+        budget: { monthUsd: 1000 },
+        groups: {
+          web: { projects: ["shop"], budget: { dayUsd: 20, alerts: [90] } },
+          docs: { projects: ["blog"] },
+        },
+      },
+    });
+    expect(sharedBudgetsFor(config, "shop")).toEqual([
+      { scope: "all projects", budget: { monthUsd: 1000, alerts: [80, 100] }, projects: null },
+      { scope: "group web", budget: { dayUsd: 20, alerts: [90] }, projects: ["shop"] },
+    ]);
+    expect(sharedBudgetsFor(config, "blog").map(({ scope }) => scope)).toEqual(["all projects"]);
+    expect(() => InstanceConfig.parse({ library: { budget: { alerts: [80] } } })).toThrow(
+      /set `dayUsd`, `monthUsd` or both/,
+    );
   });
 
   it("refuses names used twice in the library, and groups of unknown projects", () => {

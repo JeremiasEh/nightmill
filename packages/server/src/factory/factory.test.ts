@@ -2066,6 +2066,63 @@ stages:
     }
   });
 
+  it("holds runs once a group's budget is used up, and alerts the channels once", async () => {
+    // Only what this test spends counts.
+    await db.pool.query(
+      "update runs set finished_at = now() - interval '40 days', started_at = null",
+    );
+    await db.pool.query("delete from budget_alerts");
+    channels.push({ name: "hook", kind: "webhook", projects: [], events: ["budget"] });
+    notified.length = 0;
+    try {
+      const t = await setUp(commitFile("a.txt", "a\n"));
+      // A run costs $0.0015: the first one may start, and uses it up.
+      Object.assign(t.project, {
+        sharedBudgets: [
+          {
+            scope: "group web",
+            budget: { monthUsd: 0.001, alerts: [50, 100] },
+            projects: ["shop", "wiki"],
+          },
+        ],
+      });
+      const add = (externalId: string) =>
+        t.tracker.tickets.push({ externalId, title: externalId, body: "", labels: [] });
+      add("GB-1");
+      await t.poll();
+      await until(
+        () => t.state("GB-1"),
+        (s) => s.phase === "gate",
+      );
+      await t.poll();
+      // Both alerts are reached at once: one message, with the highest.
+      expect(notified).toEqual([
+        expect.objectContaining({
+          event: "budget.alert",
+          scope: "group web",
+          projects: ["shop", "wiki"],
+          period: "month",
+          percent: 100,
+          limitUsd: 0.001,
+          link: "https://nightmill.example.com/costs",
+        }),
+      ]);
+      await t.poll();
+      expect(notified).toHaveLength(1);
+
+      add("GB-2");
+      await t.poll();
+      const held = await until(
+        () => t.state("GB-2"),
+        (s) => s.held === true,
+      );
+      expect(held.reason).toMatch(/^the budget of group web for this month is used up: \$0\.00/);
+    } finally {
+      channels.length = 0;
+      await db.pool.query("delete from budget_alerts");
+    }
+  });
+
   it("tells the channels when a ticket waits for a person", async () => {
     channels.push({ name: "hook", kind: "webhook", projects: ["shop"], events: ["gate"] });
     notified.length = 0;

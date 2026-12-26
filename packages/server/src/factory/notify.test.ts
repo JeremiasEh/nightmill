@@ -2,7 +2,15 @@ import { createHmac } from "node:crypto";
 import { type FactoryConfig, parseFactoryYaml, type TicketState } from "@nightmill/core";
 import { Secret } from "@nightmill/sdk";
 import { describe, expect, it } from "vitest";
-import { type Channel, messageText, Notifier, type Waiting, waitingOf } from "./notify.js";
+import {
+  type BudgetAlert,
+  budgetText,
+  type Channel,
+  messageText,
+  Notifier,
+  type Waiting,
+  waitingOf,
+} from "./notify.js";
 
 function config(yaml: string): FactoryConfig {
   const result = parseFactoryYaml(`version: 1\nmodels: { default: a/b }\n${yaml}`);
@@ -126,6 +134,57 @@ describe("notifications", () => {
     const body = JSON.stringify(hook?.body);
     expect(hook?.headers["x-nightmill-signature"]).toBe(
       `sha256=${createHmac("sha256", "k3y").update(body).digest("hex")}`,
+    );
+  });
+
+  it("sends budget alerts to the channels for budgets of the projects it concerns", async () => {
+    const { n, sent, warnings } = notifier(
+      [
+        { name: "team", kind: "slack", projects: [], events: [...all, "budget"] },
+        { name: "web", kind: "webhook", projects: ["shop"], events: ["budget"] },
+        { name: "blog", kind: "teams", projects: ["blog"], events: ["budget"] },
+        { name: "gates", kind: "slack", projects: [], events: ["gate"] },
+        { name: "broken", kind: "slack", projects: [], events: ["budget"] },
+      ],
+      {
+        team: "https://hooks.slack.com/services/T/B/x",
+        web: "https://hooks.example.com/nightmill",
+        blog: "https://teams.example.com/flow",
+        gates: "https://hooks.slack.com/services/T/B/gates",
+      },
+    );
+    const alert: BudgetAlert = {
+      scope: "group web",
+      projects: ["shop", "wiki"],
+      period: "month",
+      percent: 80,
+      spentUsd: 80.5,
+      limitUsd: 100,
+      link: "https://nightmill.example.com/costs",
+    };
+    await n.sendBudget(alert);
+    expect(sent.map(({ url }) => url).sort()).toEqual([
+      "https://hooks.example.com/nightmill",
+      "https://hooks.slack.com/services/T/B/x",
+    ]);
+    expect(sent.find(({ url }) => url.includes("slack"))?.body).toEqual({
+      text: "group web has used 80% of the budget for this month ($80.50 of $100.00). <https://nightmill.example.com/costs|Costs in nightmill>",
+    });
+    expect(sent.find(({ url }) => url.includes("hooks.example.com"))?.body).toEqual({
+      event: "budget.alert",
+      ...alert,
+      text: budgetText(alert),
+    });
+    // The channel without an address is logged, and the others still hear of it.
+    expect(warnings).toEqual([expect.objectContaining({ channel: "broken", scope: "group web" })]);
+    // All projects' budget reaches every channel for budgets.
+    sent.length = 0;
+    await n.sendBudget({ ...alert, scope: "all projects", projects: null, percent: 100 });
+    expect(sent).toHaveLength(3);
+    expect(
+      budgetText({ ...alert, scope: "all projects", projects: null, percent: 100, period: "day" }),
+    ).toBe(
+      "All projects have used up the budget for today ($80.50 of $100.00): no new runs start until the next day begins (UTC) or the limit is raised.",
     );
   });
 

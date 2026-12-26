@@ -10,6 +10,7 @@ import { ISOLATIONS, isEgressHost } from "@nightmill/sdk";
 import { parse } from "yaml";
 import { z } from "zod";
 import { BUILT_IN_ROLES, DEFAULT_ROLES, ROLE_NAME, ROLES } from "../api/roles.js";
+import type { SharedBudget } from "../factory/budget.js";
 
 export const BuiltinStages = z
   .array(z.enum(BUILTIN_STAGE_NAMES as [BuiltinStage, ...BuiltinStage[]]))
@@ -223,6 +224,22 @@ export const ModelRules = z.strictObject({
 });
 export type ModelRules = z.infer<typeof ModelRules>;
 
+/**
+ * What may be spent on models, in US dollars per calendar day and month in
+ * UTC: no new run starts once one is used up. The channels for `budget`
+ * hear when the spending reaches each of the `alerts`, in percent.
+ */
+export const BudgetRules = z
+  .strictObject({
+    dayUsd: z.number().positive().optional(),
+    monthUsd: z.number().positive().optional(),
+    alerts: z.array(z.int().min(1).max(100)).max(5).default([80, 100]),
+  })
+  .refine(({ dayUsd, monthUsd }) => dayUsd !== undefined || monthUsd !== undefined, {
+    message: "set `dayUsd`, `monthUsd` or both",
+  });
+export type BudgetRules = z.infer<typeof BudgetRules>;
+
 export const RUN_PRIORITIES = ["high", "normal", "low"] as const;
 export type RunPriority = (typeof RUN_PRIORITIES)[number];
 
@@ -301,15 +318,7 @@ const ProjectConfig = z.strictObject({
   /** Its own limit of runs at once, and priority: before those of its groups and the library. */
   runs: RunRules.optional(),
   /** In US dollars, per calendar day and month in UTC. No new run starts once one is used up. */
-  budget: z
-    .strictObject({
-      dayUsd: z.number().positive().optional(),
-      monthUsd: z.number().positive().optional(),
-    })
-    .refine(({ dayUsd, monthUsd }) => dayUsd !== undefined || monthUsd !== undefined, {
-      message: "set `dayUsd`, `monthUsd` or both",
-    })
-    .optional(),
+  budget: BudgetRules.optional(),
 });
 export type ProjectConfig = z.infer<typeof ProjectConfig>;
 
@@ -578,11 +587,11 @@ export const InstanceConfig = z
           kind: z.enum(["slack", "teams", "webhook"]),
           /** Only these projects; left out: all. */
           projects: z.array(z.string()).default([]),
-          /** Only these reasons; left out: all of them. */
+          /** Only these reasons; left out: all of them. `budget`: a budget reaches one of its alerts. */
           events: z
-            .array(z.enum(["gate", "question", "blocked"]))
+            .array(z.enum(["gate", "question", "blocked", "budget"]))
             .min(1)
-            .default(["gate", "question", "blocked"]),
+            .default(["gate", "question", "blocked", "budget"]),
         }),
       )
       .default({}),
@@ -595,6 +604,8 @@ export const InstanceConfig = z
          * owner and the day it ends: from then on, the rule counts again.
          */
         exceptions: z.array(PolicyException).max(500).default([]),
+        /** What all projects together may spend, besides each project's own budget. */
+        budget: BudgetRules.optional(),
         /**
          * Project groups, such as `regulated` or `internal-tools`: what their
          * projects get besides what all projects get.
@@ -607,6 +618,8 @@ export const InstanceConfig = z
               /** Slugs of its projects, as under `projects`. */
               projects: z.array(Name).default([]),
               ...LIBRARY,
+              /** What all of its projects together may spend. */
+              budget: BudgetRules.optional(),
             }),
           )
           .default({}),
@@ -867,6 +880,29 @@ export function modelsFor(
     allowed,
     fallbacks: { ...library.models.fallbacks, ...own?.fallbacks },
   };
+}
+
+/** The budgets above a project that its runs count against: its groups', and that of all projects. */
+export function sharedBudgetsFor(
+  config: Pick<InstanceConfig, "library">,
+  slug: string,
+): SharedBudget[] {
+  return allSharedBudgets(config).filter(
+    ({ projects }) => projects === null || projects.includes(slug),
+  );
+}
+
+/** Every budget above projects: of all projects, then each group's. */
+export function allSharedBudgets(config: Pick<InstanceConfig, "library">): SharedBudget[] {
+  const { budget, groups } = config.library;
+  return [
+    ...(budget === undefined ? [] : [{ scope: "all projects", budget, projects: null }]),
+    ...Object.entries(groups).flatMap(([name, group]) =>
+      group.budget === undefined
+        ? []
+        : [{ scope: `group ${name}`, budget: group.budget, projects: group.projects }],
+    ),
+  ];
 }
 
 /** A limit of runs at once, over one project or all of a group's. */

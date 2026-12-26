@@ -4,7 +4,12 @@ import { Button } from "./ui/button.js";
 import { Card } from "./ui/card.js";
 
 const KINDS = { slack: "Slack", teams: "Microsoft Teams", webhook: "Webhook" } as const;
-const EVENTS = { gate: "gates", question: "questions", blocked: "blocked tickets" } as const;
+const EVENTS = {
+  gate: "gates",
+  question: "questions",
+  blocked: "blocked tickets",
+  budget: "budgets",
+} as const;
 
 /** For administrators: where nightmill tells that a ticket waits for a person, and a test message. */
 export function Notifications() {

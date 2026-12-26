@@ -33,6 +33,7 @@ import type {
   SessionView,
   SettingsVersionView,
   SettingsView,
+  SharedBudgetView,
   StopView,
   TaskView,
   TicketDetailView,
@@ -195,6 +196,11 @@ export const previewLibraryMinimum = (minimum: MinimumChange, group?: string) =>
     body: minimum,
   });
 export type RunRules = LibraryView["runs"];
+/** What all projects, or a group's, may spend; without either limit there is no budget. */
+export const setLibraryBudget = (
+  budget: { dayUsd: number | null; monthUsd: number | null; alerts: number[] },
+  group?: string,
+) => request<{ version: number }>("PUT", `${libraryPath(group)}/budget`, { body: budget });
 /** How many runs at once, and their priority; `null` leaves it to the level above. */
 export const setLibraryRuns = (
   runs: { max: number | null; priority: RunRules["priority"] | null },
@@ -548,11 +554,28 @@ export const tasksQuery = queryOptions({
 
 export const COST_PERIODS = ["day", "month", "all"] as const;
 export type CostPeriod = (typeof COST_PERIODS)[number];
+/** The address of the CSV of costs for the period: all time means the last 400 days. */
+export function costsExportUrl(period: CostPeriod, now = new Date()): string {
+  const day = (date: Date) => date.toISOString().slice(0, 10);
+  const today = day(now);
+  const from =
+    period === "day"
+      ? today
+      : period === "month"
+        ? `${today.slice(0, 8)}01`
+        : day(new Date(now.getTime() - 399 * 86_400_000));
+  return `/api/v1/costs/export?from=${from}&to=${today}`;
+}
+
 export const costsQuery = (period: CostPeriod) =>
   queryOptions({
     queryKey: ["costs", period],
     queryFn: ({ signal }) =>
-      request<{ costs: CostView[] }>("GET", `/costs?period=${period}`, { signal }),
+      request<{ costs: CostView[]; budgets?: SharedBudgetView[] }>(
+        "GET",
+        `/costs?period=${period}`,
+        { signal },
+      ),
     refetchInterval: 15_000,
   });
 

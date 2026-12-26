@@ -651,6 +651,26 @@ export const stops = pgTable(
 );
 
 /**
+ * The budget alerts sent: each alert of a budget once in each day or month,
+ * so the channels hear of it once.
+ */
+export const budgetAlerts = pgTable(
+  "budget_alerts",
+  {
+    /** The project's slug, `group <name>` or `all projects`. */
+    scope: text("scope").notNull(),
+    period: text("period").notNull(),
+    periodStart: timestamp("period_start", { withTimezone: true }).notNull(),
+    percent: integer("percent").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.scope, t.period, t.periodStart, t.percent] }),
+    check("budget_alerts_period", sql`${t.period} in ('day', 'month')`),
+  ],
+);
+
+/**
  * The guided setup of the instance: what the administrators answered, and
  * whether they finished it. One row: settings are the instance's too.
  */

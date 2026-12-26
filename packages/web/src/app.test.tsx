@@ -2469,6 +2469,7 @@ describe("audit log", () => {
         minimum: { gate: "auto", autoApprove: "medium", autoMerge: true, stages: [] },
         models: { aliases: {}, allowed: [] },
         runs: {},
+        budget: null,
         limited: [],
         builtinStages: [],
         groups: [],
@@ -2530,6 +2531,7 @@ describe("audit log", () => {
     let limited: unknown[] = [];
     let groups: { name: string; projects: string[]; [key: string]: unknown }[] = [];
     let runs: { max?: number; priority?: string } = {};
+    let budget: unknown = null;
     answers["GET /library"] = () => [
       200,
       {
@@ -2539,6 +2541,7 @@ describe("audit log", () => {
         minimum,
         models: { aliases: {}, allowed: [] },
         runs,
+        budget,
         limited,
         builtinStages: [
           {
@@ -2616,6 +2619,23 @@ describe("audit log", () => {
     expect(await within(runsAtOnce).findByText("At most 2 at once")).toBeTruthy();
     expect(sent.at(-1)).toEqual({ max: 2, priority: null });
 
+    // What all projects may spend together.
+    answers["PUT /library/budget"] = ({ body }) => {
+      sent.push(body);
+      // As the server keeps it: without what is not set.
+      budget = Object.fromEntries(Object.entries(body as object).filter(([, v]) => v !== null));
+      return [200, { version: 5 }];
+    };
+    const spending = screen.getByRole("region", { name: "Budget" });
+    expect(within(spending).getByText("No budget")).toBeTruthy();
+    await user.click(within(spending).getByRole("button", { name: "Change…" }));
+    await user.type(screen.getByLabelText("Per month (USD)"), "500");
+    await user.clear(screen.getByLabelText("Alerts at (%)"));
+    await user.type(screen.getByLabelText("Alerts at (%)"), "50, 90%");
+    await user.click(within(spending).getByRole("button", { name: "Save" }));
+    expect(await within(spending).findByText("$500 a month, alerts at 50%, 90%")).toBeTruthy();
+    expect(sent.at(-1)).toEqual({ dayUsd: null, monthUsd: 500, alerts: [50, 90] });
+
     answers["PUT /library/mcp"] = ({ body }) => {
       sent.push(body);
       mcp = (body as { servers: string[] }).servers;
@@ -2686,6 +2706,7 @@ describe("audit log", () => {
       minimum,
       models: { aliases: {}, allowed: [] },
       runs: {},
+      budget: null,
     };
     answers["PUT /library/groups/regulated"] = ({ body }) => {
       sent.push(body);
@@ -2877,9 +2898,26 @@ describe("costs", () => {
                 { ...cost, stage: "plan", costMicroUsd: 2e6 },
               ]
             : [],
+        budgets: [
+          {
+            scope: "group web",
+            budgets: [{ period: "month", limitMicroUsd: 10e6, spentMicroUsd: 6e6 }],
+          },
+          {
+            scope: "all projects",
+            budgets: [{ period: "day", limitMicroUsd: 1e6, spentMicroUsd: 2e6 }],
+          },
+        ],
       },
     ];
     const { router } = open("/costs");
+    const shared = within(await screen.findByRole("region", { name: "Budgets above projects" }));
+    expect(shared.getByText("group web: $6.00 of $10.00 this month")).toBeTruthy();
+    expect(shared.getByText("All projects: $2.00 of $1.00 today")).toBeTruthy();
+    expect(shared.getAllByText("Used up")).toHaveLength(1);
+    expect(screen.getByRole("link", { name: "Download as CSV" }).getAttribute("href")).toMatch(
+      /^\/api\/v1\/costs\/export\?from=\d{4}-\d{2}-01&to=\d{4}-\d{2}-\d{2}$/,
+    );
     const shop = within(await screen.findByRole("region", { name: "Shop" }));
     await shop.findByText("$6.00 of $5.00 this month");
     expect(shop.getByText("Used up")).toBeTruthy();

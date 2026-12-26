@@ -7,6 +7,7 @@ import { Card } from "../components/ui/card.js";
 import {
   COST_PERIODS,
   type CostPeriod,
+  costsExportUrl,
   costsQuery,
   pricesQuery,
   projectsQuery,
@@ -48,6 +49,9 @@ export function CostsPage() {
             ))}
           </select>
         </label>
+        <a className="text-sm underline" href={costsExportUrl(period)} download>
+          Download as CSV
+        </a>
       </div>
       <p className="mb-4 max-w-4xl text-muted-foreground text-sm">
         Runs, by the tokens they used and the <Link to="/prices">prices</Link> of their models, or
@@ -64,6 +68,26 @@ export function CostsPage() {
       {!projects.data && !error && <Message>Loading…</Message>}
       {projects.data?.projects.length === 0 && <Message>There are no projects yet.</Message>}
       <div className="max-w-4xl space-y-6">
+        {(costs.data?.budgets ?? []).length > 0 && (
+          <section aria-labelledby="shared-budgets">
+            <h2 id="shared-budgets" className="font-medium">
+              Budgets above projects
+            </h2>
+            <div className="mt-1 space-y-1 text-sm">
+              {costs.data?.budgets?.flatMap(({ scope, budgets }) =>
+                budgets.map(({ period: limit, limitMicroUsd, spentMicroUsd }) => (
+                  <p key={`${scope}-${limit}`} className="flex flex-wrap items-center gap-2">
+                    <span>
+                      {scope === "all projects" ? "All projects" : scope}:{" "}
+                      {formatCost(spentMicroUsd)} of {formatCost(limitMicroUsd)} {BUDGETS[limit]}
+                    </span>
+                    {spentMicroUsd >= limitMicroUsd && <Badge tone="warning">Used up</Badge>}
+                  </p>
+                )),
+              )}
+            </div>
+          </section>
+        )}
         {projects.data?.projects.map((project) => (
           <ProjectCosts
             key={project.slug}

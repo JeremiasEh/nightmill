@@ -311,7 +311,7 @@ describe.skipIf(!databaseUrl)("changing a project from the web interface", () =>
           repositories: [],
           tracker: { plugin: "github", settings: true, issues: "github" },
           factory: "factory.yaml",
-          budget: { monthUsd: 50 },
+          budget: { monthUsd: 50, alerts: [80, 100] },
           roles: {},
           pipeline: null,
           problem: "factory.yaml does not exist on main",

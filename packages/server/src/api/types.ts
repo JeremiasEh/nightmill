@@ -516,6 +516,20 @@ export interface LibraryContentView {
   runs: RunRulesView;
 }
 
+/** What may be spent, in US dollars per UTC day and month, and the alerts in percent. */
+export interface BudgetView {
+  dayUsd?: number | undefined;
+  monthUsd?: number | undefined;
+  alerts: number[];
+}
+
+/** A budget above projects, of a group or of all projects, and how much of it is used. */
+export interface SharedBudgetView {
+  /** `group <name>` or `all projects`. */
+  scope: string;
+  budgets: BudgetStatus[];
+}
+
 export interface RunRulesView {
   max?: number | undefined;
   priority?: "high" | "normal" | "low" | undefined;
@@ -530,7 +544,15 @@ export interface ModelRulesView {
 
 /** What all projects get, at the top, and what each project group gives. */
 export interface LibraryView extends LibraryContentView {
-  groups: (LibraryContentView & { name: string; description: string | null; projects: string[] })[];
+  /** What all projects together may spend. */
+  budget: BudgetView | null;
+  groups: (LibraryContentView & {
+    name: string;
+    description: string | null;
+    projects: string[];
+    /** What all of its projects together may spend. */
+    budget: BudgetView | null;
+  })[];
   /** The slugs of all projects, to put into groups. */
   projects: string[];
   /** Projects with a limit of runs or a priority of their own, by slug. */
@@ -647,7 +669,7 @@ export interface NotificationChannelView {
   kind: "slack" | "teams" | "webhook";
   /** Only these projects; empty: all. */
   projects: string[];
-  events: ("gate" | "question" | "blocked")[];
+  events: ("gate" | "question" | "blocked" | "budget")[];
 }
 
 /** A project let off one of the library's rules, until the end of `expires` (UTC). */

@@ -4,6 +4,21 @@ How to update is in [Deployment](deployment.md#operating-it) (Docker Compose) an
 
 Before any update, back up: `docker compose run --rm backup now` (see [Backups](deployment.md#backups)). Updates skip no release: going from 0.1 to 0.3 means reading both sections below.
 
+## From 0.7 to 0.8 (not released yet)
+
+**What you have to do:** nothing beyond the update. The database changes at the first start, by itself.
+
+**What behaves differently:**
+
+- **Notification channels without `events` also get budget alerts**, when a budget reaches 80% and 100%. To keep a channel to tickets, give it `events: [gate, question, blocked]`; to keep a budget quiet, give it `alerts: []`. See [Budgets above projects](deployment.md#budgets-above-projects).
+
+**What you can now turn on:**
+
+- [Budgets above projects](deployment.md#budgets-above-projects), for project groups and all projects, with alerts, and costs as CSV.
+- [Runs at once](deployment.md#runs-at-once): limits and priorities per project and project group.
+- [Fallback models](deployment.md#models) when a model's provider fails.
+- A [preview](deployment.md#minimum-gates) of what a change of the library does to the projects.
+
 ## From 0.6 to 0.7
 
 **What you have to do:** nothing beyond the update. The database changes at the first start, by itself.

@@ -365,19 +365,21 @@ The project starts working once the pull request is merged: the pipeline always 
 
 ## Notifications
 
-nightmill tells a chat or another service when a ticket waits for a person: at a gate, with a question the agent asks, or blocked. So nobody has to watch the inbox.
+nightmill tells a chat or another service when a ticket waits for a person: at a gate, with a question the agent asks, or blocked. So nobody has to watch the inbox. It also tells when a [budget](#budgets) reaches one of its alerts.
 
 ```yaml
 notifications:
-  team: { kind: slack } # all projects, all three reasons
+  team: { kind: slack } # all projects, all reasons
   ops: { kind: teams, projects: [shop], events: [gate] }
   pager: { kind: webhook, events: [blocked] }
+  finance: { kind: slack, events: [budget] }
 ```
 
 - **The address is a secret,** `notifications_<name>`, set under Admin → Secrets or as a file in `secrets/server/`: for Slack an [incoming webhook](https://api.slack.com/messaging/webhooks), for Microsoft Teams the address of a workflow "when a Teams webhook request is received", for `webhook` any `https://` address.
 - **What a message says:** the project, ticket and title, what it waits for (the gate with its risk, the questions, or the first line of why it is blocked, never a run's output), who may decide, as `factory.yaml` names them (such as `role:architect`), and a link to the ticket when `http.publicUrl` is set. Text from tickets is escaped, so a title mentions nobody.
 - **A webhook** gets JSON: `event: ticket.waiting`, `project`, `ticket` (`id`, `externalId`, `title`, `url`), `for` (`gate`, `question`, `blocked`), `stage`, `text`, `approvers`, `link`. With the secret `notifications_<name>_signing_key`, nightmill signs it: `X-Nightmill-Signature: sha256=<HMAC-SHA256 of the body, in hex>`.
 - **Once per wait.** A ticket that goes on and waits again is told again. Tickets that wait for a [stop](#emergency-stop) or for the budget are not told: they go on by themselves. A message that does not get there is in the server log (without the address), and is not sent again.
+- **Budget alerts** (`events: [budget]`) go to the channels whose `projects` the budget concerns; those of all projects reach every channel for budgets. A webhook gets `event: budget.alert`, `scope` (a project, `group <name>` or `all projects`), `projects` (null: all), `period` (`day`, `month`), `percent`, `spentUsd`, `limitUsd`, `link` (the Costs page) and `text`.
 - Admin → Settings lists the channels, with **Send a test message** for each.
 
 ## Secrets stored in nightmill
@@ -426,6 +428,28 @@ projects:
 ```
 
 Once a project has spent this much, nightmill starts no new runs for it. A ticket that needs one waits, with the reason, and goes on by itself when the next day or month begins (in UTC) or the limit is raised. Approving and publishing work as before.
+
+### Budgets above projects
+
+A [project group](#project-groups), and all projects together, can have a budget as well. It adds up what all of its projects spend, and once it is used up, none of them starts a new run, whatever their own budgets leave. Set them under Admin → Library → Budget, or here:
+
+```yaml
+library:
+  budget: { monthUsd: 2000 } # all projects together
+  groups:
+    internal-tools:
+      projects: [wiki, lab]
+      budget: { dayUsd: 20, monthUsd: 300, alerts: [50, 80, 100] }
+projects:
+  - slug: shop
+    repository: github.com/acme/shop
+    budget: { monthUsd: 100, alerts: [90] }
+```
+
+- **Alerts:** each budget, a project's too, tells the [notification channels](#notifications) for `budget` when its spending reaches each of its `alerts`, in percent of a limit: by default at 80% and 100%. Each alert once per day or month; if several are reached at once, one message says the highest. `alerts: []` sends none.
+- **Admin → Costs** shows the budgets above projects with what is used, to those who may see all of their projects.
+- **Export:** **Download as CSV** on the Costs page, `nightmill costs --from 2026-12-01 --to 2026-12-31 > costs.csv`, or `GET /api/v1/costs/export`, also with an [API token](api.md#api-tokens). One row per UTC day, project, stage and model: `day,project,stage,model,runs,input_tokens,output_tokens,cost_usd`. At most 400 days at once; by default the current month.
+- `PUT /api/v1/library/budget` and `/library/groups/:group/budget` change them: `dayUsd`, `monthUsd` (`null` takes one away; without either, there is no budget) and `alerts`.
 
 A budget is a brake, not an exact cap:
 
