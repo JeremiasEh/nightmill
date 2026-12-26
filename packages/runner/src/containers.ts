@@ -17,6 +17,7 @@ import { posix } from "node:path";
 import type { RunSpec } from "@nightmill/sdk";
 import type { EgressAttachment } from "./egress.js";
 import { RESULT_REFS } from "./result-refs.js";
+import { takeInput } from "./take-input.js";
 
 export const LABEL_MANAGED = "io.nightmill.managed";
 /** Whose it is, where several nightmill instances share a Docker host. */
@@ -120,9 +121,7 @@ function base(spec: RunSpec, settings: ContainerSettings) {
 const HELPER_ENV = ["HOME=/tmp", "GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0"];
 
 const PREPARE_SCRIPT = `set -eu
-git clone --quiet --branch "$1" -- /transfer/input.bundle /repo
-git -C /repo remote remove origin
-rm -f /transfer/input.bundle`;
+${takeInput("/repo")}`;
 
 const COLLECT_SCRIPT = `set -eu
 cd /repo

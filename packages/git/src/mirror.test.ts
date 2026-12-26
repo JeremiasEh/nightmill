@@ -120,6 +120,60 @@ describe.each(["sha1", "sha256"])("GitMirror, %s repository", (format) => {
     expect(await mirror.result(repo, "run1")).toBeUndefined();
   });
 
+  it("cuts the history after the depth asked, unless a merge needs more", async () => {
+    const seed = path.join(dir, "seed");
+    for (const n of [1, 2, 3, 4]) {
+      await writeFile(path.join(seed, `f${n}`), `${n}\n`);
+      git(seed, "add", ".");
+      git(seed, "commit", "--quiet", "-m", `c${n}`);
+    }
+    git(seed, "push", "--quiet", "origin", "HEAD:main");
+    const tip = git(seed, "rev-parse", "HEAD");
+    await mirror.sync(repo, remote);
+    const marks = async (bundle: Buffer) => {
+      const file = path.join(dir, `b-${Math.random().toString(36).slice(2)}.bundle`);
+      await writeFile(file, bundle);
+      return git(dir, "bundle", "list-heads", file)
+        .split("\n")
+        .filter((line) => line.includes(" refs/nightmill/shallow/"))
+        .map((line) => line.split(" ")[0]);
+    };
+
+    const shallow = await mirror.bundle(repo, { at: tip, branch: "nightmill/t-1", depth: 2 });
+    expect(await marks(shallow)).toEqual([git(seed, "rev-parse", "HEAD~1")]);
+    // The sandbox's side, as `takeInput` does it.
+    const work = path.join(dir, "work");
+    const input = path.join(dir, "input.bundle");
+    await writeFile(input, shallow);
+    git(dir, "init", "--quiet", `--object-format=${format}`, work);
+    await writeFile(path.join(work, ".git/shallow"), `${(await marks(shallow)).join("\n")}\n`);
+    git(work, "fetch", "--quiet", "--update-head-ok", "--", input, "+refs/heads/*:refs/heads/*");
+    expect(git(work, "rev-list", "--count", "nightmill/t-1")).toBe("2");
+    git(work, "checkout", "--quiet", "nightmill/t-1");
+    await writeFile(path.join(work, "a.txt"), "a\n");
+    git(work, "add", ".");
+    git(work, "commit", "--quiet", "-m", "Add a");
+    const result = path.join(dir, "result.bundle");
+    git(work, "bundle", "create", "--quiet", result, "refs/heads/nightmill/t-1");
+    const sha = await mirror.importResult(repo, {
+      runId: "shallow",
+      bundle: await readFile(result),
+      branch: "nightmill/t-1",
+      base: tip,
+    });
+    expect(await mirror.changedPaths(repo, tip, sha)).toEqual(["a.txt"]);
+
+    // Nothing to cut off: the whole history, without marks.
+    expect(await marks(await mirror.bundle(repo, { at: tip, branch: "x", depth: 50 }))).toEqual([]);
+    // A tag that meets the branch beyond the depth: a merge needs that commit.
+    const merge = { tags: { "nightmill/target": main }, depth: 2 };
+    expect(await marks(await mirror.bundle(repo, { at: tip, branch: "x", ...merge }))).toEqual([]);
+    const near = { tags: { "nightmill/target": git(seed, "rev-parse", "HEAD~1") }, depth: 3 };
+    expect(await marks(await mirror.bundle(repo, { at: tip, branch: "x", ...near }))).toHaveLength(
+      1,
+    );
+  });
+
   it("keeps the videos and pictures a run recorded, apart from any branch", async () => {
     await mirror.sync(repo, remote);
     const bundle = await mirror.bundle(repo, { at: main, branch: "nightmill/t-1" });

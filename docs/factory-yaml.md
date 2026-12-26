@@ -34,6 +34,7 @@ are only checked by nightmill itself.
 | `principles` | no       | Guidelines for every agent: `repo://<path or glob>`, or `org://<name>` from the [library](#principles).                                         |
 | `skills`     | no       | Skills of the organization's [library](#skills) the agents may use: `org://<name>`.                                                             |
 | `protected`  | no       | Paths or globs no agent may change; see [protected acceptance tests](#protected-acceptance-tests).                                              |
+| `history`    | no       | How many commits of history each run gets, for large repositories; see [Large repositories](#large-repositories).                               |
 | `evidence`   | no       | `comment: true`: once a ticket is done, its signed [evidence package](orchestrator.md#evidence-packages) goes to its pull request as a comment. |
 
 Names of stages, environments, agents, model aliases, MCP servers and network profiles use lower
@@ -500,6 +501,21 @@ skills: [org://release-notes]
 ```
 
 Claude Code gets them as personal skills, in `~/.claude/skills` of its sandbox, outside the repository. A skill that the library does not have stops the project with a message.
+
+## Large repositories
+
+In a repository with a long history, every run starts by copying all of it into its sandbox. `history` cuts it, as a shallow clone does:
+
+```yaml
+history: 50 # commits of history each run gets
+```
+
+- **The files are all there,** at the commit the run starts from; only older commits are left out. An agent that runs `git log` or `git blame` sees as far back as `history` reaches.
+- **Merges get what they need:** a run that has to resolve a conflict with the branch it goes into gets the whole history if the two meet further back than that.
+- **The results are the same:** what a run commits goes back to the pull request as usual; nightmill's own copy of the repository keeps the whole history.
+- The other repositories of a project come along with the same depth.
+
+Without `history`, runs get the whole history, as before.
 
 ## Validation
 

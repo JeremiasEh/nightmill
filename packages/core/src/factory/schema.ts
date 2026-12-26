@@ -611,6 +611,17 @@ export const FactoryInput = z
       description:
         "Test suites that `suites` of a stage name: a shell script each, run in the project's sandbox.",
     }),
+    history: z
+      .int()
+      .min(1)
+      .max(100_000)
+      .optional()
+      .meta({
+        description:
+          "How many commits of history each run gets, for large repositories: a shallow " +
+          "workspace starts faster. Without this, runs get the whole history. Runs that resolve " +
+          "a merge conflict get as much as they need for it.",
+      }),
     evidence: z
       .object({
         comment: z

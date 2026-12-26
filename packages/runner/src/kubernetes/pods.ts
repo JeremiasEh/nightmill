@@ -22,6 +22,7 @@ import type { RunSpec } from "@nightmill/sdk";
 import { LABEL_INSTANCE, LABEL_MANAGED, LABEL_RUN } from "../containers.js";
 import type { EgressAttachment } from "../egress.js";
 import { RESULT_REFS } from "../result-refs.js";
+import { takeInput } from "../take-input.js";
 
 /**
  * Paths in the helper containers. The workspace and the home directory are
@@ -82,9 +83,7 @@ until [ -e /transfer/${READY_FILE} ]; do
   sleep 0.2
 done
 mkdir -p -m 700 /data/home
-git clone --quiet --branch "$1" -- /transfer/input.bundle /data/repo
-git -C /data/repo remote remove origin
-rm -f /transfer/input.bundle`;
+${takeInput("/data/repo")}`;
 }
 
 /** Run in collect: everything but the bundle goes to stderr. */

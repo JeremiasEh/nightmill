@@ -847,6 +847,12 @@
         "description": "A test suite."
       }
     },
+    "history": {
+      "description": "How many commits of history each run gets, for large repositories: a shallow workspace starts faster. Without this, runs get the whole history. Runs that resolve a merge conflict get as much as they need for it.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100000
+    },
     "evidence": {
       "description": "The record of how each change came to be, for audits.",
       "type": "object",
