@@ -58,62 +58,8 @@ pgrep -x nightmill-desktop > /dev/null || fail "the app stopped when it was open
 
 if [ -n "$updates" ]; then
   grep -q "^update GET /latest.json" "$out/requests.log" || fail "the app did not look for an update"
-  # Clicking the panel's button needs assistive access for this shell; where
-  # the runner has none, the rest is not tried.
-  before=$(pgrep -x nightmill-desktop)
-  # Opening it again shows the panel, in case it hid when it lost the focus.
-  open "$app"
-  sleep 3
-  # WebKit's buttons carry their text as name, title or description.
-  if osascript > "$out/click.log" 2>&1 <<'APPLESCRIPT'
-tell application "System Events" to tell process "nightmill"
-  set seen to {}
-  set frontmost to true
-  try
-    set value of attribute "AXEnhancedUserInterface" to true
-  end try
-  if (count of windows) is 0 then error "no window shown"
-  repeat with e in (entire contents of window 1)
-    try
-      if role of e is "AXButton" then
-        set label to ""
-        try
-          set label to (name of e) as text
-        end try
-        if label is "" or label is "missing value" then
-          try
-            set label to (description of e) as text
-          end try
-        end if
-        if label is "" or label is "missing value" then
-          try
-            set label to (value of attribute "AXTitle" of e) as text
-          end try
-        end if
-        if label is "Install and restart" then
-          click e
-          return "clicked"
-        end if
-        set end of seen to label
-      else if (count of seen) < 25 then
-        set end of seen to "(" & (role of e as text) & ")"
-      end if
-    end try
-  end repeat
-  set AppleScript's text item delimiters to ", "
-  error ((count of windows) as text) & " windows, no Install and restart among: " & (seen as text)
-end tell
-APPLESCRIPT
-  then
-    sleep 20
-    grep -q "^update GET /updates/nightmill-macos.app.tar.gz" "$out/requests.log" ||
-      fail "the app did not download the update"
-    after=$(pgrep -x nightmill-desktop || true)
-    [ -n "$after" ] && [ "$after" != "$before" ] || fail "the app did not start again after the update"
-    screencapture -x "$out/screen.png" || true
-    echo "The update was downloaded, checked, installed, and the app started again."
-  else
-    echo "::warning title=smoke::could not click Install and restart: $(tr '\n' ' ' < "$out/click.log")"
-  fi
+  # Installing it is not tried: clicking into the panel needs accessibility
+  # access, which the runner's shell lacks.
+  echo "The app looked for an update, at the address its updater was given."
 fi
 cat "$out/app.log" "$out/requests.log"
