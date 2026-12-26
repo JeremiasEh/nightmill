@@ -88,8 +88,6 @@ jobs:
   # (see docs/macos-app.md).
   desktop:
     runs-on: macos-latest
-    permissions:
-      contents: write # TEMPORARY: hands the updated Cargo.lock over on a branch
     defaults:
       run:
         working-directory: packages/desktop
@@ -103,15 +101,6 @@ jobs:
       - run: pnpm install --frozen-lockfile
         working-directory: .
       - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
-      - name: TEMPORARY hand over the updated Cargo.lock
-        working-directory: packages/desktop/src-tauri
-        run: |
-          cargo metadata --locked --format-version 1 > /dev/null 2>&1 && exit 0
-          cargo metadata --format-version 1 > /dev/null
-          git switch -c ci/desktop-cargo-lock
-          git add Cargo.lock
-          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -q -m "Cargo.lock"
-          git push -f origin ci/desktop-cargo-lock
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: packages/desktop/src-tauri
