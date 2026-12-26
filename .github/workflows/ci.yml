@@ -123,6 +123,7 @@ jobs:
           lipo -archs "$app/Contents/MacOS/nightmill-desktop" | grep -q arm64
           lipo -archs "$app/Contents/MacOS/nightmill-desktop" | grep -q x86_64
           plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist" | grep -qx io.nightmill.app
+          plutil -extract LSUIElement raw "$app/Contents/Info.plist" | grep -qx true
           ls -la src-tauri/target/universal-apple-darwin/release/bundle/dmg/
       - name: Start it against a stand-in for nightmill
         run: scripts/smoke.sh src-tauri/target/universal-apple-darwin/release/bundle/macos/nightmill.app
