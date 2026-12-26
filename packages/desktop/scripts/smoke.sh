@@ -61,9 +61,40 @@ if [ -n "$updates" ]; then
   # Clicking the panel's button needs assistive access for this shell; where
   # the runner has none, the rest is not tried.
   before=$(pgrep -x nightmill-desktop)
-  if osascript -e 'tell application "System Events" to tell process "nightmill"
-      click (first button of (entire contents of window 1) whose name is "Install and restart")
-    end tell' > "$out/click.log" 2>&1; then
+  # WebKit's buttons carry their text as name, title or description.
+  if osascript > "$out/click.log" 2>&1 <<'APPLESCRIPT'
+tell application "System Events" to tell process "nightmill"
+  set seen to {}
+  repeat with e in (entire contents of window 1)
+    try
+      if role of e is "AXButton" then
+        set label to ""
+        try
+          set label to (name of e) as text
+        end try
+        if label is "" or label is "missing value" then
+          try
+            set label to (description of e) as text
+          end try
+        end if
+        if label is "" or label is "missing value" then
+          try
+            set label to (value of attribute "AXTitle" of e) as text
+          end try
+        end if
+        if label is "Install and restart" then
+          click e
+          return "clicked"
+        end if
+        set end of seen to label
+      end if
+    end try
+  end repeat
+  set AppleScript's text item delimiters to ", "
+  error "no Install and restart among the buttons: " & (seen as text)
+end tell
+APPLESCRIPT
+  then
     sleep 20
     grep -q "^update GET /updates/nightmill-macos.app.tar.gz" "$out/requests.log" ||
       fail "the app did not download the update"
