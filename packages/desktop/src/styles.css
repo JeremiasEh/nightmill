@@ -1,0 +1,15 @@
+@import "../../web/src/styles.css";
+/* The web interface's components that the panel uses. */
+@source "../../web/src/components";
+
+html,
+body {
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: default;
+}
+textarea,
+input {
+  user-select: text;
+  -webkit-user-select: text;
+}
