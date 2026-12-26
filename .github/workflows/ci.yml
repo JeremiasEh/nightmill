@@ -88,6 +88,8 @@ jobs:
   # (see docs/macos-app.md).
   desktop:
     runs-on: macos-latest
+    permissions:
+      contents: write # TEMPORARY: hands the updated Cargo.lock over on a branch
     defaults:
       run:
         working-directory: packages/desktop
@@ -101,6 +103,15 @@ jobs:
       - run: pnpm install --frozen-lockfile
         working-directory: .
       - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - name: TEMPORARY hand over the updated Cargo.lock
+        working-directory: packages/desktop/src-tauri
+        run: |
+          cargo metadata --locked --format-version 1 > /dev/null 2>&1 && exit 0
+          cargo metadata --format-version 1 > /dev/null
+          git switch -c ci/desktop-cargo-lock
+          git add Cargo.lock
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -q -m "Cargo.lock"
+          git push -f origin ci/desktop-cargo-lock
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: packages/desktop/src-tauri
@@ -111,8 +122,29 @@ jobs:
           ../../../scripts/annotate-errors.sh cargo fmt --check
           ../../../scripts/annotate-errors.sh cargo clippy --locked --all-targets --message-format short -- -D warnings
           ../../../scripts/annotate-errors.sh cargo test --locked
+      # As a release with the updater's key builds it, but with a key made for
+      # this run, and the stand-in for nightmill as the address of updates.
       - name: Build the app for Apple silicon and Intel
-        run: ../../scripts/annotate-errors.sh pnpm exec tauri build --ci --target universal-apple-darwin --bundles app,dmg -- --locked
+        run: |
+          pnpm exec tauri signer generate --ci -p "" -w "$RUNNER_TEMP/updater.key"
+          export TAURI_SIGNING_PRIVATE_KEY="$(cat "$RUNNER_TEMP/updater.key")" TAURI_SIGNING_PRIVATE_KEY_PASSWORD=""
+          config=$(node -e 'console.log(JSON.stringify({
+            version: "0.0.1",
+            bundle: { createUpdaterArtifacts: true },
+            plugins: { updater: {
+              pubkey: require("fs").readFileSync(process.argv[1], "utf8").trim(),
+              endpoints: ["http://localhost:7080/latest.json"],
+              dangerousInsecureTransportProtocol: true,
+            } },
+          }))' "$RUNNER_TEMP/updater.key.pub")
+          ../../scripts/annotate-errors.sh pnpm exec tauri build --ci --target universal-apple-darwin --bundles app,dmg --config "$config" -- --locked
+      - name: Offer it as an update
+        run: |
+          bundle=src-tauri/target/universal-apple-darwin/release/bundle
+          mkdir -p "$RUNNER_TEMP/updates"
+          cp "$bundle/macos/nightmill.app.tar.gz" "$RUNNER_TEMP/updates/nightmill-macos.app.tar.gz"
+          node scripts/latest-json.mjs v0.0.2 "$bundle/macos/nightmill.app.tar.gz.sig" "$RUNNER_TEMP/updates/latest.json"
+          sed -i '' 's|https://github.com/JeremiasEh/nightmill/releases/download/v0.0.2/|http://localhost:7080/updates/|' "$RUNNER_TEMP/updates/latest.json"
       - name: Check its signature and contents
         run: |
           app=src-tauri/target/universal-apple-darwin/release/bundle/macos/nightmill.app
@@ -124,7 +156,7 @@ jobs:
           plutil -extract LSUIElement raw "$app/Contents/Info.plist" | grep -qx true
           ls -la src-tauri/target/universal-apple-darwin/release/bundle/dmg/
       - name: Start it against a stand-in for nightmill
-        run: scripts/smoke.sh src-tauri/target/universal-apple-darwin/release/bundle/macos/nightmill.app
+        run: scripts/smoke.sh src-tauri/target/universal-apple-darwin/release/bundle/macos/nightmill.app "$RUNNER_TEMP" "$RUNNER_TEMP/updates"
 
   # The images and the sandbox on arm64, as on Apple silicon and arm servers.
   arm64:

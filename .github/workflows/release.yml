@@ -139,7 +139,9 @@ jobs:
 
   # The app for macOS: signed ad hoc, not by Apple, so its checksum and build
   # attestation are what people check (see docs/macos-app.md). Under a fixed
-  # name, for nightmill.io's link to the latest release.
+  # name, for nightmill.io's link to the latest release. With the secret
+  # TAURI_SIGNING_PRIVATE_KEY (and _PASSWORD), a release also carries the app
+  # signed for the updater and `latest.json`, which installed apps read.
   desktop:
     needs: release
     runs-on: macos-latest
@@ -157,9 +159,22 @@ jobs:
       - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
       - name: Build the app for Apple silicon and Intel
         working-directory: packages/desktop
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
+          # Signed for the updater with its key, but not pre-releases: the
+          # updater reads only the latest release.
+          updates=false
+          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ] && [[ $GITHUB_REF_NAME != *-* ]]; then
+            updates=true
+            node -e 'process.exit(require("./src-tauri/tauri.conf.json").plugins.updater.pubkey ? 0 : 1)' ||
+              echo "::warning::The updater has a private key but tauri.conf.json no public key: apps of this release will not update themselves."
+          else
+            unset TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+          fi
           pnpm exec tauri build --ci --target universal-apple-darwin --bundles app,dmg \
-            --config "{\"version\":\"${GITHUB_REF_NAME#v}\"}" -- --locked
+            --config "{\"version\":\"${GITHUB_REF_NAME#v}\",\"bundle\":{\"createUpdaterArtifacts\":$updates}}" -- --locked
       - name: Name it for the download
         run: |
           bundle=packages/desktop/src-tauri/target/universal-apple-darwin/release/bundle
@@ -167,9 +182,14 @@ jobs:
           mkdir app
           cp "$bundle"/dmg/*.dmg app/nightmill-macos.dmg
           (cd app && shasum -a 256 nightmill-macos.dmg > nightmill-macos.dmg.sha256)
+          if [ -f "$bundle/macos/nightmill.app.tar.gz.sig" ]; then
+            cp "$bundle/macos/nightmill.app.tar.gz" app/nightmill-macos.app.tar.gz
+            cp "$bundle/macos/nightmill.app.tar.gz.sig" app/nightmill-macos.app.tar.gz.sig
+            node packages/desktop/scripts/latest-json.mjs "$GITHUB_REF_NAME" app/nightmill-macos.app.tar.gz.sig app/latest.json
+          fi
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: app/nightmill-macos.dmg
+          subject-path: app/nightmill-macos.*
       - name: Add it to the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}

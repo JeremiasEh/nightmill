@@ -28,6 +28,7 @@ use tauri::{
 };
 use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_positioner::{Position, WindowExt};
+use tauri_plugin_updater::UpdaterExt;
 
 const PANEL: &str = "panel";
 const WEB: &str = "web";
@@ -57,6 +58,8 @@ struct App {
     tray_seen: AtomicBool,
     /// Whether the panel has the focus now.
     focused: AtomicBool,
+    /// The signed update `check_update` found, for `install_update`.
+    pending: Mutex<Option<tauri_plugin_updater::Update>>,
     wake: tokio::sync::Notify,
 }
 
@@ -571,15 +574,68 @@ fn ticket_id(id: &str) -> Result<&str, String> {
     }
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct Update {
     version: String,
+    /// The release, for its notes, or to download it by hand.
     url: String,
+    /// Whether the app can install it itself: signed with the updater's key.
+    installable: bool,
 }
 
-/// Whether a newer app is out, from the project's releases on GitHub.
+fn release_page(version: &str) -> String {
+    format!("https://github.com/JeremiasEh/nightmill/releases/tag/v{version}")
+}
+
+/// The updater's public key, from `plugins.updater.pubkey` in tauri.conf.json;
+/// empty until the project has one, and then the app only links to releases.
+fn updater_key(handle: &AppHandle) -> String {
+    handle
+        .config()
+        .plugins
+        .0
+        .get("updater")
+        .and_then(|updater| updater.get("pubkey"))
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .trim()
+        .to_string()
+}
+
+/// A newer version signed with the updater's key, from the latest release's `latest.json`.
+async fn signed_update(handle: &AppHandle) -> Result<Option<tauri_plugin_updater::Update>, String> {
+    if updater_key(handle).is_empty() {
+        return Ok(None);
+    }
+    let updater = handle.updater().map_err(|e| e.to_string())?;
+    updater.check().await.map_err(|e| e.to_string())
+}
+
+/// Whether a newer app is out: one the app can install itself if it is signed
+/// for it, otherwise a link to the project's latest release on GitHub.
 #[tauri::command]
-async fn check_update(app: State<'_, App>) -> Result<Option<Update>, String> {
+async fn check_update(handle: AppHandle, app: State<'_, App>) -> Result<Option<Update>, String> {
+    // Built from source: nothing to compare with.
+    if app.version == "0.0.0" {
+        return Ok(None);
+    }
+    match signed_update(&handle).await {
+        Ok(Some(update)) => {
+            let found = Update {
+                version: update.version.clone(),
+                url: release_page(&update.version),
+                installable: true,
+            };
+            *app.pending.lock().unwrap() = Some(update);
+            return Ok(Some(found));
+        }
+        // Asked, and there is nothing newer.
+        Ok(None) if !updater_key(&handle).is_empty() => return Ok(None),
+        Ok(None) => {}
+        // Such as a release without `latest.json`: the link still says it is there.
+        Err(error) => eprintln!("nightmill: cannot check for a signed update: {error}"),
+    }
     let answer = app
         .http
         .get(RELEASES)
@@ -597,10 +653,27 @@ async fn check_update(app: State<'_, App>) -> Result<Option<Update>, String> {
         Ok(Some(Update {
             version: tag.trim_start_matches('v').to_string(),
             url: link.to_string(),
+            installable: false,
         }))
     } else {
         Ok(None)
     }
+}
+
+/// Downloads the update found by `check_update`, checks its signature against
+/// the updater's key, puts it in place of this app and starts it.
+#[tauri::command]
+async fn install_update(handle: AppHandle, app: State<'_, App>) -> Result<(), String> {
+    let update = app
+        .pending
+        .lock()
+        .unwrap()
+        .take()
+        .ok_or("look for an update first")?;
+    if let Err(error) = update.download_and_install(|_, _| {}, || {}).await {
+        return Err(format!("cannot install the update: {error}"));
+    }
+    handle.restart()
 }
 
 #[tauri::command]
@@ -951,6 +1024,7 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_positioner::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
@@ -967,6 +1041,7 @@ pub fn run() {
                 hold: AtomicBool::new(false),
                 tray_seen: AtomicBool::new(false),
                 focused: AtomicBool::new(false),
+                pending: Mutex::new(None),
                 wake: tokio::sync::Notify::new(),
             });
             tray(app)?;
@@ -1026,6 +1101,7 @@ pub fn run() {
             give_back,
             open_checkout,
             check_update,
+            install_update,
             quit
         ])
         .build(tauri::generate_context!())

@@ -351,6 +351,48 @@ describe("the menu bar panel", () => {
   });
 });
 
+describe("updates", () => {
+  const checking = () => appState({ settings: { ...appState().settings, checkUpdates: true } });
+
+  it("installs a signed update and restarts, or says why it cannot", async () => {
+    handlers.state = checking;
+    handlers.check_update = () => ({
+      version: "0.9.0",
+      url: "https://github.com/JeremiasEh/nightmill/releases/tag/v0.9.0",
+      installable: true,
+    });
+    let tries = 0;
+    handlers.install_update = () => {
+      tries += 1;
+      throw "cannot install the update: permission denied";
+    };
+    handlers.open_link = () => undefined;
+    render(<App />);
+    const user = userEvent.setup();
+    expect(await screen.findByText(/nightmill app 0.9.0 is out/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Install and restart" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("permission denied");
+    expect(tries).toBe(1);
+    // The release is still there to download by hand.
+    await user.click(screen.getByRole("button", { name: "What is new" }));
+    expect(sent("open_link")[0]?.args).toEqual({
+      url: "https://github.com/JeremiasEh/nightmill/releases/tag/v0.9.0",
+    });
+  });
+
+  it("only links to a release the app cannot install itself", async () => {
+    handlers.state = checking;
+    handlers.check_update = () => ({
+      version: "0.9.0",
+      url: "https://github.com/JeremiasEh/nightmill/releases/tag/v0.9.0",
+      installable: false,
+    });
+    render(<App />);
+    expect(await screen.findByRole("button", { name: "Download it" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Install and restart" })).toBeNull();
+  });
+});
+
 describe("the settings", () => {
   it("saves what is changed, remembers checkouts, and signs out", async () => {
     let settings = appState().settings;

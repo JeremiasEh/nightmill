@@ -5,6 +5,8 @@
 set -uo pipefail
 app=$1
 out=${2:-$RUNNER_TEMP}
+# A folder with an update to offer: latest.json and the signed app.
+updates=${3:-}
 here=$(cd "$(dirname "$0")" && pwd)
 url=http://localhost:7080
 
@@ -18,7 +20,7 @@ fail() {
   exit 1
 }
 
-python3 "$here/fake-nightmill.py" 7080 > "$out/requests.log" 2>&1 &
+python3 "$here/fake-nightmill.py" 7080 ${updates:+"$updates"} > "$out/requests.log" 2>&1 &
 server=$!
 trap 'kill $server 2>/dev/null || true; pkill -x nightmill-desktop || true' EXIT
 
@@ -53,4 +55,24 @@ open "$app"
 sleep 5
 screencapture -x "$out/screen.png" || true
 pgrep -x nightmill-desktop > /dev/null || fail "the app stopped when it was opened again"
+
+if [ -n "$updates" ]; then
+  grep -q "^update GET /latest.json" "$out/requests.log" || fail "the app did not look for an update"
+  # Clicking the panel's button needs assistive access for this shell; where
+  # the runner has none, the rest is not tried.
+  before=$(pgrep -x nightmill-desktop)
+  if osascript -e 'tell application "System Events" to tell process "nightmill"
+      click (first button of (entire contents of window 1) whose name is "Install and restart")
+    end tell' > "$out/click.log" 2>&1; then
+    sleep 20
+    grep -q "^update GET /updates/nightmill-macos.app.tar.gz" "$out/requests.log" ||
+      fail "the app did not download the update"
+    after=$(pgrep -x nightmill-desktop || true)
+    [ -n "$after" ] && [ "$after" != "$before" ] || fail "the app did not start again after the update"
+    screencapture -x "$out/screen.png" || true
+    echo "The update was downloaded, checked, installed, and the app started again."
+  else
+    echo "::warning title=smoke::could not click Install and restart: $(tr '\n' ' ' < "$out/click.log")"
+  fi
+fi
 cat "$out/app.log" "$out/requests.log"

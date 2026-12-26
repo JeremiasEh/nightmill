@@ -143,6 +143,22 @@ may distribute.
 Another job builds the [Mac app](docs/macos-app.md) and adds `nightmill-macos.dmg`, its
 `.sha256` and a build attestation to the release; the landing page links to it under that name.
 
+The app updates itself from releases signed for its updater, with a key of the project's own (not
+Apple's). To set it up once, on a computer of a maintainer:
+
+```sh
+cd packages/desktop
+pnpm exec tauri signer generate -w ~/.tauri/nightmill-updater.key
+```
+
+Put the public key it prints into `plugins.updater.pubkey` in
+`packages/desktop/src-tauri/tauri.conf.json`, and the private key and its password into the
+secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Each release, but not
+a pre-release, then also carries `nightmill-macos.app.tar.gz`, its `.sig` and `latest.json`, which
+installed apps read from the latest release. Keep a copy of the private key: without it, apps
+already installed can never be updated again, only replaced by hand. Without the secrets, releases
+carry no update, and the app links to them instead.
+
 A third job packs the [developer command line](docs/cli.md) and adds it to the release: an
 archive, a `.deb`, an `.rpm`, a Homebrew formula and `install-cli.sh`. Two optional settings of the
 repository publish it further:
