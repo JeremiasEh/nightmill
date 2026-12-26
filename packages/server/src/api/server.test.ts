@@ -2011,6 +2011,45 @@ describe.skipIf(!databaseUrl)("API", () => {
       );
     });
 
+    it("read the audit log, and nothing else, with the role audit, for a SIEM", async () => {
+      const made = await call("POST", "/tokens", {
+        body: { name: "siem", role: "audit", days: 30 },
+      });
+      expect(made.statusCode).toBe(201);
+      expect(made.json()).toMatchObject({ name: "siem", role: "audit" });
+      const headers = bearer(made.json().token);
+      const exported = await call("GET", "/audit/export?after=0", { headers });
+      expect(exported.statusCode).toBe(200);
+      expect(exported.json().entries).toContainEqual(
+        expect.objectContaining({ action: "api_token.created", subject: "siem" }),
+      );
+      expect((await call("GET", "/audit/verify", { headers })).json()).toMatchObject({ ok: true });
+      for (const [method, url] of [
+        ["GET", "/audit"],
+        ["GET", "/audit/forwarding"],
+        ["GET", "/tickets"],
+        ["GET", "/projects"],
+        ["GET", "/metrics"],
+        ["GET", "/session"],
+        ["GET", "/tokens"],
+      ] as const) {
+        const answer = await call(method, url, { headers });
+        expect(answer.statusCode, url).toBe(403);
+        expect(answer.json().error).toBe("an audit token only reads the audit log");
+      }
+      // Other tokens, even an administrator's, still never read it.
+      const admin = await call("POST", "/tokens", {
+        body: { name: "ops", role: "admin", days: 30 },
+      });
+      expect(
+        (await call("GET", "/audit/export", { headers: bearer(admin.json().token) })).statusCode,
+      ).toBe(403);
+      expect((await call("GET", "/audit/forwarding")).json()).toEqual({ targets: [] });
+      for (const name of ["siem", "ops"]) {
+        expect((await call("DELETE", `/tokens/${name}`)).statusCode).toBe(204);
+      }
+    });
+
     it("sign in a command line through the browser, as the person who confirms it", async () => {
       const started = await call("POST", "/cli/logins", {
         body: { name: "Ada's Laptop" },

@@ -8,6 +8,7 @@ import { RemoteRunner } from "@nightmill/runner/client";
 import type { Logger, Secret } from "@nightmill/sdk";
 import type { Pool } from "pg";
 import { Accounts } from "./api/accounts.js";
+import { AuditForwarder } from "./api/audit-forward.js";
 import { Oidc } from "./api/oidc.js";
 import { readPages } from "./api/pages.js";
 import { RoleCatalog } from "./api/roles.js";
@@ -91,6 +92,13 @@ async function main(): Promise<void> {
     channels: Object.entries(config.notifications).map(([name, channel]) => ({ name, ...channel })),
     secret: pluginSecrets(config.secretsDirectory, "notifications", secrets),
     logger,
+  });
+  const auditForwarder = new AuditForwarder({
+    pool,
+    targets: Object.entries(config.audit.forward).map(([name, target]) => ({ name, ...target })),
+    secret: pluginSecrets(config.secretsDirectory, "audit", secrets),
+    logger,
+    service: { name: "nightmill", version: process.env.NIGHTMILL_VERSION ?? "dev" },
   });
   const seed = secrets.derive("evidence signing key");
   const signer = seed === undefined ? undefined : new EvidenceSigner(seed);
@@ -265,6 +273,7 @@ async function main(): Promise<void> {
         publicKey: signer.publicKey,
       },
       auditSigner: signer,
+      auditForwarding: () => auditForwarder.status(),
     }),
     readRecording: async (projectId, runId, file) =>
       recordings.read((await projects.get(projectId)).repo, runId, file),
@@ -330,6 +339,17 @@ async function main(): Promise<void> {
     });
   void prune();
   setInterval(prune, 3600 * 1000).unref();
+  // The audit log goes on every few seconds, one round at a time.
+  if (auditForwarder.any) {
+    let forwarding = false;
+    setInterval(() => {
+      if (forwarding) return;
+      forwarding = true;
+      void auditForwarder.forward().finally(() => {
+        forwarding = false;
+      });
+    }, 10_000).unref();
+  }
 
   let stopping = false;
   const stop = (signal: string) => {

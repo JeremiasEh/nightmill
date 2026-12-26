@@ -300,6 +300,41 @@
         }
       }
     },
+    "/api/v1/audit/forwarding": {
+      "get": {
+        "operationId": "getAuditForwarding",
+        "tags": ["People"],
+        "summary": "Where `audit.forward` in nightmill.yaml sends the audit log, and how far each got (admin); never the addresses",
+        "description": "Needs the role admin.\n\nAnswers `{ targets: { name, kind, seq, behind, sentAt, error }[] }`.",
+        "x-nightmill-role": "admin",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ targets: { name, kind, seq, behind, sentAt, error }[] }`",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/audit/verify": {
       "get": {
         "operationId": "getAuditVerify",
@@ -6529,7 +6564,7 @@
                   },
                   "role": {
                     "type": "string",
-                    "enum": ["viewer", "reviewer", "admin"]
+                    "enum": ["viewer", "reviewer", "admin", "audit"]
                   },
                   "days": {
                     "type": "integer",

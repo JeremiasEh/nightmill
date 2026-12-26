@@ -323,7 +323,7 @@ export const tokensQuery = queryOptions({
   queryKey: ["tokens"],
   queryFn: ({ signal }) => request<{ tokens: ApiTokenView[] }>("GET", "/tokens", { signal }),
 });
-export const createToken = (input: { name: string; role: Role; days: number }) =>
+export const createToken = (input: { name: string; role: Role | "audit"; days: number }) =>
   request<NewApiTokenView>("POST", "/tokens", { body: input });
 export const revokeToken = (name: string) =>
   request<void>("DELETE", `/tokens/${encodeURIComponent(name)}`);
@@ -678,6 +678,23 @@ export const notificationsQuery = queryOptions({
 });
 export const testNotification = (name: string) =>
   request<{ sent: true }>("POST", `/notifications/${encodeURIComponent(name)}/test`);
+
+/** Where `audit.forward` sends the audit log, and how far each target got. */
+export const auditForwardingQuery = queryOptions({
+  queryKey: ["audit", "forwarding"],
+  queryFn: ({ signal }) =>
+    request<{
+      targets: {
+        name: string;
+        kind: "https" | "otlp";
+        seq: number;
+        behind: number;
+        sentAt: string | null;
+        error: string | null;
+      }[];
+    }>("GET", "/audit/forwarding", { signal }),
+  refetchInterval: 30_000,
+});
 
 /** Follows the audit log's hash chain. */
 export const verifyAuditLog = () =>

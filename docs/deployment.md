@@ -529,7 +529,35 @@ Each entry of the audit log (Admin → Audit log) has a number and a hash: SHA-2
 
 - **Check it:** `docker compose exec server nightmill audit verify` says whether the chain is whole, and gives the last entry's number and hash. It exits with 1 if the chain is broken, and names the first entry where it breaks. Admin → Audit log has the same as `GET /api/v1/audit/verify`, signed with the instance's [evidence key](orchestrator.md#evidence-packages).
 - **Keep its head elsewhere:** someone who can write to the database could also make every hash after a change anew. A number and hash written down outside nightmill, or entries already in a SIEM, show that: the chain from there on no longer leads to them.
-- **To a SIEM:** `nightmill audit export` prints the entries as JSON lines, oldest first: `seq`, `hash`, `at`, `actor`, `action`, `subject`, `details`. `--after <n>` starts after entry `n`, and `-f` keeps going with new entries every ten seconds. For syslog: `docker compose exec -T server nightmill audit export -f | logger -t nightmill-audit`. `GET /api/v1/audit/export?after=<n>` gives the same to an administrator logged in.
+- **To a SIEM:** `nightmill audit export` prints the entries as JSON lines, oldest first: `seq`, `hash`, `at`, `actor`, `action`, `subject`, `details`. `--after <n>` starts after entry `n`, and `-f` keeps going with new entries every ten seconds. For syslog: `docker compose exec -T server nightmill audit export -f | logger -t nightmill-audit`. `GET /api/v1/audit/export?after=<n>` gives the same to an administrator logged in, and to an [audit token](#audit-tokens).
+
+#### Sending it to a SIEM
+
+nightmill can send each new entry on by itself, every ten seconds, or let the SIEM fetch them. Either works without access to the server's shell.
+
+**Sent by nightmill**, set in `nightmill.yaml` only, so that nobody signed in can turn it off or send it elsewhere:
+
+```yaml
+audit:
+  forward:
+    splunk: { kind: https, format: splunk } # Splunk's HTTP Event Collector
+    elastic: { kind: https } # one entry a line (ndjson)
+    collector: { kind: otlp } # OpenTelemetry log records
+```
+
+- **The address is a secret,** `audit_<name>` (under Admin → Secrets or as a file in `secrets/server/`), such as `https://splunk.example.com:8088/services/collector/event` or `http://otel-collector:4318/v1/logs`. `https` needs HTTPS; `otlp` also takes plain HTTP, for a collector next to nightmill.
+- **A header,** if the target wants one: the secret `audit_<name>_header`, as `Name: value`, such as `Authorization: Splunk <token>`, `Authorization: ApiKey <key>` for Elasticsearch or `DD-API-KEY: <key>` for Datadog.
+- **Signed,** with the secret `audit_<name>_signing_key`: `X-Nightmill-Signature: sha256=<HMAC-SHA256 of the body, in hex>`.
+- **Formats:** `ndjson` (the default: one entry a line, as `nightmill audit export` prints it, with `source: nightmill`), `json` (an array, such as for Microsoft Sentinel's Logs Ingestion API) and `splunk` (`{time, source, sourcetype: nightmill:audit, event}` a line). `otlp` sends OTLP over HTTP in JSON, with `service.name` and the entry's fields as `nightmill.audit.*` attributes; an OpenTelemetry collector takes it on to any SIEM it knows.
+- **At least once, in order:** each target keeps the number of the last entry it took. If a target does not answer with 2xx, nightmill tries again ten seconds later from there; an entry can arrive twice, never be left out, and its `seq` and `hash` tell copies apart. Several replicas of the server send each entry once between them.
+- **Watch it:** Admin → Audit log shows each target, how far behind it is and why it fails, without the address; `GET /api/v1/audit/forwarding` and the metrics `nightmill_audit_forward_behind` and `nightmill_audit_forward_failing` say the same. A target added later gets the whole log, from the first entry.
+
+**Fetched by the SIEM**, with an audit token: under **People**, make a token with the role **Audit log only**. It reads `GET /api/v1/audit/export?after=<n>` (give `next` from the answer as `after` next time) and `GET /api/v1/audit/verify`, and nothing else; no other token reads the audit log.
+
+#### Audit tokens
+
+A token with the role `audit` is for a SIEM or a log shipper: it reaches only `GET /api/v1/audit/export` and `/audit/verify`, as an administrator would, and gets 403 everywhere else, also where any viewer may look. Making and revoking one is in the audit log, as for every token.
+
 - Entries from before this version got their place in the chain when it was installed, in the order they were written.
 
 ## Updates

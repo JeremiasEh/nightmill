@@ -30,6 +30,9 @@ const ROLES: { role: Role; label: string; may: string }[] = [
   { role: "admin", label: "Administrator", may: "may do everything, also here" },
 ];
 
+/** A token of its own kind: it reads the audit log, such as for a SIEM, and nothing else. */
+const AUDIT_TOKEN = { label: "Audit log only (for a SIEM)" };
+
 /** A password nightmill picked, to hand over once. */
 interface Handover {
   email: string;
@@ -118,7 +121,7 @@ function Tokens() {
     create.mutate(
       {
         name: String(data.get("name") ?? "").trim(),
-        role: String(data.get("role")) as Role,
+        role: String(data.get("role")) as Role | "audit",
         days: Number(data.get("days")),
       },
       { onSuccess: () => form.reset() },
@@ -165,7 +168,9 @@ function Tokens() {
                     <div className="text-muted-foreground">by {token.createdBy}</div>
                   </td>
                   <td className="p-3">
-                    {ROLES.find(({ role }) => role === token.role)?.label ?? token.role}
+                    {token.role === "audit"
+                      ? AUDIT_TOKEN.label
+                      : (ROLES.find(({ role }) => role === token.role)?.label ?? token.role)}
                   </td>
                   <td className="whitespace-nowrap p-3">
                     {new Date(token.expiresAt).toISOString().slice(0, 10)}
@@ -216,6 +221,7 @@ function Tokens() {
                   {label}
                 </option>
               ))}
+              <option value="audit">{AUDIT_TOKEN.label}</option>
             </select>
           </label>
           <label className="space-y-1 text-sm">

@@ -78,7 +78,7 @@ What models cost: for each model the projects use, or runs used in the last 90 d
 
 ## Audit log
 
-For administrators: who added, changed or removed an account, stored settings, set a secret or a model credential, or added or removed a model provider, and when, newest first. Changes made on the command line say so; so do those of the setup code and the identity provider. nightmill never changes or removes anything in it (the database refuses), and it never holds a password or a secret's value. What happens to a ticket is on the ticket's page.
+For administrators: who added, changed or removed an account, stored settings, set a secret or a model credential, or added or removed a model provider, and when, newest first. Changes made on the command line say so; so do those of the setup code and the identity provider. nightmill never changes or removes anything in it (the database refuses), and it never holds a password or a secret's value. What happens to a ticket is on the ticket's page. **Sent on** lists where `nightmill.yaml` sends the log, such as a SIEM, how far behind each is and why one fails; see [Sending it to a SIEM](deployment.md#sending-it-to-a-siem).
 
 ## Board
 

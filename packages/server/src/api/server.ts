@@ -108,6 +108,7 @@ import {
 import { type Account, AccountError, type Accounts, BusyError } from "./accounts.js";
 import { type Alert, alertCause, MAX_ALERTS, readAlerts, sentrySigned } from "./alerts.js";
 import { type Actor, audit, exportAudit, readAudit, verifyAudit } from "./audit.js";
+import type { AuditForwardStatus } from "./audit-forward.js";
 import { CliLogins, CliLoginsBusy } from "./cli-logins.js";
 import { HttpMetrics, readMetrics } from "./metrics.js";
 import { LoginError, Oidc, type OidcSettings } from "./oidc.js";
@@ -252,6 +253,8 @@ export interface ApiOptions {
   evidenceKey?: { algorithm: "ed25519"; keyId: string; publicKey: string };
   /** Signs the audit log's check with the evidence key; unsigned without. */
   auditSigner?: Pick<EvidenceSigner, "sign">;
+  /** How far each target of `audit.forward` got. */
+  auditForwarding?: () => Promise<AuditForwardStatus[]>;
   /** A file a run of the project recorded, if it is still kept. */
   readRecording?: (
     projectId: string,
@@ -612,15 +615,23 @@ const RolesChange = z.strictObject({
 });
 const TokenInput = z.strictObject({
   name: z.string().regex(TOKEN_NAME),
-  role: z.enum(ROLES),
+  /** `audit`: reads the audit log and nothing else. */
+  role: z.enum([...ROLES, "audit"]),
   days: z.number().int().min(1).max(MAX_TOKEN_DAYS),
 });
 const TokenParams = z.object({ name: z.string().regex(TOKEN_NAME) });
 
+/** All that a token with the role `audit` reaches: reading the audit log and checking its chain. */
+export const AUDIT_TOKEN_ROUTES: ReadonlySet<string> = new Set([
+  "GET /api/v1/audit/export",
+  "GET /api/v1/audit/verify",
+]);
+
 /**
  * What an API token may reach, besides what its role allows: reading tickets,
  * runs, projects, costs and quality, and acting on tickets and tasks. Never
- * accounts, tokens, secrets, settings, the library, setup or the audit log.
+ * accounts, tokens, secrets, settings, the library, setup or the audit log (see
+ * `AUDIT_TOKEN_ROUTES` for a token of its own).
  */
 export const TOKEN_ROUTES: ReadonlySet<string> = new Set([
   "GET /api/v1/session",
@@ -961,7 +972,13 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       // An API token, and nothing else: no cookie is looked at then.
       request.account = (await tokens.authenticate(bearer)) ?? null;
       if (request.account === null) throw new ApiError(401, "the API token is not valid");
-      if (!TOKEN_ROUTES.has(`${request.method} ${request.routeOptions.url}`)) {
+      const route = `${request.method} ${request.routeOptions.url}`;
+      if (request.account?.token?.audit) {
+        // An audit token reads the audit log, as an administrator would, and nothing else.
+        if (AUDIT_TOKEN_ROUTES.has(route)) return;
+        throw new ApiError(403, "an audit token only reads the audit log");
+      }
+      if (!TOKEN_ROUTES.has(route)) {
         throw new ApiError(403, "API tokens cannot do this; log in to the web interface");
       }
     } else {
@@ -1052,6 +1069,7 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       await readMetrics(pool, accountOf(request).orgIds, {
         http,
         version: process.env.NIGHTMILL_VERSION ?? "dev",
+        ...(options.auditForwarding && { auditForwarding: await options.auditForwarding() }),
       }),
     ),
   );
@@ -1370,6 +1388,10 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
   app.get("/api/v1/audit/export", { config: { role: "admin" } }, async (request) => {
     return exportAudit(pool, parse(AuditExportQuery, request.query));
   });
+  // Where the audit log goes besides nightmill, and how far it got: never the addresses.
+  app.get("/api/v1/audit/forwarding", { config: { role: "admin" } }, async () => ({
+    targets: (await options.auditForwarding?.()) ?? [],
+  }));
 
   app.get(
     "/api/v1/setup/backups",
@@ -3902,6 +3924,11 @@ export const ROUTE_DOCS: Readonly<Record<string, RouteDoc>> = {
       "Follows the audit log's hash chain and says whether it holds, signed with the evidence key (admin)",
     answer:
       "`{ ok, entries, head: { seq, hash, at } | null, broken?: { seq, reason }, checkedAt, signature }`",
+  },
+  "GET /api/v1/audit/forwarding": {
+    summary:
+      "Where `audit.forward` in nightmill.yaml sends the audit log, and how far each got (admin); never the addresses",
+    answer: "`{ targets: { name, kind, seq, behind, sentAt, error }[] }`",
   },
   "GET /api/v1/audit/export": {
     summary:

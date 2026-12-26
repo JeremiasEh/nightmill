@@ -21,10 +21,13 @@ export interface PersonalTokenView {
   lastUsedAt: Date | null;
 }
 
+/** A token's role: one of the roles, or `audit` for a token that only reads the audit log. */
+export type TokenRole = Role | "audit";
+
 export interface ApiTokenView {
   id: string;
   name: string;
-  role: Role;
+  role: TokenRole;
   createdBy: string;
   createdAt: Date;
   expiresAt: Date;
@@ -144,7 +147,7 @@ export class ApiTokens {
   }
 
   async create(
-    input: { name: string; role: Role; days: number },
+    input: { name: string; role: TokenRole; days: number },
     by: Account,
   ): Promise<{ token: string; view: ApiTokenView }> {
     if (!TOKEN_NAME.test(input.name)) {
@@ -237,9 +240,23 @@ export class ApiTokens {
       [hash],
     );
     const row = rows[0];
-    if (row === undefined || !isRole(row.role)) return undefined;
+    if (row === undefined || !(isRole(row.role) || row.role === "audit")) return undefined;
     if (row.stale) {
       await this.#pool.query("update api_tokens set last_used_at = now() where id = $1", [row.id]);
+    }
+    if (row.role === "audit") {
+      // Nothing beyond the audit log: the API lets it reach only that.
+      return {
+        id: `token:${row.name}`,
+        email: `token:${row.name}`,
+        name: row.name,
+        orgIds: [row.orgId],
+        role: "viewer",
+        roles: [],
+        permissions: { access: "viewer", gates: new Set(), answers: false },
+        hasPassword: false,
+        token: { id: row.id, audit: true },
+      };
     }
     if (row.userId !== null) {
       // The person, as they are now: without access, the token is of no use either.

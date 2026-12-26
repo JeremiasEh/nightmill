@@ -23,7 +23,8 @@ export interface Account {
    * own, such as of the command line, acting as them; otherwise the
    * organization's, not a person.
    */
-  token?: { id: string; personal?: true };
+  /** `audit`: a token that reads the audit log and nothing else, such as for a SIEM. */
+  token?: { id: string; personal?: true; audit?: true };
   /** The identity provider's groups at the session's login; none for passwords and tokens. */
   groups?: readonly string[];
 }

@@ -237,7 +237,8 @@ export const apiTokens = pgTable(
       .where(sql`${t.revokedAt} is null and ${t.userId} is not null`),
     check("api_tokens_token_sha256_format", sql`${t.tokenSha256} ~ '^[0-9a-f]{64}$'`),
     check("api_tokens_name_format", sql`${t.name} ~ '^[a-z0-9][a-z0-9._-]{0,62}$'`),
-    check("api_tokens_role", sql`${t.role} in ('viewer', 'reviewer', 'admin')`),
+    // `audit`: a token that reads the audit log and nothing else.
+    check("api_tokens_role", sql`${t.role} in ('viewer', 'reviewer', 'admin', 'audit')`),
   ],
 );
 
@@ -627,6 +628,18 @@ export const auditEvents = pgTable(
     ),
   ],
 );
+
+/** How far each target of `audit.forward` got: the audit log goes out in the order of its chain. */
+export const auditForwarding = pgTable("audit_forwarding", {
+  /** The target's name in `audit.forward`. */
+  name: text("name").primaryKey(),
+  /** The last entry it took; 0: none yet. */
+  seq: bigint("seq", { mode: "number" }).notNull().default(0),
+  sentAt: timestamp("sent_at", { withTimezone: true }),
+  failedAt: timestamp("failed_at", { withTimezone: true }),
+  /** Why the last try failed, without the address; null once one works again. */
+  error: text("error"),
+});
 
 /**
  * Emergency stops an administrator set: while one covers a project, no run of

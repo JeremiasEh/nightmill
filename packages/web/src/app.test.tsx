@@ -1957,6 +1957,12 @@ describe("people", () => {
     open("/people");
     const user = userEvent.setup();
     await user.type(await screen.findByLabelText("Name"), "ci");
+    // A token can be one that only reads the audit log.
+    expect(
+      within(screen.getByLabelText("Its role")).getByRole("option", {
+        name: "Audit log only (for a SIEM)",
+      }),
+    ).toBeTruthy();
     await user.selectOptions(screen.getByLabelText("Its role"), "reviewer");
     await user.click(screen.getByRole("button", { name: "Make token" }));
     expect((await screen.findByRole("status")).textContent).toContain("nmt_shown-once");
@@ -2241,6 +2247,31 @@ describe("audit log", () => {
     expect((await screen.findByRole("status")).textContent).toContain(
       "The log is broken at entry 4: entry 4 is missing.",
     );
+  });
+
+  it("says where the audit log is sent on, and how far it got", async () => {
+    answers["GET /audit"] = () => [200, { events: [], more: false }];
+    answers["GET /audit/forwarding"] = () => [
+      200,
+      {
+        targets: [
+          { name: "siem", kind: "https", seq: 9, behind: 0, sentAt: AT, error: null },
+          {
+            name: "otel",
+            kind: "otlp",
+            seq: 2,
+            behind: 7,
+            sentAt: null,
+            error: "collector answered 503",
+          },
+        ],
+      },
+    ];
+    open("/audit");
+    const sent = await screen.findByRole("region", { name: "Sent on" });
+    expect(within(sent).getByText(/up to date/)).toBeTruthy();
+    expect(within(sent).getByText("7 entries to go")).toBeTruthy();
+    expect(within(sent).getByRole("alert").textContent).toBe("Failing: collector answered 503");
   });
 
   it("warns of models without a price, and keeps the administrators' prices", async () => {
