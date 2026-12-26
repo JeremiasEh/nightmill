@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { createContext, type FormEvent, useContext, useState } from "react";
+import { CostRulesSection } from "../components/costs-rules.js";
 import { ComplianceSection, ExceptionsSection } from "../components/exceptions.js";
 import { Message } from "../components/message.js";
 import { Badge } from "../components/ui/badge.js";
@@ -170,6 +171,23 @@ export function LibraryPage() {
           <McpSection servers={content.mcp} changeable={changeable} />
           <RunsSection runs={content.runs} changeable={changeable} />
           <BudgetSection budget={content.budget} changeable={changeable} />
+          <CostRulesSection
+            costs={content.costs}
+            group={group?.name}
+            changeable={changeable}
+            inherited={
+              group
+                ? {
+                    ticketUsd: inheritedRule(library.data, "ticketUsd"),
+                    unusual: inheritedRule(library.data, "unusual"),
+                  }
+                : {
+                    ticketUsd: { value: library.data.costDefaults.ticketUsd, from: "the default" },
+                    unusual: { value: library.data.costDefaults.unusual, from: "the default" },
+                  }
+            }
+          />
+          {scope === undefined && <ProjectCosts library={library.data} changeable={changeable} />}
           <MinimumSection
             minimum={content.minimum}
             limited={group ? [] : library.data.limited}
@@ -189,6 +207,47 @@ export function LibraryPage() {
         </Scope.Provider>
       )}
     </>
+  );
+}
+
+/** For a group: what all projects have, else the default. */
+function inheritedRule(library: LibraryView, key: "ticketUsd" | "unusual") {
+  const value = library.costs[key];
+  return value === undefined
+    ? { value: library.costDefaults[key], from: "the default" }
+    : { value, from: "as for all projects" };
+}
+
+/** One project's own cost rules, chosen from the list. */
+function ProjectCosts({ library, changeable }: { library: LibraryView; changeable: boolean }) {
+  const [slug, setSlug] = useState(library.projects[0]);
+  if (slug === undefined) return null;
+  return (
+    <div className="mb-8">
+      <label className="mb-2 flex items-center gap-2 text-sm">
+        Costs of the project
+        <select
+          value={slug}
+          onChange={({ target }) => setSlug(target.value)}
+          className="h-9 rounded-md border bg-background px-2 text-sm"
+        >
+          {library.projects.map((project) => (
+            <option key={project} value={project}>
+              {project}
+              {library.projectCosts[project] ? " (own rules)" : ""}
+            </option>
+          ))}
+        </select>
+      </label>
+      <CostRulesSection
+        key={slug}
+        title={`Costs of a ticket in ${slug}`}
+        project={slug}
+        costs={library.projectCosts[slug] ?? {}}
+        inherited={undefined}
+        changeable={changeable}
+      />
+    </div>
   );
 }
 

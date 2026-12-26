@@ -10,6 +10,7 @@ Before any update, back up: `docker compose run --rm backup now` (see [Backups](
 
 **What behaves differently:**
 
+- **A ticket that has cost $50 since a person last looked at it waits for a person.** Try again lets it go on. Set `library.costs.ticketUsd` to another amount, or to `null` for no limit; see [Costs of a ticket](deployment.md#costs-of-a-ticket). Channels for `budget` are also told about tickets and days that cost 3 times their usual (`library.costs.unusual`).
 - **Notification channels without `events` also get budget alerts**, when a budget reaches 80% and 100%. To keep a channel to tickets, give it `events: [gate, question, blocked]`; to keep a budget quiet, give it `alerts: []`. See [Budgets above projects](deployment.md#budgets-above-projects).
 
 **What you can now turn on:**

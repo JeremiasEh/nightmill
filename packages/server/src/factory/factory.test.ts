@@ -2168,6 +2168,60 @@ stages:
     }
   });
 
+  it("holds a ticket at its cost limit until a person lets it go on", async () => {
+    channels.push({ name: "hook", kind: "webhook", projects: ["shop"], events: ["blocked"] });
+    notified.length = 0;
+    try {
+      // Each run writes something new, so that each has a commit.
+      const t = await setUp(
+        async (work, task) => commitFile(`${task.runId}.txt`, "a\n")(work, task),
+        factoryConfig(
+          "stages:\n  implement: { agent: developer, gate: auto }\n  polish: { agent: developer, gate: review }\n",
+        ),
+      );
+      // A run costs $0.0015: the first one reaches the limit.
+      Object.assign(t.project, { costRules: { ticketMicroUsd: 1_000, unusual: null } });
+      t.tracker.tickets.push({ externalId: "CL-1", title: "Costly", body: "", labels: [] });
+      await t.poll();
+      const held = await until(
+        () => t.state("CL-1"),
+        (s) => s.stage === "polish" && s.phase === "blocked",
+      );
+      expect(held.held).toBeUndefined();
+      expect(held.tries).toBe(0);
+      expect(held.reason).toBe(
+        "this ticket has cost $0.00 since a person last looked at it, its limit is $0.00: try again to let it go on, or cancel it",
+      );
+      // A person has to look: the channels hear of it, and nightmill does not go on by itself.
+      // Other tests' tickets in the project may be told too: this one's message is what counts.
+      const mine = await until(
+        async () =>
+          notified.find(
+            (body) => (body as { ticket?: { externalId?: string } }).ticket?.externalId === "CL-1",
+          ),
+        (body) => body !== undefined,
+      );
+      expect(mine).toMatchObject({ event: "ticket.waiting", for: "blocked" });
+      await t.poll();
+      expect((await t.state("CL-1")).phase).toBe("blocked");
+
+      await t.store.submit(
+        await t.ticketId("CL-1"),
+        { type: "ticket.retried" },
+        {
+          type: "user",
+          id: "test",
+        },
+      );
+      await until(
+        () => t.state("CL-1"),
+        (s) => s.stage === "polish" && s.phase === "gate",
+      );
+    } finally {
+      channels.length = 0;
+    }
+  });
+
   it("tells the channels when a ticket waits for a person", async () => {
     channels.push({ name: "hook", kind: "webhook", projects: ["shop"], events: ["gate"] });
     notified.length = 0;

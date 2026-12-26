@@ -379,7 +379,7 @@ notifications:
 - **What a message says:** the project, ticket and title, what it waits for (the gate with its risk, the questions, or the first line of why it is blocked, never a run's output), who may decide, as `factory.yaml` names them (such as `role:architect`), and a link to the ticket when `http.publicUrl` is set. Text from tickets is escaped, so a title mentions nobody.
 - **A webhook** gets JSON: `event: ticket.waiting`, `project`, `ticket` (`id`, `externalId`, `title`, `url`), `for` (`gate`, `question`, `blocked`), `stage`, `text`, `approvers`, `link`. With the secret `notifications_<name>_signing_key`, nightmill signs it: `X-Nightmill-Signature: sha256=<HMAC-SHA256 of the body, in hex>`.
 - **Once per wait.** A ticket that goes on and waits again is told again. Tickets that wait for a [stop](#emergency-stop) or for the budget are not told: they go on by themselves. A message that does not get there is in the server log (without the address), and is not sent again.
-- **Budget alerts** (`events: [budget]`) go to the channels whose `projects` the budget concerns; those of all projects reach every channel for budgets. A webhook gets `event: budget.alert`, `scope` (a project, `group <name>` or `all projects`), `projects` (null: all), `period` (`day`, `month`), `percent`, `spentUsd`, `limitUsd`, `link` (the Costs page) and `text`.
+- **Budget alerts** (`events: [budget]`) go to the channels whose `projects` the budget concerns; those of all projects reach every channel for budgets. A webhook gets `event: budget.alert`, `scope` (a project, `group <name>` or `all projects`), `projects` (null: all), `period` (`day`, `month`), `percent`, `spentUsd`, `limitUsd`, `link` (the Costs page) and `text`. [Unusual costs](#costs-of-a-ticket) go to the same channels, as `event: cost.unusual` with `project`, `ticket` (`id`, `externalId`, `title`; null for the project's day), `costUsd`, `usualUsd`, `link` and `text`.
 - Admin → Settings lists the channels, with **Send a test message** for each.
 
 ## Secrets stored in nightmill
@@ -450,6 +450,29 @@ projects:
 - **Admin → Costs** shows the budgets above projects with what is used, to those who may see all of their projects.
 - **Export:** **Download as CSV** on the Costs page, `nightmill costs --from 2026-12-01 --to 2026-12-31 > costs.csv`, or `GET /api/v1/costs/export`, also with an [API token](api.md#api-tokens). One row per UTC day, project, stage and model: `day,project,stage,model,runs,input_tokens,output_tokens,cost_usd`. At most 400 days at once; by default the current month.
 - `PUT /api/v1/library/budget` and `/library/groups/:group/budget` change them: `dayUsd`, `monthUsd` (`null` takes one away; without either, there is no budget) and `alerts`.
+
+### Costs of a ticket
+
+Budgets stop spending by the day and month. Two more guards look at one ticket at a time, so that an agent that goes round in circles is noticed early:
+
+```yaml
+library:
+  costs: { ticketUsd: 50, unusual: 3 } # the defaults, also without this
+  groups:
+    research:
+      projects: [lab]
+      costs: { ticketUsd: 200 }
+projects:
+  - slug: shop
+    repository: github.com/acme/shop
+    costs: { unusual: null } # no alerts for unusual costs in shop
+```
+
+- **`ticketUsd`, a limit per ticket:** once a ticket's runs have cost this much since a person last stepped in (decided at a gate, answered the agent, took it over or gave it back, or tried again), its next run does not start. The ticket waits, blocked, with the reason; the [notification channels](#notifications) for `blocked` hear of it, and nightmill does not go on by itself. **Try again** lets it go on, for as much again. By default $50.
+- **`unusual`, an alert:** a ticket of the last day that has cost this many times what a done ticket of the project usually costs (the median of the last 90 days, once there are at least 10), or a project's day that costs this many times a usual day (the median of the 28 days before, once there are at least 7 with costs), tells the channels for `budget` once. Tickets under $1 and days under $5 are not told. By default 3 times.
+- **Levels:** a project's own setting comes first, then the strictest of its groups' (the lowest number; a group's `null` counts only if no other group sets one), then the library's, then the default. `null` turns a guard off at that level.
+- Admin → Library → **Costs of a ticket** sets them for all projects, a group or one project; or `PUT /api/v1/library/costs`, `/library/groups/:group/costs` and `/projects/:slug/costs`, with `ticketUsd` and `unusual` (a number, `null` for none, left out for the level above).
+- Reviews by an agent and risk ratings are not held by the limit: they are part of the run they look at.
 
 A budget is a brake, not an exact cap:
 

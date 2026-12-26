@@ -7,6 +7,7 @@ import type {
   Changes,
   ComplianceView,
   CopiesView,
+  CostRulesView,
   CostView,
   DeliveryView,
   Eval,
@@ -202,6 +203,14 @@ export const setLibraryBudget = (
   budget: { dayUsd: number | null; monthUsd: number | null; alerts: number[] },
   group?: string,
 ) => request<{ version: number }>("PUT", `${libraryPath(group)}/budget`, { body: budget });
+/** The cost limit per ticket and the factor of unusual costs; `null`: none, left out: as above. */
+export const setLibraryCosts = (costs: CostRulesView, group?: string) =>
+  request<{ version: number }>("PUT", `${libraryPath(group)}/costs`, { body: costs });
+/** A project's own cost rules; none of its own makes it follow its groups and the library. */
+export const setProjectCosts = (slug: string, costs: CostRulesView) =>
+  request<{ version: number }>("PUT", `/projects/${encodeURIComponent(slug)}/costs`, {
+    body: costs,
+  });
 /** How many runs at once, and their priority; `null` leaves it to the level above. */
 export const setLibraryRuns = (
   runs: { max: number | null; priority: RunRules["priority"] | null },

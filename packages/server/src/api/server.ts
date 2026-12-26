@@ -62,6 +62,7 @@ import {
   BuiltinStages,
   COPY_KINDS,
   type CopyKind,
+  DEFAULT_COSTS,
   EXCEPTION_RULE,
   exceptionActive,
   type InstanceConfig,
@@ -390,6 +391,36 @@ function runsToStore(
     ...(input.priority != null && { priority: input.priority }),
   };
   return Object.keys(runs).length === 0 ? undefined : runs;
+}
+/** Cost rules: a number, `null` for none at this level, left out for as the level above. */
+const CostRulesInput = z.strictObject({
+  ticketUsd: z.number().positive().max(100_000).nullable().optional(),
+  unusual: z.number().min(1.5).max(100).nullable().optional(),
+});
+function costsToStore(
+  input: z.infer<typeof CostRulesInput>,
+): z.infer<typeof CostRulesInput> | undefined {
+  const costs = {
+    ...(input.ticketUsd !== undefined && { ticketUsd: input.ticketUsd }),
+    ...(input.unusual !== undefined && { unusual: input.unusual }),
+  };
+  return Object.keys(costs).length === 0 ? undefined : costs;
+}
+function describeCosts(costs: z.infer<typeof CostRulesInput> | undefined): string {
+  const ticket = costs?.ticketUsd;
+  const unusual = costs?.unusual;
+  return [
+    ticket === undefined
+      ? "ticket limit as the level above"
+      : ticket === null
+        ? "no ticket limit"
+        : `$${ticket} a ticket`,
+    unusual === undefined
+      ? "unusual costs as the level above"
+      : unusual === null
+        ? "no alert for unusual costs"
+        : `alert at ${unusual} times the usual`,
+  ].join(", ");
 }
 function describeRuns(runs: { max?: number; priority?: string }): string {
   return [
@@ -1487,6 +1518,7 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       minimum: part.minimum,
       models: part.models,
       runs: part.runs,
+      costs: part.costs,
     });
     app.get("/api/v1/library", async (request): Promise<LibraryView> => {
       const current = await library.load();
@@ -1514,6 +1546,12 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
             runs === undefined ? [] : [[slug, runs]],
           ),
         ),
+        projectCosts: Object.fromEntries(
+          current.config.projects.flatMap(({ slug, costs }) =>
+            costs === undefined ? [] : [[slug, costs]],
+          ),
+        ),
+        costDefaults: { ...DEFAULT_COSTS },
         projectModels: Object.fromEntries(
           current.config.projects.flatMap(({ slug, models }) =>
             models === undefined ? [] : [[slug, models]],
@@ -1545,7 +1583,7 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
     const changeLibrary = async <T>(
       request: FastifyRequest,
       group: string | undefined,
-      part: LibraryKind | "mcp" | "minimum" | "models" | "runs" | "budget",
+      part: LibraryKind | "mcp" | "minimum" | "models" | "runs" | "budget" | "costs",
       /** The part as stored now, or undefined. */
       read: (stored: unknown) => T,
       /** The part as it is to be, and what that is for the history. */
@@ -1754,6 +1792,16 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
           () => [budget, `budget: ${budget === undefined ? "none" : describeBudget(budget)}`],
         );
       });
+      app.put(`${prefix}/costs`, admin, async (request) => {
+        const costs = costsToStore(parse(CostRulesInput, request.body)) ?? {};
+        return changeLibrary(
+          request,
+          groupOf(request),
+          "costs",
+          () => undefined,
+          () => [costs, `costs: ${describeCosts(costs)}`],
+        );
+      });
       app.put(`${prefix}/runs`, admin, async (request) => {
         const runs = runsToStore(parse(RunRulesInput, request.body)) ?? {};
         return changeLibrary(
@@ -1824,6 +1872,13 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
         throw new ApiError(error.code === "invalid" ? 400 : 409, error.message);
       }
     };
+
+    // A project's own cost limit per ticket and alert for unusual costs: before its groups' and the library's.
+    app.put("/api/v1/projects/:slug/costs", { config: { role: "admin" } }, async (request) => {
+      const { slug } = parse(ProjectParams, request.params);
+      const costs = costsToStore(parse(CostRulesInput, request.body));
+      return changeProject(request, slug, "costs", () => [costs, `costs: ${describeCosts(costs)}`]);
+    });
 
     // A project's own limit of runs at once and priority: before those of its groups and the library.
     app.put("/api/v1/projects/:slug/runs", { config: { role: "admin" } }, async (request) => {
@@ -3402,6 +3457,11 @@ function libraryDocs(prefix: string, part: string): Record<string, RouteDoc> {
       body: BudgetInput,
       answer: "`{ version }`",
     },
+    [`PUT ${prefix}/costs`]: {
+      summary: `Sets what a ticket may cost before a person has to let it go on, and when costs are unusual${part}`,
+      body: CostRulesInput,
+      answer: "`{ version }`",
+    },
     [`PUT ${prefix}/runs`]: {
       summary: `Sets how many runs may go on at once, and their priority${part}`,
       body: RunRulesInput,
@@ -3543,6 +3603,12 @@ export const ROUTE_DOCS: Readonly<Record<string, RouteDoc>> = {
   "PUT /api/v1/projects/:slug/models": {
     summary: "Sets which models a project may use",
     body: ModelRulesInput,
+    answer: "`{ version }`",
+  },
+  "PUT /api/v1/projects/:slug/costs": {
+    summary:
+      "Sets a project's own cost limit per ticket and factor of unusual costs; `null` turns one off, left out: as its groups' and the library's",
+    body: CostRulesInput,
     answer: "`{ version }`",
   },
   "PUT /api/v1/projects/:slug/runs": {

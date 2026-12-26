@@ -215,8 +215,12 @@ export type TicketEvent =
       risk?: Risk;
     } & RunRef)
   | ({ type: "run.failed"; reason: string } & RunRef)
-  /** The run may not start for now, such as when the project's budget is used up. */
-  | ({ type: "run.held"; reason: string } & RunRef)
+  /**
+   * The run may not start for now, such as when the project's budget is used
+   * up: nightmill tries again by itself. With `person`, only a person lets it
+   * go on, by trying again, such as when the ticket reached its cost limit.
+   */
+  | ({ type: "run.held"; reason: string; person?: true } & RunRef)
   /** The agent asked instead of doing the work; the run left nothing else. */
   | ({ type: "run.asked"; questions: Question[] } & RunRef)
   /** A human answered what the agent asked. */
@@ -950,7 +954,8 @@ export function decide(
       }
       // It never started, so it is not one of the round's tries.
       const before = { ...state, tries: Math.max(0, state.tries - 1) };
-      return to(state, { ...blocked(before, "running", event.reason), held: true }, []);
+      const after = blocked(before, "running", event.reason);
+      return to(state, event.person ? after : { ...after, held: true }, []);
     }
     case "run.asked": {
       if (state.phase !== "running" || !isCurrent(state, event) || stage?.kind !== "agent") {

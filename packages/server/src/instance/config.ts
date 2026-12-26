@@ -255,6 +255,27 @@ export const RunRules = z.strictObject({
 });
 export type RunRules = z.infer<typeof RunRules>;
 
+/**
+ * Guards against runaway tickets. Left out: as the level above (a project's
+ * groups, then the library); `null`: none at this level.
+ */
+export const CostRules = z.strictObject({
+  /**
+   * In US dollars: what a ticket may cost before a person has to let it go
+   * on, counted since a person last stepped in (decided, answered, retried).
+   */
+  ticketUsd: z.number().positive().max(100_000).nullable().optional(),
+  /**
+   * A ticket, or a project's day, that costs this many times its usual tells
+   * the notification channels for `budget`.
+   */
+  unusual: z.number().min(1.5).max(100).nullable().optional(),
+});
+export type CostRules = z.infer<typeof CostRules>;
+
+/** Without any setting: a person looks at a ticket after $50, and at 3 times the usual. */
+export const DEFAULT_COSTS = { ticketUsd: 50, unusual: 3 } as const;
+
 /** `<host>/<path>`, such as `github.com/acme/shop`. */
 export const RepositoryPath = z
   .string()
@@ -319,6 +340,8 @@ const ProjectConfig = z.strictObject({
   runs: RunRules.optional(),
   /** In US dollars, per calendar day and month in UTC. No new run starts once one is used up. */
   budget: BudgetRules.optional(),
+  /** Its own cost limit per ticket and alert for unusual costs: before its groups' and the library's. */
+  costs: CostRules.optional(),
 });
 export type ProjectConfig = z.infer<typeof ProjectConfig>;
 
@@ -328,6 +351,8 @@ const LIBRARY = {
   models: ModelRules.prefault({}),
   /** How many runs at once, and their priority. */
   runs: RunRules.prefault({}),
+  /** The cost limit per ticket and the alert for unusual costs. */
+  costs: CostRules.prefault({}),
   /**
    * Guidelines for the agents. A required one goes to every project it is for;
    * the others to those whose `factory.yaml` names `org://<name>` in
@@ -821,6 +846,8 @@ function mergedLibrary(
     groups: groups.map(([name]) => name),
     // A group's limit is over all of its projects: see `runRulesFor`.
     runs: library.runs,
+    // Merged level by level: see `costRulesFor`.
+    costs: library.costs,
     models: {
       // Of two groups with the same alias, the one later by name.
       aliases: Object.assign({}, ...parts.map((part) => part.models.aliases)),
@@ -912,6 +939,37 @@ export interface RunLimit {
   max: number;
   /** The slugs of the projects whose runs count. */
   projects: string[];
+}
+
+/**
+ * A project's cost limit per ticket and factor for unusual costs, in micro-USD
+ * and as a number; null: none. Each is its own if set, else the strictest of
+ * its groups' that set it, else the library's, else the default.
+ */
+export function costRulesFor(
+  config: Pick<InstanceConfig, "library" | "projects">,
+  slug: string,
+): { ticketMicroUsd: number | null; unusual: number | null } {
+  const own = config.projects.find((project) => project.slug === slug)?.costs;
+  const groups = libraryFor(config.library, slug).groups.flatMap((name) => {
+    const group = config.library.groups[name];
+    return group === undefined ? [] : [group.costs];
+  });
+  const pick = (key: keyof CostRules): number | null => {
+    if (own?.[key] !== undefined) return own[key];
+    const set = groups.map((costs) => costs[key]).filter((value) => value !== undefined);
+    if (set.length > 0) {
+      const limits = set.filter((value) => value !== null);
+      return limits.length > 0 ? Math.min(...limits) : null;
+    }
+    const library = config.library.costs[key];
+    return library !== undefined ? library : DEFAULT_COSTS[key];
+  };
+  const ticketUsd = pick("ticketUsd");
+  return {
+    ticketMicroUsd: ticketUsd === null ? null : Math.round(ticketUsd * 1_000_000),
+    unusual: pick("unusual"),
+  };
 }
 
 /**

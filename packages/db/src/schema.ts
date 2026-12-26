@@ -657,7 +657,11 @@ export const stops = pgTable(
 export const budgetAlerts = pgTable(
   "budget_alerts",
   {
-    /** The project's slug, `group <name>` or `all projects`. */
+    /**
+     * The project's slug, `group <name>` or `all projects`; for unusual costs
+     * (percent 0) `unusual ticket <id>` (once ever: period start at the epoch)
+     * or `unusual day <slug>`.
+     */
     scope: text("scope").notNull(),
     period: text("period").notNull(),
     periodStart: timestamp("period_start", { withTimezone: true }).notNull(),

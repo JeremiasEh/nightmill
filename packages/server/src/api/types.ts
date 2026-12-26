@@ -515,6 +515,19 @@ export interface LibraryContentView {
    * of its projects' together), and whose runs a free runner takes first.
    */
   runs: RunRulesView;
+  /** The cost limit per ticket and the factor of unusual costs; see `CostRulesView`. */
+  costs: CostRulesView;
+}
+
+/**
+ * Left out: as the level above (groups, then the library, then the
+ * defaults); `null`: none at this level.
+ */
+export interface CostRulesView {
+  /** What a ticket may cost, in US dollars, before a person has to let it go on. */
+  ticketUsd?: number | null | undefined;
+  /** A ticket or day that costs this many times its usual tells the channels for `budget`. */
+  unusual?: number | null | undefined;
 }
 
 /** What may be spent, in US dollars per UTC day and month, and the alerts in percent. */
@@ -563,6 +576,10 @@ export interface LibraryView extends LibraryContentView {
   projects: string[];
   /** Projects with a limit of runs or a priority of their own, by slug. */
   projectRuns: Record<string, RunRulesView>;
+  /** Projects with cost rules of their own, by slug. */
+  projectCosts: Record<string, CostRulesView>;
+  /** What applies where no level sets a cost rule. */
+  costDefaults: { ticketUsd: number; unusual: number };
   /** Projects with models of their own, by slug. */
   projectModels: Record<string, ModelRulesView>;
   /** What the minimum gates change, in the projects of the reader's organizations that they change. */

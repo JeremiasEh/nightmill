@@ -87,6 +87,7 @@ import {
   sharedBudgetUsedUp,
   spentBy,
 } from "./budget.js";
+import { costSinceAPerson, ticketLimitReason, unusualDay, unusualTickets } from "./costs.js";
 import { acceptanceCriteria, criteriaNote } from "./criteria.js";
 import { composePrompt, evalReport, readEvals } from "./evals.js";
 import {
@@ -840,6 +841,23 @@ export class Factory {
       );
       context.logger.info("holding a run: the budget is used up", { ticketId: context.ticketId });
       await context.submit({ type: "run.held", ...ref, reason: usedUp }, SYSTEM);
+      return;
+    }
+    // A ticket's own limit: only a person lets it spend more.
+    const limit = agent === undefined ? null : (project.costRules?.ticketMicroUsd ?? null);
+    const overLimit =
+      limit === null || about !== undefined
+        ? undefined
+        : ticketLimitReason(await costSinceAPerson(pool, context.ticketId), limit);
+    if (overLimit !== undefined) {
+      await pool.query(
+        "update runs set status = 'cancelled', error = $2, finished_at = now() where id = $1",
+        [run.id, overLimit],
+      );
+      context.logger.info("holding a run for a person: the ticket reached its cost limit", {
+        ticketId: context.ticketId,
+      });
+      await context.submit({ type: "run.held", ...ref, reason: overLimit, person: true }, SYSTEM);
       return;
     }
 
@@ -2367,6 +2385,11 @@ export class Factory {
       const looked = now - (this.#lookedAt.get(project.id) ?? 0) < HOOKED_POLL_MS;
       await this.#look(store, project, { all: !(hooked && looked) });
     }
+    await this.#alertUnusual(projects).catch((error) =>
+      this.#options.logger.warn("cannot tell about unusual costs", {
+        reason: errorMessage(error),
+      }),
+    );
     await this.#alertBudgets(projects).catch((error) =>
       this.#options.logger.error("checking the budgets failed", { reason: errorMessage(error) }),
     );
@@ -2376,6 +2399,49 @@ export class Factory {
    * Tells the channels for `budget` when a budget's spending reaches one of
    * its alerts: once in each day or month, with the highest one reached.
    */
+  /**
+   * Tells the channels for `budget` once about each ticket, and each
+   * project's day, that cost its `unusual` factor or more of the usual.
+   */
+  async #alertUnusual(projects: readonly Project[]): Promise<void> {
+    const { notifier, pool, publicUrl } = this.#options;
+    if (notifier === undefined || !notifier.any) return;
+    const link = (route: string) => (publicUrl ? new URL(route, publicUrl).href : null);
+    for (const project of projects) {
+      const factor = project.costRules?.unusual ?? null;
+      if (factor === null) continue;
+      // Each once: a ticket ever, a project's day once that day.
+      const once = async (scope: string, start: string) =>
+        (
+          await pool.query(
+            `insert into budget_alerts (scope, period, period_start, percent)
+             values ($1, 'day', ${start}, 0) on conflict do nothing returning scope`,
+            [scope],
+          )
+        ).rows.length > 0;
+      for (const ticket of await unusualTickets(pool, project.id, factor)) {
+        if (!(await once(`unusual ticket ${ticket.id}`, "'epoch'::timestamptz"))) continue;
+        await notifier.sendUnusual({
+          project: project.slug,
+          ticket: { id: ticket.id, externalId: ticket.externalId, title: ticket.title },
+          costUsd: ticket.costMicroUsd / 1_000_000,
+          usualUsd: ticket.usualMicroUsd / 1_000_000,
+          link: link(`/tickets/${ticket.id}`),
+        });
+      }
+      const day = await unusualDay(pool, project.id, factor);
+      if (day === undefined) continue;
+      if (!(await once(`unusual day ${project.slug}`, periodStart("day")))) continue;
+      await notifier.sendUnusual({
+        project: project.slug,
+        ticket: null,
+        costUsd: day.costMicroUsd / 1_000_000,
+        usualUsd: day.usualMicroUsd / 1_000_000,
+        link: link("/costs"),
+      });
+    }
+  }
+
   async #alertBudgets(projects: readonly Project[]): Promise<void> {
     const { notifier, pool, publicUrl } = this.#options;
     if (notifier === undefined || !notifier.any) return;
