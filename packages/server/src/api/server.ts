@@ -47,6 +47,7 @@ import type { RunLogs } from "../factory/run-logs.js";
 import type { StopScope, Stops } from "../factory/stops.js";
 import {
   AGENT_PLUGINS,
+  AGENT_VERSIONS,
   AgentChange,
   AgentSettingsError,
   agentsView,
@@ -2162,6 +2163,7 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
         agents: agentsView(current.config, (await options.agentsInUse?.()) ?? []),
         plugins: [...AGENT_PLUGINS],
         missingImages: missingImages(),
+        versions: { ...AGENT_VERSIONS },
         changeable: !current.locked && current.sources.agents !== "file",
         source: current.sources.agents,
       };
@@ -3431,7 +3433,7 @@ export const ROUTE_DOCS: Readonly<Record<string, RouteDoc>> = {
   },
   "GET /api/v1/agents": {
     summary: "The company's coding agents, their limits, and the projects that use each",
-    answer: "`{ agents, plugins, missingImages, changeable, source }`",
+    answer: "`{ agents, plugins, missingImages, versions, changeable, source }`",
   },
   "PUT /api/v1/agents/:name": {
     summary: "Adds or changes a coding agent",

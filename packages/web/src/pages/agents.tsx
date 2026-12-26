@@ -147,6 +147,7 @@ export function AgentsPage() {
                 agent={agent}
                 changeable={view.changeable}
                 missingImages={view.missingImages ?? []}
+                version={view.versions?.[agent.plugin]}
                 last={view.agents.length === 1}
                 onSaved={setSaved}
               />
@@ -188,12 +189,15 @@ function AgentCard({
   agent,
   changeable,
   missingImages,
+  version,
   last,
   onSaved,
 }: {
   agent: AgentView;
   changeable: boolean;
   missingImages: string[];
+  /** Its harness's version in the image. */
+  version: string | undefined;
   last: boolean;
   onSaved: (saved: string) => void;
 }) {
@@ -224,9 +228,16 @@ function AgentCard({
     >
       <div className="flex items-start gap-3">
         <BrandMark brand={harness?.brand} initials={harness?.initials} className="mt-0.5" />
-        <h2 id={`agent-${agent.name}-title`} className="min-w-0 flex-1 font-medium text-base">
-          {agent.name}
-        </h2>
+        <div className="min-w-0 flex-1">
+          <h2 id={`agent-${agent.name}-title`} className="font-medium text-base">
+            {agent.name}
+          </h2>
+          {harness && version && (
+            <p className="text-muted-foreground text-xs">
+              {harness.label} {version}
+            </p>
+          )}
+        </div>
       </div>
       {remove.isError && (
         <p role="alert" className="mt-2 text-destructive">

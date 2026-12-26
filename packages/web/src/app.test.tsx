@@ -1364,12 +1364,15 @@ describe("settings search", () => {
         ],
         plugins: [],
         missingImages: [],
+        versions: { "claude-code": "2.1.341" },
         changeable: true,
         source: "store",
       },
     ];
     open("/agents");
     const user = userEvent.setup();
+    // Which version of its harness the agent runs.
+    expect(await screen.findByText("Claude Code 2.1.341")).toBeTruthy();
     const search = await screen.findByRole("combobox", { name: "Search settings" });
     // `/` starts a search from anywhere on the page.
     await user.keyboard("/");
