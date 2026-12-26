@@ -418,6 +418,15 @@ describe.skipIf(!databaseUrl)("ConfiguredProjects", () => {
     expect(await projects.limited()).toEqual([
       { orgId: loaded?.orgId, slug: loaded?.slug, notes: loaded?.config.limited },
     ]);
+    // A preview reads it under other settings, and leaves the project the factory uses alone.
+    const stricter = InstanceConfig.parse({
+      ...config,
+      library: { ...config.library, minimum: { ...config.library.minimum, autoApprove: "none" } },
+    });
+    const [previewed] = await projects.compliance(new Date(), stricter);
+    expect(previewed).toMatchObject({ slug: "shop", problem: null });
+    expect(previewed?.notes).toEqual(["risk: approves up to `none` risk by itself, not `medium`"]);
+    expect((await projects.get(loaded?.id ?? "")).config.risk?.autoApprove).toBe("low");
     // The library: its MCP servers may be named, its principles and skills arrive.
     expect(loaded?.organizationPrinciples).toEqual([
       { name: "security", text: "Never log secrets." },

@@ -657,3 +657,14 @@ export interface ComplianceView {
   notes: string[];
   exceptions: PolicyExceptionView[];
 }
+
+/**
+ * With `?preview=true` on a change of the library: a project it would
+ * change, as it is now and as it would be. Nothing is stored then.
+ */
+export interface LibraryPreviewView {
+  project: string;
+  /** `problem`: why its `factory.yaml` could not be used; null if it can. `notes`: what the library changes in it. */
+  before: { problem: string | null; notes: string[] };
+  after: { problem: string | null; notes: string[] };
+}
