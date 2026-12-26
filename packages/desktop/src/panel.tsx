@@ -1,7 +1,3 @@
-import { RiskBadge } from "@web/components/risk.js";
-import { Button } from "@web/components/ui/button.js";
-import { Textarea } from "@web/components/ui/textarea.js";
-import { formatAge, formatCost } from "@web/lib/format.js";
 import type {
   CostView,
   SessionView,
@@ -10,6 +6,10 @@ import type {
   TicketView,
 } from "@nightmill/server/api";
 import { open as chooseFolder } from "@tauri-apps/plugin-dialog";
+import { RiskBadge } from "@web/components/risk.js";
+import { Button } from "@web/components/ui/button.js";
+import { Textarea } from "@web/components/ui/textarea.js";
+import { formatAge, formatCost } from "@web/lib/format.js";
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { type AppState, api, native, reason, type Update } from "./native.js";
 
@@ -29,7 +29,7 @@ function useAction() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
-  const run = async (action: () => Promise<string | undefined | void>) => {
+  const run = async (action: () => Promise<unknown>) => {
     setBusy(true);
     setError(null);
     setDone(null);
@@ -81,7 +81,15 @@ async function checkoutFor(state: AppState, project: string): Promise<boolean> {
   }
 }
 
-function Section({ title, count, children }: { title: string; count?: number; children: ReactNode }) {
+function Section({
+  title,
+  count,
+  children,
+}: {
+  title: string;
+  count?: number;
+  children: ReactNode;
+}) {
   return (
     <section aria-label={title} className="space-y-2">
       <h2 className="font-semibold text-muted-foreground text-xs uppercase tracking-wide">
@@ -470,7 +478,7 @@ export function Panel({
             className="min-w-0 flex-1 truncate rounded-md border bg-card px-2 py-1 text-sm"
             value={state.current ?? ""}
             onChange={async (event) => {
-              await native.useInstance(event.target.value);
+              await native.switchTo(event.target.value);
               onChanged();
             }}
           >

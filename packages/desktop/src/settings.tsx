@@ -1,8 +1,8 @@
 import type { ProjectView } from "@nightmill/server/api";
-import { Button } from "@web/components/ui/button.js";
-import { Input } from "@web/components/ui/input.js";
 import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
 import { open as chooseFolder } from "@tauri-apps/plugin-dialog";
+import { Button } from "@web/components/ui/button.js";
+import { Input } from "@web/components/ui/input.js";
 import { type ReactNode, useEffect, useState } from "react";
 import { type AppState, api, native, reason, type Settings } from "./native.js";
 
@@ -39,7 +39,11 @@ function Check({
 }) {
   return (
     <label className="flex items-center gap-2 text-sm">
-      <input type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} />
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={(event) => onChange(event.target.checked)}
+      />
       {label}
     </label>
   );
@@ -127,7 +131,7 @@ export function SettingsView({
                   {instance.url !== state.current && (
                     <Button
                       variant="outline"
-                      onClick={() => attempt(() => native.useInstance(instance.url))}
+                      onClick={() => attempt(() => native.switchTo(instance.url))}
                     >
                       Use
                     </Button>
