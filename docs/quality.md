@@ -36,3 +36,17 @@ Only the stage's prompt file is taken from the branch, as it is at that moment. 
 ## Reading the result
 
 The agent review is a hint, not the truth: look at the replays yourself before you change something important. The same run can turn out differently the next time, so a few runs show a direction, not a proof. To see how much chance plays in, repeat runs without changing anything.
+
+## Delivery
+
+The Delivery page says how the work goes as a whole, week by week: for all projects, each [project group](deployment.md#project-groups) or each project. Quality looks at a stage's work; Delivery at what came of the tickets.
+
+- **Accepted:** tickets whose change was merged that week. All the figures below are of those.
+- **Lead time:** from the ticket coming in to its merge, the median and the 85th percentile, so that a few slow tickets show.
+- **Autonomous:** no person had to decide, answer or step in on the way. Approving and merging by nightmill itself, by the project's rules, count as autonomous.
+- **Interventions:** a person did more than approve: sent the work back, answered the agent's questions, took the ticket over, or tried a stage again.
+- **Rework:** sent back at a gate at least once.
+- **Cost per accepted ticket:** what all runs of those tickets cost, with their retries and reviews.
+- **Production alerts:** tickets opened that week from [alerts](tasks.md#alerts-from-production), errors that reached production; per accepted ticket, the share that broke something somewhere, roughly.
+
+Weeks begin on Monday, in UTC; replays of earlier runs do not count. Everyone sees the projects of their organizations. `nightmill delivery [--project p | --group g] [--weeks n]` prints the same table, and `GET /api/v1/delivery?weeks=12` answers it as JSON, also to an [API token](api.md#api-tokens).

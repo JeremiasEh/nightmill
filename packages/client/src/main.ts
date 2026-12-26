@@ -9,6 +9,7 @@ import {
   checkEvidence,
   costs,
   decide,
+  delivery,
   evidence,
   findTicket,
   giveBack,
@@ -59,6 +60,10 @@ export const HELP = `nightmill: follow nightmill's tickets and runs, and decide 
                                       lets them go on
   nightmill stops                     what is stopped
 
+  nightmill delivery [--project p | --group g] [--weeks n]
+                                      how they deliver, week by week: accepted
+                                      tickets, lead time, autonomy, rework, cost
+
 A ticket is its id in the tracker, such as SHOP-12, or <project>/SHOP-12.
 --json prints what nightmill answers, for scripts. NIGHTMILL_URL and
 NIGHTMILL_TOKEN, such as an API token in CI, win over the sign-in.
@@ -100,6 +105,7 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv = process.env)
       check: { type: "string" },
       from: { type: "string" },
       to: { type: "string" },
+      weeks: { type: "string" },
       "no-browser": { type: "boolean" },
       help: { type: "boolean", short: "h" },
       version: { type: "boolean", short: "v" },
@@ -227,6 +233,9 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv = process.env)
       return 0;
     case "stops":
       await stops(context);
+      return 0;
+    case "delivery":
+      await delivery(context, values);
       return 0;
     case "evidence":
       if (values.check !== undefined) {

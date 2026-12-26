@@ -10,6 +10,7 @@ import {
   checkEvidence,
   costs,
   decide,
+  delivery,
   findTicket,
   giveBack,
   logs,
@@ -291,6 +292,64 @@ describe("the command line", () => {
     });
     expect(lines.at(-1)).toBe("Approved: SHOP-12 is now running at deploy.");
     await expect(decide(given, TICKET, "rejected", " ")).rejects.toThrow("say what to change");
+  });
+
+  it("shows how all projects, a group or a project deliver, week by week", async () => {
+    const quiet = {
+      merged: 0,
+      leadTimeHours: { median: null, p85: null },
+      autonomous: 0,
+      interventions: 0,
+      rework: 0,
+      costMicroUsd: 0,
+      alerts: 0,
+    };
+    const busy = {
+      week: "2026-12-21",
+      merged: 4,
+      leadTimeHours: { median: 60, p85: 90 },
+      autonomous: 3,
+      interventions: 1,
+      rework: 1,
+      costMicroUsd: 8_000_000,
+      alerts: 2,
+    };
+    const answer = {
+      scopes: [
+        { kind: "all", name: "all projects", weeks: [{ ...quiet, week: "2026-12-14" }, busy] },
+        { kind: "group", name: "web", weeks: [busy] },
+        { kind: "project", name: "shop", weeks: [{ ...quiet, week: "2026-12-21" }] },
+      ],
+    };
+    const { fetcher, seen } = fakeNightmill({
+      "GET /delivery?weeks=12": [200, answer],
+      "GET /delivery?weeks=4": [200, answer],
+    });
+    const all = context(fetcher);
+    await delivery(all.context, {});
+    expect(all.lines[0]?.split("\n").map((line) => line.split(/\s{2,}/))).toEqual([
+      [
+        "WEEK OF",
+        "ACCEPTED",
+        "LEAD TIME",
+        "AUTONOMOUS",
+        "INTERVENED",
+        "REWORK",
+        "PER TICKET",
+        "ALERTS",
+      ],
+      ["2026-12-21", "4", "2.5 d", "75%", "25%", "25%", "$2.00", "2"],
+      ["2026-12-14", "0", "-", "-", "-", "-", "-", "0"],
+    ]);
+    const shop = context(fetcher);
+    await delivery(shop.context, { project: "shop", weeks: "4" });
+    expect(seen.at(-1)?.path).toBe("/api/v1/delivery?weeks=4");
+    expect(shop.lines[0]).toContain("2026-12-21");
+    await expect(delivery(shop.context, { group: "nope" })).rejects.toThrow(
+      "there is no group nope that you may see",
+    );
+    await expect(delivery(shop.context, { weeks: "60" })).rejects.toThrow(UsageError);
+    await expect(delivery(shop.context, { project: "a", group: "b" })).rejects.toThrow(UsageError);
   });
 
   it("stops all runs, or those of a project, says what is stopped, and resumes", async () => {

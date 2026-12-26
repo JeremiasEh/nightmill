@@ -31,6 +31,7 @@ import { z } from "zod";
 import type { TicketStore } from "../engine/store.js";
 import { BUDGET_PERIODS, type Budget, budgetStatus, spentBy } from "../factory/budget.js";
 import { type Changes, NoChangesError } from "../factory/changes.js";
+import { readDelivery } from "../factory/delivery.js";
 import {
   type EvalInput,
   EvalRefusedError,
@@ -145,6 +146,7 @@ import type {
   BackupsView,
   BackupView,
   ComplianceView,
+  DeliveryView,
   LibraryContentView,
   LibraryPreviewView,
   LibraryView,
@@ -600,6 +602,7 @@ export const TOKEN_ROUTES: ReadonlySet<string> = new Set([
   "GET /api/v1/tasks",
   "POST /api/v1/projects/:slug/tasks/:name/start",
   "GET /api/v1/quality",
+  "GET /api/v1/delivery",
   "POST /api/v1/projects/:slug/evals",
   "GET /api/v1/tickets",
   "GET /api/v1/tickets/:id",
@@ -650,6 +653,7 @@ const CostExportQuery = z
     ({ from, to }) => Date.parse(to) - Date.parse(from) <= 400 * 86_400_000,
     "at most 400 days at once",
   );
+const DeliveryQuery = z.strictObject({ weeks: z.coerce.number().int().min(1).max(52).default(12) });
 const Slug = z.object({ slug: z.string() });
 const SecretName = z.object({ name: z.string().max(100) });
 /** As names in nightmill.yaml: lower case, digits and single dashes. */
@@ -2181,6 +2185,43 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       return readTicket(pool, orgIds, result.ticketId);
     },
   );
+  // How the projects deliver, week by week: for all of them, each group and each project.
+  app.get("/api/v1/delivery", async (request): Promise<DeliveryView> => {
+    const { weeks } = parse(DeliveryQuery, request.query);
+    const { orgIds } = accountOf(request);
+    const { rows } = await pool.query<{ slug: string }>(
+      "select slug from projects where org_id = any($1) order by slug",
+      [orgIds],
+    );
+    const slugs = rows.map(({ slug }) => slug);
+    const groups = options.settings
+      ? Object.entries((await options.settings.load()).config.library.groups)
+          .map(([name, group]) => ({
+            name,
+            projects: group.projects.filter((slug) => slugs.includes(slug)),
+          }))
+          .filter(({ projects }) => projects.length > 0)
+          .sort((a, b) => a.name.localeCompare(b.name))
+      : [];
+    const scopes: DeliveryView["scopes"] = [
+      { kind: "all", name: "all projects", weeks: await readDelivery(pool, orgIds, null, weeks) },
+    ];
+    for (const group of groups) {
+      scopes.push({
+        kind: "group",
+        name: group.name,
+        weeks: await readDelivery(pool, orgIds, group.projects, weeks),
+      });
+    }
+    for (const slug of slugs) {
+      scopes.push({
+        kind: "project",
+        name: slug,
+        weeks: await readDelivery(pool, orgIds, [slug], weeks),
+      });
+    }
+    return { scopes };
+  });
   app.get("/api/v1/quality", async (request) => {
     const { orgIds } = accountOf(request);
     const [quality, evals] = await Promise.all([
@@ -3632,6 +3673,12 @@ export const ROUTE_DOCS: Readonly<Record<string, RouteDoc>> = {
       "What runs cost, as CSV: by UTC day, project, stage and model, `from` to `to` (both included; default the current month)",
     query: CostExportQuery,
     answer: "`text/csv`",
+  },
+  "GET /api/v1/delivery": {
+    summary:
+      "How the projects deliver, week by week (UTC, from Monday): accepted tickets, lead time, autonomy, interventions, rework, cost and production alerts; for all projects, each group and each project",
+    query: DeliveryQuery,
+    answer: "`{ scopes: { kind, name, weeks: DeliveryWeek[] }[] }`",
   },
   "GET /api/v1/tasks": {
     summary: "The tasks of all projects, when they are due, and their last ticket",

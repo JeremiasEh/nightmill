@@ -88,3 +88,18 @@ export interface ChangesView {
     files: { path: string; added: number; deleted: number; removed: boolean }[];
   }[];
 }
+
+export interface DeliveryWeek {
+  week: string;
+  merged: number;
+  leadTimeHours: { median: number | null; p85: number | null };
+  autonomous: number;
+  interventions: number;
+  rework: number;
+  costMicroUsd: number;
+  alerts: number;
+}
+
+export interface DeliveryView {
+  scopes: { kind: "all" | "group" | "project"; name: string; weeks: DeliveryWeek[] }[];
+}

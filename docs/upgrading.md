@@ -15,6 +15,7 @@ Before any update, back up: `docker compose run --rm backup now` (see [Backups](
 **What you can now turn on:**
 
 - [Budgets above projects](deployment.md#budgets-above-projects), for project groups and all projects, with alerts, and costs as CSV.
+- [Delivery](quality.md#delivery): lead time, autonomy, rework, cost per accepted ticket and production alerts, week by week.
 - [Runs at once](deployment.md#runs-at-once): limits and priorities per project and project group.
 - [Fallback models](deployment.md#models) when a model's provider fails.
 - A [preview](deployment.md#minimum-gates) of what a change of the library does to the projects.

@@ -412,6 +412,85 @@ describe.skipIf(!databaseUrl)("API", () => {
       expect((await call("GET", "/tickets/not-a-uuid")).statusCode).toBe(400);
     });
 
+    it("shows how the projects deliver, week by week", async () => {
+      const { rows } = await db.pool.query<{ id: string }>(
+        "insert into projects (org_id, slug, name) values ($1, 'work', 'Work') returning id",
+        [ids.org],
+      );
+      const flow = rows[0]?.id as string;
+      // Monday of this week, 01:00 UTC: when the changes below were merged.
+      const merged =
+        "date_trunc('week', now() at time zone 'UTC') at time zone 'UTC' + interval '1 hour'";
+      const event = (id: string, type: string, actor: string, event: object, at = merged) =>
+        db.pool.query(
+          `insert into ticket_events (org_id, ticket_id, type, actor_type, payload, created_at)
+           values ($1, $2, $3, $4, $5, ${at})`,
+          [ids.org, id, type, actor, { event: { type, ...event } }],
+        );
+      const accepted = async (hours: number, usd: number) => {
+        const id = await ticket(flow);
+        await db.pool.query(
+          `update tickets set created_at = ${merged} - $2 * interval '1 hour' where id = $1`,
+          [id, hours],
+        );
+        await db.pool.query(
+          `insert into runs (org_id, ticket_id, stage, attempt, model, cost_microusd, started_at, finished_at)
+           values ($1, $2, 'implement', 1, 'm', $3, now(), now())`,
+          [ids.org, id, usd * 1e6],
+        );
+        return id;
+      };
+      // Nobody had to do anything.
+      const alone = await accepted(10, 1);
+      await event(alone, "change.merged", "system", {});
+      // Sent back once, then approved.
+      const reworked = await accepted(30, 2);
+      await event(reworked, "gate.decided", "user", { decision: "rejected" });
+      await event(reworked, "gate.decided", "user", { decision: "approved" });
+      await event(reworked, "change.merged", "user", {});
+      // The agent asked.
+      const asked = await accepted(20, 0);
+      await event(asked, "questions.answered", "user", {});
+      await event(asked, "change.merged", "system", {});
+      // An error from production.
+      const alert = await ticket(flow);
+      await db.pool.query(
+        `update tickets set cause = '{"key": "alert:sentry:abc:1"}', created_at = ${merged} where id = $1`,
+        [alert],
+      );
+      // Another organization's work does not count.
+      const foreign = await ticket(ids.otherProject, ids.otherOrg);
+      await db.pool.query(
+        `insert into ticket_events (org_id, ticket_id, type, actor_type, payload)
+         values ($1, $2, 'change.merged', 'system', '{}')`,
+        [ids.otherOrg, foreign],
+      );
+
+      const answer = await call("GET", "/delivery?weeks=4");
+      expect(answer.statusCode).toBe(200);
+      const { scopes } = answer.json();
+      expect(
+        scopes.map(({ kind, name }: { kind: string; name: string }) => `${kind} ${name}`),
+      ).toEqual(expect.arrayContaining(["all all projects", "project work", "project shop"]));
+      expect(scopes.some(({ name }: { name: string }) => name === "secret")).toBe(false);
+      const weeks = scopes.find(({ name }: { name: string }) => name === "work").weeks;
+      expect(weeks).toHaveLength(4);
+      expect(weeks.slice(0, 3).every(({ merged }: { merged: number }) => merged === 0)).toBe(true);
+      expect(weeks[0].leadTimeHours).toEqual({ median: null, p85: null });
+      expect(weeks[3]).toEqual({
+        week: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+        merged: 3,
+        leadTimeHours: { median: 20, p85: 27 },
+        autonomous: 1,
+        interventions: 2,
+        rework: 1,
+        costMicroUsd: 3e6,
+        alerts: 1,
+      });
+      expect(new Date(`${weeks[3].week}T00:00:00Z`).getUTCDay()).toBe(1);
+      expect((await call("GET", "/delivery?weeks=53")).statusCode).toBe(400);
+    });
+
     it("adds up costs by project, stage and model, and shows what is left of a budget", async () => {
       await db.pool.query("delete from runs");
       const mine = await ticket();
