@@ -201,7 +201,10 @@ async fn sign_in_start(app: State<'_, App>, url: String) -> Result<SignIn, Strin
         .and_then(Value::as_u64)
         .unwrap_or(2)
         .clamp(1, 30);
-    if id.is_empty() || !confirm.starts_with(&url) {
+    // Its page may be at another address than the one typed, behind a proxy;
+    // it opens in the browser, where the person logs in themselves.
+    let web = confirm.starts_with("https://") || confirm.starts_with("http://");
+    if id.is_empty() || !web {
         return Err(format!("{url} does not look like nightmill"));
     }
     app.sign_ins.lock().unwrap().insert(
