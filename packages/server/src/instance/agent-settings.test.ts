@@ -1,5 +1,12 @@
+import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
-import { agentsView, changeAgent, missingImages, removeAgent } from "./agent-settings.js";
+import {
+  AGENT_VERSIONS,
+  agentsView,
+  changeAgent,
+  missingImages,
+  removeAgent,
+} from "./agent-settings.js";
 import { InstanceConfig } from "./config.js";
 
 const STORED = {
@@ -110,5 +117,22 @@ describe("the company's agents", () => {
       "nightmill needs at least one agent",
     );
     expect(() => removeAgent(STORED, "nobody", none)).toThrow("there is no agent nobody");
+  });
+});
+
+describe("the agents' versions", () => {
+  it("are those the agent images pin", async () => {
+    const pinned = async (image: string, arg: string) => {
+      const file = await readFile(
+        new URL(`../../../../images/${image}/Dockerfile`, import.meta.url),
+        "utf8",
+      );
+      return new RegExp(`^ARG ${arg}=(\\S+)$`, "m").exec(file)?.[1];
+    };
+    expect({
+      "claude-code": await pinned("agent-claude-code", "CLAUDE_CODE_VERSION"),
+      opencode: await pinned("agent-opencode", "OPENCODE_VERSION"),
+      codex: await pinned("agent-codex", "CODEX_VERSION"),
+    }).toEqual(AGENT_VERSIONS);
   });
 });

@@ -8,6 +8,17 @@ import type { InstanceConfig } from "./config.js";
 export const AGENT_PLUGINS = ["claude-code", "opencode", "codex"] as const;
 export type AgentPlugin = (typeof AGENT_PLUGINS)[number];
 
+/**
+ * The harness versions this release of nightmill pins in its agent images
+ * (`images/agent-*\/Dockerfile`); a test keeps them the same. They change
+ * only with a release, on purpose.
+ */
+export const AGENT_VERSIONS: Record<AgentPlugin, string> = {
+  "claude-code": "2.1.341",
+  opencode: "1.19.6",
+  codex: "0.180.0",
+};
+
 /** The environment variables with the ids of the agent images the deployment builds. */
 export const AGENT_IMAGES: Record<AgentPlugin, string> = {
   "claude-code": "NIGHTMILL_CLAUDE_CODE_IMAGE",

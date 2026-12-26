@@ -609,6 +609,8 @@ export interface AgentsView {
   plugins: string[];
   /** Plugins whose image the deployment has not built: setup.sh builds it once an agent uses it. */
   missingImages: string[];
+  /** The harness version in each plugin's image, as this release of nightmill pins it. */
+  versions: Record<string, string>;
   changeable: boolean;
   source: "file" | "store" | "default";
 }
