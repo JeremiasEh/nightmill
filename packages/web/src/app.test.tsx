@@ -2470,12 +2470,15 @@ describe("audit log", () => {
         models: { aliases: {}, allowed: [] },
         runs: {},
         budget: null,
+        costs: {},
         limited: [],
         builtinStages: [],
         groups: [],
         projects: ["shop", "blog"],
         projectModels: {},
         projectRuns: {},
+        projectCosts: {},
+        costDefaults: { ticketUsd: 50, unusual: 3 },
         exceptions,
         changeable: true,
       },
@@ -2532,6 +2535,8 @@ describe("audit log", () => {
     let groups: { name: string; projects: string[]; [key: string]: unknown }[] = [];
     let runs: { max?: number; priority?: string } = {};
     let budget: unknown = null;
+    let costs: Record<string, unknown> = {};
+    let projectCosts: Record<string, unknown> = {};
     answers["GET /library"] = () => [
       200,
       {
@@ -2542,6 +2547,7 @@ describe("audit log", () => {
         models: { aliases: {}, allowed: [] },
         runs,
         budget,
+        costs,
         limited,
         builtinStages: [
           {
@@ -2555,6 +2561,8 @@ describe("audit log", () => {
         projects: ["shop", "blog"],
         projectModels: {},
         projectRuns: {},
+        projectCosts,
+        costDefaults: { ticketUsd: 50, unusual: 3 },
         changeable: true,
       },
     ];
@@ -2636,6 +2644,46 @@ describe("audit log", () => {
     expect(await within(spending).findByText("$500 a month, alerts at 50%, 90%")).toBeTruthy();
     expect(sent.at(-1)).toEqual({ dayUsd: null, monthUsd: 500, alerts: [50, 90] });
 
+    // What a ticket may cost before a person looks, and when costs are unusual.
+    answers["PUT /library/costs"] = ({ body }) => {
+      sent.push(body);
+      costs = body as typeof costs;
+      return [200, { version: 5 }];
+    };
+    const ticketCosts = screen.getByRole("region", { name: "Costs of a ticket" });
+    expect(
+      within(ticketCosts).getByText(
+        "$50 a ticket (the default); at 3 times the usual (the default)",
+      ),
+    ).toBeTruthy();
+    await user.click(within(ticketCosts).getByRole("button", { name: "Change…" }));
+    await user.selectOptions(within(ticketCosts).getByLabelText("Limit per ticket: how"), "set");
+    await user.type(within(ticketCosts).getByLabelText("Limit per ticket"), "120");
+    await user.selectOptions(within(ticketCosts).getByLabelText("Unusual costs: how"), "none");
+    await user.click(within(ticketCosts).getByRole("button", { name: "Save" }));
+    expect(
+      await within(ticketCosts).findByText("$120 a ticket; no alert for unusual costs"),
+    ).toBeTruthy();
+    expect(sent.at(-1)).toEqual({ ticketUsd: 120, unusual: null });
+    // One project's own: back to the level above for the limit.
+    answers["PUT /projects/blog/costs"] = ({ body }) => {
+      sent.push(body);
+      projectCosts = { blog: body };
+      return [200, { version: 6 }];
+    };
+    await user.selectOptions(screen.getByLabelText("Costs of the project"), "blog");
+    const blog = screen.getByRole("region", { name: "Costs of a ticket in blog" });
+    await user.click(within(blog).getByRole("button", { name: "Change…" }));
+    await user.selectOptions(within(blog).getByLabelText("Unusual costs: how"), "set");
+    await user.type(within(blog).getByLabelText("Unusual costs"), "5");
+    await user.click(within(blog).getByRole("button", { name: "Save" }));
+    expect(sent.at(-1)).toEqual({ unusual: 5 });
+    expect(
+      await within(blog).findByText(
+        "ticket limit as its groups' and the library's; at 5 times the usual",
+      ),
+    ).toBeTruthy();
+
     answers["PUT /library/mcp"] = ({ body }) => {
       sent.push(body);
       mcp = (body as { servers: string[] }).servers;
@@ -2707,6 +2755,7 @@ describe("audit log", () => {
       models: { aliases: {}, allowed: [] },
       runs: {},
       budget: null,
+      costs: {},
     };
     answers["PUT /library/groups/regulated"] = ({ body }) => {
       sent.push(body);

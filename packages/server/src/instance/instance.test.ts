@@ -8,6 +8,7 @@ import { GitMirror } from "@nightmill/git";
 import { definePlugin, type ScmHost, SDK_VERSION } from "@nightmill/sdk";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
+  costRulesFor,
   InstanceConfig,
   libraryFor,
   modelsFor,
@@ -253,6 +254,38 @@ describe("InstanceConfig", () => {
     expect(() => InstanceConfig.parse({ library: { budget: { alerts: [80] } } })).toThrow(
       /set `dayUsd`, `monthUsd` or both/,
     );
+  });
+
+  it("takes cost rules from the project, the strictest group, the library, then the defaults", () => {
+    const parse = (library: object, costs?: object) =>
+      InstanceConfig.parse({
+        scm: { github: {} },
+        projects: [{ ...project, ...(costs && { costs }) }],
+        library,
+      });
+    expect(costRulesFor(parse({}), "shop")).toEqual({ ticketMicroUsd: 50_000_000, unusual: 3 });
+    expect(costRulesFor(parse({ costs: { ticketUsd: 20, unusual: null } }), "shop")).toEqual({
+      ticketMicroUsd: 20_000_000,
+      unusual: null,
+    });
+    const groups = {
+      costs: { ticketUsd: 20 },
+      groups: {
+        a: { projects: ["shop"], costs: { ticketUsd: 80, unusual: 5 } },
+        b: { projects: ["shop"], costs: { ticketUsd: 30, unusual: null } },
+      },
+    };
+    // Of the groups, the strictest limit; a group's `null` turns off only where no other group sets one.
+    expect(costRulesFor(parse(groups), "shop")).toEqual({ ticketMicroUsd: 30_000_000, unusual: 5 });
+    expect(costRulesFor(parse(groups, { ticketUsd: null }), "shop")).toEqual({
+      ticketMicroUsd: null,
+      unusual: 5,
+    });
+    expect(costRulesFor(parse(groups, { ticketUsd: 200.5 }), "shop").ticketMicroUsd).toBe(
+      200_500_000,
+    );
+    expect(() => parse({ costs: { unusual: 1 } })).toThrow();
+    expect(() => parse({ costs: { ticketUsd: 0 } })).toThrow();
   });
 
   it("refuses names used twice in the library, and groups of unknown projects", () => {

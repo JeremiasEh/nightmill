@@ -218,6 +218,17 @@ describe("the Phase 1 pipeline: ticket to pull request", () => {
     ).toBe("not the current run");
   });
 
+  it("holds a run for a person, who lets it go on by trying again", () => {
+    const held = run(phase1, [
+      { type: "ticket.imported" },
+      { type: "run.held", ...ref(1), reason: "the cost limit", person: true },
+    ]);
+    expect(held.state).toMatchObject({ phase: "blocked", status: "waiting", tries: 0 });
+    expect(held.state.held).toBeUndefined();
+    const resumed = run(phase1, [{ type: "ticket.retried" }], held.state);
+    expect(resumed.commands[0]).toEqual({ type: "start-run", ...ref(2), feedback: [] });
+  });
+
   it("publishes again, without a new run, when a human retries a failed publication", () => {
     const { state } = run(phase1, [
       { type: "ticket.imported" },

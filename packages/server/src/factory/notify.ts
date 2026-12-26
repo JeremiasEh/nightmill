@@ -41,6 +41,28 @@ export function budgetText(alert: BudgetAlert): string {
     : `${whose} used ${alert.percent}% of the budget for ${when} (${amounts}).`;
 }
 
+/** A ticket, or a project's day, that cost far more than usual. */
+export interface UnusualCost {
+  project: string;
+  /** The ticket; null: the project's day so far (UTC). */
+  ticket: { id: string; externalId: string; title: string } | null;
+  costUsd: number;
+  /** What a done ticket of the project, or a day of the 28 before, usually costs: the median. */
+  usualUsd: number;
+  /** The ticket's page, or the Costs page, if the instance knows its address. */
+  link: string | null;
+}
+
+/** The line a chat shows for unusual costs. */
+export function unusualText(alert: UnusualCost): string {
+  const times = (alert.costUsd / alert.usualUsd).toFixed(1);
+  const cost = `$${alert.costUsd.toFixed(2)}`;
+  const usual = `$${alert.usualUsd.toFixed(2)}`;
+  return alert.ticket === null
+    ? `${alert.project} spent ${cost} today, ${times} times a usual day (${usual}).`
+    : `${alert.project}: ticket ${alert.ticket.externalId} "${alert.ticket.title}" has cost ${cost}, ${times} times what its tickets usually cost (${usual}).`;
+}
+
 /** One ticket that waits, as a message tells it. */
 export interface Waiting {
   project: string;
@@ -129,21 +151,47 @@ export class Notifier {
 
   /** Tells the channels for `budget` about the projects it concerns; each failure is logged. */
   async sendBudget(alert: BudgetAlert): Promise<void> {
+    await this.#sendCost(alert.projects, alert.scope, (kind) =>
+      costPayload(kind, budgetText(alert), alert.link, "Costs in nightmill", {
+        event: "budget.alert",
+        ...alert,
+      }),
+    );
+  }
+
+  /** Tells the channels for `budget` of the project about unusual costs; each failure is logged. */
+  async sendUnusual(alert: UnusualCost): Promise<void> {
+    await this.#sendCost([alert.project], alert.project, (kind) =>
+      costPayload(
+        kind,
+        unusualText(alert),
+        alert.link,
+        alert.ticket === null ? "Costs in nightmill" : "Ticket in nightmill",
+        { event: "cost.unusual", ...alert },
+      ),
+    );
+  }
+
+  async #sendCost(
+    projects: readonly string[] | null,
+    scope: string,
+    payload: (kind: Channel["kind"]) => unknown,
+  ): Promise<void> {
     const to = this.#channels.filter(
       (channel) =>
         channel.events.includes("budget") &&
         (channel.projects.length === 0 ||
-          alert.projects === null ||
-          channel.projects.some((project) => alert.projects?.includes(project))),
+          projects === null ||
+          channel.projects.some((project) => projects.includes(project))),
     );
     await Promise.all(
       to.map(async (channel) => {
         try {
-          await this.#postBody(channel, budgetPayload(channel.kind, alert));
+          await this.#postBody(channel, payload(channel.kind));
         } catch (error) {
           this.#logger.warn("cannot send a budget alert", {
             channel: channel.name,
-            scope: alert.scope,
+            scope,
             reason: error instanceof Error ? error.message : String(error),
           });
         }
@@ -242,10 +290,17 @@ function payload(kind: Channel["kind"], waiting: Waiting): unknown {
   return { event: "ticket.waiting", ...waiting };
 }
 
-function budgetPayload(kind: Channel["kind"], alert: BudgetAlert): unknown {
+/** A cost message: `text` for chats, `body` with `text` for webhooks. */
+function costPayload(
+  kind: Channel["kind"],
+  line: string,
+  link: string | null,
+  label: string,
+  body: Record<string, unknown>,
+): unknown {
   if (kind === "slack") {
-    const text = slackEscape(budgetText(alert));
-    return { text: alert.link === null ? text : `${text} <${alert.link}|Costs in nightmill>` };
+    const text = slackEscape(line);
+    return { text: link === null ? text : `${text} <${link}|${label}>` };
   }
   if (kind === "teams") {
     return {
@@ -257,16 +312,16 @@ function budgetPayload(kind: Channel["kind"], alert: BudgetAlert): unknown {
             $schema: "http://adaptivecards.io/schemas/adaptive-card.json",
             type: "AdaptiveCard",
             version: "1.4",
-            body: [{ type: "TextBlock", text: markdownEscape(budgetText(alert)), wrap: true }],
-            ...(alert.link !== null && {
-              actions: [{ type: "Action.OpenUrl", title: "Costs in nightmill", url: alert.link }],
+            body: [{ type: "TextBlock", text: markdownEscape(line), wrap: true }],
+            ...(link !== null && {
+              actions: [{ type: "Action.OpenUrl", title: label, url: link }],
             }),
           },
         },
       ],
     };
   }
-  return { event: "budget.alert", ...alert, text: budgetText(alert) };
+  return { ...body, text: line };
 }
 
 /** Slack's three characters, and no mentions such as `<!channel>`. */

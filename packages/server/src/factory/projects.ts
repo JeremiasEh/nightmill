@@ -50,6 +50,11 @@ export interface Project {
   runLimits?: readonly { scope: string; max: number; projects: readonly string[] }[];
   /** The budgets above it that its runs count against: its groups', and that of all projects. */
   sharedBudgets?: readonly SharedBudget[];
+  /**
+   * What a ticket may cost before a person has to let it go on, in micro-USD,
+   * and the factor of unusual costs; null: none. Left out: no limit, no alerts.
+   */
+  costRules?: { ticketMicroUsd: number | null; unusual: number | null };
   /** Whose runs a free runner takes first. Default `normal`. */
   priority?: "high" | "normal" | "low";
   /** The runtime of the agent a stage names, for the stage's model. */

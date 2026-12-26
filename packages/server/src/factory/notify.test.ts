@@ -8,6 +8,8 @@ import {
   type Channel,
   messageText,
   Notifier,
+  type UnusualCost,
+  unusualText,
   type Waiting,
   waitingOf,
 } from "./notify.js";
@@ -185,6 +187,47 @@ describe("notifications", () => {
       budgetText({ ...alert, scope: "all projects", projects: null, percent: 100, period: "day" }),
     ).toBe(
       "All projects have used up the budget for today ($80.50 of $100.00): no new runs start until the next day begins (UTC) or the limit is raised.",
+    );
+  });
+
+  it("tells the channels for budgets of the project about unusual costs", async () => {
+    const { n, sent } = notifier(
+      [
+        { name: "web", kind: "webhook", projects: ["shop"], events: ["budget"] },
+        { name: "blog", kind: "slack", projects: ["blog"], events: ["budget"] },
+        { name: "team", kind: "teams", projects: [], events: ["budget"] },
+      ],
+      {
+        web: "https://hooks.example.com/nightmill",
+        blog: "https://hooks.slack.com/services/T/B/blog",
+        team: "https://teams.example.com/flow",
+      },
+    );
+    const alert: UnusualCost = {
+      project: "shop",
+      ticket: { id: "t1", externalId: "SHOP-12", title: "Add a <!channel> cart" },
+      costUsd: 14.2,
+      usualUsd: 3,
+      link: "https://nightmill.example.com/tickets/t1",
+    };
+    await n.sendUnusual(alert);
+    expect(sent.map(({ url }) => url).sort()).toEqual([
+      "https://hooks.example.com/nightmill",
+      "https://teams.example.com/flow",
+    ]);
+    const text =
+      'shop: ticket SHOP-12 "Add a <!channel> cart" has cost $14.20, 4.7 times what its tickets usually cost ($3.00).';
+    expect(unusualText(alert)).toBe(text);
+    expect(sent.find(({ url }) => url.includes("hooks.example.com"))?.body).toEqual({
+      event: "cost.unusual",
+      ...alert,
+      text,
+    });
+    expect(JSON.stringify(sent.find(({ url }) => url.includes("teams"))?.body)).toContain(
+      "Ticket in nightmill",
+    );
+    expect(unusualText({ ...alert, ticket: null, costUsd: 42, usualUsd: 8 })).toBe(
+      "shop spent $42.00 today, 5.3 times a usual day ($8.00).",
     );
   });
 

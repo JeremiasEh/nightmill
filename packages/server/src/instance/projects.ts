@@ -39,6 +39,7 @@ import {
 import { AGENT_IMAGES } from "./agent-settings.js";
 import { type ConfiguredAgent, runtimeFor } from "./agents.js";
 import {
+  costRulesFor,
   exceptionActive,
   type InstanceConfig,
   type LibraryContent,
@@ -495,6 +496,7 @@ export class ConfiguredProjects implements Projects {
       approvers,
       ...(project.budget === undefined ? {} : { budget: project.budget }),
       sharedBudgets: sharedBudgetsFor(config, project.slug),
+      costRules: costRulesFor(config, project.slug),
       groups: library.groups,
       modelLimits: models.allowed,
       modelFallbacks: models.fallbacks,

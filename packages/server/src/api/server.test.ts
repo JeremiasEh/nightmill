@@ -3086,11 +3086,14 @@ describe.skipIf(!databaseUrl)("API", () => {
         minimum: { gate: "auto", autoApprove: "medium", autoMerge: true, stages: [], suites: {} },
         models: { aliases: {}, allowed: [], fallbacks: {} },
         runs: {},
+        costs: {},
         budget: null,
         groups: [],
         projects: [],
         projectModels: {},
         projectRuns: {},
+        projectCosts: {},
+        costDefaults: { ticketUsd: 50, unusual: 3 },
         limited: [],
         exceptions: [],
         builtinStages: expect.arrayContaining([
@@ -3134,11 +3137,14 @@ describe.skipIf(!databaseUrl)("API", () => {
         minimum: { gate: "auto", autoApprove: "medium", autoMerge: true, stages: [], suites: {} },
         models: { aliases: {}, allowed: [], fallbacks: {} },
         runs: {},
+        costs: {},
         budget: null,
         groups: [],
         projects: [],
         projectModels: {},
         projectRuns: {},
+        projectCosts: {},
+        costDefaults: { ticketUsd: 50, unusual: 3 },
         limited: [],
         exceptions: [],
         builtinStages: expect.any(Array),
@@ -3188,6 +3194,7 @@ describe.skipIf(!databaseUrl)("API", () => {
           minimum: { ...minimum, stages: [], suites: {} },
           models: { aliases: {}, allowed: [], fallbacks: {} },
           runs: {},
+          costs: {},
           budget: null,
         },
       ]);
@@ -3432,6 +3439,44 @@ describe.skipIf(!databaseUrl)("API", () => {
           "budget: none",
           "project group web: budget: $10 a day, alerts at 50%, 100%",
           "budget: $500 a month, alerts at 80%, 100%",
+        ],
+      );
+    });
+
+    it("keeps cost limits per ticket and alerts for unusual costs, at each level", async () => {
+      await start({ scm: { github: {} } });
+      const latest = await settingsStore.latest();
+      await settingsStore.write({
+        base: latest?.version ?? 0,
+        document: {
+          projects: [{ slug: "shop", repository: "github.com/acme/shop" }],
+          library: { groups: { web: { projects: ["shop"] } } },
+        },
+        author: { name: "t" },
+        comment: "project shop added",
+      });
+      const put = (path: string, body: unknown) => call("PUT", path, { body }, api);
+      const fresh = (await call("GET", "/library", {}, api)).json();
+      expect(fresh.costs).toEqual({});
+      expect(fresh.costDefaults).toEqual({ ticketUsd: 50, unusual: 3 });
+      expect((await put("/library/costs", { ticketUsd: 100, unusual: 4 })).statusCode).toBe(200);
+      expect((await put("/library/groups/web/costs", { ticketUsd: 20 })).statusCode).toBe(200);
+      expect((await put("/projects/shop/costs", { unusual: null })).statusCode).toBe(200);
+      const view = (await call("GET", "/library", {}, api)).json();
+      expect(view.costs).toEqual({ ticketUsd: 100, unusual: 4 });
+      expect(view.groups[0].costs).toEqual({ ticketUsd: 20 });
+      expect(view.projectCosts).toEqual({ shop: { unusual: null } });
+      expect((await put("/library/costs", { ticketUsd: 0 })).statusCode).toBe(400);
+      expect((await put("/library/costs", { unusual: 1.2 })).statusCode).toBe(400);
+      expect((await put("/projects/ghost/costs", { ticketUsd: 5 })).statusCode).toBe(404);
+      expect((await put("/projects/shop/costs", {})).statusCode).toBe(200);
+      expect((await call("GET", "/library", {}, api)).json().projectCosts).toEqual({});
+      expect((await settingsStore.history()).map((version) => version.comment).slice(0, 4)).toEqual(
+        [
+          "project shop: costs: ticket limit as the level above, unusual costs as the level above",
+          "project shop: costs: ticket limit as the level above, no alert for unusual costs",
+          "project group web: costs: $20 a ticket, unusual costs as the level above",
+          "costs: $100 a ticket, alert at 4 times the usual",
         ],
       );
     });
