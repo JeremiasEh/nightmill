@@ -4,6 +4,24 @@ How to update is in [Deployment](deployment.md#operating-it) (Docker Compose) an
 
 Before any update, back up: `docker compose run --rm backup now` (see [Backups](deployment.md#backups)). Updates skip no release: going from 0.1 to 0.3 means reading both sections below.
 
+## From 0.6 to 0.7
+
+**What you have to do:** nothing beyond the update. The database changes at the first start, by itself.
+
+**What behaves differently:**
+
+- **The audit log is a hash chain.** At the first start, the entries there are get their place in it, in the order they were written; `nightmill audit verify` checks it. See [Tamper-evident audit log](deployment.md#tamper-evident-audit-log).
+- **Codex's image comes with the release.** `setup.sh` fetches it where an agent uses Codex, instead of building it. In Kubernetes, set `images.agentCodex` to the one the release names; see [Kubernetes](kubernetes.md).
+- **Evidence packages say how the project worked when the change was made.** Tickets whose runs are older than the update show the configuration as it is when the package is made, with `recorded: null`. See [Evidence packages](orchestrator.md#evidence-packages).
+
+**What you can now turn on:**
+
+- The [developer command line](cli.md), for laptops: Homebrew, apt, dnf or an installer. The server's `nightmill` in its container stays as it is.
+- More hosts and agents: Bitbucket Cloud, Linear, and Codex as an agent runtime.
+- A project's [other repositories](deployment.md#several-repositories), read and changed by its agents.
+- For the organization: [required checks and allowed network profiles](deployment.md#minimum-gates), [exceptions](deployment.md#exceptions) with an owner and an end, a [compliance report](deployment.md#compliance), the [emergency stop](deployment.md#emergency-stop), and [notifications](deployment.md#notifications) to Slack, Teams or a webhook.
+- Per project: [protected acceptance tests](factory-yaml.md#protected-acceptance-tests), signed [evidence packages](orchestrator.md#evidence-packages), also on the pull request, built-in stages, canary deploys with rollback, and architecture rules.
+
 ## From 0.5 to 0.6
 
 **What you have to do:** nothing beyond the update. Afterwards, take out of `nightmill.yaml` what nightmill has stored (see below); the server's log names them.
