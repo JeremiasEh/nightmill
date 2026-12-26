@@ -2592,7 +2592,21 @@ describe("audit log", () => {
     expect(await screen.findByText("sentry")).toBeTruthy();
     expect(sent.at(-1)).toEqual({ servers: ["docs", "sentry"] });
 
-    answers["PUT /library/minimum"] = ({ body }) => {
+    answers["PUT /library/minimum"] = ({ body, url }) => {
+      if (url.searchParams.get("preview") === "true") {
+        return [
+          200,
+          {
+            preview: [
+              {
+                project: "shop",
+                before: { problem: null, notes: [] },
+                after: { problem: null, notes: ["risk: does not merge by itself"] },
+              },
+            ],
+          },
+        ];
+      }
       sent.push(body);
       minimum = body as typeof minimum;
       limited = [{ project: "shop", notes: ["risk: does not merge by itself"] }];
@@ -2611,6 +2625,12 @@ describe("audit log", () => {
     await user.type(screen.getByLabelText("Command of check 1"), "gitleaks detect");
     await user.click(screen.getByLabelText(/Projects may only use these profiles/));
     await user.type(screen.getByLabelText("Allowed network profiles"), "npm, pypi");
+    // First what it would do, with nothing saved.
+    const before = sent.length;
+    await user.click(screen.getByRole("button", { name: "Preview" }));
+    expect(await screen.findByText("What it would change (nothing is saved yet)")).toBeTruthy();
+    expect(screen.getByText("risk: does not merge by itself")).toBeTruthy();
+    expect(sent).toHaveLength(before);
     await user.click(screen.getByRole("button", { name: "Save the minimum" }));
     expect(await screen.findByText("shop: risk: does not merge by itself")).toBeTruthy();
     expect(sent.at(-1)).toEqual({

@@ -3114,6 +3114,71 @@ describe.skipIf(!databaseUrl)("API", () => {
       expect((await call("PUT", "/library/minimum", { body: unknown }, api)).statusCode).toBe(400);
     });
 
+    it("previews what a change of the library would do, without storing it", async () => {
+      await start({
+        scm: { github: {} },
+        projects: [
+          { slug: "shop", repository: "github.com/acme/shop" },
+          { slug: "blog", repository: "github.com/acme/blog" },
+        ],
+      });
+      const asked: (string | undefined)[] = [];
+      const preview = await createApi({
+        ...options,
+        settings: settingsStore,
+        compliance: async (config) => {
+          asked.push(config?.library.minimum.gate);
+          const strict = config?.library.minimum.gate === "review";
+          return [
+            {
+              orgId: ids.org,
+              slug: "shop",
+              groups: [],
+              problem: strict ? "factory.yaml: the deploy has no approvers" : null,
+              notes: [],
+              exceptions: [],
+            },
+            { orgId: ids.org, slug: "blog", groups: [], problem: null, notes: [], exceptions: [] },
+            {
+              orgId: randomUUID(),
+              slug: "other",
+              groups: [],
+              problem: "x",
+              notes: [],
+              exceptions: [],
+            },
+          ];
+        },
+      });
+      try {
+        const minimum = { gate: "review", autoApprove: "none", autoMerge: false };
+        const answer = await call(
+          "PUT",
+          "/library/minimum?preview=true",
+          { body: minimum },
+          preview,
+        );
+        expect(answer.json()).toEqual({
+          preview: [
+            {
+              project: "shop",
+              before: { problem: null, notes: [] },
+              after: { problem: "factory.yaml: the deploy has no approvers", notes: [] },
+            },
+          ],
+        });
+        expect(asked).toEqual([undefined, "review"]);
+        // Nothing was stored.
+        expect(await settingsStore.history()).toEqual([]);
+        const bad = { ...minimum, stages: ["ghost-review"] };
+        expect(
+          (await call("PUT", "/library/minimum?preview=true", { body: bad }, preview)).statusCode,
+        ).toBe(400);
+      } finally {
+        await preview.close();
+      }
+    });
+
     it("lets administrators let a project off a rule until a day, and end it", async () => {
       await start({
         scm: { github: {} },

@@ -10,8 +10,11 @@ import { Input } from "../components/ui/input.js";
 import { Textarea } from "../components/ui/textarea.js";
 import {
   type LibraryKind,
+  type LibraryPreviewView,
   type LibraryView,
   libraryQuery,
+  type MinimumChange,
+  previewLibraryMinimum,
   removeLibraryEntry,
   removeLibraryGroup,
   sessionQuery,
@@ -472,10 +475,16 @@ function MinimumSection({
       .split(/[\s,]+/)
       .map((word) => word.trim())
       .filter(Boolean);
+  const preview = useMutation({
+    mutationFn: (value: MinimumChange) => previewLibraryMinimum(value, group),
+  });
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const data = new FormData(event.currentTarget);
-    save.mutate({
+    save.mutate(minimumFrom(event.currentTarget), { onSuccess: () => preview.reset() });
+  };
+  const minimumFrom = (form: HTMLFormElement): MinimumChange => {
+    const data = new FormData(form);
+    return {
       gate: data.get("review") === "on" ? "review" : "auto",
       autoApprove: String(data.get("autoApprove")) as LibraryView["minimum"]["autoApprove"],
       autoMerge: data.get("autoMerge") === "on",
@@ -491,7 +500,7 @@ function MinimumSection({
           ]),
       ),
       networks: limitNetworks ? words(String(data.get("networks") ?? "")) : null,
-    });
+    };
   };
   const setCheck = (at: number, field: "name" | "command" | "network", value: string) =>
     setChecks((all) =>
@@ -652,10 +661,29 @@ function MinimumSection({
               {save.error.message}
             </p>
           )}
+          {preview.isError && (
+            <p role="alert" className="text-destructive text-sm">
+              {preview.error.message}
+            </p>
+          )}
+          {preview.data && <PreviewList changes={preview.data.preview} />}
           {changeable && (
-            <Button type="submit" disabled={save.isPending}>
-              {save.isPending ? "Saving…" : "Save the minimum"}
-            </Button>
+            <div className="flex gap-2">
+              <Button type="submit" disabled={save.isPending}>
+                {save.isPending ? "Saving…" : "Save the minimum"}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={preview.isPending}
+                onClick={(event) => {
+                  const form = event.currentTarget.form;
+                  if (form) preview.mutate(minimumFrom(form));
+                }}
+              >
+                {preview.isPending ? "Checking the projects…" : "Preview"}
+              </Button>
+            </div>
           )}
         </form>
       </Card>
@@ -674,6 +702,48 @@ function MinimumSection({
         </div>
       )}
     </section>
+  );
+}
+
+/** What a change of the library would do: each project it changes, before and after. */
+function PreviewList({ changes }: { changes: LibraryPreviewView[] }) {
+  if (changes.length === 0) {
+    return (
+      <p role="status" className="text-sm">
+        It changes no project.
+      </p>
+    );
+  }
+  return (
+    <div role="status" className="space-y-2 text-sm">
+      <p className="font-medium">What it would change (nothing is saved yet)</p>
+      <ul className="space-y-2">
+        {changes.map(({ project, before, after }) => (
+          <li key={project}>
+            <strong>{project}</strong>
+            {after.problem !== null && before.problem === null ? (
+              <span className="text-destructive">: would stop, {after.problem}</span>
+            ) : after.problem === null && before.problem !== null ? (
+              <span>: could work again</span>
+            ) : null}
+            <ul className="list-disc pl-5 text-muted-foreground">
+              {after.notes
+                .filter((note) => !before.notes.includes(note))
+                .map((note) => (
+                  <li key={`+${note}`}>{note}</li>
+                ))}
+              {before.notes
+                .filter((note) => !after.notes.includes(note))
+                .map((note) => (
+                  <li key={`-${note}`} className="line-through">
+                    {note}
+                  </li>
+                ))}
+            </ul>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 

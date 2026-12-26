@@ -10,6 +10,7 @@ import type {
   CostView,
   Eval,
   GitHubAppForm,
+  LibraryPreviewView,
   LibraryView,
   LoginView,
   ModelPriceView,
@@ -40,7 +41,7 @@ import type {
   UserView,
 } from "@nightmill/server/api";
 
-export type { LibraryView };
+export type { LibraryPreviewView, LibraryView };
 
 import { queryOptions } from "@tanstack/react-query";
 
@@ -183,10 +184,16 @@ export const setLibraryEntry = (
     body: input,
   });
 /** `networks: null`: projects may use any network profile. */
-export const setLibraryMinimum = (
-  minimum: Omit<LibraryView["minimum"], "networks"> & { networks: string[] | null },
-  group?: string,
-) => request<{ version: number }>("PUT", `${libraryPath(group)}/minimum`, { body: minimum });
+export type MinimumChange = Omit<LibraryView["minimum"], "networks"> & {
+  networks: string[] | null;
+};
+export const setLibraryMinimum = (minimum: MinimumChange, group?: string) =>
+  request<{ version: number }>("PUT", `${libraryPath(group)}/minimum`, { body: minimum });
+/** What the change would do to the projects, without storing it: those it changes. */
+export const previewLibraryMinimum = (minimum: MinimumChange, group?: string) =>
+  request<{ preview: LibraryPreviewView[] }>("PUT", `${libraryPath(group)}/minimum?preview=true`, {
+    body: minimum,
+  });
 export const setLibraryModels = (models: ModelRules, group?: string) =>
   request<{ version: number }>("PUT", `${libraryPath(group)}/models`, { body: models });
 /** A project's own models; empty ones make it follow the library again. */

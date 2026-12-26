@@ -62,6 +62,7 @@ import {
   type CopyKind,
   EXCEPTION_RULE,
   exceptionActive,
+  type InstanceConfig,
   InstanceCopies,
   InstanceRecordings,
   type LibraryContent,
@@ -142,6 +143,7 @@ import type {
   BackupView,
   ComplianceView,
   LibraryContentView,
+  LibraryPreviewView,
   LibraryView,
   LoginProblem,
   LoginView,
@@ -211,7 +213,10 @@ export interface ApiOptions {
   /** What the organization's minimum gates change in each project. */
   limited?: () => Promise<{ orgId: string; slug: string; notes: string[] }[]>;
   /** Each project against the library's rules, read again. */
-  compliance?: () => Promise<(Omit<ComplianceView, "project"> & { orgId: string; slug: string })[]>;
+  compliance?: (
+    /** The settings to check against, for a preview; those that count without. */
+    config?: InstanceConfig,
+  ) => Promise<(Omit<ComplianceView, "project"> & { orgId: string; slug: string })[]>;
   /** The models each project uses. */
   models?: () => Promise<{ orgId: string; slug: string; models: string[] }[]>;
   /** Which agents each project's factory.yaml names. */
@@ -1470,6 +1475,33 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
           where + comment,
         ];
       });
+    /** What a change would do to the projects of the reader's organizations: those it changes. */
+    const previewOf = async (
+      request: FastifyRequest,
+      config: InstanceConfig,
+    ): Promise<LibraryPreviewView[]> => {
+      if (options.compliance === undefined) return [];
+      const { orgIds } = accountOf(request);
+      const [now, then] = await Promise.all([options.compliance(), options.compliance(config)]);
+      const before = new Map(now.map((each) => [each.slug, each]));
+      return then
+        .filter(({ orgId }) => orgIds.includes(orgId))
+        .flatMap(({ slug, problem, notes }) => {
+          const was = before.get(slug);
+          const same =
+            was !== undefined &&
+            was.problem === problem &&
+            JSON.stringify(was.notes) === JSON.stringify(notes);
+          if (same) return [];
+          return [
+            {
+              project: slug,
+              before: { problem: was?.problem ?? null, notes: was?.notes ?? [] },
+              after: { problem, notes },
+            },
+          ];
+        });
+    };
     /** Stores the library as `change` makes it from the stored one. */
     const storeLibrary = async (
       request: FastifyRequest,
@@ -1482,6 +1514,16 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       const latest = await library.latest();
       const document = latest?.document ?? {};
       const [changed, comment] = change(objectOf(document.library));
+      if ((request.query as { preview?: unknown } | undefined)?.preview === "true") {
+        let config: InstanceConfig;
+        try {
+          config = library.preview({ ...document, library: changed });
+        } catch (error) {
+          if (!(error instanceof SettingsError)) throw error;
+          throw new ApiError(400, error.message);
+        }
+        return { preview: await previewOf(request, config) };
+      }
       try {
         const version = await library.write({
           base: latest?.version ?? 0,

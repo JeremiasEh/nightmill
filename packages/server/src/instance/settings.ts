@@ -197,6 +197,15 @@ export class SettingsStore {
     return keys;
   }
 
+  /** The configuration `document` would make, without storing it; throws if it is not valid. */
+  preview(document: RawConfig): InstanceConfig {
+    try {
+      return combine(this.#file, document, "the settings").config;
+    } catch (error) {
+      throw new SettingsError((error as Error).message, "invalid");
+    }
+  }
+
   /** The configuration that counts now. */
   async load(): Promise<Settings> {
     const latest = await this.latest();

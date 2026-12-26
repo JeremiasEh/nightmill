@@ -309,14 +309,14 @@ export class ConfiguredProjects implements Projects {
     return (await Promise.all(read)).flat();
   }
 
-  /** Which agents each project names, as far as its factory.yaml can be read. */
   /**
    * Each project against the library's rules, read again from its git copy:
    * whether its `factory.yaml` meets them, what they change, and its
-   * exceptions, those that ended included.
+   * exceptions, those that ended included. With `config`, against the rules
+   * it would set, as a preview of a change.
    */
-  async compliance(now = new Date()): Promise<ProjectCompliance[]> {
-    const { library } = this.#options.config;
+  async compliance(now = new Date(), config?: InstanceConfig): Promise<ProjectCompliance[]> {
+    const { library } = config ?? this.#options.config;
     const read = [...this.#entries].map(async ([projectId, { orgId, project }]) => {
       const exceptions = library.exceptions
         .filter((exception) => exception.project === project.slug)
@@ -328,7 +328,7 @@ export class ConfiguredProjects implements Projects {
         exceptions,
       };
       try {
-        const loaded = await this.load(projectId, { sync: false });
+        const loaded = await this.load(projectId, { sync: false, ...(config && { config }) });
         const notes = (loaded.config.limited ?? []).filter(
           (note) => !note.startsWith("exception: "),
         );
@@ -344,6 +344,7 @@ export class ConfiguredProjects implements Projects {
     return (await Promise.all(read)).sort((a, b) => a.slug.localeCompare(b.slug));
   }
 
+  /** Which agents each project names, as far as its factory.yaml can be read. */
   async agentsInUse(): Promise<{ slug: string; agents: string[] }[]> {
     const read = [...this.#entries.keys()].map(async (projectId) => {
       const project = await this.get(projectId).catch(() => undefined);
@@ -383,10 +384,18 @@ export class ConfiguredProjects implements Projects {
   }
 
   /** Reads a project. With `sync: false`, from the git copy as it is. */
-  async load(projectId: string, options: { sync?: boolean } = {}): Promise<Project> {
+  async load(
+    projectId: string,
+    options: {
+      sync?: boolean;
+      /** Read it as under these settings, for a preview: the project the factory uses stays as it is. */
+      config?: InstanceConfig;
+    } = {},
+  ): Promise<Project> {
     const entry = this.#entries.get(projectId);
     if (entry === undefined) throw new Error(`project ${projectId} is not configured`);
-    const { config, mirror } = this.#options;
+    const { mirror } = this.#options;
+    const config = options.config ?? this.#options.config;
     const { project, orgId } = entry;
     const [host, ...path] = project.repository.split("/") as [string, ...string[]];
     const repo: RepoRef = { host, path: path.join("/") };
@@ -502,7 +511,7 @@ export class ConfiguredProjects implements Projects {
         return runtimeFor(agent, model);
       },
     };
-    this.#loaded.set(projectId, loaded);
+    if (options.config === undefined) this.#loaded.set(projectId, loaded);
     return loaded;
   }
 }
