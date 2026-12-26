@@ -88,8 +88,6 @@ jobs:
   # (see docs/macos-app.md).
   desktop:
     runs-on: macos-latest
-    permissions:
-      contents: write # TEMPORARY: hands a screenshot over on a branch
     defaults:
       run:
         working-directory: packages/desktop
@@ -127,14 +125,6 @@ jobs:
           ls -la src-tauri/target/universal-apple-darwin/release/bundle/dmg/
       - name: Start it against a stand-in for nightmill
         run: scripts/smoke.sh src-tauri/target/universal-apple-darwin/release/bundle/macos/nightmill.app
-      - name: TEMPORARY hand over a screenshot
-        if: always()
-        run: |
-          git switch -c ci/desktop-screenshot
-          cp "$RUNNER_TEMP/screen.png" screen.png
-          git add -f screen.png
-          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -q -m screenshot
-          git push -f origin ci/desktop-screenshot
 
   # The images and the sandbox on arm64, as on Apple silicon and arm servers.
   arm64:
