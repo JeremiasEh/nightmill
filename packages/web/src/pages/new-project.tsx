@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { ExternalLink } from "../components/external-link.js";
 import { Button } from "../components/ui/button.js";
@@ -115,6 +116,14 @@ export function NewProjectForm({
         ) : (
           <p>The repository has a factory.yaml already: nightmill works with it.</p>
         )}
+        <p>
+          How ready the repository is for agents, with tests, CI and instructions, says{" "}
+          <strong>Check readiness</strong> on the{" "}
+          <Link to="/projects" className="text-primary underline underline-offset-4">
+            Projects
+          </Link>{" "}
+          page, once nightmill has restarted.
+        </p>
         <Button variant="outline" onClick={() => add.reset()}>
           Add another project
         </Button>

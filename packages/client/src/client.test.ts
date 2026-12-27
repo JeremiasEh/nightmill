@@ -16,6 +16,7 @@ import {
   findTicket,
   giveBack,
   logs,
+  readiness,
   resume,
   show,
   stop,
@@ -520,5 +521,53 @@ describe("the command line", () => {
     await autonomy(given, "shop", { restore: true });
     expect(seen.at(-1)).toMatchObject({ method: "POST" });
     expect(lines.at(-1)).toBe("shop: its autonomy is restored, from its next run on.");
+  });
+
+  it("says how ready a repository is, and makes tickets of what is missing", async () => {
+    const report = {
+      score: 60,
+      level: "partly",
+      findings: [
+        { key: "tests", title: "It has tests", ok: true, detail: "12 test files", advice: null },
+        {
+          key: "ci",
+          title: "Changes are checked by CI",
+          ok: false,
+          detail: "none",
+          advice: "Add CI.",
+        },
+      ],
+      commit: "0123456789abcdef",
+    };
+    const { fetcher, seen } = fakeNightmill({
+      "GET /projects/shop/readiness": [200, { readiness: report }],
+      "POST /projects/shop/readiness/tickets": [
+        200,
+        {
+          tickets: [
+            { finding: "ci", ticket: "readiness-1", started: true },
+            {
+              finding: "lint",
+              ticket: "readiness-0",
+              started: false,
+              reason: "readiness-0 is still open",
+            },
+          ],
+        },
+      ],
+    });
+    const { context: given, lines } = context(fetcher);
+    await expect(readiness(given, undefined, { tickets: false })).rejects.toThrow("say which");
+    expect(await readiness(given, "shop", { tickets: false })).toBe(false);
+    expect(lines).toEqual([
+      "shop: 60 of 100, partly ready (commit 01234567)",
+      "yes     It has tests: 12 test files",
+      "not yet Changes are checked by CI: none",
+      "        Add CI.",
+    ]);
+    lines.length = 0;
+    await readiness(given, "shop", { tickets: true });
+    expect(seen.at(-1)).toMatchObject({ method: "POST" });
+    expect(lines).toEqual(["readiness-1: ci", "lint: not started, readiness-0 is still open"]);
   });
 });

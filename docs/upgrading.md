@@ -17,6 +17,7 @@ Before any update, back up: `docker compose run --rm backup now` (see [Backups](
 **What you can now turn on:**
 
 - [Change failures](quality.md#change-failures) reported by people or an incident tool, with `POST /api/v1/tickets/:id/failure`.
+- The [readiness check](deployment.md#readiness-of-a-repository) of a project's repository, and tickets for what is missing: new projects come with a task `on: { readiness: true }`; give older ones such a task.
 - Stricter [thresholds for autonomy](quality.md#earned-autonomy) for a group such as payments: `library.groups.<name>.autonomy`.
 
 ## From 0.7 to 0.8

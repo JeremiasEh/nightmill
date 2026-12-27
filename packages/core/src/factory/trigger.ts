@@ -17,6 +17,8 @@ export type Trigger =
   | { type: "tag"; pattern: string }
   /** An error tracker or monitoring system reports a problem in production. */
   | { type: "alert" }
+  /** An administrator makes tickets of what nightmill's readiness check found. */
+  | { type: "readiness" }
   | {
       type: "pull-request";
       event: PullRequestEvent;
@@ -36,6 +38,8 @@ export function describeTrigger(on: Trigger): string {
       return `a new tag ${on.pattern}`;
     case "alert":
       return "an alert from production";
+    case "readiness":
+      return "what the readiness check found, when an administrator asks";
     case "pull-request": {
       const what = {
         opened: "a new pull request",

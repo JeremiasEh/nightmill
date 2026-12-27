@@ -6,6 +6,7 @@ import type {
   ChangesView,
   DeliveryView,
   ProjectView,
+  ReadinessView,
   RunLogView,
   RunView,
   TicketDetailView,
@@ -365,6 +366,51 @@ export async function autonomy(
       }),
     ]),
   );
+}
+
+/** How ready a project's repository is; `tickets` makes tickets of what is missing (admins). */
+export async function readiness(
+  context: Context,
+  slug: string | undefined,
+  options: { tickets: boolean },
+): Promise<boolean> {
+  if (slug === undefined) throw new UsageError("say which: nightmill readiness <project>");
+  const path = `/projects/${encodeURIComponent(slug)}/readiness`;
+  if (options.tickets) {
+    const { tickets } = await context.api.post<{
+      tickets: { finding: string; ticket: string | null; started: boolean; reason?: string }[];
+    }>(`${path}/tickets`, {});
+    if (context.json) {
+      context.out(JSON.stringify(tickets, null, 2));
+      return true;
+    }
+    if (tickets.length === 0) context.out("Nothing is missing: no tickets.");
+    for (const each of tickets) {
+      context.out(
+        each.started
+          ? `${each.ticket}: ${each.finding}`
+          : `${each.finding}: not started, ${each.reason ?? ""}`,
+      );
+    }
+    return true;
+  }
+  const { readiness: found } = await context.api.get<{ readiness: ReadinessView }>(path);
+  if (context.json) {
+    context.out(JSON.stringify(found, null, 2));
+    return found.level === "ready";
+  }
+  const { paint } = context;
+  const level = { ready: "ready", partly: "partly ready", "not-ready": "not ready yet" }[
+    found.level
+  ];
+  context.out(`${slug}: ${found.score} of 100, ${level} (commit ${found.commit.slice(0, 8)})`);
+  for (const finding of found.findings) {
+    context.out(
+      `${finding.ok ? paint.green("yes    ") : paint.yellow("not yet")} ${finding.title}: ${paint.dim(finding.detail)}`,
+    );
+    if (finding.advice) context.out(`        ${finding.advice}`);
+  }
+  return found.level === "ready";
 }
 
 export async function retry(context: Context, reference: string): Promise<void> {

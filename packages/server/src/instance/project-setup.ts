@@ -511,6 +511,7 @@ function pipelineView(factory: FactoryConfig): NonNullable<ProjectSettingsView["
     autoApprove: factory.risk?.autoApprove ?? null,
     autoMerge: factory.risk?.autoMerge ?? false,
     tasks: factory.tasks.map(({ name }) => name),
+    readinessTask: factory.tasks.some(({ on }) => on.type === "readiness"),
     limited: factory.limited ?? [],
   };
 }
