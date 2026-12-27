@@ -134,6 +134,8 @@ Migrations are never edited once merged, and must work with the previous release
 
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a minor version may change
 configuration or plugin contracts; the release notes say how to adapt.
+[Compatibility](docs/compatibility.md) says what is promised and how a breaking change is made;
+reports of vulnerabilities follow [SECURITY.md](SECURITY.md).
 
 A maintainer releases a commit of `main` by pushing a tag:
 
