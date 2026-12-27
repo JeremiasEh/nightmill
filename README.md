@@ -6,8 +6,8 @@ and, eventually, to production. Humans step in exactly where you decide: per pro
 
 **Website and docs: [nightmill.io](https://nightmill.io)**
 
-> **Status: early, but it works.** nightmill turns tickets into reviewed pull requests on GitHub
-> or GitLab, with Claude Code or OpenCode as the agent, runs the tests, checks the acceptance
+> **Status: early, but it works.** nightmill turns tickets into reviewed pull requests on GitHub,
+> GitLab or Bitbucket, with Claude Code, Codex or OpenCode as the agent, runs the tests, checks the acceptance
 > criteria and works on its own repository. Configuration may still change between versions.
 
 ## Try it
