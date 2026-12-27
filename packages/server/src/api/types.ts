@@ -20,6 +20,7 @@ import type { BudgetStatus } from "../factory/budget.js";
 import type { Changes, FileChange } from "../factory/changes.js";
 import type { DeliveryWeek } from "../factory/delivery.js";
 import type { Eval, EvalItem, Outcome, Quality } from "../factory/evals.js";
+import type { FailureView } from "../factory/failures.js";
 import type { Role } from "./roles.js";
 
 export type {
@@ -246,6 +247,8 @@ export interface TicketEventView {
 }
 
 export interface TicketDetailView extends TicketView {
+  /** Set if its merged change failed afterwards: reverted, or reported by a person. */
+  failure?: FailureView | null;
   runs: RunView[];
   history: TicketEventView[];
   /** Its stages in order, with the environments of deploy stages; null if the project is gone. */

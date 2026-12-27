@@ -14,6 +14,11 @@ export interface DeliveryWeek {
   interventions: number;
   /** Of those merged: sent back at least once at a gate. */
   rework: number;
+  /**
+   * Of those merged: failed after the merge, reverted or reported by a person
+   * (change failures; dismissed ones do not count).
+   */
+  failures: number;
   /** What all runs of the tickets merged that week cost, in micro-USD. */
   costMicroUsd: number;
   /** Tickets opened that week from production alerts: errors that reached production. */
@@ -39,6 +44,7 @@ export async function readDelivery(
     autonomous: number;
     interventions: number;
     rework: number;
+    failures: number;
     cost: number;
     alerts: number;
   }>(
@@ -68,6 +74,8 @@ export async function readDelivery(
            and not (h.type = 'gate.decided' and h.decision = 'approved')) as intervened,
          exists (select 1 from people h where h.ticket_id = m.id
            and h.type = 'gate.decided' and h.decision = 'rejected') as reworked,
+         exists (select 1 from change_failures f
+           where f.ticket_id = m.id and f.dismissed_at is null) as failed,
          (select coalesce(sum(r.cost_microusd), 0) from runs r where r.ticket_id = m.id) as cost
        from merges m),
      alerts as (
@@ -83,6 +91,7 @@ export async function readDelivery(
        (count(m.id) filter (where m.autonomous))::int as autonomous,
        (count(m.id) filter (where m.intervened))::int as interventions,
        (count(m.id) filter (where m.reworked))::int as rework,
+       (count(m.id) filter (where m.failed))::int as failures,
        coalesce(sum(m.cost), 0)::float8 as cost,
        coalesce(max(a.count), 0)::int as alerts
      from weeks w
@@ -98,6 +107,7 @@ export async function readDelivery(
     autonomous: row.autonomous,
     interventions: row.interventions,
     rework: row.rework,
+    failures: row.failures,
     costMicroUsd: row.cost,
     alerts: row.alerts,
   }));

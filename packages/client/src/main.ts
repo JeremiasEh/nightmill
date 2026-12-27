@@ -11,6 +11,7 @@ import {
   decide,
   delivery,
   evidence,
+  failure,
   findTicket,
   giveBack,
   logs,
@@ -51,6 +52,9 @@ export const HELP = `nightmill: follow nightmill's tickets and runs, and decide 
   nightmill take <ticket>             work on its branch by hand; nightmill waits
   nightmill give-back <ticket> [-m "what you did"]
                                       the agent goes on from your commits
+  nightmill failure <ticket> -m "what failed"
+                                      its merged change failed afterwards;
+                                      --dismiss: it was none (admins)
   nightmill retry <ticket>            run a blocked stage again
   nightmill cancel <ticket>           stop working on a ticket
 
@@ -62,7 +66,8 @@ export const HELP = `nightmill: follow nightmill's tickets and runs, and decide 
 
   nightmill delivery [--project p | --group g] [--weeks n]
                                       how they deliver, week by week: accepted
-                                      tickets, lead time, autonomy, rework, cost
+                                      tickets, lead time, autonomy, rework,
+                                      change failures, cost
 
 A ticket is its id in the tracker, such as SHOP-12, or <project>/SHOP-12.
 --json prints what nightmill answers, for scripts. NIGHTMILL_URL and
@@ -107,6 +112,7 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv = process.env)
       to: { type: "string" },
       weeks: { type: "string" },
       "no-browser": { type: "boolean" },
+      dismiss: { type: "boolean" },
       help: { type: "boolean", short: "h" },
       version: { type: "boolean", short: "v" },
     },
@@ -245,6 +251,12 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv = process.env)
       return 0;
     case "costs":
       await costs(context, { from: values.from, to: values.to });
+      return 0;
+    case "failure":
+      await failure(context, need(), {
+        reason: values.message ?? "",
+        dismiss: values.dismiss ?? false,
+      });
       return 0;
     case "retry":
       await retry(context, need());

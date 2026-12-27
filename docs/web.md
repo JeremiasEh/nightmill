@@ -139,7 +139,7 @@ How the work of each stage was received, by model and prompt. Admins can repeat 
 
 ## Delivery
 
-How all projects, a project group or a project delivered, week by week over the last 4 to 52 weeks: accepted tickets, lead time, the share done without a person, with interventions and with rework, cost per accepted ticket and production alerts. See [Delivery](quality.md#delivery).
+How all projects, a project group or a project delivered, week by week over the last 4 to 52 weeks: accepted tickets, lead time, the share done without a person, with interventions, with rework and that failed after the merge, cost per accepted ticket and production alerts. See [Delivery](quality.md#delivery).
 
 ## Costs
 
@@ -157,6 +157,6 @@ Click your name to see your roles, what they decide, and to change your password
 
 ## Ticket page
 
-Links to the pull request and to the ticket's signed [evidence package](orchestrator.md#evidence-packages), every run with its time, tokens and cost, the ticket's history, and the log of the selected run: what the agent said and did. While a run goes on, the log follows it. Scroll up to stop following, and back to the end to go on.
+Links to the pull request and to the ticket's signed [evidence package](orchestrator.md#evidence-packages); whether its merged change failed afterwards, with **Report a failure…** for reviewers and **Not a failure** for administrators ([change failures](quality.md#change-failures)); every run with its time, tokens and cost, the ticket's history, and the log of the selected run: what the agent said and did. While a run goes on, the log follows it. Scroll up to stop following, and back to the end to go on.
 
 Costs are what the agent reports. With a subscription they are an estimate, not a bill.

@@ -97,6 +97,7 @@ import {
   policyOf,
   readEvidence,
 } from "./evidence.js";
+import { scanReverts } from "./failures.js";
 import { LEARN_PROMPT, learningNotes } from "./learning.js";
 import { type MergeResult, mergeApproved, type RelatedTarget } from "./merging.js";
 import { type Notifier, waitingOf } from "./notify.js";
@@ -157,6 +158,8 @@ const COMMAND_ERROR_LINES = 20;
 const MAX_ERROR_LINE = 500;
 /** While webhooks arrive, a project is looked at in full this often all the same. */
 const HOOKED_POLL_MS = 10 * 60 * 1000;
+/** How often each project's default branches are searched for reverts of merged changes. */
+const REVERT_SCAN_MS = 15 * 60 * 1000;
 /** How long errors are taken for passing ones when a change is to be merged. */
 const GIVE_UP_MERGING_MS = 15 * 60_000;
 const AGENT: Actor = { type: "agent" };
@@ -295,6 +298,8 @@ export class Factory {
   readonly #hookedAt = new Map<ScmHost, number>();
   /** When each project was last looked at in full. */
   readonly #lookedAt = new Map<string, number>();
+  /** When each project's default branches were last searched for reverts. */
+  readonly #scannedAt = new Map<string, number>();
 
   constructor(options: FactoryOptions) {
     this.#options = options;
@@ -2385,6 +2390,7 @@ export class Factory {
       const looked = now - (this.#lookedAt.get(project.id) ?? 0) < HOOKED_POLL_MS;
       await this.#look(store, project, { all: !(hooked && looked) });
     }
+    await this.#scanReverts(projects, now);
     await this.#alertUnusual(projects).catch((error) =>
       this.#options.logger.warn("cannot tell about unusual costs", {
         reason: errorMessage(error),
@@ -2399,6 +2405,29 @@ export class Factory {
    * Tells the channels for `budget` when a budget's spending reaches one of
    * its alerts: once in each day or month, with the highest one reached.
    */
+  /** Records reverts of merged changes, as change failures; each project every quarter of an hour. */
+  async #scanReverts(projects: readonly Project[], now: number): Promise<void> {
+    const { pool, mirror, logger } = this.#options;
+    for (const project of projects) {
+      if (now - (this.#scannedAt.get(project.id) ?? 0) < REVERT_SCAN_MS) continue;
+      this.#scannedAt.set(project.id, now);
+      try {
+        for (const revert of await scanReverts(pool, mirror, project)) {
+          logger.info("a merged change was reverted", {
+            project: project.slug,
+            ticket: revert.ticketId,
+            commit: revert.commit,
+          });
+        }
+      } catch (error) {
+        logger.warn("cannot look for reverts", {
+          project: project.slug,
+          reason: errorMessage(error),
+        });
+      }
+    }
+  }
+
   /**
    * Tells the channels for `budget` once about each ticket, and each
    * project's day, that cost its `unusual` factor or more of the usual.

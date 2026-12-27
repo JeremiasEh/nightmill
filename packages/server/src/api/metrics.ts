@@ -197,6 +197,25 @@ export async function readMetrics(
       Number(row.count),
     );
   }
+  const failures = await pool.query<{ project: string; source: string; count: string }>(
+    `select p.slug as project, f.source, count(*) as count
+     from change_failures f join tickets t on t.id = f.ticket_id join projects p on p.id = t.project_id
+     where f.org_id = any($1) and f.dismissed_at is null
+     group by p.slug, f.source order by 1, 2`,
+    [orgIds],
+  );
+  out.family(
+    "nightmill_change_failures_total",
+    "counter",
+    "Merged changes that failed afterwards: reverted, or reported by a person.",
+  );
+  for (const row of failures.rows) {
+    out.sample(
+      "nightmill_change_failures_total",
+      { project: row.project, source: row.source },
+      Number(row.count),
+    );
+  }
   out.family("nightmill_runs_active", "gauge", "Runs waiting for a slot or going on.");
   for (const row of runs.rows) {
     if (finished.has(row.status)) continue;

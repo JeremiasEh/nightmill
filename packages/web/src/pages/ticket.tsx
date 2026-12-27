@@ -2,6 +2,7 @@ import type { RunView, TicketDetailView } from "@nightmill/server/api";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { useCallback } from "react";
+import { ChangeFailure } from "../components/change-failure.js";
 import { ChangeLinks } from "../components/change-links.js";
 import { ExternalLink } from "../components/external-link.js";
 import { History } from "../components/history.js";
@@ -120,6 +121,7 @@ function Ticket({ ticket, error }: { ticket: TicketDetailView; error: Error | nu
       <div className="mt-4 max-w-4xl">
         <TicketActions key={ticket.id} ticket={ticket} />
       </div>
+      <ChangeFailure key={`failure-${ticket.id}`} ticket={ticket} />
       <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="min-w-0 space-y-6">
           <section>

@@ -11,6 +11,7 @@ import {
   costs,
   decide,
   delivery,
+  failure,
   findTicket,
   giveBack,
   logs,
@@ -301,6 +302,7 @@ describe("the command line", () => {
       autonomous: 0,
       interventions: 0,
       rework: 0,
+      failures: 0,
       costMicroUsd: 0,
       alerts: 0,
     };
@@ -311,6 +313,7 @@ describe("the command line", () => {
       autonomous: 3,
       interventions: 1,
       rework: 1,
+      failures: 2,
       costMicroUsd: 8_000_000,
       alerts: 2,
     };
@@ -335,11 +338,12 @@ describe("the command line", () => {
         "AUTONOMOUS",
         "INTERVENED",
         "REWORK",
+        "FAILED",
         "PER TICKET",
         "ALERTS",
       ],
-      ["2026-12-21", "4", "2.5 d", "75%", "25%", "25%", "$2.00", "2"],
-      ["2026-12-14", "0", "-", "-", "-", "-", "-", "0"],
+      ["2026-12-21", "4", "2.5 d", "75%", "25%", "25%", "50%", "$2.00", "2"],
+      ["2026-12-14", "0", "-", "-", "-", "-", "-", "-", "0"],
     ]);
     const shop = context(fetcher);
     await delivery(shop.context, { project: "shop", weeks: "4" });
@@ -460,5 +464,23 @@ describe("the command line", () => {
     expect(lines.at(-1)).toMatch(
       /^Given back: the agent goes on from your commits, and SHOP-12 is running at implement\./,
     );
+  });
+
+  it("reports a merged change as failed, and dismisses a failure", async () => {
+    const { fetcher, seen } = fakeNightmill({
+      [`GET /tickets/${TICKET}`]: [200, ticket],
+      [`POST /tickets/${TICKET}/failure`]: [200, ticket],
+      [`DELETE /tickets/${TICKET}/failure`]: [200, ticket],
+    });
+    const { context: given, lines } = context(fetcher);
+    await expect(failure(given, TICKET, { reason: " ", dismiss: false })).rejects.toThrow(
+      "say what went wrong",
+    );
+    await failure(given, TICKET, { reason: " Checkout broke ", dismiss: false });
+    expect(seen.at(-1)).toMatchObject({ method: "POST", body: { reason: "Checkout broke" } });
+    expect(lines.at(-1)).toBe("SHOP-12: recorded as a change failure.");
+    await failure(given, TICKET, { reason: "", dismiss: true });
+    expect(seen.at(-1)).toMatchObject({ method: "DELETE" });
+    expect(lines.at(-1)).toBe("SHOP-12: the failure no longer counts.");
   });
 });

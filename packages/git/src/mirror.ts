@@ -608,6 +608,50 @@ export class GitMirror {
     }
   }
 
+  /**
+   * Commits reachable from `to` but not from `from` (all of them without it),
+   * newest first, at most `max`: each with its parents and message. A message
+   * is cut at 64 KiB.
+   */
+  async commits(
+    repo: RepoRef,
+    to: string,
+    options: { from?: string | undefined; max: number },
+  ): Promise<{ sha: string; parents: string[]; message: string }[]> {
+    const { from, max } = options;
+    if (!SHA.test(to) || (from !== undefined && !SHA.test(from))) {
+      throw new Error("not a commit id");
+    }
+    if (!Number.isInteger(max) || max < 1) throw new Error("max must be a positive integer");
+    // NUL never occurs in a commit message git writes; the record ends with a second one.
+    const output = await this.#run(
+      ["log", `--max-count=${max}`, "--format=%H %P%x00%B%x00", from ? `${from}..${to}` : to, "--"],
+      { gitDir: this.directory(repo) },
+    );
+    const parts = output.split("\0");
+    const commits: { sha: string; parents: string[]; message: string }[] = [];
+    for (let i = 0; i + 1 < parts.length; i += 2) {
+      const [sha, ...parents] = (parts[i] ?? "").trim().split(" ").filter(Boolean);
+      if (sha === undefined) continue;
+      commits.push({ sha, parents, message: (parts[i + 1] ?? "").slice(0, 65_536) });
+    }
+    return commits;
+  }
+
+  /** Whether `ancestor` is in the history of `commit`. */
+  async isAncestor(repo: RepoRef, ancestor: string, commit: string): Promise<boolean> {
+    if (!SHA.test(ancestor) || !SHA.test(commit)) throw new Error("not a commit id");
+    try {
+      await this.#run(["merge-base", "--is-ancestor", ancestor, commit], {
+        gitDir: this.directory(repo),
+      });
+      return true;
+    } catch (error) {
+      if (error instanceof GitError && error.code === 1) return false;
+      throw error;
+    }
+  }
+
   /** Files that differ between two commits. */
   async changedPaths(repo: RepoRef, from: string, to: string): Promise<string[]> {
     if (!SHA.test(from) || !SHA.test(to)) throw new Error("not a commit id");

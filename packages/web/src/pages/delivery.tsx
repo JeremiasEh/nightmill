@@ -84,8 +84,9 @@ export function DeliveryPage() {
         Tickets count when their change is merged. Lead time runs from the ticket to the merge.
         Autonomous: no person had to decide, answer or step in. Interventions: a person did more
         than approve (sent it back, answered the agent, took it over or tried again). Rework: sent
-        back at least once. Production alerts are tickets opened from alerts. Weeks begin on Monday,
-        in UTC.
+        back at least once. Change failures: merged changes that were reverted afterwards, or that
+        someone reported as failed, counted in the week they were merged. Production alerts are
+        tickets opened from alerts. Weeks begin on Monday, in UTC.
       </p>
       {delivery.error && <Message error>Cannot load it: {delivery.error.message}</Message>}
       {!delivery.data && !delivery.error && <Message>Loading…</Message>}
@@ -123,6 +124,13 @@ function Summary({ weeks }: { weeks: DeliveryWeek[] }) {
       ),
     ],
     [
+      "Change failure rate",
+      share(
+        sum((week) => week.failures),
+        merged,
+      ),
+    ],
+    [
       "Cost per accepted ticket",
       merged === 0 ? "–" : formatCost(sum((week) => week.costMicroUsd) / merged),
     ],
@@ -156,6 +164,7 @@ function WeekTable({ weeks }: { weeks: DeliveryWeek[] }) {
             <th className={cn(cell, "font-medium")}>Autonomous</th>
             <th className={cn(cell, "font-medium")}>Interventions</th>
             <th className={cn(cell, "font-medium")}>Rework</th>
+            <th className={cn(cell, "font-medium")}>Change failures</th>
             <th className={cn(cell, "font-medium")}>Cost per ticket</th>
             <th className={cn(cell, "font-medium")}>Production alerts</th>
           </tr>
@@ -171,6 +180,7 @@ function WeekTable({ weeks }: { weeks: DeliveryWeek[] }) {
               <td className={cell}>{share(week.autonomous, week.merged)}</td>
               <td className={cell}>{share(week.interventions, week.merged)}</td>
               <td className={cell}>{share(week.rework, week.merged)}</td>
+              <td className={cell}>{share(week.failures, week.merged)}</td>
               <td className={cell}>
                 {week.merged === 0 ? "–" : formatCost(week.costMicroUsd / week.merged)}
               </td>

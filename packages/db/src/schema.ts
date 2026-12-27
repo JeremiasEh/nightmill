@@ -702,3 +702,42 @@ export const onboarding = pgTable(
   },
   (t) => [check("onboarding_one_row", sql`${t.id} = 1`)],
 );
+
+/**
+ * Merged changes that turned out to fail after the merge: reverted on their
+ * target branch, which nightmill finds by itself, or reported by a person.
+ * One per ticket; a dismissed one stays, so that a revert is not found again.
+ */
+export const changeFailures = pgTable(
+  "change_failures",
+  {
+    ticketId: uuid("ticket_id")
+      .primaryKey()
+      .references(() => tickets.id, { onDelete: "cascade" }),
+    orgId: uuid("org_id").notNull(),
+    /** `revert`: a commit reverted it; `person`: someone reported it. */
+    source: text("source").notNull(),
+    /** For a revert: the commit that reverted it, and the repository's name (empty: the project's own). */
+    commit: text("commit"),
+    repository: text("repository"),
+    reason: text("reason").notNull(),
+    reportedBy: uuid("reported_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    /** Not a failure after all, as an administrator said; it no longer counts. */
+    dismissedBy: uuid("dismissed_by").references(() => users.id, { onDelete: "set null" }),
+    dismissedAt: timestamp("dismissed_at", { withTimezone: true }),
+  },
+  (t) => [
+    index("change_failures_org").on(t.orgId),
+    check("change_failures_source", sql`${t.source} in ('revert', 'person')`),
+  ],
+);
+
+/** Where the search for reverts got to on each repository's default branch. */
+export const revertScans = pgTable("revert_scans", {
+  /** `<host>/<path>` of the repository. */
+  repository: text("repository").primaryKey(),
+  /** The last commit of the default branch that was looked at. */
+  sha: text("sha").notNull(),
+  scannedAt: updatedAt(),
+});

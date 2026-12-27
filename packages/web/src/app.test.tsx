@@ -2973,6 +2973,7 @@ describe("delivery", () => {
       autonomous: 0,
       interventions: 0,
       rework: 0,
+      failures: 0,
       costMicroUsd: 0,
       alerts: 0,
     };
@@ -2983,6 +2984,7 @@ describe("delivery", () => {
       autonomous: 3,
       interventions: 1,
       rework: 1,
+      failures: 1,
       costMicroUsd: 8e6,
       alerts: 2,
     };
@@ -3014,12 +3016,13 @@ describe("delivery", () => {
     expect(figure("Accepted tickets")).toBe("4");
     expect(figure("Autonomous")).toBe("75%");
     expect(figure("With interventions")).toBe("25%");
+    expect(figure("Change failure rate")).toBe("25%");
     expect(figure("Cost per accepted ticket")).toBe("$2.00");
     expect(figure("Production alerts per accepted ticket")).toBe("0.50");
     const rows = screen.getAllByRole("row").map((row) => row.textContent);
     // The latest week first.
-    expect(rows[1]).toBe("2026-12-214" + "5 h / 2.5 d" + "75%25%25%$2.002");
-    expect(rows[2]).toBe("2026-12-140– / –––––0");
+    expect(rows[1]).toBe("2026-12-214" + "5 h / 2.5 d" + "75%25%25%25%$2.002");
+    expect(rows[2]).toBe("2026-12-140– / ––––––0");
 
     await userEvent.selectOptions(screen.getByLabelText("Of"), "project:shop");
     await waitFor(() => expect(figure("Accepted tickets")).toBe("0"));
@@ -3372,6 +3375,81 @@ describe("taken over", () => {
     await userEvent.click(screen.getByRole("button", { name: "Give back" }));
     await waitFor(() => expect(posted).toEqual([{ message: "Fixed the query" }]));
     await screen.findByText("Working");
+  });
+});
+
+describe("change failures", () => {
+  const merged = () =>
+    detail({
+      ...ticket({
+        status: "done",
+        phase: null,
+        stage: null,
+        change: { id: "7", url: "https://example.com/pull/7", sha: "a".repeat(40) },
+      }),
+      failure: null,
+    });
+
+  it("reports that a merged change failed, and lets an administrator dismiss it", async () => {
+    const posted: unknown[] = [];
+    const failure = {
+      source: "person" as const,
+      commit: null,
+      repository: null,
+      reason: "Checkout broke",
+      reportedBy: "Jo",
+      at: AT,
+      dismissed: null,
+    };
+    answers["GET /tickets/t1"] = () => [200, merged()];
+    answers["POST /tickets/t1/failure"] = ({ body }) => {
+      posted.push(body);
+      return [200, { ...merged(), failure }];
+    };
+    answers["DELETE /tickets/t1/failure"] = () => [
+      200,
+      { ...merged(), failure: { ...failure, dismissed: { by: "Jo", at: AT } } },
+    ];
+    open("/tickets/t1");
+    await userEvent.click(await screen.findByRole("button", { name: "Report a failure…" }));
+    await userEvent.type(
+      screen.getByLabelText("What went wrong after the merge?"),
+      "  Checkout broke ",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Report the failure" }));
+    await waitFor(() => expect(posted).toEqual([{ reason: "Checkout broke" }]));
+    expect(await screen.findByText("This change failed after it was merged")).toBeTruthy();
+    expect(screen.getByText(/Reported by Jo/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Report a failure…" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Not a failure" }));
+    expect(await screen.findByText("Not counted as a failure")).toBeTruthy();
+    expect(screen.getByText(/dismissed by Jo/)).toBeTruthy();
+    // Dismissed, it may be reported again.
+    expect(screen.getByRole("button", { name: "Report a failure…" })).toBeTruthy();
+  });
+
+  it("shows a revert nightmill found, and offers viewers nothing", async () => {
+    answers["GET /session"] = () => [200, { ...USER, role: "viewer", roles: ["viewer"] }];
+    answers["GET /tickets/t1"] = () => [
+      200,
+      {
+        ...merged(),
+        failure: {
+          source: "revert",
+          commit: "b".repeat(40),
+          repository: null,
+          reason: 'Reverted on main by bbbbbbbbbbbb: Revert "Add a cart"',
+          reportedBy: null,
+          at: AT,
+          dismissed: null,
+        },
+      },
+    ];
+    open("/tickets/t1");
+    expect(await screen.findByText("This change failed after it was merged")).toBeTruthy();
+    expect(screen.getByText(/Found by nightmill/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Not a failure" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Report a failure…" })).toBeNull();
   });
 });
 
