@@ -4,7 +4,7 @@ How to update is in [Deployment](deployment.md#operating-it) (Docker Compose) an
 
 Before any update, back up: `docker compose run --rm backup now` (see [Backups](deployment.md#backups)). Updates skip no release: going from 0.1 to 0.3 means reading both sections below.
 
-## From 0.7 to 0.8 (not released yet)
+## From 0.7 to 0.8
 
 **What you have to do:** nothing beyond the update. The database changes at the first start, by itself.
 
@@ -15,7 +15,7 @@ Before any update, back up: `docker compose run --rm backup now` (see [Backups](
 
 **What you can now turn on:**
 
-- [The Mac app](macos-app.md): what waits for you in the menu bar, with notifications, decisions, answers and taking over. It needs nothing on the server; download it from the release.
+- [The Mac app](macos-app.md): what waits for you in the menu bar, with notifications, decisions, answers and taking over. It needs nothing on the server; download it from the release. From then on it updates itself when you choose so.
 - [Budgets above projects](deployment.md#budgets-above-projects), for project groups and all projects, with alerts, and costs as CSV.
 - `history` in `factory.yaml`: [shallow workspaces](factory-yaml.md#large-repositories) for large repositories.
 - The audit log [sent to a SIEM](deployment.md#sending-it-to-a-siem) by nightmill itself (HTTPS, Splunk, OpenTelemetry), or fetched with an [audit token](deployment.md#audit-tokens).
