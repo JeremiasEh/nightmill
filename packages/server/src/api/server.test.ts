@@ -412,6 +412,51 @@ describe.skipIf(!databaseUrl)("API", () => {
       expect((await call("GET", "/tickets/not-a-uuid")).statusCode).toBe(400);
     });
 
+    it("shows each project's autonomy, and lets its administrators restore it", async () => {
+      let tightened = true;
+      const view = () => ({
+        level: tightened ? "tightened" : "earned",
+        since: tightened ? "2026-12-20T10:00:00.000Z" : null,
+        reason: tightened ? "25% failed" : null,
+        record: { merged: 4, failures: 1, rework: 0, window: 20 },
+        rules: { failureRate: 0.2, reworkRate: 0.5, window: 20 },
+        suggestion: null,
+      });
+      const restored: string[] = [];
+      const api = await createApi({
+        ...options,
+        autonomyOf: async (slug) => (slug === "shop" ? (view() as never) : undefined),
+        restoreAutonomy: async (slug) => {
+          restored.push(slug);
+          const was = tightened;
+          tightened = false;
+          return was;
+        },
+      });
+      const shop = (await call("GET", "/projects", {}, api))
+        .json()
+        .projects.find(({ slug }: { slug: string }) => slug === "shop");
+      expect(shop.autonomy).toMatchObject({ level: "tightened", reason: "25% failed" });
+      const reviewer = await login(
+        "auto@example.com",
+        await accounts.add("auto@example.com", "A", "reviewer"),
+      );
+      const restore = (headers?: Record<string, string>) =>
+        call("POST", "/projects/shop/autonomy/restore", headers ? { headers } : {}, api);
+      expect((await restore({ cookie: reviewer.cookie })).statusCode).toBe(403);
+      const done = await restore();
+      expect(done.statusCode).toBe(200);
+      expect(done.json().autonomy.level).toBe("earned");
+      expect((await restore()).statusCode).toBe(409);
+      expect((await call("POST", "/projects/nope/autonomy/restore", {}, api)).statusCode).toBe(404);
+      expect(restored).toEqual(["shop", "shop"]);
+      const audited = await db.pool.query<{ subject: string }>(
+        "select subject from audit_events where action = 'project.autonomy_restored'",
+      );
+      expect(audited.rows).toEqual([{ subject: "shop" }]);
+      await accounts.remove("auto@example.com");
+    });
+
     it("takes reports of failed changes from reviewers, and dismissals from administrators", async () => {
       const id = await ticket();
       await toGate(id);

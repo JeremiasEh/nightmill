@@ -216,6 +216,19 @@ export async function readMetrics(
       Number(row.count),
     );
   }
+  const tightened = await pool.query<{ project: string }>(
+    `select p.slug as project from project_autonomy a join projects p on p.id = a.project_id
+     where a.org_id = any($1) and a.tightened_at is not null order by 1`,
+    [orgIds],
+  );
+  out.family(
+    "nightmill_project_autonomy_tightened",
+    "gauge",
+    "1 while nightmill has tightened a project's autonomy for its failures or rework.",
+  );
+  for (const row of tightened.rows) {
+    out.sample("nightmill_project_autonomy_tightened", { project: row.project }, 1);
+  }
   out.family("nightmill_runs_active", "gauge", "Runs waiting for a slot or going on.");
   for (const row of runs.rows) {
     if (finished.has(row.status)) continue;

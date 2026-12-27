@@ -2111,6 +2111,67 @@ stages:
     }
   });
 
+  it("tightens a project's autonomy when its changes fail, once, and says so", async () => {
+    channels.push({ name: "hook", kind: "webhook", projects: [], events: ["autonomy"] });
+    notified.length = 0;
+    try {
+      const t = await setUp(commitFile("a.txt", "a\n"));
+      Object.assign(t.project, {
+        config: {
+          ...t.project.config,
+          risk: { ...t.project.config.risk, autoApprove: "medium", autoMerge: true },
+        },
+        autonomyRules: { failureRate: 0.2, reworkRate: null, window: 4 },
+      });
+      // Four merged changes, two of which failed afterwards.
+      for (let i = 0; i < 4; i++) {
+        const { rows } = await db.pool.query<{ id: string }>(
+          `insert into tickets (org_id, project_id, tracker, external_id, title, status)
+           values ($1, $2, 'fake', $3, $3, 'done') returning id`,
+          [orgId, projectId, `AU-${i}`],
+        );
+        const id = rows[0]?.id as string;
+        await db.pool.query(
+          `insert into ticket_events (org_id, ticket_id, type, actor_type, payload)
+           values ($1, $2, 'change.merged', 'system', '{"event":{"type":"change.merged"}}')`,
+          [orgId, id],
+        );
+        if (i < 2) {
+          await db.pool.query(
+            `insert into change_failures (ticket_id, org_id, source, reason) values ($1, $2, 'person', 'broke')`,
+            [id, orgId],
+          );
+        }
+      }
+      await t.poll();
+      const { rows } = await db.pool.query<{ reason: string }>(
+        "select reason from project_autonomy where project_id = $1 and tightened_at is not null",
+        [projectId],
+      );
+      expect(rows).toEqual([
+        { reason: "50% of the last 4 merged tickets failed after the merge (more than 20%)" },
+      ]);
+      expect(notified).toEqual([
+        expect.objectContaining({
+          event: "project.autonomy_tightened",
+          project: "shop",
+          link: "https://nightmill.example.com/projects",
+        }),
+      ]);
+      const audited = await db.pool.query<{ actor_name: string; subject: string }>(
+        "select actor_name, subject from audit_events where action = 'project.autonomy_tightened'",
+      );
+      expect(audited.rows).toEqual([{ actor_name: "nightmill", subject: "shop" }]);
+      // Looked at again within the quarter hour, and tightened already: nothing more.
+      await t.poll();
+      expect(notified).toHaveLength(1);
+    } finally {
+      channels.length = 0;
+      await db.pool.query("delete from project_autonomy");
+      await db.pool.query("delete from change_failures");
+    }
+  });
+
   it("holds runs once a group's budget is used up, and alerts the channels once", async () => {
     // Only what this test spends counts.
     await db.pool.query(

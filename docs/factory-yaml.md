@@ -410,6 +410,7 @@ risk:
 - **`risk: {}`** takes all defaults. Then only `auto` gates change: they let low risk pass, and wait for a review otherwise.
 - **If the risk is not known**, for example because the agent gave no rating, a human decides.
 - **A stage that somebody always has to look at**, such as requirements, gets `autoApprove: false`. Documents are mostly of low risk by the rules.
+- **Autonomy is earned:** if too many of the project's merged changes fail afterwards or come back, nightmill approves less and stops merging by itself until an administrator restores it; see [Earned autonomy](quality.md#earned-autonomy).
 
 ### Stricter tickets
 

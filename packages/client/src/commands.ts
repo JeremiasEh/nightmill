@@ -2,8 +2,10 @@ import { createPublicKey, verify } from "node:crypto";
 import { type Api, ApiError } from "./api.js";
 import { age, dollars, logLine, type Paint, shorten, table, where } from "./format.js";
 import type {
+  AutonomyView,
   ChangesView,
   DeliveryView,
+  ProjectView,
   RunLogView,
   RunView,
   TicketDetailView,
@@ -308,6 +310,60 @@ export async function failure(
     options.dismiss
       ? `${after.externalId}: the failure no longer counts.`
       : `${after.externalId}: recorded as a change failure.`,
+  );
+}
+
+/** Each project's autonomy, or one's; `restore` gives back what nightmill took (admins). */
+export async function autonomy(
+  context: Context,
+  slug: string | undefined,
+  options: { restore: boolean },
+): Promise<void> {
+  if (options.restore) {
+    if (slug === undefined)
+      throw new UsageError("say which: nightmill autonomy <project> --restore");
+    const { autonomy: after } = await context.api.post<{ autonomy: AutonomyView | null }>(
+      `/projects/${encodeURIComponent(slug)}/autonomy/restore`,
+    );
+    if (context.json) return context.out(JSON.stringify(after, null, 2));
+    return context.out(`${slug}: its autonomy is restored, from its next run on.`);
+  }
+  const { projects } = await context.api.get<{ projects: ProjectView[] }>("/projects");
+  const shown = projects.filter(
+    (project) => !project.removed && (slug === undefined || project.slug === slug),
+  );
+  if (slug !== undefined && shown.length === 0) {
+    throw new UsageError(`there is no project ${slug} that you may see`);
+  }
+  if (context.json) {
+    return context.out(
+      JSON.stringify(
+        shown.map((project) => ({ project: project.slug, autonomy: project.autonomy ?? null })),
+        null,
+        2,
+      ),
+    );
+  }
+  const share = (part: number, whole: number) =>
+    whole === 0 ? "-" : `${Math.round((part / whole) * 100)}%`;
+  const { paint } = context;
+  context.out(
+    table([
+      ["PROJECT", "AUTONOMY", "MERGED", "FAILED", "REWORK", "WHY"].map(paint.dim),
+      ...shown.map((project) => {
+        const view = project.autonomy;
+        if (!view) return [project.slug, "-", "-", "-", "-", ""];
+        const { record } = view;
+        return [
+          project.slug,
+          view.level === "tightened" ? paint.yellow("tightened") : view.level,
+          String(record.merged),
+          share(record.failures, record.merged),
+          share(record.rework, record.merged),
+          view.reason ?? view.suggestion ?? "",
+        ];
+      }),
+    ]),
   );
 }
 

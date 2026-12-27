@@ -3101,7 +3101,7 @@
       "get": {
         "operationId": "getProjects",
         "tags": ["Projects"],
-        "summary": "Projects with their cost, tickets and budgets",
+        "summary": "Projects with their cost, tickets, budgets and autonomy",
         "description": "Needs the role viewer; an API token reaches it too.\n\nAnswers `{ projects: ProjectView[] }`.",
         "x-nightmill-role": "viewer",
         "x-nightmill-token": true,
@@ -3256,6 +3256,54 @@
         "responses": {
           "202": {
             "description": "`{ tickets: TicketView[] }`, those it started",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{slug}/autonomy/restore": {
+      "post": {
+        "operationId": "postProjectsSlugAutonomyRestore",
+        "tags": ["Projects"],
+        "summary": "Gives a project back the autonomy nightmill took",
+        "description": "For the project's administrators. nightmill tightens a project that approves or merges by itself when too many of its recent merged changes failed or came back; only a person gives that back. Tickets merged before no longer count. 409 if it is not tightened.\n\nNeeds the role admin in the project; an API token reaches it too.\n\nAnswers `{ autonomy: AutonomyView | null }`.",
+        "x-nightmill-role": "admin",
+        "x-nightmill-token": true,
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ autonomy: AutonomyView | null }`",
             "content": {
               "application/json": {
                 "schema": {}

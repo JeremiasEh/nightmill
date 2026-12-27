@@ -20,6 +20,7 @@ import {
   type RoleView,
   removeProject,
   repositoriesQuery,
+  restoreAutonomy,
   rolesQuery,
   sessionQuery,
 } from "../lib/api.js";
@@ -230,10 +231,84 @@ function ProjectCard({
           </dd>
           <dt className="text-muted-foreground">Code host</dt>
           <dd>{project.scm}</dd>
+          {activity?.autonomy && (
+            <>
+              <dt className="text-muted-foreground">Autonomy</dt>
+              <dd>
+                <Autonomy slug={project.slug} autonomy={activity.autonomy} />
+              </dd>
+            </>
+          )}
         </dl>
       )}
       <Pipeline project={project} />
     </Card>
+  );
+}
+
+const rate = (part: number, whole: number) =>
+  whole === 0 ? "–" : `${Math.round((part / whole) * 100)}%`;
+
+/** Whether it approves and merges by itself, what nightmill took away, and the way back. */
+function Autonomy({
+  slug,
+  autonomy,
+}: {
+  slug: string;
+  autonomy: NonNullable<ProjectView["autonomy"]>;
+}) {
+  const client = useQueryClient();
+  const restore = useMutation({
+    mutationFn: () => restoreAutonomy(slug),
+    onSuccess: () => client.invalidateQueries({ queryKey: projectsQuery.queryKey }),
+  });
+  const { record, rules } = autonomy;
+  const figures = `${record.merged} merged${autonomy.level === "tightened" ? " since" : ` of the last ${record.window}`}: ${rate(record.failures, record.merged)} failed after the merge, ${rate(record.rework, record.merged)} sent back`;
+  const limits = [
+    rules.failureRate !== null && `more than ${Math.round(rules.failureRate * 100)}% failed`,
+    rules.reworkRate !== null && `more than ${Math.round(rules.reworkRate * 100)}% sent back`,
+  ].filter(Boolean);
+  return (
+    <div className="space-y-1">
+      {autonomy.level === "tightened" ? (
+        <p>
+          <Badge tone="warning">tightened</Badge> nightmill no longer merges by itself here, and
+          approves less risk by itself, because {autonomy.reason}.
+        </p>
+      ) : autonomy.level === "earned" ? (
+        <p>
+          <Badge tone="success">earned</Badge> It approves and merges by itself as its{" "}
+          <code>factory.yaml</code> allows, while its changes hold.
+        </p>
+      ) : (
+        <p>A person decides at every gate: its factory.yaml lets it decide nothing by itself.</p>
+      )}
+      <p className="text-muted-foreground">
+        {figures}.
+        {limits.length > 0 && autonomy.level !== "none" && ` Tightened at ${limits.join(" or ")}.`}
+      </p>
+      {autonomy.suggestion && <p>{autonomy.suggestion}</p>}
+      {autonomy.level === "tightened" && !restore.isSuccess && (
+        <Button
+          variant="outline"
+          disabled={restore.isPending}
+          onClick={() => {
+            const sure = window.confirm(
+              `Restore the autonomy of ${slug}? It approves and merges by itself again as its factory.yaml allows; tickets merged until now no longer count.`,
+            );
+            if (sure) restore.mutate();
+          }}
+        >
+          Restore autonomy
+        </Button>
+      )}
+      {restore.isError && (
+        <p role="alert" className="text-destructive">
+          {restore.error.message}
+        </p>
+      )}
+      {restore.isSuccess && <p role="status">Restored: from its next run on.</p>}
+    </div>
   );
 }
 

@@ -276,6 +276,21 @@ export type CostRules = z.infer<typeof CostRules>;
 /** Without any setting: a person looks at a ticket after $50, and at 3 times the usual. */
 export const DEFAULT_COSTS = { ticketUsd: 50, unusual: 3 } as const;
 
+/**
+ * When nightmill tightens a project's autonomy by itself: of its last
+ * `window` merged tickets, more than `failureRate` failed after the merge, or
+ * more than `reworkRate` were sent back at a gate. `null` turns that one off.
+ */
+export const AutonomyRules = z.strictObject({
+  failureRate: z.number().gt(0).max(1).nullable().optional(),
+  reworkRate: z.number().gt(0).max(1).nullable().optional(),
+  window: z.number().int().min(4).max(200).optional(),
+});
+export type AutonomyRules = z.infer<typeof AutonomyRules>;
+
+/** Without any setting: over the last 20 merged tickets, 20% failed or half came back. */
+export const DEFAULT_AUTONOMY = { failureRate: 0.2, reworkRate: 0.5, window: 20 } as const;
+
 /** `<host>/<path>`, such as `github.com/acme/shop`. */
 export const RepositoryPath = z
   .string()
@@ -342,6 +357,8 @@ const ProjectConfig = z.strictObject({
   budget: BudgetRules.optional(),
   /** Its own cost limit per ticket and alert for unusual costs: before its groups' and the library's. */
   costs: CostRules.optional(),
+  /** When nightmill tightens its autonomy: before its groups' and the library's. */
+  autonomy: AutonomyRules.optional(),
 });
 export type ProjectConfig = z.infer<typeof ProjectConfig>;
 
@@ -353,6 +370,8 @@ const LIBRARY = {
   runs: RunRules.prefault({}),
   /** The cost limit per ticket and the alert for unusual costs. */
   costs: CostRules.prefault({}),
+  /** When nightmill tightens a project's autonomy by itself. */
+  autonomy: AutonomyRules.prefault({}),
   /**
    * Guidelines for the agents. A required one goes to every project it is for;
    * the others to those whose `factory.yaml` names `org://<name>` in
@@ -612,11 +631,14 @@ export const InstanceConfig = z
           kind: z.enum(["slack", "teams", "webhook"]),
           /** Only these projects; left out: all. */
           projects: z.array(z.string()).default([]),
-          /** Only these reasons; left out: all of them. `budget`: a budget reaches one of its alerts. */
+          /**
+           * Only these reasons; left out: all of them. `budget`: a budget reaches
+           * one of its alerts; `autonomy`: nightmill tightens a project's autonomy.
+           */
           events: z
-            .array(z.enum(["gate", "question", "blocked", "budget"]))
+            .array(z.enum(["gate", "question", "blocked", "budget", "autonomy"]))
             .min(1)
-            .default(["gate", "question", "blocked", "budget"]),
+            .default(["gate", "question", "blocked", "budget", "autonomy"]),
         }),
       )
       .default({}),
@@ -873,6 +895,8 @@ function mergedLibrary(
     runs: library.runs,
     // Merged level by level: see `costRulesFor`.
     costs: library.costs,
+    // The same: see `autonomyRulesFor`.
+    autonomy: library.autonomy,
     models: {
       // Of two groups with the same alias, the one later by name.
       aliases: Object.assign({}, ...parts.map((part) => part.models.aliases)),
@@ -971,6 +995,39 @@ export interface RunLimit {
  * and as a number; null: none. Each is its own if set, else the strictest of
  * its groups' that set it, else the library's, else the default.
  */
+/**
+ * When the project's autonomy is tightened: its own settings, else the
+ * strictest of its groups' (the lowest rate, the shortest window; `null`
+ * only if all of them turn it off), else the library's, else the defaults.
+ */
+export function autonomyRulesFor(
+  config: Pick<InstanceConfig, "library" | "projects">,
+  slug: string,
+): { failureRate: number | null; reworkRate: number | null; window: number } {
+  const own = config.projects.find((project) => project.slug === slug)?.autonomy;
+  const groups = libraryFor(config.library, slug).groups.flatMap((name) => {
+    const group = config.library.groups[name];
+    return group === undefined ? [] : [group.autonomy];
+  });
+  const rate = (key: "failureRate" | "reworkRate"): number | null => {
+    if (own?.[key] !== undefined) return own[key];
+    const set = groups.map((rules) => rules[key]).filter((value) => value !== undefined);
+    if (set.length > 0) {
+      const limits = set.filter((value) => value !== null);
+      return limits.length > 0 ? Math.min(...limits) : null;
+    }
+    const library = config.library.autonomy[key];
+    return library !== undefined ? library : DEFAULT_AUTONOMY[key];
+  };
+  const windows = groups.flatMap((rules) => (rules.window === undefined ? [] : [rules.window]));
+  const window =
+    own?.window ??
+    (windows.length > 0 ? Math.min(...windows) : undefined) ??
+    config.library.autonomy.window ??
+    DEFAULT_AUTONOMY.window;
+  return { failureRate: rate("failureRate"), reworkRate: rate("reworkRate"), window };
+}
+
 export function costRulesFor(
   config: Pick<InstanceConfig, "library" | "projects">,
   slug: string,

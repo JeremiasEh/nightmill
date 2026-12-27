@@ -287,6 +287,12 @@ export const changeProject = (slug: string, change: ProjectChange) =>
   request<{ restart: true }>("PUT", `/setup/projects/${encodeURIComponent(slug)}`, {
     body: change,
   });
+/** Gives a project the autonomy back that nightmill took for its failures or rework. */
+export const restoreAutonomy = (slug: string) =>
+  request<{ autonomy: ProjectView["autonomy"] }>(
+    "POST",
+    `/projects/${encodeURIComponent(slug)}/autonomy/restore`,
+  );
 export const removeProject = (slug: string) =>
   request<{ restart: true }>("DELETE", `/setup/projects/${encodeURIComponent(slug)}`);
 /** A change of a project's factory.yaml, proposed as a pull request; see `FactoryChange` on the server. */

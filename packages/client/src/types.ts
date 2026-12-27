@@ -112,3 +112,18 @@ export interface DeliveryWeek {
 export interface DeliveryView {
   scopes: { kind: "all" | "group" | "project"; name: string; weeks: DeliveryWeek[] }[];
 }
+
+export interface AutonomyView {
+  level: "none" | "earned" | "tightened";
+  since: string | null;
+  reason: string | null;
+  record: { merged: number; failures: number; rework: number; window: number };
+  rules: { failureRate: number | null; reworkRate: number | null; window: number };
+  suggestion: string | null;
+}
+
+export interface ProjectView {
+  slug: string;
+  removed: boolean;
+  autonomy?: AutonomyView | null;
+}

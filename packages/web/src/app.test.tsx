@@ -1792,6 +1792,85 @@ describe("people", () => {
     expect(removed).toBe(true);
   });
 
+  it("shows a project's tightened autonomy, and restores it", async () => {
+    answers["GET /roles"] = () => [200, ROLES_VIEW];
+    let tightened = true;
+    const autonomy = () => ({
+      level: tightened ? "tightened" : "earned",
+      since: tightened ? "2026-12-20T10:00:00.000Z" : null,
+      reason: tightened
+        ? "25% of the last 20 merged tickets failed after the merge (more than 20%)"
+        : null,
+      record: { merged: tightened ? 10 : 0, failures: 0, rework: 1, window: 20 },
+      rules: { failureRate: 0.2, reworkRate: 0.5, window: 20 },
+      suggestion: tightened
+        ? "Since it was tightened, 10 merged tickets went well: an administrator may restore its autonomy."
+        : null,
+    });
+    answers["GET /projects"] = () => [
+      200,
+      {
+        projects: [
+          {
+            slug: "shop",
+            name: "shop",
+            repositoryUrl: null,
+            tickets: {},
+            costMicroUsd: 0,
+            budgets: [],
+            removed: false,
+            autonomy: autonomy(),
+          },
+        ],
+      },
+    ];
+    answers["GET /setup/projects"] = () => [
+      200,
+      {
+        projects: [
+          {
+            slug: "shop",
+            name: null,
+            repository: "github.com/acme/shop",
+            url: "https://github.com/acme/shop",
+            scm: "github",
+            repositories: [],
+            tracker: { plugin: "github", settings: false, issues: "github" },
+            factory: "factory.yaml",
+            budget: null,
+            roles: {},
+            pipeline: null,
+            problem: null,
+          },
+        ],
+        changeable: true,
+        source: "store",
+      },
+    ];
+    answers["POST /projects/shop/autonomy/restore"] = () => {
+      tightened = false;
+      return [200, { autonomy: autonomy() }];
+    };
+    open("/projects");
+    const user = userEvent.setup();
+    const shop = await screen.findByRole("region", { name: "shop" });
+    await waitFor(() => expect(shop.textContent).toContain("tightened"));
+    expect(shop.textContent).toContain(
+      "nightmill no longer merges by itself here, and approves less risk by itself, because 25% of the last 20 merged tickets failed after the merge (more than 20%).",
+    );
+    expect(shop.textContent).toContain(
+      "10 merged since: 0% failed after the merge, 10% sent back. Tightened at more than 20% failed or more than 50% sent back.",
+    );
+    expect(shop.textContent).toContain("an administrator may restore its autonomy");
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    await user.click(within(shop).getByRole("button", { name: "Restore autonomy" }));
+    expect(confirm.mock.calls[0]?.[0]).toMatch(/tickets merged until now no longer count/);
+    expect((await within(shop).findByRole("status")).textContent).toMatch(/Restored/);
+    await waitFor(() => expect(shop.textContent).toContain("earned"));
+    expect(shop.textContent).toContain("0 merged of the last 20: –");
+    confirm.mockRestore();
+  });
+
   it("changes the company's roles, but keeps those people have", async () => {
     answers["GET /users"] = () => [200, { users: [] }];
     answers["GET /roles"] = () => [200, ROLES_VIEW];
