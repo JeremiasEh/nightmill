@@ -46,7 +46,17 @@ The Delivery page says how the work goes as a whole, week by week: for all proje
 - **Autonomous:** no person had to decide, answer or step in on the way. Approving and merging by nightmill itself, by the project's rules, count as autonomous.
 - **Interventions:** a person did more than approve: sent the work back, answered the agent's questions, took the ticket over, or tried a stage again.
 - **Rework:** sent back at a gate at least once.
+- **Change failures:** merged changes that failed afterwards, counted in the week they were merged ([below](#change-failures)). The change failure rate is their share of the accepted tickets.
 - **Cost per accepted ticket:** what all runs of those tickets cost, with their retries and reviews.
 - **Production alerts:** tickets opened that week from [alerts](tasks.md#alerts-from-production), errors that reached production; per accepted ticket, the share that broke something somewhere, roughly.
 
 Weeks begin on Monday, in UTC; replays of earlier runs do not count. Everyone sees the projects of their organizations. `nightmill delivery [--project p | --group g] [--weeks n]` prints the same table, and `GET /api/v1/delivery?weeks=12` answers it as JSON, also to an [API token](api.md#api-tokens).
+
+### Change failures
+
+A change failure is a merged change that turned out to be wrong after the merge. nightmill counts two kinds:
+
+- **Reverted:** every quarter of an hour, nightmill looks at the new commits on the default branch of each project's repository (and of its other repositories that tickets change). A commit that says `This reverts commit <sha>`, as `git revert` and the code hosts' Revert buttons write it, counts as reverting a ticket's change when the reverted commit is the change's last commit, the merge commit that brought it in, or a squashed or merge commit naming its pull request (`(#12)`, `pull request #12`, `!12`, its address or its branch). A revert of a revert does not count. The ticket's page says which commit it was.
+- **Reported:** whoever may review the project reports one on the ticket's page (**Report a failure…**), with `nightmill failure <ticket> -m "what failed"`, or with `POST /api/v1/tickets/:id/failure`, also from an API token, so that an incident tool can do it. Use it for what a revert does not show: an incident, a rollback, a fix that had to follow.
+
+A ticket has one failure at most. A project's administrators can say that one was none (**Not a failure**, `nightmill failure <ticket> --dismiss`): it stays on the ticket, dismissed, and no longer counts, and the same revert is not recorded again. Reports and dismissals are in the [audit log](deployment.md#tamper-evident-audit-log); `nightmill_change_failures_total` counts them by project and kind ([Observability](observability.md)).

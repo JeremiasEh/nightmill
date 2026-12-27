@@ -412,6 +412,54 @@ describe.skipIf(!databaseUrl)("API", () => {
       expect((await call("GET", "/tickets/not-a-uuid")).statusCode).toBe(400);
     });
 
+    it("takes reports of failed changes from reviewers, and dismissals from administrators", async () => {
+      const id = await ticket();
+      await toGate(id);
+      const report = (body: object, headers?: Record<string, string>) =>
+        call("POST", `/tickets/${id}/failure`, { body, ...(headers && { headers }) });
+      // Not merged yet.
+      expect((await report({ reason: "Checkout broke" })).statusCode).toBe(409);
+      await engine.store.submit(id, { type: "change.merged" }, { type: "system" });
+      expect((await report({ reason: " " })).statusCode).toBe(400);
+      const viewer = await login(
+        "look@example.com",
+        await accounts.add("look@example.com", "L", "viewer"),
+      );
+      expect((await report({ reason: "x" }, { cookie: viewer.cookie })).statusCode).toBe(403);
+      const reviewer = await login(
+        "rev@example.com",
+        await accounts.add("rev@example.com", "Rev", "reviewer"),
+      );
+      const reported = await report({ reason: "Checkout broke" }, { cookie: reviewer.cookie });
+      expect(reported.statusCode).toBe(200);
+      expect(reported.json().failure).toMatchObject({
+        source: "person",
+        reason: "Checkout broke",
+        reportedBy: "Rev",
+        dismissed: null,
+      });
+      expect((await report({ reason: "again" })).statusCode).toBe(409);
+      expect((await call("GET", `/tickets/${id}`)).json().failure.reason).toBe("Checkout broke");
+      // Only administrators say it was none.
+      const dismiss = (headers?: Record<string, string>) =>
+        call("DELETE", `/tickets/${id}/failure`, headers ? { headers } : {});
+      expect((await dismiss({ cookie: reviewer.cookie })).statusCode).toBe(403);
+      const dismissed = await dismiss();
+      expect(dismissed.statusCode).toBe(200);
+      expect(dismissed.json().failure.dismissed).toMatchObject({ by: "Jo" });
+      expect((await dismiss()).statusCode).toBe(404);
+      const audited = await db.pool.query<{ action: string; actor_name: string }>(
+        `select action, actor_name from audit_events
+         where action like 'ticket.failure%' order by id`,
+      );
+      expect(audited.rows).toEqual([
+        { action: "ticket.failure_reported", actor_name: "rev@example.com" },
+        { action: "ticket.failure_dismissed", actor_name: "Jo@example.com" },
+      ]);
+      await accounts.remove("look@example.com");
+      await accounts.remove("rev@example.com");
+    });
+
     it("shows how the projects deliver, week by week", async () => {
       const { rows } = await db.pool.query<{ id: string }>(
         "insert into projects (org_id, slug, name) values ($1, 'work', 'Work') returning id",
@@ -452,6 +500,17 @@ describe.skipIf(!databaseUrl)("API", () => {
       const asked = await accepted(20, 0);
       await event(asked, "questions.answered", "user", {});
       await event(asked, "change.merged", "system", {});
+      // Reverted after the merge: a change failure. A dismissed one does not count.
+      for (const [id, dismissed] of [
+        [alone, false],
+        [asked, true],
+      ] as const) {
+        await db.pool.query(
+          `insert into change_failures (ticket_id, org_id, source, reason, dismissed_at)
+           values ($1, $2, 'revert', 'Reverted', ${dismissed ? "now()" : "null"})`,
+          [id, ids.org],
+        );
+      }
       // An error from production.
       const alert = await ticket(flow);
       await db.pool.query(
@@ -484,6 +543,7 @@ describe.skipIf(!databaseUrl)("API", () => {
         autonomous: 1,
         interventions: 2,
         rework: 1,
+        failures: 1,
         costMicroUsd: 3e6,
         alerts: 1,
       });

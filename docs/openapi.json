@@ -6343,6 +6343,119 @@
         }
       }
     },
+    "/api/v1/tickets/{id}/failure": {
+      "post": {
+        "operationId": "postTicketsIdFailure",
+        "tags": ["Tickets"],
+        "summary": "Reports that the ticket's merged change failed afterwards",
+        "description": "For whoever may review the project, once the change is merged: an incident, a rollback, or a fix that had to follow. It counts as a change failure in the delivery metrics and in the project's autonomy. 409 if the change was not merged, or a failure is recorded already. Reverts on the target branch are found by nightmill itself.\n\nNeeds the role reviewer in the project; an API token reaches it too.\n\nAnswers TicketDetailView.",
+        "x-nightmill-role": "reviewer",
+        "x-nightmill-token": true,
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000
+                  }
+                },
+                "required": ["reason"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "TicketDetailView",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteTicketsIdFailure",
+        "tags": ["Tickets"],
+        "summary": "Says that the recorded failure was none",
+        "description": "For the project's administrators. The failure stays on the ticket, dismissed, and no longer counts; a revert is not recorded again. 404 if there is none.\n\nNeeds the role admin in the project; an API token reaches it too.\n\nAnswers TicketDetailView.",
+        "x-nightmill-role": "admin",
+        "x-nightmill-token": true,
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "TicketDetailView",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/tickets/{id}/give-back": {
       "post": {
         "operationId": "postTicketsIdGiveBack",

@@ -358,9 +358,15 @@ export type TicketAction =
   | { type: "retry" }
   | { type: "cancel" }
   /** Ends a take-over: the agent goes on from the developer's work. */
-  | { type: "give-back"; message: string };
+  | { type: "give-back"; message: string }
+  /** The merged change failed afterwards. */
+  | { type: "failure"; reason: string }
+  /** The recorded failure was none. */
+  | { type: "dismiss-failure" };
 export const actOn = (id: string, { type, ...body }: TicketAction) =>
-  request<TicketDetailView>("POST", `/tickets/${encodeURIComponent(id)}/${type}`, { body });
+  type === "dismiss-failure"
+    ? request<TicketDetailView>("DELETE", `/tickets/${encodeURIComponent(id)}/failure`)
+    : request<TicketDetailView>("POST", `/tickets/${encodeURIComponent(id)}/${type}`, { body });
 
 export const settingsVersionsQuery = queryOptions({
   queryKey: ["settings", "versions"],

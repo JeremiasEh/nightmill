@@ -43,6 +43,13 @@ export interface RunView {
 }
 
 export interface TicketDetailView extends TicketView {
+  /** Set if its merged change failed afterwards. */
+  failure?: {
+    source: "revert" | "person";
+    reason: string;
+    at: string;
+    dismissed: { by: string | null; at: string } | null;
+  } | null;
   runs: RunView[];
   history: {
     at: string;
@@ -96,6 +103,8 @@ export interface DeliveryWeek {
   autonomous: number;
   interventions: number;
   rework: number;
+  /** Of those merged: failed afterwards, reverted or reported. */
+  failures: number;
   costMicroUsd: number;
   alerts: number;
 }

@@ -285,6 +285,32 @@ export async function giveBack(
   );
 }
 
+/**
+ * Reports that a ticket's merged change failed afterwards, or with `dismiss`
+ * says the recorded failure was none (administrators).
+ */
+export async function failure(
+  context: Context,
+  reference: string,
+  options: { reason: string; dismiss: boolean },
+): Promise<void> {
+  const ticket = await findTicket(context.api, reference);
+  if (!options.dismiss && options.reason.trim() === "") {
+    throw new UsageError('say what went wrong: nightmill failure <ticket> -m "what failed"');
+  }
+  const after = options.dismiss
+    ? (await context.api.request<TicketDetailView>("DELETE", `/tickets/${ticket.id}/failure`)).data
+    : await context.api.post<TicketDetailView>(`/tickets/${ticket.id}/failure`, {
+        reason: options.reason.trim(),
+      });
+  if (context.json) return context.out(JSON.stringify(after, null, 2));
+  context.out(
+    options.dismiss
+      ? `${after.externalId}: the failure no longer counts.`
+      : `${after.externalId}: recorded as a change failure.`,
+  );
+}
+
 export async function retry(context: Context, reference: string): Promise<void> {
   const ticket = await findTicket(context.api, reference);
   const after = await context.api.post<TicketView>(`/tickets/${ticket.id}/retry`);
@@ -457,6 +483,7 @@ export async function delivery(
         "AUTONOMOUS",
         "INTERVENED",
         "REWORK",
+        "FAILED",
         "PER TICKET",
         "ALERTS",
       ].map(paint.dim),
@@ -469,6 +496,7 @@ export async function delivery(
           share(week.autonomous, week.merged),
           share(week.interventions, week.merged),
           share(week.rework, week.merged),
+          share(week.failures, week.merged),
           week.merged === 0 ? "-" : dollars(week.costMicroUsd / week.merged),
           String(week.alerts),
         ]),

@@ -87,6 +87,7 @@ name, use `<project>/SHOP-12`. nightmill's own id works too.
 | `nightmill request-changes <ticket> -m "…"`                   | Sends it back to the agent, with what to change.                                                           |
 | `nightmill take <ticket>`                                     | Takes the ticket over, to work on its branch by hand (see below).                                          |
 | `nightmill give-back <ticket> [-m "…"]`                       | Gives a ticket you took over back to the agent, with what you did and what is left.                        |
+| `nightmill failure <ticket> -m "…"`                           | Its merged change failed after all ([more](quality.md#change-failures)); `--dismiss`: it was none.         |
 | `nightmill retry <ticket>`                                    | Runs a blocked stage again. Needs an administrator.                                                        |
 | `nightmill cancel <ticket>`                                   | Stops work on the ticket. Needs an administrator.                                                          |
 | `nightmill delivery [--project p \| --group g] [--weeks n]`   | How they deliver, week by week; see [Delivery](quality.md#delivery).                                       |

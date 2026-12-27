@@ -4,6 +4,18 @@ How to update is in [Deployment](deployment.md#operating-it) (Docker Compose) an
 
 Before any update, back up: `docker compose run --rm backup now` (see [Backups](deployment.md#backups)). Updates skip no release: going from 0.1 to 0.3 means reading both sections below.
 
+## From 0.8 to 0.9 (not released yet)
+
+**What you have to do:** nothing beyond the update. The database changes at the first start, by itself.
+
+**What behaves differently:**
+
+- **nightmill looks for reverts** of merged changes on the default branches of the projects' repositories, every quarter of an hour, and fetches them for that. The changes it finds reverted count as [change failures](quality.md#change-failures): on the ticket, in Delivery and in `nightmill_change_failures_total`. On the first look it reads the last 300 commits of each branch.
+
+**What you can now turn on:**
+
+- [Change failures](quality.md#change-failures) reported by people or an incident tool, with `POST /api/v1/tickets/:id/failure`.
+
 ## From 0.7 to 0.8
 
 **What you have to do:** nothing beyond the update. The database changes at the first start, by itself.

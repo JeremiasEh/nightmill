@@ -79,6 +79,30 @@ describe.each(["sha1", "sha256"])("GitMirror, %s repository", (format) => {
     expect(await mirror.head(repo, "main")).toBe(main);
   });
 
+  it("lists commits with their parents and messages, and says what is an ancestor", async () => {
+    const seed = path.join(dir, "seed");
+    await writeFile(path.join(seed, "a.txt"), "a\n");
+    git(seed, "add", ".");
+    git(seed, "commit", "--quiet", "-m", "Add a\n\nWith a body.");
+    const added = git(seed, "rev-parse", "HEAD");
+    git(seed, "revert", "--no-edit", "HEAD");
+    const reverted = git(seed, "rev-parse", "HEAD");
+    git(seed, "push", "--quiet", "origin", "HEAD:main");
+    await mirror.sync(repo, remote);
+
+    const all = await mirror.commits(repo, reverted, { max: 10 });
+    expect(all.map(({ sha }) => sha)).toEqual([reverted, added, main]);
+    expect(all[0]?.parents).toEqual([added]);
+    expect(all[0]?.message).toContain(`This reverts commit ${added}.`);
+    expect(all[1]?.message.trim()).toBe("Add a\n\nWith a body.");
+    expect(all[2]?.parents).toEqual([]);
+    expect(await mirror.commits(repo, reverted, { from: added, max: 10 })).toHaveLength(1);
+    expect(await mirror.commits(repo, reverted, { max: 1 })).toHaveLength(1);
+    expect(await mirror.isAncestor(repo, main, reverted)).toBe(true);
+    expect(await mirror.isAncestor(repo, reverted, main)).toBe(false);
+    await expect(mirror.commits(repo, "HEAD", { max: 1 })).rejects.toThrow("not a commit id");
+  });
+
   it("lists tags with the commits they point to", async () => {
     const seed = path.join(dir, "seed");
     expect(await mirror.tags(remote)).toEqual([]);

@@ -41,6 +41,7 @@ import {
 } from "../factory/evals.js";
 import type { EvidenceSigner, SignedEvidence } from "../factory/evidence.js";
 import { branchSegment } from "../factory/factory.js";
+import { dismissFailure, FailureRefused, readFailure, reportFailure } from "../factory/failures.js";
 import { LIST_PRICES } from "../factory/price-list.js";
 import { defaultPriceOf, priceOf } from "../factory/prices.js";
 import { resolveApprovers } from "../factory/resolve.js";
@@ -662,6 +663,8 @@ export const TOKEN_ROUTES: ReadonlySet<string> = new Set([
   "POST /api/v1/tickets/:id/cancel",
   "POST /api/v1/tickets/:id/take",
   "POST /api/v1/tickets/:id/give-back",
+  "POST /api/v1/tickets/:id/failure",
+  "DELETE /api/v1/tickets/:id/failure",
   "DELETE /api/v1/session/token",
 ]);
 const FirstAdmin = z.strictObject({
@@ -671,6 +674,7 @@ const FirstAdmin = z.strictObject({
   password: Password,
 });
 const GiveBack = z.strictObject({ message: z.string().max(20_000).default("") });
+const FailureReport = z.strictObject({ reason: z.string().trim().min(1).max(2000) });
 const TicketQuery = z.strictObject({
   project: z.string().optional(),
   /** Comma-separated, or `all`. */
@@ -3158,7 +3162,8 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
   /** With its pipeline, for the ticket's page. */
   const ticketView = async (request: FastifyRequest): Promise<TicketDetailView> => {
     const ticket = await ticketOf(request);
-    if (!options.isConfigured(ticket.project)) return { ...ticket, pipeline: null };
+    const failure = await readFailure(pool, ticket.id);
+    if (!options.isConfigured(ticket.project)) return { ...ticket, failure, pipeline: null };
     const stages = await store.pipeline(ticket.id).catch(() => undefined);
     const may = await mayView(accountOf(request), ticket).catch(() => NOTHING_MAY);
     const deployed = new Set(
@@ -3178,6 +3183,7 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
     );
     return {
       ...ticket,
+      failure,
       previews,
       pipeline:
         stages?.map((stage) => ({
@@ -3424,6 +3430,52 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       }
     }),
   );
+
+  // A merged change that failed afterwards: whoever may review the project says so;
+  // only its administrators may say it was none, since failures tighten its autonomy.
+  app.post(
+    "/api/v1/tickets/:id/failure",
+    { config: { role: "reviewer", inProject: true } },
+    async (request) => {
+      const { reason } = parse(FailureReport, request.body);
+      const ticket = await ticketOf(request);
+      const account = accountOf(request);
+      try {
+        await reportFailure(pool, {
+          ticketId: ticket.id,
+          userId: account.id,
+          reason,
+        });
+      } catch (error) {
+        if (error instanceof FailureRefused) throw new ApiError(409, error.message);
+        throw error;
+      }
+      await audit(pool, actorOf(request), {
+        action: "ticket.failure_reported",
+        subject: `${ticket.project} ${ticket.externalId}`,
+        details: { reason },
+      });
+      logger.info("change failure reported", {
+        project: ticket.project,
+        ticket: ticket.externalId,
+      });
+      return ticketView(request);
+    },
+  );
+  app.delete("/api/v1/tickets/:id/failure", ticketAdmin, async (request) => {
+    const ticket = await ticketOf(request);
+    try {
+      await dismissFailure(pool, ticket.id, accountOf(request).id);
+    } catch (error) {
+      if (error instanceof FailureRefused) throw new ApiError(404, error.message);
+      throw error;
+    }
+    await audit(pool, actorOf(request), {
+      action: "ticket.failure_dismissed",
+      subject: `${ticket.project} ${ticket.externalId}`,
+    });
+    return ticketView(request);
+  });
 
   // Whatever is not a route of the API needs a login to find out, and is not a page either.
   app.get("/api/*", async () => {
@@ -3994,6 +4046,19 @@ export const ROUTE_DOCS: Readonly<Record<string, RouteDoc>> = {
     description:
       "The stage runs again from the branch as the developer left it, with the message, and its work is published, reviewed and decided at the gate like any other.",
     body: GiveBack,
+    answer: "TicketDetailView",
+  },
+  "POST /api/v1/tickets/:id/failure": {
+    summary: "Reports that the ticket's merged change failed afterwards",
+    description:
+      "For whoever may review the project, once the change is merged: an incident, a rollback, or a fix that had to follow. It counts as a change failure in the delivery metrics and in the project's autonomy. 409 if the change was not merged, or a failure is recorded already. Reverts on the target branch are found by nightmill itself.",
+    body: FailureReport,
+    answer: "TicketDetailView",
+  },
+  "DELETE /api/v1/tickets/:id/failure": {
+    summary: "Says that the recorded failure was none",
+    description:
+      "For the project's administrators. The failure stays on the ticket, dismissed, and no longer counts; a revert is not recorded again. 404 if there is none.",
     answer: "TicketDetailView",
   },
 };
