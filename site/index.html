@@ -194,8 +194,9 @@
         <li>Draws what each ticket changes in your architecture, before and after</li>
         <li>Rates the risk of each change; merges low risk by itself</li>
         <li>Errors from production become tickets, from Sentry or your alerts</li>
-        <li>Claude Code or OpenCode, with models from Anthropic, Amazon Bedrock, Google Vertex AI, OpenAI or your own servers</li>
+        <li>Claude Code, Codex or OpenCode, with models from Anthropic, Amazon Bedrock, Google Vertex AI, OpenAI or your own servers, and fallback models when a provider fails</li>
         <li>Compares models and prompts on real work</li>
+        <li>Shows delivery week by week: lead time, autonomy, rework and cost per accepted ticket</li>
       </ul>
     </section>
     <section>
@@ -203,7 +204,10 @@
       <ul>
         <li>Your servers, your model keys, your data</li>
         <li>Every run sandboxed, its network closed but for what you allow</li>
-        <li>Login with your company's SSO, roles per project, accounts kept by SCIM, full history</li>
+        <li>Login with your company's SSO, roles per project, accounts kept by SCIM</li>
+        <li>An audit log that shows any tampering, sent to your SIEM; an emergency stop for all runs</li>
+        <li>Budgets for projects, groups and the company, with alerts, a limit per ticket and costs as CSV</li>
+        <li>Runs at once limited per project and group, with priorities</li>
         <li>Metrics for Prometheus, traces for OpenTelemetry, tokens for scripts and CI</li>
         <li>A library of principles, skills, tools and minimum gates, for all projects or per group</li>
         <li>Checked backups every day, copied to S3, Azure or WebDAV storage</li>
