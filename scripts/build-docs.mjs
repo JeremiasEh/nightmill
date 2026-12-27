@@ -23,23 +23,35 @@ const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SECTIONS = [
   [
     "Getting started",
-    ["deployment", "web", "upgrading", "macos", "macos-app", "kubernetes", "login"],
+    [
+      "deployment",
+      "web",
+      "upgrading",
+      "compatibility",
+      "macos",
+      "macos-app",
+      "kubernetes",
+      "login",
+    ],
   ],
   ["The factory", ["factory", "factory-yaml", "tasks", "quality", "project-images", "mcp"]],
   [
     "Agents and hosts",
     [
       "agent-claude-code",
+      "agent-codex",
       "agent-opencode",
       "scm-github",
       "scm-gitlab",
+      "scm-bitbucket",
       "tracker-github",
       "tracker-jira",
+      "tracker-linear",
       "tracker-git",
     ],
   ],
   ["Running it", ["egress", "observability", "orchestrator", "runner", "kubernetes-runner"]],
-  ["Reference", ["api", "plugins", "data-model"]],
+  ["Reference", ["api", "cli", "plugins", "data-model"]],
 ];
 
 const escapeHtml = (text) =>

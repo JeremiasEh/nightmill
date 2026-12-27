@@ -80,6 +80,8 @@ Also on the website, easier to read: [nightmill.io/docs](https://nightmill.io/do
 - [Deployment](docs/deployment.md) — running nightmill with Docker Compose, and the command line
 - [Kubernetes](docs/kubernetes.md) — running nightmill on a cluster with the Helm chart
 - [Upgrading](docs/upgrading.md) — what changes for a running instance, release by release
+- [Compatibility](docs/compatibility.md) — what stays stable between versions, and how breaking changes are made
+- [Security](SECURITY.md) — how to report a vulnerability, and how nightmill is built to be safe
 - [macOS](docs/macos.md) — running nightmill on a Mac, in a small Linux VM
 - [The Mac app](docs/macos-app.md) — what waits for you, in the menu bar: decide, answer, take over
 - [Web interface](docs/web.md) — the board, inbox, review, tasks, quality, costs and ticket pages, and how to open them
