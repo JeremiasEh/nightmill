@@ -15,6 +15,7 @@ import { RoleCatalog } from "./api/roles.js";
 import { ScimDirectory } from "./api/scim-directory.js";
 import { createApi, OIDC_CALLBACK } from "./api/server.js";
 import { Engine } from "./engine/engine.js";
+import { autonomyView, restore as restoreAutonomy } from "./factory/autonomy.js";
 import { readChanges } from "./factory/changes.js";
 import { startEval } from "./factory/evals.js";
 import { EvidenceSigner, readEvidence } from "./factory/evidence.js";
@@ -226,6 +227,17 @@ async function main(): Promise<void> {
       ),
     isConfigured: (slug) => projects.slugs().has(slug),
     budgetOf: (slug) => config.projects.find((project) => project.slug === slug)?.budget,
+    autonomyOf: async (slug) => {
+      const id = projects.slugs().get(slug);
+      return id === undefined ? undefined : autonomyView(pool, await projects.get(id));
+    },
+    restoreAutonomy: async (slug, userId) => {
+      const id = projects.slugs().get(slug);
+      if (id === undefined || !(await restoreAutonomy(pool, id, userId))) return false;
+      // Its own rules again from the next run on.
+      await projects.load(id).catch(() => undefined);
+      return true;
+    },
     tasks: () => projects.tasks(),
     limited: () => projects.limited(),
     compliance: (config) => projects.compliance(new Date(), config),

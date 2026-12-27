@@ -64,6 +64,7 @@ import {
   type ScmHost,
 } from "@nightmill/sdk";
 import type { Pool } from "pg";
+import { audit, NIGHTMILL } from "../api/audit.js";
 import { isModelFile } from "../architecture/model.js";
 import { architectureDelta, type ModelElsewhere } from "../architecture/read.js";
 import type { CommandContext, CommandHandlers } from "../engine/engine.js";
@@ -79,6 +80,13 @@ import {
   reviewPrompt,
 } from "./agent-review.js";
 import { assessPrompt, DEFAULT_ASSESS_PROMPT, parseRating } from "./assessment.js";
+import {
+  hasAutonomy,
+  readState as readAutonomyState,
+  readRecord,
+  tighten as tightenAutonomy,
+  tightenReason,
+} from "./autonomy.js";
 import {
   budgetStatus,
   budgetUsedUp,
@@ -2425,7 +2433,43 @@ export class Factory {
           reason: errorMessage(error),
         });
       }
+      await this.#reviewAutonomy(project).catch((error) =>
+        logger.error("cannot review the project's autonomy", {
+          project: project.slug,
+          reason: errorMessage(error),
+        }),
+      );
     }
+  }
+
+  /**
+   * Tightens the project's autonomy when too many of its recent merged changes
+   * failed or came back; says so in the audit log and to the channels. It takes
+   * effect when the project is read next, within a minute.
+   */
+  async #reviewAutonomy(project: Project): Promise<void> {
+    const { pool, logger, notifier, publicUrl } = this.#options;
+    const rules = project.autonomyRules;
+    if (rules === undefined || project.tightened !== undefined) return;
+    if (!hasAutonomy(project.config.risk)) return;
+    const state = await readAutonomyState(pool, project.id);
+    if (state.tightened !== null) return;
+    const record = await readRecord(pool, project.id, rules.window, state.restoredAt);
+    const reason = tightenReason(record, rules);
+    if (reason === undefined || !(await tightenAutonomy(pool, project, reason))) return;
+    await audit(pool, NIGHTMILL, {
+      action: "project.autonomy_tightened",
+      subject: project.slug,
+      details: { reason, ...record },
+    });
+    logger.warn("autonomy tightened", { project: project.slug, reason });
+    await notifier
+      ?.sendAutonomy({
+        project: project.slug,
+        text: `nightmill no longer merges by itself, and approves less by itself, because ${reason}. An administrator restores it on the Projects page.`,
+        link: publicUrl ? new URL("/projects", publicUrl).href : null,
+      })
+      .catch(() => undefined);
   }
 
   /**

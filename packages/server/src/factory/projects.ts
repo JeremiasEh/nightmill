@@ -1,4 +1,4 @@
-import type { FactoryConfig } from "@nightmill/core";
+import type { FactoryConfig, RiskRules } from "@nightmill/core";
 import type {
   AgentRuntime,
   OrganizationPrinciple,
@@ -55,6 +55,13 @@ export interface Project {
    * and the factor of unusual costs; null: none. Left out: no limit, no alerts.
    */
   costRules?: { ticketMicroUsd: number | null; unusual: number | null };
+  /** When nightmill tightens its autonomy by itself. */
+  autonomyRules?: { failureRate: number | null; reworkRate: number | null; window: number };
+  /**
+   * Set while its autonomy is tightened: `config` approves less by itself and
+   * does not merge by itself; `ownRisk` is what its `factory.yaml` says.
+   */
+  tightened?: { since: string; reason: string; ownRisk: RiskRules };
   /** Whose runs a free runner takes first. Default `normal`. */
   priority?: "high" | "normal" | "low";
   /** The runtime of the agent a stage names, for the stage's model. */

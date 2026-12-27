@@ -29,6 +29,7 @@ import fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest }
 import type { Pool } from "pg";
 import { z } from "zod";
 import type { TicketStore } from "../engine/store.js";
+import type { AutonomyView } from "../factory/autonomy.js";
 import { BUDGET_PERIODS, type Budget, budgetStatus, spentBy } from "../factory/budget.js";
 import { type Changes, NoChangesError } from "../factory/changes.js";
 import { readDelivery } from "../factory/delivery.js";
@@ -217,6 +218,10 @@ export interface ApiOptions {
   isConfigured: (slug: string) => boolean;
   /** A project's budget in `nightmill.yaml`, if it has one. */
   budgetOf: (slug: string) => Budget | undefined;
+  /** A configured project's autonomy as it stands; undefined if it cannot be read. */
+  autonomyOf?: (slug: string) => Promise<AutonomyView | undefined>;
+  /** Gives a tightened project its autonomy back; false if it was not tightened. */
+  restoreAutonomy?: (slug: string, userId: string) => Promise<boolean>;
   /** The tasks of all configured projects. */
   tasks: () => Promise<ProjectTask[]>;
   /** What the organization's minimum gates change in each project. */
@@ -665,6 +670,7 @@ export const TOKEN_ROUTES: ReadonlySet<string> = new Set([
   "POST /api/v1/tickets/:id/give-back",
   "POST /api/v1/tickets/:id/failure",
   "DELETE /api/v1/tickets/:id/failure",
+  "POST /api/v1/projects/:slug/autonomy/restore",
   "DELETE /api/v1/session/token",
 ]);
 const FirstAdmin = z.strictObject({
@@ -2186,14 +2192,52 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
     return reply.code(204).send();
   });
 
-  app.get("/api/v1/projects", async (request) => ({
-    projects: await readProjects(
+  app.get("/api/v1/projects", async (request) => {
+    const projects = await readProjects(
       pool,
       accountOf(request).orgIds,
       options.budgetOf,
       options.isConfigured,
-    ),
-  }));
+    );
+    const { autonomyOf } = options;
+    if (autonomyOf === undefined) return { projects };
+    return {
+      projects: await Promise.all(
+        projects.map(async (project) =>
+          project.removed
+            ? project
+            : {
+                ...project,
+                autonomy: (await autonomyOf(project.slug).catch(() => undefined)) ?? null,
+              },
+        ),
+      ),
+    };
+  });
+  // Only an administrator of the project gives back what nightmill took for its failures.
+  app.post(
+    "/api/v1/projects/:slug/autonomy/restore",
+    { config: { role: "admin", inProject: true } },
+    async (request) => {
+      const { slug } = parse(Slug, request.params);
+      const { orgIds } = accountOf(request);
+      const { rows } = await pool.query(
+        "select 1 from projects where slug = $1 and org_id = any($2)",
+        [slug, orgIds],
+      );
+      if (rows.length === 0 || !options.isConfigured(slug))
+        throw new ApiError(404, "no such project");
+      if (options.restoreAutonomy === undefined || options.autonomyOf === undefined) {
+        throw new ApiError(404, "not here");
+      }
+      if (!(await options.restoreAutonomy(slug, accountOf(request).id))) {
+        throw new ApiError(409, "its autonomy is not tightened");
+      }
+      await audit(pool, actorOf(request), { action: "project.autonomy_restored", subject: slug });
+      logger.info("autonomy restored", { project: slug });
+      return { autonomy: (await options.autonomyOf(slug)) ?? null };
+    },
+  );
   app.get("/api/v1/costs", async (request) => {
     const { period } = parse(CostQuery, request.query);
     const { orgIds } = accountOf(request);
@@ -3771,8 +3815,14 @@ export const ROUTE_DOCS: Readonly<Record<string, RouteDoc>> = {
     status: 204,
   },
   "GET /api/v1/projects": {
-    summary: "Projects with their cost, tickets and budgets",
+    summary: "Projects with their cost, tickets, budgets and autonomy",
     answer: "`{ projects: ProjectView[] }`",
+  },
+  "POST /api/v1/projects/:slug/autonomy/restore": {
+    summary: "Gives a project back the autonomy nightmill took",
+    description:
+      "For the project's administrators. nightmill tightens a project that approves or merges by itself when too many of its recent merged changes failed or came back; only a person gives that back. Tickets merged before no longer count. 409 if it is not tightened.",
+    answer: "`{ autonomy: AutonomyView | null }`",
   },
   "GET /api/v1/setup/projects": {
     summary: "The projects, with what nightmill keeps of them and their pipelines",

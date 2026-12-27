@@ -12,8 +12,8 @@ export interface Channel {
   kind: "slack" | "teams" | "webhook";
   /** Only these projects; empty: all. */
   projects: readonly string[];
-  /** Only these reasons to wait, and `budget` for budget alerts. */
-  events: readonly (WaitingFor | "budget")[];
+  /** Only these reasons to wait, `budget` for budget alerts, `autonomy` when a project's is tightened. */
+  events: readonly (WaitingFor | "budget" | "autonomy")[];
 }
 
 /** A budget that reached one of its alerts. */
@@ -172,14 +172,39 @@ export class Notifier {
     );
   }
 
+  /** A project's autonomy was tightened, and why. */
+  async sendAutonomy(change: {
+    project: string;
+    text: string;
+    link: string | null;
+  }): Promise<void> {
+    await this.#sendCost(
+      [change.project],
+      change.project,
+      (kind) =>
+        costPayload(
+          kind,
+          `${change.project}: ${change.text}`,
+          change.link,
+          "Project in nightmill",
+          {
+            event: "project.autonomy_tightened",
+            ...change,
+          },
+        ),
+      "autonomy",
+    );
+  }
+
   async #sendCost(
     projects: readonly string[] | null,
     scope: string,
     payload: (kind: Channel["kind"]) => unknown,
+    event: "budget" | "autonomy" = "budget",
   ): Promise<void> {
     const to = this.#channels.filter(
       (channel) =>
-        channel.events.includes("budget") &&
+        channel.events.includes(event) &&
         (channel.projects.length === 0 ||
           projects === null ||
           channel.projects.some((project) => projects.includes(project))),
@@ -189,11 +214,14 @@ export class Notifier {
         try {
           await this.#postBody(channel, payload(channel.kind));
         } catch (error) {
-          this.#logger.warn("cannot send a budget alert", {
-            channel: channel.name,
-            scope,
-            reason: error instanceof Error ? error.message : String(error),
-          });
+          this.#logger.warn(
+            `cannot send ${event === "budget" ? "a budget alert" : "a message about autonomy"}`,
+            {
+              channel: channel.name,
+              scope,
+              reason: error instanceof Error ? error.message : String(error),
+            },
+          );
         }
       }),
     );

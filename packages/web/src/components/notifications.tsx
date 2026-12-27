@@ -9,6 +9,7 @@ const EVENTS = {
   question: "questions",
   blocked: "blocked tickets",
   budget: "budgets",
+  autonomy: "tightened autonomy",
 } as const;
 
 /** For administrators: where nightmill tells that a ticket waits for a person, and a test message. */

@@ -11,6 +11,8 @@ export interface Actor {
 /** Whoever runs `nightmill` in the server's container: an administrator of the host. */
 export const COMMAND_LINE: Actor = { name: "the command line" };
 export const IDENTITY_PROVIDER: Actor = { name: "the identity provider" };
+/** nightmill itself, for what it decides by its rules, such as tightening a project's autonomy. */
+export const NIGHTMILL: Actor = { name: "nightmill" };
 
 export interface AuditEvent {
   /** Dotted, e.g. `user.added`. */

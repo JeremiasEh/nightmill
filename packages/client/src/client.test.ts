@@ -5,6 +5,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Api } from "./api.js";
 import {
+  autonomy,
   type Context,
   canonicalJson,
   checkEvidence,
@@ -482,5 +483,42 @@ describe("the command line", () => {
     await failure(given, TICKET, { reason: "", dismiss: true });
     expect(seen.at(-1)).toMatchObject({ method: "DELETE" });
     expect(lines.at(-1)).toBe("SHOP-12: the failure no longer counts.");
+  });
+
+  it("shows the projects' autonomy, and restores one", async () => {
+    const tightened = {
+      level: "tightened",
+      since: "2026-12-20T10:00:00.000Z",
+      reason: "25% of the last 20 merged tickets failed after the merge (more than 20%)",
+      record: { merged: 4, failures: 1, rework: 0, window: 20 },
+      rules: { failureRate: 0.2, reworkRate: 0.5, window: 20 },
+      suggestion: null,
+    };
+    const { fetcher, seen } = fakeNightmill({
+      "GET /projects": [
+        200,
+        {
+          projects: [
+            { slug: "shop", removed: false, autonomy: tightened },
+            { slug: "old", removed: true },
+            { slug: "wiki", removed: false, autonomy: null },
+          ],
+        },
+      ],
+      "POST /projects/shop/autonomy/restore": [
+        200,
+        { autonomy: { ...tightened, level: "earned" } },
+      ],
+    });
+    const { context: given, lines } = context(fetcher);
+    await autonomy(given, undefined, { restore: false });
+    expect(lines.join("\n")).toMatch(/^shop +tightened +4 +25% +0% +25% of the last 20/m);
+    expect(lines.join("\n")).toMatch(/^wiki +- /m);
+    expect(lines.join("\n")).not.toContain("old");
+    await expect(autonomy(given, "nope", { restore: false })).rejects.toThrow("no project nope");
+    await expect(autonomy(given, undefined, { restore: true })).rejects.toThrow("say which");
+    await autonomy(given, "shop", { restore: true });
+    expect(seen.at(-1)).toMatchObject({ method: "POST" });
+    expect(lines.at(-1)).toBe("shop: its autonomy is restored, from its next run on.");
   });
 });

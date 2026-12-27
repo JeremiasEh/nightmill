@@ -16,6 +16,7 @@ import type {
   ModelView,
   RelationChange,
 } from "../architecture/model.js";
+import type { AutonomyView } from "../factory/autonomy.js";
 import type { BudgetStatus } from "../factory/budget.js";
 import type { Changes, FileChange } from "../factory/changes.js";
 import type { DeliveryWeek } from "../factory/delivery.js";
@@ -80,6 +81,8 @@ export interface ProjectView {
   budgets: BudgetStatus[];
   /** Taken out of nightmill: its history stays. */
   removed: boolean;
+  /** Whether it approves and merges by itself, or nightmill tightened that; null if unknown. */
+  autonomy?: AutonomyView | null;
 }
 
 /** A project as an administrator sets it up: what nightmill keeps, and its pipeline. */
@@ -696,7 +699,7 @@ export interface NotificationChannelView {
   kind: "slack" | "teams" | "webhook";
   /** Only these projects; empty: all. */
   projects: string[];
-  events: ("gate" | "question" | "blocked" | "budget")[];
+  events: ("gate" | "question" | "blocked" | "budget" | "autonomy")[];
 }
 
 /** A project let off one of the library's rules, until the end of `expires` (UTC). */

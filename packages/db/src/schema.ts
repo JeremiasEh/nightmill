@@ -741,3 +741,22 @@ export const revertScans = pgTable("revert_scans", {
   sha: text("sha").notNull(),
   scannedAt: updatedAt(),
 });
+
+/**
+ * A project whose autonomy nightmill tightened, because its changes failed or
+ * came back too often: it approves less risk by itself, and does not merge by
+ * itself, until an administrator restores it.
+ */
+export const projectAutonomy = pgTable("project_autonomy", {
+  projectId: uuid("project_id")
+    .primaryKey()
+    .references(() => projects.id, { onDelete: "cascade" }),
+  orgId: uuid("org_id").notNull(),
+  /** Set while tightened; why, in a sentence with the figures. */
+  tightenedAt: timestamp("tightened_at", { withTimezone: true }),
+  reason: text("reason"),
+  /** The last restore: tickets merged before it no longer count. */
+  restoredAt: timestamp("restored_at", { withTimezone: true }),
+  restoredBy: uuid("restored_by").references(() => users.id, { onDelete: "set null" }),
+  updatedAt: updatedAt(),
+});

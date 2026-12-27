@@ -60,3 +60,42 @@ A change failure is a merged change that turned out to be wrong after the merge.
 - **Reported:** whoever may review the project reports one on the ticket's page (**Report a failure…**), with `nightmill failure <ticket> -m "what failed"`, or with `POST /api/v1/tickets/:id/failure`, also from an API token, so that an incident tool can do it. Use it for what a revert does not show: an incident, a rollback, a fix that had to follow.
 
 A ticket has one failure at most. A project's administrators can say that one was none (**Not a failure**, `nightmill failure <ticket> --dismiss`): it stays on the ticket, dismissed, and no longer counts, and the same revert is not recorded again. Reports and dismissals are in the [audit log](deployment.md#tamper-evident-audit-log); `nightmill_change_failures_total` counts them by project and kind ([Observability](observability.md)).
+
+### Earned autonomy
+
+A project whose [`factory.yaml`](factory-yaml.md#risk) lets nightmill approve or merge by itself keeps that while its changes hold. When they don't, nightmill tightens the project by itself:
+
+- **When:** every quarter of an hour, nightmill looks at the project's last 20 merged tickets. Once at least half of that number are merged, it tightens the project if more than 20% of them [failed after the merge](#change-failures), or if more than half were sent back at a gate.
+- **What changes:**
+  - nightmill approves one level of risk less by itself (`medium` becomes `low`, `low` becomes `none`), and merges nothing by itself.
+  - The project page says so, under **How it works**, with the reason.
+  - Its runs take this from the next one on; tickets on the way wait at their gates for a person, as they would with stricter rules.
+- **Who hears of it:** the [notification channels](deployment.md#notifications) for `autonomy`, the [audit log](deployment.md#tamper-evident-audit-log) (`project.autonomy_tightened`, by nightmill), the server's log and `nightmill_project_autonomy_tightened` ([Observability](observability.md)).
+- **The way back is a person's decision:**
+  - nightmill never loosens a project by itself.
+  - Once half the number of tickets have been merged since, without too many failures or too much rework, Admin → Projects says that the project may be restored.
+  - An administrator of the project restores it with **Restore autonomy**, `nightmill autonomy <project> --restore` or `POST /api/v1/projects/:slug/autonomy/restore`; this is audited.
+  - Tickets merged before a restore no longer count.
+- **More autonomy:** when a project's last 20 tickets went well, without failures and with little rework, the page suggests that its `factory.yaml` may let it approve more or merge by itself. nightmill never changes that by itself: **Propose changes…** makes the pull request.
+
+The thresholds are settings, for all projects, a [project group](deployment.md#project-groups) or one project, in `nightmill.yaml` or the [stored settings](deployment.md#settings-stored-in-nightmill):
+
+```yaml
+library:
+  autonomy: { failureRate: 0.2, reworkRate: 0.5, window: 20 } # the defaults, also without this
+  groups:
+    payments:
+      projects: [checkout]
+      autonomy: { failureRate: 0.05 }
+projects:
+  - slug: lab
+    repository: github.com/acme/lab
+    autonomy: { failureRate: null, reworkRate: null } # never tightened
+```
+
+- **`failureRate` and `reworkRate`:** shares from 0 to 1; above them, the project is tightened. `null` turns one off.
+- **`window`:** how many of the last merged tickets count, from 4 to 200.
+- **Levels:** a project's own setting comes first, then the strictest of its groups' (the lowest rate, the shortest window; a group's `null` counts only if no other group sets one), then the library's, then the default.
+- **The [minimum gates](deployment.md#minimum-gates) still apply:** tightening only ever makes the rules stricter.
+
+`nightmill autonomy` lists every project's autonomy, and `GET /api/v1/projects` gives it as `autonomy`.

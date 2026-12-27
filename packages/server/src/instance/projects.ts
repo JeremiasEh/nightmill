@@ -27,6 +27,7 @@ import { gitTrackerPlugin } from "@nightmill/tracker-git";
 import jiraPlugin from "@nightmill/tracker-jira";
 import linearPlugin from "@nightmill/tracker-linear";
 import type { Pool } from "pg";
+import { hasAutonomy, readState, tightenConfig } from "../factory/autonomy.js";
 import type { Project, Projects } from "../factory/projects.js";
 import {
   checkOffer,
@@ -39,6 +40,7 @@ import {
 import { AGENT_IMAGES } from "./agent-settings.js";
 import { type ConfiguredAgent, runtimeFor } from "./agents.js";
 import {
+  autonomyRulesFor,
   costRulesFor,
   exceptionActive,
   type InstanceConfig,
@@ -479,12 +481,25 @@ export class ConfiguredProjects implements Projects {
     if (chosen === undefined) throw new Error("no agent is configured");
     const runtime = runtimeFor(chosen, agentStage?.model);
 
+    const own = withExceptions(factory.config, library.exceptions);
+    // Its autonomy, as nightmill tightened it: a run's rules come from here.
+    const { tightened } = await readState(this.#options.pool, projectId);
+    const limits = tightened !== null && own.risk !== undefined && hasAutonomy(own.risk);
     const loaded: Project = {
       image: runtime.image,
       id: projectId,
       orgId,
       slug: project.slug,
-      config: withExceptions(factory.config, library.exceptions),
+      config: limits ? tightenConfig(own, tightened.reason) : own,
+      ...(limits &&
+        own.risk && {
+          tightened: {
+            since: tightened.since.toISOString(),
+            reason: tightened.reason,
+            ownRisk: own.risk,
+          },
+        }),
+      autonomyRules: autonomyRulesFor(config, project.slug),
       repo,
       scm,
       ...(related.length > 0 && { related: related.map(({ hidden: _, ...other }) => other) }),

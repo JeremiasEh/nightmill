@@ -3,6 +3,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { Api, ApiError } from "./api.js";
 import {
+  autonomy,
   type Context,
   cancel,
   changes,
@@ -55,6 +56,9 @@ export const HELP = `nightmill: follow nightmill's tickets and runs, and decide 
   nightmill failure <ticket> -m "what failed"
                                       its merged change failed afterwards;
                                       --dismiss: it was none (admins)
+  nightmill autonomy [project]        whether it approves and merges by itself,
+                                      or nightmill tightened that;
+                                      --restore: give it back (admins)
   nightmill retry <ticket>            run a blocked stage again
   nightmill cancel <ticket>           stop working on a ticket
 
@@ -113,6 +117,7 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv = process.env)
       weeks: { type: "string" },
       "no-browser": { type: "boolean" },
       dismiss: { type: "boolean" },
+      restore: { type: "boolean" },
       help: { type: "boolean", short: "h" },
       version: { type: "boolean", short: "v" },
     },
@@ -257,6 +262,9 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv = process.env)
         reason: values.message ?? "",
         dismiss: values.dismiss ?? false,
       });
+      return 0;
+    case "autonomy":
+      await autonomy(context, reference, { restore: values.restore ?? false });
       return 0;
     case "retry":
       await retry(context, need());

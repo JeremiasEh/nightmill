@@ -183,6 +183,13 @@
       "when": 1798412627259,
       "tag": "0025_change_failures",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1798413656974,
+      "tag": "0026_project_autonomy",
+      "breakpoints": true
     }
   ]
 }
