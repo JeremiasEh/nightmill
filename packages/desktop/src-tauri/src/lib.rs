@@ -588,7 +588,7 @@ fn release_page(version: &str) -> String {
 }
 
 /// The updater's public key, from `plugins.updater.pubkey` in tauri.conf.json;
-/// empty until the project has one, and then the app only links to releases.
+/// where empty (as in a fork without a key of its own) the app only links to releases.
 fn updater_key(handle: &AppHandle) -> String {
     handle
         .config()
