@@ -84,6 +84,12 @@ pnpm build                                 # src-tauri/target/release/bundle/mac
 cd src-tauri && cargo fmt && cargo clippy --all-targets && cargo test
 ```
 
+The Rust side's checks also run on Linux, which helps where there is no Mac: install WebKitGTK and
+the libraries Tauri needs (on Debian and Ubuntu `libwebkit2gtk-4.1-dev libgtk-3-dev
+libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev pkg-config build-essential`), run
+`pnpm exec vite build` once in `packages/desktop`, then the `cargo` line above. The build itself
+needs macOS.
+
 The panel's tests run with the others (`pnpm test`), without Rust. CI builds the app on macOS for
 both architectures. It is signed ad hoc: there is no Apple Developer account. A release attaches
 `nightmill-macos.dmg`, its checksum and a build attestation.
