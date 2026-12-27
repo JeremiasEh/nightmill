@@ -11,3 +11,5 @@
 **/dist
 **/*.tsbuildinfo
 **/.env*
+# The Mac app's Rust build output: gigabytes, and not part of the server.
+**/src-tauri/target
