@@ -50,6 +50,7 @@ import {
   type CheckReport,
   type ImageBuilder,
   type Isolation,
+  isRateLimited,
   type Logger,
   type ModelUsage,
   mcpEndpoint,
@@ -61,7 +62,6 @@ import {
   type RunnerEvent,
   RunRejectedError,
   type RunSpec,
-  type ScmHost,
 } from "@nightmill/sdk";
 import type { Pool } from "pg";
 import { audit, NIGHTMILL } from "../api/audit.js";
@@ -107,8 +107,10 @@ import {
 } from "./evidence.js";
 import { scanReverts } from "./failures.js";
 import { LEARN_PROMPT, learningNotes } from "./learning.js";
+import { FactoryMarks } from "./marks.js";
 import { type MergeResult, mergeApproved, type RelatedTarget } from "./merging.js";
 import { type Notifier, waitingOf } from "./notify.js";
+import { HostPauses } from "./pauses.js";
 import { costOf, type Prices } from "./prices.js";
 import type { Project, Projects } from "./projects.js";
 import { parseQuestions, QUESTIONS_NOTE, questionsMarkdown } from "./questions.js";
@@ -166,6 +168,12 @@ const COMMAND_ERROR_LINES = 20;
 const MAX_ERROR_LINE = 500;
 /** While webhooks arrive, a project is looked at in full this often all the same. */
 const HOOKED_POLL_MS = 10 * 60 * 1000;
+const hookedKey = (project: Project) => `hooked:${project.scmName ?? "scm"}`;
+/** Whose limits each part of a look counts against. */
+const scmHost = (project: Project) => `scm:${project.scmName ?? "scm"}`;
+const trackerOf = (project: Project) => project.trackerHost ?? scmHost(project);
+/** After a host said nightmill asks too often: a project looked at no more often than this. */
+const CAREFUL_LOOK_MS = 5 * 60_000;
 /** How often each project's default branches are searched for reverts of merged changes. */
 const REVERT_SCAN_MS = 15 * 60 * 1000;
 /** How long errors are taken for passing ones when a change is to be merged. */
@@ -302,16 +310,19 @@ export class Factory {
   readonly #options: FactoryOptions;
   readonly #prefix: string;
   readonly #watcher: TaskWatcher;
-  /** When a genuine webhook last came from each host. */
-  readonly #hookedAt = new Map<ScmHost, number>();
-  /** When each project was last looked at in full. */
-  readonly #lookedAt = new Map<string, number>();
-  /** When each project's default branches were last searched for reverts. */
-  readonly #scannedAt = new Map<string, number>();
+  /**
+   * When a genuine webhook last came from each host, each project was last
+   * looked at in full and searched for reverts: on any server.
+   */
+  readonly #marks: FactoryMarks;
+  /** Hosts that asked nightmill to wait. */
+  readonly #pauses: HostPauses;
 
   constructor(options: FactoryOptions) {
     this.#options = options;
     this.#watcher = new TaskWatcher(options);
+    this.#marks = new FactoryMarks(options.pool);
+    this.#pauses = new HostPauses(options.pool);
     this.#prefix = options.branchPrefix ?? "nightmill/";
     this.recordings =
       options.recordings ??
@@ -2392,11 +2403,19 @@ export class Factory {
   async poll(store: TicketStore): Promise<void> {
     const now = Date.now();
     const projects = await this.#options.projects.list();
+    const { paused, careful } = await this.#pauses.read(
+      projects.flatMap((project) => [scmHost(project), trackerOf(project)]),
+    );
     for (const project of projects) {
+      const hosts = [scmHost(project), trackerOf(project)];
+      // A host that asked to wait is left alone, and asked less often for a while after.
+      if (hosts.some((host) => paused.has(host))) continue;
+      const marks = await this.#marks.read([hookedKey(project), `looked:${project.id}`]);
+      const looked = now - (marks.get(`looked:${project.id}`) ?? 0);
+      if (hosts.some((host) => careful.has(host)) && looked < CAREFUL_LOOK_MS) continue;
       // While its host's webhooks arrive, they say when to look; now and then all the same.
-      const hooked = now - (this.#hookedAt.get(project.scm) ?? 0) < HOOKED_POLL_MS;
-      const looked = now - (this.#lookedAt.get(project.id) ?? 0) < HOOKED_POLL_MS;
-      await this.#look(store, project, { all: !(hooked && looked) });
+      const hooked = now - (marks.get(hookedKey(project)) ?? 0) < HOOKED_POLL_MS;
+      await this.#look(store, project, { all: !(hooked && looked < HOOKED_POLL_MS) });
     }
     await this.#scanReverts(projects, now);
     await this.#alertUnusual(projects).catch((error) =>
@@ -2417,8 +2436,7 @@ export class Factory {
   async #scanReverts(projects: readonly Project[], now: number): Promise<void> {
     const { pool, mirror, logger } = this.#options;
     for (const project of projects) {
-      if (now - (this.#scannedAt.get(project.id) ?? 0) < REVERT_SCAN_MS) continue;
-      this.#scannedAt.set(project.id, now);
+      if (!(await this.#marks.claim(`scanned:${project.id}`, REVERT_SCAN_MS, now))) continue;
       try {
         for (const revert of await scanReverts(pool, mirror, project)) {
           logger.info("a merged change was reverted", {
@@ -2562,9 +2580,9 @@ export class Factory {
     if (project !== undefined) await this.#look(store, project, { all: true });
   }
 
-  /** A webhook of this host was genuine: it tells about changes from now on. */
-  hookReceived(host: ScmHost): void {
-    this.#hookedAt.set(host, Date.now());
+  /** A webhook of this host (its name in the settings) was genuine: it tells about changes from now on. */
+  async hookReceived(name: string): Promise<void> {
+    await this.#marks.set(`hooked:${name}`);
   }
 
   /**
@@ -2573,26 +2591,63 @@ export class Factory {
    * host's issues, whose changes come with the same webhooks.
    */
   async #look(store: TicketStore, project: Project, { all }: { all: boolean }): Promise<void> {
-    if (all) this.#lookedAt.set(project.id, Date.now());
+    if (all) await this.#marks.set(`looked:${project.id}`);
+    const scm = scmHost(project);
+    // A host that asks to wait gets no more requests in this round.
     if (all || project.trackerHooked !== true) {
-      await this.#attempt(project, () => this.#importTickets(store, project));
+      if (
+        !(await this.#attempt(
+          project,
+          () => this.#importTickets(store, project),
+          undefined,
+          trackerOf(project),
+        ))
+      )
+        return;
     }
-    if (all) await this.#attempt(project, () => this.#readReviews(store, project));
+    if (
+      all &&
+      !(await this.#attempt(project, () => this.#readReviews(store, project), undefined, scm))
+    )
+      return;
     await this.#attempt(project, () => this.#resumeHeld(store, project));
-    await this.#attempt(project, () => this.#watcher.look(store, project));
-    if (all) await this.#attempt(project, () => this.#reportEvals(project));
+    if (!(await this.#attempt(project, () => this.#watcher.look(store, project), undefined, scm)))
+      return;
+    if (all) await this.#attempt(project, () => this.#reportEvals(project), undefined, scm);
   }
 
-  /** A problem with one part of the periodic work must not keep the others from being done. */
-  async #attempt(project: Project, work: () => Promise<void>, ticketId?: string): Promise<void> {
+  /**
+   * A problem with one part of the periodic work must not keep the others
+   * from being done. False when `host` asked nightmill to wait: then every
+   * server leaves it alone until it said.
+   */
+  async #attempt(
+    project: Project,
+    work: () => Promise<void>,
+    ticketId?: string,
+    host?: string,
+  ): Promise<boolean> {
     try {
       await work();
+      return true;
     } catch (error) {
+      // Within a part, such as one ticket's review: the part as a whole stops.
+      if (isRateLimited(error) && host === undefined) throw error;
+      if (isRateLimited(error) && host !== undefined) {
+        await this.#pauses.pause(host, error.until).catch(() => undefined);
+        this.#options.logger.warn("a host asks nightmill to wait", {
+          projectId: project.id,
+          host,
+          until: error.until.toISOString(),
+        });
+        return false;
+      }
       this.#options.logger.error("polling a project failed", {
         projectId: project.id,
         ...(ticketId === undefined ? {} : { ticketId }),
         reason: errorMessage(error),
       });
+      return true;
     }
   }
 

@@ -212,7 +212,7 @@ async function main(): Promise<void> {
     const projects = new ConfiguredProjects({
       config,
       pool,
-      mirror: openMirror(config),
+      mirror: openMirror(config, pool),
       logger,
       secrets,
     });

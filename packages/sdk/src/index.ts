@@ -5,6 +5,7 @@ export * from "./file-secrets.js";
 export * from "./image-build.js";
 export * from "./model.js";
 export * from "./plugin.js";
+export * from "./rate-limit.js";
 export * from "./run-spec.js";
 export * from "./runner.js";
 export * from "./scm.js";

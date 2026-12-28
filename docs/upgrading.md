@@ -18,6 +18,9 @@ Before any update, back up: `docker compose run --rm backup now` (see [Backups](
 
 - [Change failures](quality.md#change-failures) reported by people or an incident tool, with `POST /api/v1/tickets/:id/failure`.
 - The [readiness check](deployment.md#readiness-of-a-repository) of a project's repository, and tickets for what is missing: new projects come with a task `on: { readiness: true }`; give older ones such a task.
+- Several servers on one database: [Several servers](kubernetes.md#several-servers) (`server.replicas` with `ReadWriteMany` storage and a PostgreSQL of your own). A second server no longer refuses to start; it refuses only when it does not share the git directory with the live ones.
+- After a crash, jobs the stopped server had taken run again once 90 seconds have passed since their worker's last sign of life, on whichever server, rather than right at the next start. Stopping on purpose hands them on at once.
+- When GitHub, GitLab, Bitbucket, Jira or Linear say nightmill asks too often, nightmill waits as long as they ask, on all servers, and then looks at their projects less often for an hour. Plugins of your own can do the same with `RateLimitedError` ([Plugins](plugins.md#when-a-host-asks-to-wait)).
 - Stricter [thresholds for autonomy](quality.md#earned-autonomy) for a group such as payments: `library.groups.<name>.autonomy`.
 
 ## From 0.7 to 0.8

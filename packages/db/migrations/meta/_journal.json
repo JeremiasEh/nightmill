@@ -190,6 +190,13 @@
       "when": 1798413656974,
       "tag": "0026_project_autonomy",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1798417856234,
+      "tag": "0027_server_replicas",
+      "breakpoints": true
     }
   ]
 }

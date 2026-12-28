@@ -1,7 +1,7 @@
 import { createPublicKey, createVerify, generateKeyPairSync } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { Secret } from "@nightmill/sdk";
+import { RateLimitedError, Secret } from "@nightmill/sdk";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { GitHubAppHost } from "./github.js";
 import plugin, { GitHubSettings } from "./plugin.js";
@@ -282,6 +282,45 @@ describe("GitHubAppHost", () => {
       description: "x".repeat(140),
       target_url: "https://nightmill.example.com/tickets/1",
     });
+  });
+
+  it("tells when GitHub asks to wait, for its primary and secondary limits", async () => {
+    routes["GET /repos/acme/shop/pulls"] = (_request, response) =>
+      json(
+        response,
+        403,
+        { message: "API rate limit exceeded" },
+        {
+          "x-ratelimit-remaining": "0",
+          "x-ratelimit-reset": String(Math.floor(Date.now() / 1000) + 600),
+        },
+      );
+    const error = await host()
+      .listChangeRequests(repo)
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(RateLimitedError);
+    expect((error as RateLimitedError).until.getTime()).toBeGreaterThan(Date.now() + 500_000);
+    routes["GET /repos/acme/shop/pulls"] = (_request, response) =>
+      json(
+        response,
+        403,
+        { message: "You have exceeded a secondary rate limit" },
+        {
+          "retry-after": "60",
+        },
+      );
+    await expect(host().listChangeRequests(repo)).rejects.toBeInstanceOf(RateLimitedError);
+    // Not allowed is not the same.
+    routes["GET /repos/acme/shop/pulls"] = (_request, response) =>
+      json(
+        response,
+        403,
+        { message: "Resource not accessible by integration" },
+        {
+          "x-ratelimit-remaining": "4999",
+        },
+      );
+    await expect(host().listChangeRequests(repo)).rejects.not.toBeInstanceOf(RateLimitedError);
   });
 
   it("merges only the commit it is told to, and says why GitHub refuses", async () => {

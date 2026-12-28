@@ -1,5 +1,5 @@
 import { createPrivateKey, createSign, type KeyObject } from "node:crypto";
-import { type RepoRef, Secret } from "@nightmill/sdk";
+import { RateLimitedError, type RepoRef, rateLimitedUntil, Secret } from "@nightmill/sdk";
 
 export interface GitHubAppOptions {
   /** The app's id or client id, the issuer of its tokens. */
@@ -107,6 +107,13 @@ export class GitHubApp {
     });
     const text = await response.text();
     if (!response.ok) {
+      const until = rateLimitedUntil(response.status, response.headers);
+      if (until !== undefined) {
+        throw new RateLimitedError(
+          `GitHub asks to wait until ${until.toISOString()} (${method} ${path.split("?")[0]})`,
+          until,
+        );
+      }
       let message = response.statusText || "request failed";
       try {
         message = (JSON.parse(text) as { message?: string }).message ?? message;

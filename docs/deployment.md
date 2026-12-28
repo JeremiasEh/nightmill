@@ -544,7 +544,8 @@ prices: # US dollars per million tokens
 - **Updates:** see [Updates](#updates).
 - **Where a release comes from:** `gh attestation verify nightmill.tar.gz --repo JeremiasEh/nightmill` proves that the archive was built by this repository's release workflow. It names the images by digest, so they cannot be exchanged later.
 - **Disk space:** keep 10 GB free on Docker's disk. The database is there too, and stops when it is full.
-- **One instance:** a second `server` on the same database refuses to start.
+- **Several servers:** servers on one database share the work, if they share the git, bundle and log directories as well; a server on a directory of its own refuses to start beside live ones. On Kubernetes, see [Several servers](kubernetes.md#several-servers).
+- **When a code host or tracker asks nightmill to wait** (it asks too often), every server leaves it alone until the time it named, then looks at its projects only every five minutes for an hour. The log says `a host asks nightmill to wait`; the metric `nightmill_host_paused_seconds` shows it.
 
 ### Emergency stop
 
