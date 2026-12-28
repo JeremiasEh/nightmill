@@ -85,10 +85,15 @@ egress:
   resources:
     requests: { cpu: 100m, memory: 256Mi }
     limits: { cpu: "1", memory: 1Gi }
+  # Proxy pods. Above 1, runs keep their way out when one fails: that needs
+  # ReadWriteMany storage below (docs/kubernetes.md#several-servers).
+  replicas: 1
   # Credentials entered on the Setup page, sealed for the proxy's key.
   storage:
     size: 1Gi
     storageClass: ""
+    # ReadWriteMany (such as EFS, Azure Files over NFS, Filestore or NFS) for replicas above 1.
+    accessMode: ReadWriteOnce
 
 runs:
   # The namespace for run pods, created by the chart, for them alone.

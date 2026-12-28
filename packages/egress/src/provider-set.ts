@@ -41,7 +41,7 @@ export class ProviderSet {
   }
 
   async init(): Promise<void> {
-    const { file, managed, logger } = this.#options;
+    const { file, logger } = this.#options;
     for (const [name, { plugin, ...settings }] of Object.entries(file)) {
       // `plugin` lets several providers use one plugin, such as `ollama` and `vllm` with `openai`.
       const pluginName = typeof plugin === "string" ? plugin : name;
@@ -51,10 +51,26 @@ export class ProviderSet {
       });
       this.providers.set(name, { ...created, provider: name });
     }
-    await managed.load((name, reason) =>
+    await this.refresh();
+  }
+
+  /**
+   * Takes up what another replica of the proxy set up in the web interface or
+   * removed, as `providers.json` on their shared volume says. False if nothing
+   * changed.
+   */
+  async refresh(): Promise<boolean> {
+    const { file, managed, logger } = this.#options;
+    const before = managed.all();
+    const changed = await managed.load((name, reason) =>
       logger.warn("a model provider set up in the web interface is left out", { name, reason }),
     );
-    for (const [name, provider] of Object.entries(managed.all())) {
+    if (!changed) return false;
+    const now = managed.all();
+    for (const name of Object.keys(before)) {
+      if (!Object.hasOwn(now, name) && !Object.hasOwn(file, name)) this.#forget(name);
+    }
+    for (const [name, provider] of Object.entries(now)) {
       if (Object.hasOwn(file, name)) {
         logger.warn(
           "the config file sets this model provider; the one of the web interface is left out",
@@ -64,15 +80,25 @@ export class ProviderSet {
         );
         continue;
       }
+      const same = JSON.stringify(before[name]) === JSON.stringify(provider);
+      if (same && this.providers.has(name)) continue;
       try {
         this.providers.set(name, await this.#build(name, provider));
       } catch (error) {
+        this.#forget(name);
         logger.warn("a model provider set up in the web interface is left out", {
           name,
           reason: (error as Error).message,
         });
       }
     }
+    return true;
+  }
+
+  #forget(name: string): void {
+    const credential = this.providers.get(name)?.credentialName;
+    if (credential !== undefined) this.#labels.delete(`${name}_${credential}`);
+    this.providers.delete(name);
   }
 
   names(): string[] {
@@ -111,6 +137,8 @@ export class ProviderSet {
 
   async #set(name: string, input: unknown): Promise<void> {
     const provider = checkManaged(name, input);
+    // What another replica did first, so that it is not written over.
+    await this.refresh();
     if (Object.hasOwn(this.#options.file, name)) {
       throw new ManagedProviderError(
         `the config file on the server sets ${name}; change it there`,
@@ -134,6 +162,7 @@ export class ProviderSet {
         "conflict",
       );
     }
+    await this.refresh();
     const before = this.providers.get(name);
     if (before === undefined)
       throw new ManagedProviderError(`no model provider ${name}`, "invalid");

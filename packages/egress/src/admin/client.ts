@@ -23,10 +23,16 @@ export class EgressAdminError extends Error {
 
 /** The runner's side of the admin API: at a Unix socket, or at a TCP address as in Kubernetes. */
 export class EgressAdminClient {
+  readonly #timeoutMs: number;
+
   constructor(
     readonly at: string | { host: string; port: number },
     readonly token: Secret,
-  ) {}
+    /** How long the proxy may be silent, as one that is gone can be. */
+    options: { timeoutMs?: number } = {},
+  ) {
+    this.#timeoutMs = options.timeoutMs ?? 60_000;
+  }
 
   async health(): Promise<AdminHealth> {
     return AdminHealthSchema.parse(await this.#call("GET", "/health"));
@@ -81,6 +87,7 @@ export class EgressAdminClient {
             : { host: this.at.host, port: this.at.port }),
           path: `${ADMIN_PREFIX}${path}`,
           method,
+          timeout: this.#timeoutMs,
           headers: {
             authorization: `Bearer ${this.token.reveal()}`,
             ...(payload === undefined ? {} : { "content-type": "application/json" }),
@@ -118,6 +125,9 @@ export class EgressAdminClient {
         },
       );
       outgoing.on("error", reject);
+      outgoing.on("timeout", () =>
+        outgoing.destroy(new Error(`the egress proxy did not answer within ${this.#timeoutMs} ms`)),
+      );
       outgoing.end(payload);
     });
   }

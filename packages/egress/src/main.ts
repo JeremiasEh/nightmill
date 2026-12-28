@@ -74,6 +74,15 @@ async function main(): Promise<void> {
     logger,
   });
   await set.init();
+  // Replicas share their state volume: what one is given, the others take up.
+  const refresh = setInterval(() => {
+    set
+      .refresh()
+      .catch((error: unknown) =>
+        logger.warn("could not read the model providers again", { error: String(error) }),
+      );
+  }, 5_000);
+  refresh.unref();
   const { providers } = set;
   const mcp = new Map<string, McpServer>();
   for (const [name, { url, tools, credential }] of Object.entries(config.mcp)) {

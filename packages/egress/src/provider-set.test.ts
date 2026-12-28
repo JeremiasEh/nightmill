@@ -99,6 +99,28 @@ describe("model providers set up in the web interface", () => {
     expect((await make()).names().sort()).toEqual(["anthropic", "openai"]);
   });
 
+  it("takes up what another replica on the same volume set up or removed", async () => {
+    const one = await make();
+    const two = await make();
+    await one.managed().set("openai", { kind: "openai" });
+    expect(await two.refresh()).toBe(true);
+    expect(two.names().sort()).toEqual(["anthropic", "openai"]);
+    expect(await two.refresh()).toBe(false);
+
+    // Each writes what the other did first, and nothing is lost.
+    await two.managed().set("ollama", { kind: "custom", upstream: "http://ollama:11434/v1" });
+    await one.managed().set("bedrock", { kind: "bedrock", region: "eu-central-1" });
+    expect(Object.keys(one.managed().all()).sort()).toEqual(["bedrock", "ollama", "openai"]);
+    await two.refresh();
+    expect(two.names().sort()).toEqual(["anthropic", "bedrock", "ollama", "openai"]);
+    expect((await two.status()).ollama?.seal).toBe("ollama_api_key for http://ollama:11434/v1");
+
+    await one.managed().remove("ollama");
+    await two.refresh();
+    expect(two.names().sort()).toEqual(["anthropic", "bedrock", "openai"]);
+    expect((await two.status()).ollama).toBeUndefined();
+  });
+
   it.each([
     ["the config file's own", "anthropic", { kind: "anthropic" }, /config file/],
     [

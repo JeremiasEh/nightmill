@@ -87,6 +87,8 @@ The rest of `values.yaml` explains itself; the most important:
 | `config`                           | none               | More of [`nightmill.yaml`](deployment.md#nightmillyaml); the chart sets database, runner and `http`. Settings here are stored in nightmill once, unless `settings.fromFile` ([configuration as code](deployment.md#configuration-as-code)) |
 | `egress.config`                    | Anthropic, API key | More of the proxy's [config](egress.md)                                                                                                                                                                                                    |
 | `egress.policies`                  | none               | [Cedar policies](egress.md): what no run may do                                                                                                                                                                                            |
+| `egress.replicas`                  | 1                  | Proxy pods; above 1 needs `egress.storage.accessMode: ReadWriteMany` ([Several servers](#several-servers))                                                                                                                                 |
+| `egress.storage.accessMode`        | ReadWriteOnce      | `ReadWriteMany` for `egress.replicas` above 1                                                                                                                                                                                              |
 | `runs.namespace`                   | `<namespace>-runs` | The namespace of run pods, created by the chart                                                                                                                                                                                            |
 | `runs.isolation`                   | `gvisor`           | `gvisor`, or `microvm` for a VM per run                                                                                                                                                                                                    |
 | `runs.runtimeClass`                | `gvisor`           | The RuntimeClass that gives it                                                                                                                                                                                                             |
@@ -168,8 +170,31 @@ database:
   Each pod's runner takes the runs its server starts.
 - **Code hosts and trackers** are looked at as often as with one server, and a
   host that asks to wait is left alone by all of them.
-- **What stays single:** the egress proxy is one pod. When it restarts, runs
-  lose their connections for that time.
+- **The egress proxy:** one pod by default. When it restarts, runs lose their
+  connections for that time, and the runner registers them with it again once
+  it is back. With `egress.replicas` above 1, runs keep their way out when one
+  pod fails:
+
+  ```yaml
+  egress:
+    replicas: 2
+    storage:
+      accessMode: ReadWriteMany # the replicas share the sealing key and the credentials
+  ```
+
+  - The runner registers each run with every replica (the headless Service
+    `<release>-egress-replicas`), and again with one that starts later.
+  - A run's connections go to one replica while it lives (`sessionAffinity:
+    ClientIP`), and to another if that one fails. Open connections and MCP
+    sessions on the failed replica end; agents connect again.
+  - What a run used is added up from all replicas at its end. A replica that
+    fails takes along the tokens it counted for the runs it served, so their
+    costs show too low.
+  - Credentials and providers entered on the Setup page reach every replica
+    within 5 seconds.
+  - The volume's access mode cannot be changed on an existing volume: to go from
+    `ReadWriteOnce` to `ReadWriteMany`, copy the volume `<release>-egress` to a
+    new one first, or enter the credentials again.
 
 Behind an Ingress, any pod answers any request; sessions need no sticky routing.
 

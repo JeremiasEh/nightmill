@@ -33,7 +33,8 @@
     "requireNetworkPolicy" (and .Values.networkPolicies .Values.checkNetworkPolicies))
   "egress" (dict
     "admin" (dict "host" (include "nightmill.egressHost" .) "port" 3129)
-    "proxyHost" (include "nightmill.egressHost" .))
+    "proxyHost" (include "nightmill.egressHost" .)
+    "replicas" (printf "%s-egress-replicas.%s.svc" $fullname .Release.Namespace))
   "service" (dict "maxConcurrentRuns" (int .Values.runner.maxConcurrentRuns))
 -}}
 {{- $egress := deepCopy .Values.egress.config -}}
