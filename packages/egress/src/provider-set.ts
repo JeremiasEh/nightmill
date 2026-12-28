@@ -11,6 +11,7 @@ import {
   pluginOf,
 } from "./managed-providers.js";
 import { isPublicAddress } from "./policy.js";
+import { withCause } from "./proxy.js";
 import type { SealedCredentials } from "./sealed-credentials.js";
 
 export interface ProviderSetOptions {
@@ -30,6 +31,9 @@ export interface ProviderSetOptions {
  * and those set up in nightmill's web interface. `providers` is the map the
  * proxy reads for every request, so a change takes effect at once.
  */
+/** A credential read before the provider's address is known. */
+const NOT_YET = "the credential is read once the provider's address is known";
+
 export class ProviderSet {
   readonly providers = new Map<string, ModelProvider>();
   /** Credentials of managed providers, by full name: what they are sealed under. */
@@ -195,12 +199,22 @@ export class ProviderSet {
     }
     const { plugin, settings } = pluginOf(managed);
     // Known once the plugin made it: what its credentials are sealed with.
-    let upstream = "";
+    let upstream: string | undefined;
+    const sealed = this.#options.credentials.secrets(name, (full) =>
+      bindingOf(full, upstream ?? ""),
+    );
+    const logger = this.#options.logger;
     const created = await this.#options.plugins.get("model", plugin).create(settings, {
-      logger: this.#options.logger,
-      secret: this.#options.credentials.secrets(name, (full) => bindingOf(full, upstream)),
+      // A plugin's check of its credential at start: done below, once the address is known.
+      logger: {
+        ...logger,
+        warn: (message, fields) => message !== NOT_YET && logger.warn(message, fields),
+      },
+      secret: (secret) =>
+        upstream === undefined ? Promise.reject(new Error(NOT_YET)) : sealed(secret),
     });
     upstream = created.upstream;
+    await created.credential().catch((error: unknown) => logger.warn(withCause(error)));
     if (created.credentialName !== undefined) {
       const full = `${name}_${created.credentialName}`;
       this.#labels.set(full, bindingOf(full, upstream));
