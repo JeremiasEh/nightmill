@@ -453,12 +453,19 @@ export class EgressProxy {
     if (provider === undefined || !run.registration.models.includes(name)) {
       return refuse(403, `the run may not use the model provider ${name}`);
     }
-    if (rest.split("/").some((segment) => /^(?:\.|%2e){1,2}$/i.test(segment))) {
+    // A server may read encoded slashes and backslashes as slashes.
+    const segments = rest.replace(/%2f|%5c|\\/gi, "/").split("/");
+    if (segments.some((segment) => /^(?:\.|%2e){1,2}$/i.test(segment))) {
       return refuse(400, "dot segments are not allowed");
     }
 
     const upstream = new URL(provider.upstream);
-    let target = new URL(`${upstream.pathname.replace(/\/+$/, "")}${rest}${query}`, upstream);
+    const basePath = upstream.pathname.replace(/\/+$/, "");
+    let target = new URL(`${basePath}${rest}${query}`, upstream);
+    // As the URL parser read it: never outside the provider's address.
+    if (target.origin !== upstream.origin || !`${target.pathname}/`.startsWith(`${basePath}/`)) {
+      return refuse(400, "the path leads outside the model provider's address");
+    }
     let headers = forwardHeaders(request.headers);
     let credential: Awaited<ReturnType<ModelProvider["credential"]>>;
     try {
