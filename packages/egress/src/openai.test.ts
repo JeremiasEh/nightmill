@@ -18,6 +18,37 @@ const sse = (...events: unknown[]) =>
   [...events.map((event) => `data: ${JSON.stringify(event)}\n\n`), "data: [DONE]\n\n"].join("");
 
 describe("the OpenAI-compatible meter", () => {
+  it("counts thinking that Gemini on Vertex AI leaves out of completion_tokens", () => {
+    // As Vertex AI answered for google/gemini-helium, cut off while it still thought.
+    const answer = (completion?: number) =>
+      JSON.stringify({
+        model: "google/gemini-helium",
+        usage: {
+          ...(completion === undefined ? {} : { completion_tokens: completion }),
+          completion_tokens_details: { reasoning_tokens: 8 },
+          prompt_tokens: 37,
+          total_tokens: 45 + (completion ?? 0),
+        },
+      });
+    expect(meter("application/json", answer())).toMatchObject({ inputTokens: 37, outputTokens: 8 });
+    expect(meter("application/json", answer(5))).toMatchObject({ outputTokens: 13 });
+    // OpenAI's own: thinking is in completion_tokens, and the total agrees.
+    expect(
+      meter(
+        "application/json",
+        JSON.stringify({
+          model: "o4",
+          usage: {
+            prompt_tokens: 10,
+            completion_tokens: 20,
+            total_tokens: 30,
+            completion_tokens_details: { reasoning_tokens: 15 },
+          },
+        }),
+      ),
+    ).toMatchObject({ inputTokens: 10, outputTokens: 20 });
+  });
+
   it("reads a chat completion, cached input apart", () => {
     const answer = {
       model: "qwen3",
