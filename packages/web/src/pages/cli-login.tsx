@@ -1,7 +1,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useSearch } from "@tanstack/react-router";
 import { Message } from "../components/message.js";
-import { Button } from "../components/ui/button.js";
+import { Button, buttonClass } from "../components/ui/button.js";
 import { Card } from "../components/ui/card.js";
 import { cliLoginQuery, decideCliLogin, sessionQuery } from "../lib/api.js";
 
@@ -19,14 +19,26 @@ export function CliLoginPage() {
   });
   const decide = useMutation({ mutationFn: (approve: boolean) => decideCliLogin(code, approve) });
 
+  // The Mac app signs in the same way, in a window of its own that stays logged in.
+  const app = /^(cli-)?nightmill-app\b/.test(waiting.data?.name ?? "");
+  const what = app ? "The nightmill app" : "The command line";
   let body: React.ReactNode;
   if (decide.isSuccess) {
-    body = (
-      <p role="status">
-        {decide.variables
-          ? "The command line is signed in. You can close this page and go back to the terminal."
-          : "Refused. The command line is not signed in."}
-      </p>
+    body = decide.variables ? (
+      app ? (
+        <div className="space-y-3" role="status">
+          <p>The nightmill app is signed in, and so is this window.</p>
+          <Link to="/" className={buttonClass()}>
+            Go on to nightmill
+          </Link>
+        </div>
+      ) : (
+        <p role="status">
+          The command line is signed in. You can close this page and go back to the terminal.
+        </p>
+      )
+    ) : (
+      <p role="status">Refused. {what} is not signed in.</p>
     );
   } else if (waiting.isError || code === "") {
     body = (
@@ -38,13 +50,16 @@ export function CliLoginPage() {
     body = (
       <div className="space-y-3">
         <p>
-          A command line on <strong>{waiting.data.name.replace(/^cli-/, "")}</strong>, from the
-          address <code>{waiting.data.address}</code>, wants to act as you, {session?.user.email},
-          with your roles: read tickets and their runs, decide gates and take over tickets. It
-          cannot change settings, people or secrets.
+          {app ? "The nightmill app" : "A command line"} on{" "}
+          <strong>
+            {waiting.data.name.replace(/^cli-/, "").replace(/^nightmill-app-on-/, "")}
+          </strong>
+          , from the address <code>{waiting.data.address}</code>, wants to act as you,{" "}
+          {session?.user.email}, with your roles: read tickets and their runs, decide gates and take
+          over tickets. It cannot change settings, people or secrets.
         </p>
         <p>
-          Does your terminal show{" "}
+          Does {app ? "the app" : "your terminal"} show{" "}
           <code className="font-semibold text-base">{code.toUpperCase()}</code>? Allow it only if
           you started it yourself, just now.
         </p>

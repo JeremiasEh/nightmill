@@ -174,12 +174,20 @@ struct SignIn {
     code: String,
     confirm: String,
     expires_in: u64,
+    /// Shown in the app's window, not the browser.
+    in_app: bool,
 }
 
 /// Starts signing in, as the command line does: nightmill gives a code, the
-/// person confirms it in the browser, logged in there.
+/// person confirms it logged in, in the app's window, so that the window
+/// stays logged in for "Open nightmill"; in the browser if the web interface
+/// opens there.
 #[tauri::command]
-async fn sign_in_start(app: State<'_, App>, url: String) -> Result<SignIn, String> {
+async fn sign_in_start(
+    handle: AppHandle,
+    app: State<'_, App>,
+    url: String,
+) -> Result<SignIn, String> {
     let url = normalize_url(&url)?;
     let name = computer_name().await;
     let answer = api::request(
@@ -218,14 +226,38 @@ async fn sign_in_start(app: State<'_, App>, url: String) -> Result<SignIn, Strin
             interval,
         },
     );
-    let _ = tauri_plugin_opener::open_url(&confirm, None::<&str>);
+    let in_app = show_sign_in(&handle, &app, &confirm)?;
     Ok(SignIn {
         id,
         url,
         code: text(&body, "code").to_string(),
         confirm,
         expires_in,
+        in_app,
     })
+}
+
+/// Shows the page where the sign-in is confirmed: true if in the app's window.
+fn show_sign_in(handle: &AppHandle, app: &App, confirm: &str) -> Result<bool, String> {
+    let url: Url = confirm
+        .parse()
+        .map_err(|_| format!("not an address: {confirm}"))?;
+    if !matches!(url.scheme(), "https" | "http") {
+        return Err(format!("not a web address: {confirm}"));
+    }
+    let in_browser = app.saved.lock().unwrap().settings.web_in_browser;
+    if in_browser {
+        tauri_plugin_opener::open_url(url.as_str(), None::<&str>).map_err(|e| e.to_string())?;
+        return Ok(false);
+    }
+    show_web(handle, url)?;
+    Ok(true)
+}
+
+/// Shows the confirm page of a waiting sign-in again, where it was shown.
+#[tauri::command]
+fn sign_in_show(handle: AppHandle, app: State<'_, App>, confirm: String) -> Result<bool, String> {
+    show_sign_in(&handle, &app, &confirm)
 }
 
 /// Waits until the code is confirmed, then keeps the token in the Keychain.
@@ -398,6 +430,11 @@ fn open_web(handle: AppHandle, app: State<'_, App>, path: String) -> Result<(), 
         return tauri_plugin_opener::open_url(url.as_str(), None::<&str>)
             .map_err(|e| e.to_string());
     }
+    show_web(&handle, url)
+}
+
+/// The app's window of the web interface, at `url`: made the first time.
+fn show_web(handle: &AppHandle, url: Url) -> Result<(), String> {
     if let Some(panel) = handle.get_webview_window(PANEL) {
         let _ = panel.hide();
     }
@@ -412,7 +449,7 @@ fn open_web(handle: AppHandle, app: State<'_, App>, path: String) -> Result<(), 
     // sign-in: whatever it shows, it can call nothing of the app (no capability
     // names it). Links that open a new window, such as to pull requests, go to
     // the browser.
-    WebviewWindowBuilder::new(&handle, WEB, WebviewUrl::External(url))
+    WebviewWindowBuilder::new(handle, WEB, WebviewUrl::External(url))
         .title("nightmill")
         .inner_size(1280.0, 840.0)
         .min_inner_size(720.0, 480.0)
@@ -1087,6 +1124,7 @@ pub fn run() {
             sign_in_start,
             sign_in_finish,
             sign_in_cancel,
+            sign_in_show,
             sign_out,
             use_instance,
             save_settings,

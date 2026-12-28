@@ -755,6 +755,27 @@ describe("login", () => {
     expect((await screen.findByText(/No command line waits for this code/)).textContent).toContain(
       "nightmill login",
     );
+    cleanup();
+
+    // The Mac app, in its own window: that window stays logged in, and goes on into nightmill.
+    answers["GET /cli/logins/MACA-PP12"] = () => [
+      200,
+      {
+        name: "cli-nightmill-app-on-ada-s-macbook",
+        address: "203.0.113.5",
+        expiresAt: new Date(Date.now() + 600_000).toISOString(),
+      },
+    ];
+    answers["POST /cli/logins/MACA-PP12"] = () => [204, undefined];
+    open("/cli-login?code=MACA-PP12");
+    const app = (await screen.findByText(/wants to act as you/)).textContent;
+    expect(app).toContain("The nightmill app on ada-s-macbook");
+    expect(screen.getByText(/Does the app show/)).toBeDefined();
+    await user.click(screen.getByRole("button", { name: "Allow" }));
+    expect((await screen.findByRole("status")).textContent).toContain(
+      "The nightmill app is signed in, and so is this window.",
+    );
+    expect(screen.getByRole("link", { name: "Go on to nightmill" }).getAttribute("href")).toBe("/");
   });
 
   it("keeps test recordings where and as long as an administrator says", async () => {

@@ -125,7 +125,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("the menu bar panel", () => {
-  it("connects to a nightmill with a code confirmed in the browser", async () => {
+  it("connects to a nightmill with a code confirmed in its window, which stays logged in", async () => {
     let signedIn = false;
     handlers.state = () => (signedIn ? appState() : appState({ current: null, instances: [] }));
     let confirm: () => void = () => {};
@@ -135,7 +135,9 @@ describe("the menu bar panel", () => {
       code: "WXYZ-1234",
       confirm: `${URL}/cli-login?code=WXYZ-1234`,
       expiresIn: 600,
+      inApp: true,
     });
+    handlers.sign_in_show = () => true;
     handlers.sign_in_finish = () =>
       new Promise((resolve) => {
         confirm = () => {
@@ -150,8 +152,14 @@ describe("the menu bar panel", () => {
       "nightmill.example.com",
     );
     await user.click(screen.getByRole("button", { name: "Sign in" }));
-    expect((await screen.findByRole("status")).textContent).toContain("WXYZ-1234");
+    const waiting = (await screen.findByRole("status")).textContent;
+    expect(waiting).toContain("WXYZ-1234");
+    expect(waiting).toContain("in the nightmill window");
     expect(sent("sign_in_start")[0]?.args).toEqual({ url: "nightmill.example.com" });
+    // Shown again where it was, not in the browser.
+    await user.click(screen.getByRole("button", { name: "Open the page again" }));
+    expect(sent("sign_in_show")[0]?.args).toEqual({ confirm: `${URL}/cli-login?code=WXYZ-1234` });
+    expect(sent("open_link")).toEqual([]);
     act(() => confirm());
     expect(await screen.findByText("Nothing waits for you.")).toBeTruthy();
     expect(screen.getByText("nightmill.example.com")).toBeTruthy();
