@@ -355,6 +355,26 @@ async function main(): Promise<void> {
     });
   void prune();
   setInterval(prune, 3600 * 1000).unref();
+  // Run pods that a server left behind, in Kubernetes: their runs are over, or followed elsewhere.
+  let sweeping = false;
+  const sweep = setInterval(() => {
+    if (sweeping) return;
+    sweeping = true;
+    pool
+      .query<{ id: string }>("select id from runs where status = 'running'")
+      .then(async ({ rows }) => {
+        const removed = await runner.removeStale(rows.map((row) => row.id));
+        if (removed === undefined) clearInterval(sweep);
+        else if (removed > 0) logger.info("removed run pods left behind", { count: removed });
+      })
+      .catch((error: Error) =>
+        logger.warn("cannot remove run pods left behind", { reason: error.message }),
+      )
+      .finally(() => {
+        sweeping = false;
+      });
+  }, 5 * 60_000);
+  sweep.unref();
   // The audit log goes on every few seconds, one round at a time.
   if (auditForwarder.any) {
     let forwarding = false;

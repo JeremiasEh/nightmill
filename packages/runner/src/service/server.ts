@@ -16,10 +16,16 @@ import {
   type ErrorBody,
   type Health,
   ImageBuildSpecSchema,
+  RunningRunsSchema,
   RunSpecSchema,
   type RunState,
   SealedCredentialSchema,
 } from "./protocol.js";
+
+/** A runner whose runs others may leave behind, such as other servers' in one Kubernetes namespace. */
+type Runner_ = Runner &
+  Partial<ImageBuilder> & { removeStale?(running: ReadonlySet<string>): Promise<number> };
+
 import { RunLog } from "./run-log.js";
 
 export const RunnerServiceSettings = z.strictObject({
@@ -64,7 +70,7 @@ const silent: Logger = { debug() {}, info() {}, warn() {}, error() {} };
  * access to Docker. See `protocol.ts` for the API.
  */
 export class RunnerService {
-  readonly #runner: Runner & Partial<ImageBuilder>;
+  readonly #runner: Runner_;
   readonly #token: Buffer;
   readonly #settings: RunnerServiceSettings;
   readonly #logger: Logger;
@@ -75,7 +81,7 @@ export class RunnerService {
   #closing = false;
 
   constructor(
-    runner: Runner & Partial<ImageBuilder>,
+    runner: Runner_,
     options: { token: Secret; settings?: RunnerServiceSettingsInput; logger?: Logger },
   ) {
     const token = options.token.reveal();
@@ -236,6 +242,19 @@ export class RunnerService {
         response.writeHead(204).end();
         return;
       }
+    }
+    if (resource === "orphans" && parts.length === 1) {
+      allow(method, "POST");
+      if (this.#runner.removeStale === undefined) {
+        throw new HttpError(404, { error: "this runner has no runs of others to remove" });
+      }
+      const parsed = RunningRunsSchema.safeParse(
+        await readJson(request, this.#settings.maxRequestBytes),
+      );
+      if (!parsed.success) throw new HttpError(400, { error: "send { running: [run ids] }" });
+      const removed = await this.#runner.removeStale(new Set(parsed.data.running));
+      if (removed > 0) this.#logger.info("removed runs left behind", { count: removed });
+      return send(response, 200, { removed });
     }
     if (resource === "runs" && parts.length === 1) {
       allow(method, "POST");

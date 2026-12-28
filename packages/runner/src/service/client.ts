@@ -19,6 +19,7 @@ import {
   EventEnvelopeSchema,
   HealthSchema,
   ModelAccessStatusSchema,
+  RemovedSchema,
   RunStateSchema,
 } from "./protocol.js";
 
@@ -141,6 +142,19 @@ export class RemoteRunner implements Runner, ImageBuilder {
   async buildImage(spec: ImageBuildSpec): Promise<RunHandle> {
     await this.#call("POST", "/images", spec);
     return this.#handle(spec.buildId);
+  }
+
+  /**
+   * Removes the run pods that other servers left behind: those of runs not in
+   * `running`. Undefined where the runner has none of others, as with Docker.
+   */
+  async removeStale(running: readonly string[]): Promise<number | undefined> {
+    try {
+      return RemovedSchema.parse(await this.#call("POST", "/orphans", { running })).removed;
+    } catch (error) {
+      if (error instanceof RunnerServiceError && error.status === 404) return undefined;
+      throw error;
+    }
   }
 
   /** A run or image build started earlier, such as before the control plane restarted. */

@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { hostname } from "node:os";
 import type { Readable } from "node:stream";
 import { StringDecoder } from "node:string_decoder";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -17,7 +18,7 @@ import {
 import type { BundleStore } from "./bundle-store.js";
 import { Channel } from "./channel.js";
 import { homeArchive, runProblems } from "./checks.js";
-import { LABEL_INSTANCE, LABEL_RUN } from "./containers.js";
+import { LABEL_INSTANCE, LABEL_RUN, LABEL_RUNNER } from "./containers.js";
 import { LineSplitter, type OutputStream } from "./docker/stream.js";
 import { packTar } from "./docker/tar.js";
 import { wantsEgress } from "./egress.js";
@@ -42,6 +43,18 @@ export interface KubernetesRunnerDependencies {
   logger?: Logger;
   /** How often the pod's state is read. */
   pollMs?: number;
+  /** Tells this runner's pods from other runners' in the namespace; by default the host's name. */
+  runnerId?: string;
+}
+
+/** The host's name as a label value: its pod's name in Kubernetes. */
+export function runnerLabel(name: string): string {
+  const value = name
+    .toLowerCase()
+    .replace(/[^a-z0-9.-]+/g, "-")
+    .slice(0, 63)
+    .replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, "");
+  return value === "" ? "runner" : value;
 }
 
 const silent: Logger = { debug() {}, info() {}, warn() {}, error() {} };
@@ -88,6 +101,7 @@ export class KubernetesRunner implements Runner {
   readonly #logger: Logger;
   readonly #pollMs: number;
   readonly #active = new Map<string, ActiveRun>();
+  readonly #runnerId: string;
 
   constructor(settings: KubernetesRunnerSettingsInput, dependencies: KubernetesRunnerDependencies) {
     this.#settings = KubernetesRunnerSettings.parse(settings);
@@ -96,6 +110,7 @@ export class KubernetesRunner implements Runner {
     this.#egress = dependencies.egress ?? closedPodEgress;
     this.#logger = dependencies.logger ?? silent;
     this.#pollMs = dependencies.pollMs ?? 1000;
+    this.#runnerId = runnerLabel(dependencies.runnerId ?? hostname());
     this.isolations = Object.keys(this.#settings.runtimeClasses) as Isolation[];
   }
 
@@ -213,8 +228,26 @@ export class KubernetesRunner implements Runner {
   /**
    * Deletes run pods of this instance that are not active in this process,
    * such as those of runs interrupted by a restart, and closes their egress.
+   * Pods of other runners, such as other servers' in the namespace, only once
+   * they ended; `removeStale` takes those whose runs are over.
    */
-  async removeOrphans(): Promise<number> {
+  removeOrphans(): Promise<number> {
+    return this.#remove(() => false);
+  }
+
+  /**
+   * As `removeOrphans`, and the pods of other runners whose runs are not in
+   * `running`, the control plane's runs that go on: such as those of a server
+   * that is gone. A pod of the last minutes stays, as `running` may be older.
+   */
+  removeStale(running: ReadonlySet<string>, minAgeMs = 10 * 60_000): Promise<number> {
+    return this.#remove((runId, pod) => {
+      const created = Date.parse(pod.metadata.creationTimestamp ?? "");
+      return !running.has(runId) && Number.isFinite(created) && Date.now() - created >= minAgeMs;
+    });
+  }
+
+  async #remove(stale: (runId: string, pod: Pod) => boolean): Promise<number> {
     let removed = 0;
     const pods = await this.#client.listPods(
       this.#namespace,
@@ -223,6 +256,9 @@ export class KubernetesRunner implements Runner {
     for (const pod of pods) {
       const runId = pod.metadata.annotations?.[LABEL_RUN];
       if (runId !== undefined && this.#active.has(runId)) continue;
+      const mine = pod.metadata.labels?.[LABEL_RUNNER] === this.#runnerId;
+      const ended = pod.status?.phase === "Succeeded" || pod.status?.phase === "Failed";
+      if (!mine && !ended && !(runId !== undefined && stale(runId, pod))) continue;
       if (runId !== undefined) {
         await this.#egress.close(runId).catch((error: unknown) => {
           this.#logger.warn("cannot close the egress of an old run", {
@@ -241,6 +277,7 @@ export class KubernetesRunner implements Runner {
     const s = this.#settings;
     return {
       instance: s.instance,
+      runner: this.#runnerId,
       runtimeClass: "",
       helperImage: s.helperImage,
       imagePullSecrets: s.imagePullSecrets,

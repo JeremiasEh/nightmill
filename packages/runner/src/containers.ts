@@ -23,6 +23,8 @@ export const LABEL_MANAGED = "io.nightmill.managed";
 /** Whose it is, where several nightmill instances share a Docker host. */
 export const LABEL_INSTANCE = "io.nightmill.instance";
 export const LABEL_RUN = "io.nightmill.run";
+/** Which runner started a run pod: several servers' runners share one namespace. */
+export const LABEL_RUNNER = "io.nightmill.runner";
 
 /** Fixed paths inside the helper image (see `images/git-helper`). */
 export const HELPER_PATHS = { repo: "/repo", transfer: "/transfer", home: "/home/nightmill" };

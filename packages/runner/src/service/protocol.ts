@@ -119,6 +119,12 @@ export const ModelAccessStatusSchema = z.strictObject({
 /** `PUT /v1/models/credentials/<name>`: a credential sealed for the egress proxy. */
 export const SealedCredentialSchema = z.strictObject({ sealed: z.unknown() });
 
+/** `POST /orphans`: the runs that go on; pods of others are left behind. */
+export const RunningRunsSchema = z.strictObject({
+  running: z.array(z.string().regex(/^[A-Za-z0-9_-]{1,100}$/)).max(100_000),
+});
+export const RemovedSchema = z.strictObject({ removed: z.int().min(0) });
+
 export const RunStateSchema = z.strictObject({
   runId: z.string(),
   state: z.enum(["running", "ended"]),
