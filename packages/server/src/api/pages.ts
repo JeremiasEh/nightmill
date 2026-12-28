@@ -7,6 +7,8 @@ const TYPES: Readonly<Record<string, string>> = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
   ".svg": "image/svg+xml",
+  // THIRD-PARTY-NOTICES.txt: the licences of what the bundle contains.
+  ".txt": "text/plain; charset=utf-8",
 };
 
 /** Only nightmill's own files: no inline scripts, nothing from or to other hosts. */
