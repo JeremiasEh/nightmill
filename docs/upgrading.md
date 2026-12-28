@@ -4,7 +4,7 @@ How to update is in [Deployment](deployment.md#operating-it) (Docker Compose) an
 
 Before any update, back up: `docker compose run --rm backup now` (see [Backups](deployment.md#backups)). Updates skip no release: going from 0.1 to 0.3 means reading both sections below.
 
-## From 0.8 to 0.9 (not released yet)
+## From 0.8 to 0.9
 
 **What you have to do:** nothing beyond the update. The database changes at the first start, by itself.
 
@@ -13,6 +13,7 @@ Before any update, back up: `docker compose run --rm backup now` (see [Backups](
 - **nightmill looks for reverts** of merged changes on the default branches of the projects' repositories, every quarter of an hour, and fetches them for that. The changes it finds reverted count as [change failures](quality.md#change-failures): on the ticket, in Delivery and in `nightmill_change_failures_total`. On the first look it reads the last 300 commits of each branch.
 - **Projects that approve or merge by themselves can lose that** when more than 20% of their last 20 merged tickets failed after the merge, or more than half were sent back: nightmill then approves one level of risk less by itself and stops merging by itself, until an administrator restores it. See [Earned autonomy](quality.md#earned-autonomy). Merged tickets from before the update count too, with the reverts nightmill finds on its first look, so a project can be tightened within a quarter of an hour of the update: check Admin → Projects afterwards. To keep a project as it is, give it `autonomy: { failureRate: null, reworkRate: null }`.
 - **Notification channels without `events` also hear of it** (`autonomy`). To keep a channel to what it had, list its `events`.
+- **The Mac app signs in in its own window:** you log in once there, and the web interface in the app is logged in too. With "Open the web interface in the browser" set, it signs in in the browser as before.
 
 **What you can now turn on:**
 

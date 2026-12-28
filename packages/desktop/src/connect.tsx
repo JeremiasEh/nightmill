@@ -5,8 +5,10 @@ import { native, reason, type SignIn } from "./native.js";
 
 /**
  * Signs in as the command line does: nightmill shows a code, the person
- * confirms it in the browser, and the app gets a personal token that acts as
- * them. It goes into the Keychain.
+ * confirms it logged in, in the app's window (in the browser if the web
+ * interface opens there), and the app gets a personal token that acts as
+ * them. It goes into the Keychain; the window stays logged in, so that
+ * "Open nightmill" needs no second login.
  */
 export function Connect({ onDone, onCancel }: { onDone: () => void; onCancel?: () => void }) {
   const [address, setAddress] = useState("");
@@ -61,16 +63,21 @@ export function Connect({ onDone, onCancel }: { onDone: () => void; onCancel?: (
             )}
           </div>
           <p className="text-muted-foreground text-xs">
-            You confirm the sign-in in your browser. The app then holds a personal token that acts
-            as you, kept in the Keychain; you see it, and can revoke it, under Your account.
+            You log in to nightmill once, in its window, and confirm the sign-in there. The app then
+            holds a personal token that acts as you, kept in the Keychain; you see it, and can
+            revoke it, under Your account.
           </p>
         </form>
       ) : (
         <div className="space-y-3" role="status">
-          <p className="text-sm">Confirm this code in your browser, logged in to nightmill:</p>
+          <p className="text-sm">
+            {started.inApp
+              ? "Log in in the nightmill window, and confirm this code there:"
+              : "Confirm this code in your browser, logged in to nightmill:"}
+          </p>
           <p className="font-mono font-semibold text-2xl tracking-widest">{started.code}</p>
           <div className="flex gap-2">
-            <Button variant="outline" onClick={() => native.openLink(started.confirm)}>
+            <Button variant="outline" onClick={() => native.signInShow(started.confirm)}>
               Open the page again
             </Button>
             <Button variant="ghost" onClick={cancel}>
