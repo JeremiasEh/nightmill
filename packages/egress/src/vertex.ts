@@ -3,6 +3,7 @@ import {
   type ModelCredential,
   type ModelProvider,
   type ModelUsage,
+  modelInBody,
   RefusedRequest,
   SDK_VERSION,
   Secret,
@@ -11,6 +12,7 @@ import {
 import { z } from "zod";
 import { AnthropicMeter } from "./anthropic-meter.js";
 import { GoogleTokens } from "./google-token.js";
+import { OpenAiMeter } from "./openai-meter.js";
 
 export const VertexSettings = z
   .strictObject({
@@ -45,9 +47,16 @@ export const VertexSettings = z
         : `https://${settings.region}-aiplatform.googleapis.com/v1`),
   }));
 
-/** Anthropic's models of a project, and nothing else of it. */
+/** Anthropic's models of a project, in Anthropic's API. */
 const CALL =
   /^\/projects\/[^/]+\/locations\/[^/]+\/publishers\/anthropic\/models\/([^/:]+):(rawPredict|streamRawPredict)$/;
+/**
+ * Every other model of Vertex AI (Google's, such as `google/gemini-2.5-pro`,
+ * and the open models it hosts) in its OpenAI-compatible API: as
+ * `/chat/completions` under the provider's address, as OpenAI's clients ask,
+ * or with a project and region, which the proxy replaces.
+ */
+const CHAT = /^\/(?:projects\/[^/]+\/locations\/[^/]+\/endpoints\/openapi\/)?chat\/completions$/;
 
 /** Anthropic's meter, but the model named as in the path, as `factory.yaml` names it. */
 class VertexMeter implements UsageMeter {
@@ -68,7 +77,8 @@ class VertexMeter implements UsageMeter {
 }
 
 /**
- * Claude on Google Cloud's Vertex AI. The proxy adds an access token and puts
+ * Models on Google Cloud's Vertex AI: Claude in Anthropic's API, every other
+ * one in the OpenAI-compatible API. The proxy adds an access token and puts
  * its own project and region into each path: a run cannot reach another
  * project with it, nor other services of this one.
  */
@@ -92,26 +102,35 @@ export function vertexProvider(options: {
         : {};
     },
     prepare(request) {
-      const call = request.url.pathname.startsWith(base)
-        ? CALL.exec(request.url.pathname.slice(base.length))
-        : null;
-      if (request.method !== "POST" || call === null) {
-        throw new RefusedRequest("a run may only call Anthropic's models on Vertex AI");
-      }
+      const path = request.url.pathname.startsWith(base)
+        ? request.url.pathname.slice(base.length)
+        : undefined;
+      const call = path === undefined ? null : CALL.exec(path);
+      const where = `${base}/projects/${options.project}/locations/${options.region}`;
       const url = new URL(request.url);
-      url.pathname =
-        `${base}/projects/${options.project}/locations/${options.region}` +
-        `/publishers/anthropic/models/${call[1]}:${call[2]}`;
+      if (request.method === "POST" && call !== null) {
+        url.pathname = `${where}/publishers/anthropic/models/${call[1]}:${call[2]}`;
+      } else if (request.method === "POST" && path !== undefined && CHAT.test(path)) {
+        url.pathname = `${where}/endpoints/openapi/chat/completions`;
+      } else {
+        throw new RefusedRequest(
+          "a run may only call models on Vertex AI: Anthropic's API (rawPredict) or chat/completions",
+        );
+      }
       return { ...request, url };
     },
-    modelOf({ path }) {
-      return modelInPath(path);
+    modelOf({ path, body }) {
+      return isAnthropic(path) ? modelInPath(path) : modelInBody(body);
     },
     meter(contentType, { path }) {
-      return new VertexMeter(contentType, modelInPath(path) ?? "");
+      return isAnthropic(path)
+        ? new VertexMeter(contentType, modelInPath(path) ?? "")
+        : new OpenAiMeter(contentType);
     },
   };
 }
+
+const isAnthropic = (path: string) => path.includes("/publishers/anthropic/models/");
 
 /** The model of a path such as `.../models/claude-opus-5-5:rawPredict`. */
 function modelInPath(path: string): string | undefined {
@@ -130,7 +149,8 @@ export default definePlugin({
     kind: "model",
     name: "vertex",
     sdkVersion: SDK_VERSION,
-    description: "Claude on Google Cloud's Vertex AI, with a service account",
+    description:
+      "Models on Google Cloud's Vertex AI, Claude, Gemini and others, with a service account",
   },
   async create(settings, { secret, logger }): Promise<ModelProvider> {
     const { project, region, credential, upstream } = VertexSettings.parse(settings);

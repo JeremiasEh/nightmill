@@ -88,6 +88,27 @@ describe("OpenCode's invocation", () => {
     });
   });
 
+  it("runs Vertex AI's models with their publisher, in its OpenAI-compatible API", () => {
+    const vertex = {
+      ...task,
+      model: "vertex/google/gemini-2.5-pro",
+      modelEndpoint: "http://nightmill-egress:3128/model/vertex",
+    };
+    const config = JSON.parse(
+      file(runtime.invocation(vertex), "/home/nightmill/.nightmill/opencode.json") ?? "",
+    );
+    expect(config).toMatchObject({
+      model: "vertex/google/gemini-2.5-pro",
+      provider: {
+        vertex: {
+          npm: "@ai-sdk/openai-compatible",
+          options: { baseURL: "http://nightmill-egress:3128/model/vertex" },
+          models: { "google/gemini-2.5-pro": { tool_call: true } },
+        },
+      },
+    });
+  });
+
   it("speaks Anthropic's and OpenAI's own APIs to them, and as told to others", () => {
     const provider = (runtime: OpenCodeRuntime, model: string) => {
       const [name] = model.split("/");
