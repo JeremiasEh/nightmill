@@ -19,7 +19,7 @@ import { AnthropicMeter } from "./anthropic-meter.js";
 import { bedrockProvider } from "./bedrock.js";
 import { EgressConfig } from "./config.js";
 import { isPublicAddress } from "./policy.js";
-import { EgressProxy, ModelListError } from "./proxy.js";
+import { EgressProxy, ModelListError, withCause } from "./proxy.js";
 import { Registry } from "./registry.js";
 
 const ABOUT = { project: "shop", stage: "build", agent: "developer", model: "a/b", task: "" };
@@ -805,5 +805,15 @@ describe("EgressConfig", () => {
     const models = { anthropic: { credential: "oauth" } };
     expect(() => EgressConfig.parse({ models })).toThrow(/allowSubscription/);
     expect(EgressConfig.parse({ models, allowSubscription: true }).models).toEqual(models);
+  });
+});
+
+describe("withCause", () => {
+  it("names what made a request fail", () => {
+    const error = new TypeError("fetch failed", {
+      cause: Object.assign(new Error("x"), { code: "ENOTFOUND" }),
+    });
+    expect(withCause(error)).toBe("fetch failed (ENOTFOUND)");
+    expect(withCause(new Error("plain"))).toBe("plain");
   });
 });

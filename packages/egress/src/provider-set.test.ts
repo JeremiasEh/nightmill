@@ -22,7 +22,11 @@ describe("model providers set up in the web interface", () => {
   let key: SealingKey;
 
   const make = async (
-    options: { allowSubscription?: boolean; webProviders?: "all" | "known" | "none" } = {},
+    options: {
+      allowSubscription?: boolean;
+      webProviders?: "all" | "known" | "none";
+      logger?: Logger;
+    } = {},
   ) => {
     const plugins = new PluginRegistry();
     for (const plugin of [anthropic, openai, bedrock, vertex]) plugins.register(plugin);
@@ -37,7 +41,7 @@ describe("model providers set up in the web interface", () => {
       file: { anthropic: { credential: "api-key" } },
       allowSubscription: options.allowSubscription ?? false,
       ...(options.webProviders ? { webProviders: options.webProviders } : {}),
-      logger: quiet,
+      logger: options.logger ?? quiet,
     });
     await set.init();
     return set;
@@ -75,6 +79,30 @@ describe("model providers set up in the web interface", () => {
     await managed.set("ollama", { kind: "custom", upstream: "https://models.example.com/v1" });
     expect((await set.status()).ollama).toMatchObject({ source: "missing" });
     await expect(set.providers.get("ollama")?.credential()).rejects.toThrow(/missing/);
+  });
+
+  it("checks a sealed key at start under its address: no false warning, and the real one", async () => {
+    await (await make())
+      .managed()
+      .set("ollama", { kind: "custom", upstream: "http://ollama:11434/v1" });
+    const warnings: string[] = [];
+    // Only the provider of the web interface: the config file's anthropic has no key here.
+    const logger = {
+      ...quiet,
+      warn: (message: string) => void (message.includes("ollama") && warnings.push(message)),
+    };
+    await make({ logger });
+    expect(warnings).toEqual([expect.stringMatching(/^the credential ollama_api_key is missing/)]);
+    expect(warnings.join()).not.toMatch(/cannot open/);
+
+    const set = await make();
+    const seal = (await set.status()).ollama?.seal ?? "";
+    await set.setCredential("ollama_api_key", await sealSecret(key.publicKey, seal, "k1"));
+    warnings.length = 0;
+    const again = await make({ logger });
+    expect(warnings).toEqual([]);
+    const credential = await again.providers.get("ollama")?.credential();
+    expect(credential?.type === "api-key" && credential.key.reveal()).toBe("k1");
   });
 
   it("gives known providers their addresses itself, and keeps them across restarts", async () => {

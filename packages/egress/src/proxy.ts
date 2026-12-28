@@ -491,7 +491,10 @@ export class EgressProxy {
     try {
       credential = await provider.credential();
     } catch (error) {
-      this.#logger.error("model credential unavailable", { provider: name, error: String(error) });
+      this.#logger.error("model credential unavailable", {
+        provider: name,
+        error: withCause(error),
+      });
       return refuse(502, `no credential for the model provider ${name}`);
     }
     for (const [header, value] of Object.entries(provider.authHeaders(credential))) {
@@ -975,4 +978,15 @@ function checkedLookup(allow: (address: string) => boolean): LookupFunction {
       callback(null, first.address, first.family);
     });
   };
+}
+
+/** An error and what caused it, such as `fetch failed` and ENOTFOUND for a name that does not resolve. */
+export function withCause(error: unknown): string {
+  const cause =
+    error instanceof Error
+      ? (error.cause as { code?: unknown; message?: unknown } | undefined)
+      : undefined;
+  const reason = cause?.code ?? cause?.message;
+  const text = error instanceof Error ? error.message : String(error);
+  return reason === undefined ? text : `${text} (${String(reason)})`;
 }
