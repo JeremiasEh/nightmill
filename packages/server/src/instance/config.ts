@@ -342,6 +342,11 @@ const ProjectConfig = z.strictObject({
   /** MCP servers its `factory.yaml` may name. How to reach them is in `egress.json`. */
   mcp: z.array(Name).default([]),
   /**
+   * Private package registries its runs may read, besides those of its groups
+   * and the library. Where they are and their credentials are in `egress.json`.
+   */
+  registries: z.array(Name).default([]),
+  /**
    * Roles in this project only, on top of the one each account has: they
    * give more, never less.
    */
@@ -403,6 +408,8 @@ const LIBRARY = {
    * under their own `mcp`. How to reach them is in `egress.json`.
    */
   mcp: z.array(Name).default([]),
+  /** Private package registries its projects' runs may read; see `egress.json`. */
+  registries: z.array(Name).default([]),
   /**
    * What none of its projects' `factory.yaml` can go below. The defaults allow
    * everything; each setting only ever makes pipelines stricter.
@@ -1019,6 +1026,7 @@ function mergedLibrary(
     principles: Object.assign({}, ...parts.map((part) => part.principles)),
     skills: Object.assign({}, ...parts.map((part) => part.skills)),
     mcp: [...new Set(parts.flatMap((part) => part.mcp))],
+    registries: [...new Set(parts.flatMap((part) => part.registries))],
     minimum: {
       gate: parts.some((part) => part.minimum.gate === "review") ? "review" : "auto",
       autoApprove:

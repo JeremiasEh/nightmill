@@ -224,6 +224,8 @@ export const setProjectModels = (slug: string, models: ModelRules) =>
     body: models,
   });
 export type ModelRules = LibraryView["models"];
+export const setLibraryRegistries = (registries: string[], group?: string) =>
+  request<{ version: number }>("PUT", `${libraryPath(group)}/registries`, { body: { registries } });
 export const setLibraryMcp = (servers: string[], group?: string) =>
   request<{ version: number }>("PUT", `${libraryPath(group)}/mcp`, { body: { servers } });
 export const removeLibraryEntry = (kind: LibraryKind, name: string, group?: string) =>

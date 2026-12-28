@@ -2098,6 +2098,73 @@
         }
       }
     },
+    "/api/v1/library/groups/{group}/registries": {
+      "put": {
+        "operationId": "putLibraryGroupsGroupRegistries",
+        "tags": ["Library"],
+        "summary": "Sets the private package registries runs may read for a project group",
+        "description": "By name, as the egress proxy's `registries` defines them, with their addresses and credentials. Runs of stages that may use the network read them through the proxy, read-only.\n\nNeeds the role admin.\n\nAnswers `{ version }`.",
+        "x-nightmill-role": "admin",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "group",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "registries": {
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+                    }
+                  }
+                },
+                "required": ["registries"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`{ version }`",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/library/groups/{group}/runs": {
       "put": {
         "operationId": "putLibraryGroupsGroupRuns",
@@ -2416,6 +2483,63 @@
                     }
                   }
                 },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`{ version }`",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/library/registries": {
+      "put": {
+        "operationId": "putLibraryRegistries",
+        "tags": ["Library"],
+        "summary": "Sets the private package registries runs may read",
+        "description": "By name, as the egress proxy's `registries` defines them, with their addresses and credentials. Runs of stages that may use the network read them through the proxy, read-only.\n\nNeeds the role admin.\n\nAnswers `{ version }`.",
+        "x-nightmill-role": "admin",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "registries": {
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+                    }
+                  }
+                },
+                "required": ["registries"],
                 "additionalProperties": false
               }
             }

@@ -358,6 +358,13 @@ const LibraryMcp = z.strictObject({
     )
     .max(100),
 });
+const LibraryRegistries = z.strictObject({
+  registries: z
+    .array(
+      z.string().regex(/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/, "use lowercase letters, digits and dashes"),
+    )
+    .max(50),
+});
 /** As under `models` in nightmill.yaml; the settings check each model's form. */
 const ModelRulesInput = z.strictObject({
   aliases: z.record(z.string().max(64), z.string().max(200)).default({}),
@@ -1559,6 +1566,7 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
         .map(([name, { description, text, required }]) => ({ name, description, text, required }))
         .sort(byName),
       mcp: part.mcp,
+      registries: part.registries,
       minimum: part.minimum,
       models: part.models,
       runs: part.runs,
@@ -1627,7 +1635,7 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
     const changeLibrary = async <T>(
       request: FastifyRequest,
       group: string | undefined,
-      part: LibraryKind | "mcp" | "minimum" | "models" | "runs" | "budget" | "costs",
+      part: LibraryKind | "mcp" | "registries" | "minimum" | "models" | "runs" | "budget" | "costs",
       /** The part as stored now, or undefined. */
       read: (stored: unknown) => T,
       /** The part as it is to be, and what that is for the history. */
@@ -1879,6 +1887,26 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
               removed.length > 0 && `removed ${removed.join(", ")}`,
             ].filter(Boolean);
             return [wanted, `MCP servers: ${said.join("; ") || "unchanged"}`];
+          },
+        );
+      });
+      // Which runs may read a private registry with its credential: the company's or a group's.
+      app.put(`${prefix}/registries`, admin, async (request) => {
+        const { registries } = parse(LibraryRegistries, request.body);
+        const wanted = [...new Set(registries)].sort();
+        return changeLibrary(
+          request,
+          groupOf(request),
+          "registries",
+          (stored) => (Array.isArray(stored) ? (stored as string[]) : []),
+          (before) => {
+            const added = wanted.filter((name) => !before.includes(name));
+            const removed = before.filter((name) => !wanted.includes(name));
+            const said = [
+              added.length > 0 && `added ${added.join(", ")}`,
+              removed.length > 0 && `removed ${removed.join(", ")}`,
+            ].filter(Boolean);
+            return [wanted, `package registries: ${said.join("; ") || "unchanged"}`];
           },
         );
       });
@@ -3698,6 +3726,13 @@ function libraryDocs(prefix: string, part: string): Record<string, RouteDoc> {
     [`PUT ${prefix}/mcp`]: {
       summary: `Sets the MCP servers projects may name${part}`,
       body: LibraryMcp,
+      answer: "`{ version }`",
+    },
+    [`PUT ${prefix}/registries`]: {
+      summary: `Sets the private package registries runs may read${part}`,
+      description:
+        "By name, as the egress proxy's `registries` defines them, with their addresses and credentials. Runs of stages that may use the network read them through the proxy, read-only.",
+      body: LibraryRegistries,
       answer: "`{ version }`",
     },
   };

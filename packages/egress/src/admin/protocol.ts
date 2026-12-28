@@ -25,6 +25,8 @@ export const RunRegistrationSchema = z.strictObject({
   hosts: z.array(z.string().refine(isEgressHost, "must be a hostname or `*.` and a hostname")),
   models: z.array(z.string().regex(PROVIDER_NAME)),
   mcp: z.array(z.string().regex(PROVIDER_NAME)),
+  /** Private package registries it may read; left out by runners before 0.9. */
+  registries: z.array(z.string().regex(PROVIDER_NAME)).max(50).optional(),
   /** The models it may call: a model has to be in each list. None: any of `models`. */
   allowedModels: z
     .array(z.array(z.string().max(300).regex(MODEL_PATTERN)).max(1000))
@@ -75,6 +77,8 @@ export const CredentialInputSchema = z.strictObject({ sealed: z.unknown() });
 export const AdminHealthSchema = z.strictObject({
   providers: z.array(z.string()),
   mcp: z.array(z.string()),
+  /** Private package registries runs may read. */
+  registries: z.array(z.string()).optional(),
   /** What to seal credentials for (`@nightmill/sdk/sealed`); absent without a sealing key. */
   sealingKey: z.string().optional(),
   /** By model provider. */

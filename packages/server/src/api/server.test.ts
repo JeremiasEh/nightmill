@@ -3325,6 +3325,7 @@ describe.skipIf(!databaseUrl)("API", () => {
         principles: [],
         skills: [],
         mcp: [],
+        registries: [],
         minimum: { gate: "auto", autoApprove: "medium", autoMerge: true, stages: [], suites: {} },
         models: { aliases: {}, allowed: [], fallbacks: {} },
         runs: {},
@@ -3376,6 +3377,7 @@ describe.skipIf(!databaseUrl)("API", () => {
         principles: [{ name: "security", text: "x", required: false }],
         skills: [],
         mcp: [],
+        registries: [],
         minimum: { gate: "auto", autoApprove: "medium", autoMerge: true, stages: [], suites: {} },
         models: { aliases: {}, allowed: [], fallbacks: {} },
         runs: {},
@@ -3433,6 +3435,7 @@ describe.skipIf(!databaseUrl)("API", () => {
           principles: [{ name: "pci", ...pci }],
           skills: [],
           mcp: [],
+          registries: [],
           minimum: { ...minimum, stages: [], suites: {} },
           models: { aliases: {}, allowed: [], fallbacks: {} },
           runs: {},
@@ -3880,6 +3883,34 @@ describe.skipIf(!databaseUrl)("API", () => {
         "MCP servers: added sentry; removed issues",
         "MCP servers: added docs, issues",
       ]);
+    });
+
+    it("names the package registries runs may read, for all projects and a group", async () => {
+      await start();
+      const put = (registries: unknown, path = "/library/registries") =>
+        call("PUT", path, { body: { registries } }, api);
+      expect((await put(["npm", "pypi", "npm"])).statusCode).toBe(200);
+      expect((await call("GET", "/library", {}, api)).json().registries).toEqual(["npm", "pypi"]);
+      expect((await put(["Npm"])).statusCode).toBe(400);
+      expect((await put("npm")).statusCode).toBe(400);
+      expect((await settingsStore.history()).map((version) => version.comment)).toEqual([
+        "package registries: added npm, pypi",
+      ]);
+      const reviewer = await login(
+        "pkg@example.com",
+        await accounts.add("pkg@example.com", "P", "reviewer"),
+      );
+      expect(
+        (
+          await call(
+            "PUT",
+            "/library/registries",
+            { body: { registries: [] }, headers: { cookie: reviewer.cookie } },
+            api,
+          )
+        ).statusCode,
+      ).toBe(403);
+      await accounts.remove("pkg@example.com");
     });
 
     it("keeps skills with what they are for", async () => {

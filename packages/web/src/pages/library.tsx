@@ -25,6 +25,7 @@ import {
   setLibraryGroup,
   setLibraryMcp,
   setLibraryMinimum,
+  setLibraryRegistries,
   setLibraryRuns,
 } from "../lib/api.js";
 import { ModelsSection } from "./models.js";
@@ -169,6 +170,7 @@ export function LibraryPage() {
           <Section kind="principles" entries={content.principles} changeable={changeable} />
           <Section kind="skills" entries={content.skills} changeable={changeable} />
           <McpSection servers={content.mcp} changeable={changeable} />
+          <RegistriesSection registries={content.registries ?? []} changeable={changeable} />
           <RunsSection runs={content.runs} changeable={changeable} />
           <BudgetSection budget={content.budget} changeable={changeable} />
           <CostRulesSection
@@ -871,6 +873,84 @@ function McpSection({ servers, changeable }: { servers: string[]; changeable: bo
           {servers.length === 0
             ? "None: each project may use only those its own entry allows."
             : servers.map((name) => <Badge key={name}>{name}</Badge>)}
+          {changeable && (
+            <Button className="ml-auto h-8" variant="outline" onClick={() => setEditing(true)}>
+              Change…
+            </Button>
+          )}
+        </Card>
+      )}
+    </section>
+  );
+}
+
+/** Private package registries the runs of every project may read, besides its own. */
+function RegistriesSection({
+  registries,
+  changeable,
+}: {
+  registries: string[];
+  changeable: boolean;
+}) {
+  const group = useContext(Scope);
+  const client = useQueryClient();
+  const [editing, setEditing] = useState(false);
+  const save = useMutation({
+    mutationFn: (names: string[]) => setLibraryRegistries(names, group),
+    onSuccess: async () => {
+      await client.invalidateQueries({ queryKey: ["library"] });
+      setEditing(false);
+    },
+  });
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const text = String(new FormData(event.currentTarget).get("registries") ?? "");
+    save.mutate(text.split(/[\s,]+/).filter((name) => name !== ""));
+  };
+  return (
+    <section className="mb-8" aria-labelledby="registries-title">
+      <h2 id="registries-title" className="font-semibold text-lg">
+        Package registries
+      </h2>
+      <p className="mt-1 mb-3 max-w-2xl text-muted-foreground text-sm">
+        Private registries, such as a company's npm or PyPI, that the runs of every project
+        {group ? ` in ${group}` : ""} may read through the egress proxy, with its credential and
+        only to read; besides those its own <code>registries</code> in <code>nightmill.yaml</code>{" "}
+        allows. Their addresses and credentials stay in <code>egress.json</code>. Only runs of
+        stages that may use the network get them.
+      </p>
+      {editing ? (
+        <Card className="p-4">
+          <form onSubmit={submit} className="space-y-3">
+            <label htmlFor="registries-names" className="block text-sm">
+              Names, as in <code>egress.json</code>, separated by spaces or commas
+            </label>
+            <Input
+              id="registries-names"
+              name="registries"
+              defaultValue={registries.join(", ")}
+              pattern="[a-z0-9, -]*"
+            />
+            {save.isError && (
+              <p role="alert" className="text-destructive text-sm">
+                {save.error.message}
+              </p>
+            )}
+            <div className="flex gap-2">
+              <Button type="submit" disabled={save.isPending}>
+                {save.isPending ? "Saving…" : "Save"}
+              </Button>
+              <Button type="button" variant="outline" onClick={() => setEditing(false)}>
+                Cancel
+              </Button>
+            </div>
+          </form>
+        </Card>
+      ) : (
+        <Card className="flex flex-wrap items-center gap-2 p-4 text-sm">
+          {registries.length === 0
+            ? "None: each project may read only those its own entry allows."
+            : registries.map((name) => <Badge key={name}>{name}</Badge>)}
           {changeable && (
             <Button className="ml-auto h-8" variant="outline" onClick={() => setEditing(true)}>
               Change…

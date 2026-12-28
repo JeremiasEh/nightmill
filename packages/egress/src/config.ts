@@ -22,6 +22,26 @@ const McpServerConfig = z.strictObject({
   allowHttp: z.boolean().default(false),
 });
 
+const PackageRegistryConfig = z.strictObject({
+  /** Its address, such as `https://npm.example.com/` or `https://acme.jfrog.io/artifactory/api/pypi/pypi/simple`. */
+  url: z.url({ protocol: /^https?$/ }).refine((text) => {
+    const { username, password, hash, search } = new URL(text);
+    return username === "" && password === "" && hash === "" && search === "";
+  }, "must not contain a login, query or fragment"),
+  /**
+   * How to log in, with the secret `registry_<name>_token`: `bearer` sends
+   * `Authorization: Bearer <token>`, `basic` takes `user:password` from it,
+   * or the header with this name gets it as it is.
+   */
+  credential: z
+    .union([
+      z.enum(["none", "bearer", "basic"]),
+      z.strictObject({ header: z.string().regex(/^[A-Za-z][A-Za-z0-9-]*$/) }),
+    ])
+    .default("bearer"),
+  allowHttp: z.boolean().default(false),
+});
+
 /** The egress proxy's config file. */
 export const EgressConfig = z
   .strictObject({
@@ -71,6 +91,11 @@ export const EgressConfig = z
       .default({}),
     /** Remote MCP servers by name. A project may use those `nightmill.yaml` gives it. */
     mcp: z.record(z.string().regex(PROVIDER_NAME), McpServerConfig).default({}),
+    /**
+     * Private package registries by name, which runs read through the proxy
+     * with its credential. A project may use those `nightmill.yaml` gives it.
+     */
+    registries: z.record(z.string().regex(PROVIDER_NAME), PackageRegistryConfig).default({}),
     /** File with Cedar policies. Default: `/etc/nightmill/policies.cedar`, if there is one. */
     policies: z.string().min(1).optional(),
   })
@@ -81,6 +106,15 @@ export const EgressConfig = z
           code: "custom",
           path: ["mcp", name, "url"],
           message: "use https, or set `allowHttp: true` for a server in the same Docker network",
+        });
+      }
+    }
+    for (const [name, { url, allowHttp }] of Object.entries(config.registries)) {
+      if (url.startsWith("http:") && !allowHttp) {
+        context.addIssue({
+          code: "custom",
+          path: ["registries", name, "url"],
+          message: "use https, or set `allowHttp: true` for a registry in the same Docker network",
         });
       }
     }

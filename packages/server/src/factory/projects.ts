@@ -62,6 +62,11 @@ export interface Project {
    * and the factor of unusual costs; null: none. Left out: no limit, no alerts.
    */
   costRules?: { ticketMicroUsd: number | null; unusual: number | null };
+  /**
+   * Private package registries its runs read through the egress proxy, those
+   * that may use the network; empty: none.
+   */
+  registries?: readonly string[];
   /** When nightmill tightens its autonomy by itself. */
   autonomyRules?: { failureRate: number | null; reworkRate: number | null; window: number };
   /**

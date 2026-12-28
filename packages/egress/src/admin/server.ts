@@ -49,6 +49,7 @@ export class AdminServer {
   readonly #providers: () => readonly string[];
   readonly #managed: Managed | undefined;
   readonly #mcp: readonly string[];
+  readonly #registries: readonly string[];
   readonly #credentials: Credentials | undefined;
   readonly #models: ((name: string) => Promise<string[]>) | undefined;
   readonly #token: Buffer;
@@ -62,6 +63,7 @@ export class AdminServer {
     managed?: Managed;
     /** Names of the MCP servers. */
     mcp?: readonly string[];
+    registries?: readonly string[];
     credentials?: Credentials;
     /** The models a provider lists; throws an error with a `status` if it cannot. */
     models?: (name: string) => Promise<string[]>;
@@ -75,6 +77,7 @@ export class AdminServer {
     this.#providers = typeof providers === "function" ? providers : () => providers;
     this.#managed = options.managed;
     this.#mcp = options.mcp ?? [];
+    this.#registries = options.registries ?? [];
     this.#credentials = options.credentials;
     this.#models = options.models;
     this.#token = digest(token);
@@ -157,6 +160,7 @@ export class AdminServer {
       const health: AdminHealth = {
         providers: [...this.#providers()],
         mcp: [...this.#mcp],
+        registries: [...this.#registries],
         ...(credentials?.publicKey ? { sealingKey: credentials.publicKey } : {}),
         ...(credentials ? { credentials: await credentials.status() } : {}),
         ...(this.#managed
@@ -253,6 +257,12 @@ export class AdminServer {
       const unknownServers = parsed.data.mcp.filter((name) => !this.#mcp.includes(name));
       if (unknownServers.length > 0) {
         throw new HttpError(400, `no such MCP server(s): ${unknownServers.join(", ")}`);
+      }
+      const unknownRegistries = (parsed.data.registries ?? []).filter(
+        (name) => !this.#registries.includes(name),
+      );
+      if (unknownRegistries.length > 0) {
+        throw new HttpError(400, `no such package registry(s): ${unknownRegistries.join(", ")}`);
       }
       try {
         this.#registry.register({ runId, ...parsed.data });
