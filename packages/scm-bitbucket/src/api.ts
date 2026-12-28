@@ -1,4 +1,4 @@
-import type { RepoRef, Secret } from "@nightmill/sdk";
+import { RateLimitedError, type RepoRef, rateLimitedUntil, type Secret } from "@nightmill/sdk";
 
 export interface BitbucketApiOptions {
   /** An access token of a repository, project or workspace. */
@@ -89,6 +89,13 @@ export class BitbucketApi {
     });
     const text = await response.text();
     if (!response.ok) {
+      const until = rateLimitedUntil(response.status, response.headers);
+      if (until !== undefined) {
+        throw new RateLimitedError(
+          `Bitbucket asks to wait until ${until.toISOString()} (${method} ${path.split("?")[0]})`,
+          until,
+        );
+      }
       let detail = response.statusText || "request failed";
       try {
         const parsed = JSON.parse(text) as { error?: { message?: unknown; detail?: unknown } };

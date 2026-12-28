@@ -27,6 +27,12 @@ export interface GitMirrorOptions {
   protocols?: string[];
   /** For tests: the git binary. */
   git?: string;
+  /**
+   * Keeps other processes out of one mirror while `work` changes it, such as
+   * other servers on the same shared directory. Within one process, changes
+   * of a mirror wait for each other anyway.
+   */
+  lock?: <T>(dir: string, work: () => Promise<T>) => Promise<T>;
 }
 
 const SEGMENT = /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/;
@@ -81,6 +87,7 @@ export class GitMirror {
   readonly #root: string;
   readonly #protocols: string[];
   readonly #git: string;
+  readonly #lock: GitMirrorOptions["lock"];
   /** Syncs of one mirror wait for each other. */
   readonly #syncs = new Map<string, Promise<void>>();
 
@@ -88,6 +95,7 @@ export class GitMirror {
     this.#root = path.resolve(options.root);
     this.#protocols = options.protocols ?? ["https"];
     this.#git = options.git ?? "git";
+    this.#lock = options.lock;
   }
 
   /** The mirror's directory: `<root>/<host>/<path>.git`. */
@@ -220,7 +228,9 @@ export class GitMirror {
   async sync(repo: RepoRef, remote: GitRemote): Promise<void> {
     const dir = this.directory(repo);
     const previous = this.#syncs.get(dir) ?? Promise.resolve();
-    const current = previous.catch(() => {}).then(() => this.#sync(dir, remote));
+    const lock = this.#lock;
+    const work = () => this.#sync(dir, remote);
+    const current = previous.catch(() => {}).then(() => (lock ? lock(dir, work) : work()));
     this.#syncs.set(dir, current);
     try {
       await current;

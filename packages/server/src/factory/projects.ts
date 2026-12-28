@@ -21,6 +21,8 @@ export interface Project {
   config: FactoryConfig;
   repo: RepoRef;
   scm: ScmHost;
+  /** The code host's name in the settings, as webhooks name it. */
+  scmName?: string;
   /** Its other repositories, which its agents read; with `write`, change too. */
   related?: { name: string; repo: RepoRef; scm: ScmHost; write?: true }[];
   /** Repositories no agent gets: only test suites and deploy steps, at `.git/repos/<name>`. */
@@ -28,6 +30,11 @@ export interface Project {
   tracker: Tracker;
   /** Name of the tracker plugin, as stored with the tickets. */
   trackerName: string;
+  /**
+   * Who answers the tracker's requests, as far as their limits go: the code
+   * host's name for its issues, else the plugin with its address and account.
+   */
+  trackerHost?: string;
   /** The tracker is the SCM host's issues: their changes come with its webhooks. */
   trackerHooked?: boolean;
   /** Hosts of each network profile a stage may name. */

@@ -45,8 +45,34 @@ export async function openPool(
   return pool;
 }
 
-export function openMirror(config: InstanceConfig): GitMirror {
-  return new GitMirror({ root: config.gitDirectory });
+/**
+ * The git mirrors. With `pool`, a mirror's sync waits for the same mirror's
+ * syncs on other servers, which share the directory.
+ */
+export function openMirror(config: InstanceConfig, pool?: pg.Pool): GitMirror {
+  return new GitMirror({
+    root: config.gitDirectory,
+    ...(pool && { lock: (dir, work) => withAdvisoryLock(pool, `mirror:${dir}`, work) }),
+  });
+}
+
+/** Runs `work` while holding a Postgres advisory lock: one process at a time, across servers. */
+export async function withAdvisoryLock<T>(
+  pool: pg.Pool,
+  name: string,
+  work: () => Promise<T>,
+): Promise<T> {
+  const client = await pool.connect();
+  try {
+    await client.query("select pg_advisory_lock(hashtext($1))", [name]);
+    try {
+      return await work();
+    } finally {
+      await client.query("select pg_advisory_unlock(hashtext($1))", [name]);
+    }
+  } finally {
+    client.release();
+  }
 }
 
 export function openRunLogs(config: InstanceConfig, logger: Logger): RunLogs {

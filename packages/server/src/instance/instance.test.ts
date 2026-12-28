@@ -16,8 +16,9 @@ import {
   runRulesFor,
   sharedBudgetsFor,
 } from "./config.js";
-import { openPool } from "./instance.js";
-import { builtinPlugins, ConfiguredProjects } from "./projects.js";
+import { openPool, withAdvisoryLock } from "./instance.js";
+import { joinServers, NotSharedError } from "./presence.js";
+import { builtinPlugins, ConfiguredProjects, trackerHost } from "./projects.js";
 
 const project = { slug: "shop", repository: "example.com/acme/shop" };
 
@@ -640,5 +641,91 @@ describe("openPool", () => {
     const pool = await openPool(config, logger);
     await pool.end();
     await rm(directory, { recursive: true });
+  });
+});
+
+describe("trackerHost", () => {
+  it("counts a tracker against its code host, or its address and account, without showing them", () => {
+    expect(trackerHost("github", { label: "nightmill" }, "github")).toBe("scm:github");
+    expect(trackerHost("git", {}, "github")).toBe("local:git");
+    const one = trackerHost(
+      "jira",
+      { url: "https://acme.atlassian.net", project: "SHOP", emailSecret: "jira_email" },
+      "github",
+    );
+    // Another project on the same site and account: the same limits.
+    expect(
+      trackerHost(
+        "jira",
+        { url: "https://acme.atlassian.net", project: "OPS", emailSecret: "jira_email" },
+        "github",
+      ),
+    ).toBe(one);
+    expect(
+      trackerHost(
+        "jira",
+        { url: "https://other.atlassian.net", project: "SHOP", emailSecret: "jira_email" },
+        "github",
+      ),
+    ).not.toBe(one);
+    expect(one).toMatch(/^tracker:jira:[0-9a-f]{12}$/);
+  });
+});
+
+describe.skipIf(!databaseUrl)("withAdvisoryLock", () => {
+  let db: TestDatabase;
+  beforeAll(async () => {
+    db = await createTestDatabase();
+  }, 60_000);
+  afterAll(async () => {
+    await db?.drop();
+  });
+
+  it("lets servers share a database only if they share the directory", async () => {
+    await runMigrations(db.pool);
+    const shared = await mkdtemp(path.join(tmpdir(), "nightmill-shared-"));
+    const own = await mkdtemp(path.join(tmpdir(), "nightmill-own-"));
+    try {
+      // Alone: it starts.
+      await joinServers(db.pool, shared, { instance: "server-a" });
+      await db.pool.query(
+        "insert into server_workers (worker_id, instance) values ('worker-a', 'server-a')",
+      );
+      // Beside a live server, on the same directory: it starts too.
+      await joinServers(db.pool, shared, { instance: "server-b" });
+      // On a directory of its own, it would lose the others' results.
+      await expect(joinServers(db.pool, own, { instance: "server-c" })).rejects.toThrow(
+        NotSharedError,
+      );
+      // Once the other went quiet, it may.
+      await db.pool.query(
+        "update server_workers set heartbeat_at = now() - interval '1 hour' where worker_id = 'worker-a'",
+      );
+      await joinServers(db.pool, own, { instance: "server-c" });
+    } finally {
+      await db.pool.query("delete from server_workers");
+      await rm(shared, { recursive: true, force: true });
+      await rm(own, { recursive: true, force: true });
+    }
+  });
+
+  it("lets one process at a time do the work", async () => {
+    let inside = 0;
+    let most = 0;
+    const work = async () => {
+      inside++;
+      most = Math.max(most, inside);
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      inside--;
+    };
+    await Promise.all(
+      Array.from({ length: 4 }, () => withAdvisoryLock(db.pool, "mirror:/x", work)),
+    );
+    expect(most).toBe(1);
+    // A failure lets go too.
+    await expect(
+      withAdvisoryLock(db.pool, "mirror:/x", async () => Promise.reject(new Error("no"))),
+    ).rejects.toThrow("no");
+    await withAdvisoryLock(db.pool, "mirror:/x", work);
   });
 });
