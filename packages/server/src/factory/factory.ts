@@ -21,6 +21,7 @@ import {
   isReviewName,
   modelWithin,
   nextModel,
+  type PipelineStep,
   type PublishedChange,
   pipelineOf,
   type Question,
@@ -133,6 +134,8 @@ export interface InputBundles {
 
 export interface FactoryOptions {
   pool: Pool;
+  /** Milliseconds between two looks at a pipeline of the CI. Default: 15 seconds. */
+  pipelinePollMs?: number;
   projects: Projects;
   /** `attach` (as `RemoteRunner` has it) lets a restarted control plane follow a run that kept going. */
   runner: Runner & Partial<ImageBuilder> & { attach?(runId: string): Promise<RunHandle> };
@@ -323,6 +326,7 @@ interface RelatedRepo {
 export class Factory {
   readonly #options: FactoryOptions;
   readonly #prefix: string;
+  readonly #pipelinePoll: number;
   readonly #watcher: TaskWatcher;
   /**
    * When a genuine webhook last came from each host, each project was last
@@ -338,6 +342,7 @@ export class Factory {
     this.#marks = new FactoryMarks(options.pool);
     this.#pauses = new HostPauses(options.pool);
     this.#prefix = options.branchPrefix ?? "nightmill/";
+    this.#pipelinePoll = options.pipelinePollMs ?? 15_000;
     this.recordings =
       options.recordings ??
       new Recordings({
@@ -432,6 +437,19 @@ export class Factory {
       const environment = deploy.environments.find(
         (candidate) => deployName(deploy.name, candidate.name) === name,
       );
+      if (environment?.pipeline !== undefined) {
+        const { inputs } = environment.pipeline;
+        const pipeline = {
+          ...environment.pipeline,
+          inputs: Object.fromEntries(
+            Object.entries(inputs).map(([key, value]) => [
+              key,
+              value.replaceAll("<environment>", environment.name),
+            ]),
+          ),
+        };
+        return { kind: "command", name, command: "", network: [], pipeline };
+      }
       if (environment?.run !== undefined) {
         return { kind: "command", name, ...environment.run, atBranch: true };
       }
@@ -853,6 +871,14 @@ export class Factory {
       return;
     }
     const agent = stage.kind === "agent" ? project.agent(stage.agent, stage.model) : undefined;
+    // The repository's CI/CD deploys: nightmill starts its pipeline and follows it.
+    if (stage.kind === "command" && stage.pipeline !== undefined) {
+      if (run.status !== "running" && (await this.#holdIfStopped(context, project, run.id, ref))) {
+        return;
+      }
+      await this.#runPipeline(context, project, ticket, run.id, ref, stage.pipeline);
+      return;
+    }
     if (run.status === "running") {
       const handle = await this.#options.runner.attach?.(run.id).catch(() => undefined);
       if (handle === undefined || run.baseCommit === null) {
@@ -1641,6 +1667,112 @@ export class Factory {
       },
       ...(run.status === "failed" ? { error: run.error ?? "failed" } : {}),
     });
+  }
+
+  /**
+   * Starts the pipeline once (its id is kept, so a restart follows the same
+   * one), then asks the host how it goes until it ends or its time is up.
+   */
+  async #runPipeline(
+    context: CommandContext,
+    project: Project,
+    ticket: TicketRow,
+    runId: string,
+    ref: RunRef,
+    step: PipelineStep,
+  ): Promise<void> {
+    const { pool, mirror } = this.#options;
+    const { scm, repo } = project;
+    if (scm.startPipeline === undefined || scm.pipeline === undefined) {
+      const reason = `${repo.host} cannot start pipelines: deploy with a \`command\` instead`;
+      await this.#finish(context, runId, ref, { ok: false, reason });
+      return;
+    }
+    const { rows } = await pool.query<{
+      pipeline: { id: string; url: string } | null;
+      startedAt: Date | null;
+    }>(`select pipeline, started_at as "startedAt" from runs where id = $1`, [runId]);
+    let started = rows[0]?.pipeline ?? null;
+    let since = rows[0]?.startedAt ?? new Date();
+    if (started === null) {
+      const branch = this.#branch(ticket);
+      const at =
+        step.ref === "branch"
+          ? branch
+          : step.ref === "default"
+            ? await scm.defaultBranch(repo)
+            : step.ref;
+      await mirror.sync(repo, await scm.remote(repo));
+      const commit = (await mirror.head(repo, at)) ?? "";
+      const inputs = Object.fromEntries(
+        Object.entries(step.inputs).map(([key, value]) => [
+          key,
+          value
+            .replaceAll("<ticket>", branchSegment(ticket.externalId))
+            .replaceAll("<branch>", branch)
+            .replaceAll("<commit>", commit),
+        ]),
+      );
+      let run: { id: string; url: string };
+      try {
+        run = await scm.startPipeline(repo, {
+          ...(step.workflow !== undefined && { workflow: step.workflow }),
+          ref: at,
+          inputs,
+        });
+      } catch (error) {
+        if (isRateLimited(error)) throw error;
+        const reason = `could not start the pipeline: ${error instanceof Error ? error.message : String(error)}`;
+        await this.#finish(context, runId, ref, { ok: false, reason });
+        return;
+      }
+      started = { id: run.id, url: run.url };
+      since = new Date();
+      await pool.query(
+        `update runs set status = 'running', started_at = now(), pipeline = $2 where id = $1`,
+        [runId, { id: run.id, url: run.url, ref: at, commit }],
+      );
+      context.logger.info("started a pipeline of the repository's CI/CD", {
+        runId,
+        url: run.url,
+      });
+    } else {
+      context.logger.info("following a pipeline started before a restart", { runId });
+    }
+    const until = since.getTime() + step.timeout * 60_000;
+    for (;;) {
+      const status = await pool.query<{ status: string }>("select status from runs where id = $1", [
+        runId,
+      ]);
+      // Cancelled meanwhile, such as with its ticket: the pipeline is the CI's to stop.
+      if (status.rows[0]?.status !== "running") return;
+      let state: string | undefined;
+      try {
+        state = (await scm.pipeline(repo, started.id)).state;
+      } catch (error) {
+        // A hiccup of the host: ask again at the next round.
+        context.logger.warn("cannot ask the host about a pipeline", {
+          runId,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+      if (state === "succeeded") {
+        const summary = `the pipeline succeeded: ${started.url}`;
+        await this.#finish(context, runId, ref, { ok: true, summary });
+        return;
+      }
+      if (state === "failed" || state === "cancelled") {
+        const reason = `the pipeline ${state === "failed" ? "failed" : "was cancelled"}: ${started.url}`;
+        await this.#finish(context, runId, ref, { ok: false, reason });
+        return;
+      }
+      if (Date.now() > until) {
+        const reason = `the pipeline did not finish within ${step.timeout} minutes: ${started.url}`;
+        await this.#finish(context, runId, ref, { ok: false, reason });
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, this.#pipelinePoll));
+    }
   }
 
   async #finish(

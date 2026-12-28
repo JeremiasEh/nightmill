@@ -122,4 +122,31 @@ stages:
       "stages.deploy.environments.staging.after: `after` follows a `command` or `check`",
     ]);
   });
+
+  it("deploys with a pipeline of the CI, or with scripts, not both", () => {
+    const result = parseFactoryYaml(`version: 1
+stages:
+  deploy:
+    environments:
+      staging: { pipeline: { workflow: deploy.yml, inputs: { environment: <environment> } } }
+      production:
+        pipeline: { workflow: deploy.yml, ref: "v1; rm" }
+        command: ./deploy.sh
+`);
+    expect(
+      result.ok ? [] : result.errors.map(({ path, message }) => `${path}: ${message}`),
+    ).toEqual([
+      "stages.deploy.environments.production.pipeline.ref: must be `branch`, `default` or a branch or tag name",
+      "stages.deploy.environments.production.command: `command` runs in nightmill's sandbox; with `pipeline`, the CI does it",
+    ]);
+    const both = parseFactoryYaml(`version: 1
+stages:
+  deploy:
+    environments:
+      production: { pipeline: { workflow: deploy.yml }, command: ./deploy.sh }
+`);
+    expect(both.ok ? [] : both.errors.map(({ path, message }) => `${path}: ${message}`)).toEqual([
+      "stages.deploy.environments.production.command: `command` runs in nightmill's sandbox; with `pipeline`, the CI does it",
+    ]);
+  });
 });

@@ -7,6 +7,8 @@ import {
   type GitRemote,
   type MergeInput,
   type MergeOutcome,
+  type PipelineInput,
+  type PipelineRun,
   type RepoRef,
   type RepositoryListing,
   type Review,
@@ -27,6 +29,33 @@ import { readGitHubDelivery } from "./webhook.js";
  */
 const CHECKS_PERMISSIONS = { checks: "read", statuses: "read" };
 const REPORT_PERMISSIONS = { statuses: "write" };
+/** Starting workflows: the app needs "Actions: Read and write", given by an owner. */
+const PIPELINE_PERMISSIONS = { actions: "write" };
+/** A workflow by its file name in `.github/workflows`, or its number. */
+const WORKFLOW = /^(?:[A-Za-z0-9][A-Za-z0-9._-]*\.ya?ml|[0-9]+)$/;
+
+interface WorkflowRunJson {
+  id: number;
+  html_url: string;
+  status: string;
+  conclusion: string | null;
+  created_at: string;
+}
+
+const pipelineRun = (run: WorkflowRunJson): PipelineRun => ({
+  id: String(run.id),
+  url: run.html_url,
+  state:
+    run.status !== "completed"
+      ? run.status === "in_progress"
+        ? "running"
+        : "queued"
+      : run.conclusion === "success"
+        ? "succeeded"
+        : run.conclusion === "cancelled"
+          ? "cancelled"
+          : "failed",
+});
 
 const REPORT_STATES = { pending: "pending", passed: "success", failed: "failure" };
 /** GitHub refuses longer ones. */
@@ -314,6 +343,71 @@ export class GitHubAppHost implements ScmHost {
           }),
       }))
       .sort((a, b) => a.submittedAt.getTime() - b.submittedAt.getTime());
+  }
+
+  /**
+   * Dispatches a workflow (it needs `on: workflow_dispatch`) and finds its
+   * run: GitHub names it in the answer, or, where it does not, it is the
+   * newest run of that workflow at the ref started since.
+   */
+  async startPipeline(repo: RepoRef, input: PipelineInput): Promise<PipelineRun> {
+    const { owner, name } = this.#app.repo(repo);
+    const workflow = input.workflow ?? "";
+    if (!WORKFLOW.test(workflow)) {
+      throw new Error(`not a workflow of .github/workflows: ${JSON.stringify(workflow)}`);
+    }
+    const base = `/repos/${owner}/${name}/actions/workflows/${encodeURIComponent(workflow)}`;
+    const since = Date.now() - 5_000;
+    const answer = await this.#apiForPipelines<{ workflow_run_id?: number } | undefined>(
+      repo,
+      "POST",
+      `${base}/dispatches`,
+      { ref: input.ref, inputs: input.inputs, return_run_details: true },
+    );
+    if (answer?.workflow_run_id !== undefined) {
+      return this.pipeline(repo, String(answer.workflow_run_id));
+    }
+    const query = `?event=workflow_dispatch&branch=${encodeURIComponent(input.ref)}&per_page=10`;
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const { workflow_runs: runs } = await this.#apiForPipelines<{
+        workflow_runs: WorkflowRunJson[];
+      }>(repo, "GET", `${base}/runs${query}`);
+      const started = runs
+        .filter((run) => Date.parse(run.created_at) >= since)
+        .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))[0];
+      if (started !== undefined) return pipelineRun(started);
+      await new Promise((resolve) => setTimeout(resolve, 3_000));
+    }
+    throw new Error(`GitHub started ${workflow} at ${input.ref}, but shows no run of it`);
+  }
+
+  async pipeline(repo: RepoRef, id: string): Promise<PipelineRun> {
+    const { owner, name } = this.#app.repo(repo);
+    if (!/^[0-9]+$/.test(id)) throw new Error(`not a workflow run: ${id}`);
+    return pipelineRun(
+      await this.#apiForPipelines<WorkflowRunJson>(
+        repo,
+        "GET",
+        `/repos/${owner}/${name}/actions/runs/${id}`,
+      ),
+    );
+  }
+
+  /** Says what to do when the app may not start workflows. */
+  async #apiForPipelines<T>(repo: RepoRef, method: string, path: string, body?: unknown) {
+    try {
+      return await this.#app.api<T>(repo, method, path, body, PIPELINE_PERMISSIONS);
+    } catch (error) {
+      if (error instanceof GitHubError && (error.status === 403 || error.status === 422)) {
+        if (/permission|not accessible|actions/i.test(error.message)) {
+          throw new Error(
+            'the GitHub App may not start workflows: give it "Actions: Read and write" ' +
+              `(GitHub → Settings → Developer settings → GitHub Apps), then accept it (${error.message})`,
+          );
+        }
+      }
+      throw error;
+    }
   }
 
   async comment(repo: RepoRef, id: string, body: string): Promise<void> {

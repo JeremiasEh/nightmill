@@ -230,6 +230,8 @@ export interface RunView {
   model: string | null;
   /** The model it ran instead of, because that model's provider failed the try before. */
   failoverFrom: string | null;
+  /** A deployment by the repository's CI/CD: the page of the pipeline nightmill started. */
+  pipelineUrl: string | null;
   inputTokens: number;
   outputTokens: number;
   costMicroUsd: number;

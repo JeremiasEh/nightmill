@@ -7,6 +7,8 @@ import {
   type GitRemote,
   type MergeInput,
   type MergeOutcome,
+  type PipelineInput,
+  type PipelineRun,
   type RepoRef,
   type RepositoryListing,
   type Review,
@@ -20,6 +22,28 @@ import {
 } from "@nightmill/sdk";
 import { GitLabApi, type GitLabApiOptions, GitLabError } from "./api.js";
 import { readGitLabDelivery } from "./webhook.js";
+
+interface PipelineJson {
+  id: number;
+  web_url: string;
+  status: string;
+}
+/** GitLab's names for a variable. */
+const VARIABLE = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const pipelineRun = (pipeline: PipelineJson): PipelineRun => ({
+  id: String(pipeline.id),
+  url: pipeline.web_url,
+  state:
+    pipeline.status === "success"
+      ? "succeeded"
+      : pipeline.status === "failed"
+        ? "failed"
+        : pipeline.status === "canceled" || pipeline.status === "skipped"
+          ? "cancelled"
+          : pipeline.status === "running"
+            ? "running"
+            : "queued",
+});
 
 export interface GitLabHostOptions extends GitLabApiOptions {
   /** The secret token of the project's webhook, if it has one. */
@@ -356,6 +380,30 @@ export class GitLabHost implements ScmHost {
       if ((await this.#api.role(repo, userId)) >= DEVELOPER) writers.add(username);
     }
     return reviews.map((review) => ({ ...review, canWrite: writers.has(review.author) }));
+  }
+
+  /** A new pipeline of the ref, with the inputs as variables (GitLab has one pipeline per ref). */
+  async startPipeline(repo: RepoRef, input: PipelineInput): Promise<PipelineRun> {
+    if (input.workflow !== undefined) {
+      throw new Error("GitLab runs the pipeline of a ref: leave out workflow, and pass variables");
+    }
+    const variables = Object.entries(input.inputs).map(([key, value]) => {
+      if (!VARIABLE.test(key)) throw new Error(`not a GitLab variable name: ${key}`);
+      return { key, value, variable_type: "env_var" };
+    });
+    return pipelineRun(
+      await this.#api.request<PipelineJson>("POST", `${this.#api.project(repo)}/pipeline`, {
+        ref: input.ref,
+        variables,
+      }),
+    );
+  }
+
+  async pipeline(repo: RepoRef, id: string): Promise<PipelineRun> {
+    if (!/^[0-9]+$/.test(id)) throw new Error(`not a pipeline: ${id}`);
+    return pipelineRun(
+      await this.#api.request<PipelineJson>("GET", `${this.#api.project(repo)}/pipelines/${id}`),
+    );
   }
 
   async comment(repo: RepoRef, id: string, body: string): Promise<void> {

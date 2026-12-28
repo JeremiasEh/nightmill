@@ -539,6 +539,44 @@
                     }
                   ]
                 },
+                "pipeline": {
+                  "description": "Deploy with the repository's own CI/CD instead of scripts in nightmill's sandbox: nightmill starts the pipeline, follows it and counts the deployment once it succeeded. The credentials stay in the CI, with its own protection rules. Not with the scripts.",
+                  "type": "object",
+                  "properties": {
+                    "workflow": {
+                      "description": "Which pipeline: on GitHub the workflow's file in `.github/workflows`, such as `deploy.yml` (it needs `on: workflow_dispatch`); on Bitbucket a custom pipeline of `bitbucket-pipelines.yml`. Leave it out on GitLab, which runs the pipeline of `ref`.",
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "ref": {
+                      "description": "Where it runs: `branch`, the ticket's branch (default); `default`, the repository's default branch, such as after a merge or for a release; or a branch or tag by name.",
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "pattern": "^[A-Za-z0-9._/-]+$"
+                    },
+                    "inputs": {
+                      "description": "Inputs (GitHub) or variables (GitLab, Bitbucket). `<ticket>`, `<branch>`, `<commit>` and `<environment>` stand for the ticket, its branch, the commit and the environment.",
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z_][A-Za-z0-9_-]{0,99}$"
+                      },
+                      "additionalProperties": {
+                        "type": "string",
+                        "maxLength": 1000
+                      }
+                    },
+                    "timeout": {
+                      "description": "Minutes to wait for it before the deployment counts as failed. Default: 60.",
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 720
+                    }
+                  },
+                  "additionalProperties": false
+                },
                 "url": {
                   "description": "Where the deployed ticket can be looked at, such as `https://<ticket>.preview.example.com`; `<ticket>` stands for the ticket, as in its branch. Shown to reviewers once it is deployed.",
                   "type": "string",
@@ -652,6 +690,44 @@
             "description": "Shell script to run in the project's sandbox instead of an agent. Fails if a command in it does. Changes nothing in the repository.",
             "type": "string",
             "minLength": 1
+          },
+          "pipeline": {
+            "description": "Start a pipeline of the repository's own CI/CD instead, such as a release, and follow it. `ref` defaults to `default`, the default branch.",
+            "type": "object",
+            "properties": {
+              "workflow": {
+                "description": "Which pipeline: on GitHub the workflow's file in `.github/workflows`, such as `deploy.yml` (it needs `on: workflow_dispatch`); on Bitbucket a custom pipeline of `bitbucket-pipelines.yml`. Leave it out on GitLab, which runs the pipeline of `ref`.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "ref": {
+                "description": "Where it runs: `branch`, the ticket's branch (default); `default`, the repository's default branch, such as after a merge or for a release; or a branch or tag by name.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "pattern": "^[A-Za-z0-9._/-]+$"
+              },
+              "inputs": {
+                "description": "Inputs (GitHub) or variables (GitLab, Bitbucket). `<ticket>`, `<branch>`, `<commit>` and `<environment>` stand for the ticket, its branch, the commit and the environment.",
+                "type": "object",
+                "propertyNames": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z_][A-Za-z0-9_-]{0,99}$"
+                },
+                "additionalProperties": {
+                  "type": "string",
+                  "maxLength": 1000
+                }
+              },
+              "timeout": {
+                "description": "Minutes to wait for it before the deployment counts as failed. Default: 60.",
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 720
+              }
+            },
+            "additionalProperties": false
           },
           "agent": {
             "description": "The agent role that does this stage, e.g. `developer` or `architect`.",

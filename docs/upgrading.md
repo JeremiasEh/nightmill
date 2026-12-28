@@ -6,11 +6,12 @@ Before any update, back up: `docker compose run --rm backup now` (see [Backups](
 
 ## From 0.9 to 0.10 (not released yet)
 
-**What you have to do:** nothing beyond the update.
+**What you have to do:** nothing beyond the update. The database changes at the first start, by itself.
 
 **What you can now turn on:**
 
 - [Private package registries](egress.md#private-package-registries) through the egress proxy: `registries` in `egress.json` with the secret `registry_<name>_token`, and in `nightmill.yaml` the projects that may read them. Runners and proxies of 0.10 belong together: a runner of 0.10 with an older proxy fails runs that read registries.
+- Deployments and releases by your own CI/CD: [`pipeline`](factory-yaml.md#deploying-with-your-cicd) in a deploy environment or a [task](tasks.md#pipelines-of-your-cicd) starts a GitHub Actions workflow, a GitLab pipeline or a Bitbucket custom pipeline, and follows it. On GitHub, the app needs **Actions: Read and write** for it; nightmill asks for it only when a `pipeline` runs. The database gets a column at the first start.
 - The key of the stored secrets can come from a [key service](deployment.md#keys-from-a-key-service) (AWS KMS, Azure Key Vault, Google Cloud KMS, Vault transit), and plugin secrets from [Vault](deployment.md#secrets-from-vault). Nothing changes unless you set `secretsKey` or `vault`.
 
 ## From 0.8 to 0.9

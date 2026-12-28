@@ -149,6 +149,42 @@ describe("Bitbucket's change requests", () => {
     ]);
   });
 
+  it("runs a custom pipeline at a branch with variables, and follows it", async () => {
+    const uuid = "{0b5a1f2c-3d4e-4f60-8a9b-0c1d2e3f4a5b}";
+    const { host: bb, requests } = host({
+      [`POST ${REPO}/pipelines/`]: { uuid, build_number: 12, state: { name: "PENDING" } },
+      [`GET ${REPO}/pipelines/${encodeURIComponent(uuid)}`]: {
+        uuid,
+        build_number: 12,
+        state: { name: "COMPLETED", result: { name: "SUCCESSFUL" } },
+      },
+    });
+    const started = await bb.startPipeline(repo, {
+      workflow: "deploy-production",
+      ref: "main",
+      inputs: { ENVIRONMENT: "production" },
+    });
+    expect(started).toEqual({
+      id: uuid,
+      url: "https://bitbucket.org/acme/shop/pipelines/results/12",
+      state: "queued",
+    });
+    expect(requests[0]?.body).toEqual({
+      target: {
+        type: "pipeline_ref_target",
+        ref_type: "branch",
+        ref_name: "main",
+        selector: { type: "custom", pattern: "deploy-production" },
+      },
+      variables: [{ key: "ENVIRONMENT", value: "production" }],
+    });
+    expect((await bb.pipeline(repo, uuid)).state).toBe("succeeded");
+    await expect(bb.pipeline(repo, "12")).rejects.toThrow("not a pipeline");
+    await expect(bb.startPipeline(repo, { ref: "main", inputs: {} })).rejects.toThrow(
+      "not a custom pipeline",
+    );
+  });
+
   it("reads and reports build statuses", async () => {
     const statuses = [
       { key: "build", name: "Build", state: "SUCCESSFUL" },

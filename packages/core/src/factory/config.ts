@@ -152,6 +152,8 @@ export interface Environment {
   gate: Gate;
   /** Deploys and checks, at the ticket's branch; without it a human deploys. */
   run?: { command: string; network: string[] };
+  /** Or the repository's CI/CD deploys, started and followed by nightmill. */
+  pipeline?: PipelineStep;
   /** Where a deployed ticket can be looked at; `<ticket>` stands for it. */
   url?: string;
 }
@@ -174,11 +176,23 @@ export interface ManualStage extends StageBase {
  * A command in the project's sandbox, without an agent. Only tasks have it. It
  * passes or fails and changes nothing, so there is nothing for a gate to decide.
  */
+/** A pipeline of the repository's CI/CD; its inputs may hold `<ticket>`, `<branch>`, `<commit>`, `<environment>`. */
+export interface PipelineStep {
+  workflow?: string;
+  /** `branch` (the ticket's), `default`, or a name. */
+  ref: string;
+  inputs: Record<string, string>;
+  /** Minutes. */
+  timeout: number;
+}
+
 export interface CommandStage {
   kind: "command";
   name: string;
   command: string;
   network: string[];
+  /** Instead of `command`, nightmill starts and follows this pipeline of the CI. */
+  pipeline?: PipelineStep;
   /** It runs at the ticket's branch, as the suites of a test stage do. */
   atBranch?: true;
   /** Folders whose videos and pictures nightmill keeps at its end, also when it fails. */
@@ -299,6 +313,14 @@ function normalizeStage(input: ValidInput, name: string, stage: ValidStage): Sta
           name: envName,
           gate: gate(env.gate, env.approvers),
           ...(run && { run }),
+          ...(env.pipeline !== undefined && {
+            pipeline: {
+              ...(env.pipeline.workflow !== undefined && { workflow: env.pipeline.workflow }),
+              ref: env.pipeline.ref ?? "branch",
+              inputs: env.pipeline.inputs ?? {},
+              timeout: env.pipeline.timeout ?? 60,
+            },
+          }),
           ...(env.url !== undefined && { url: env.url }),
         };
       }),
@@ -382,7 +404,7 @@ function normalizeTrigger(on: NonNullable<ValidInput["tasks"]>[string]["on"]): T
 function normalizeTask(
   input: ValidInput,
   name: string,
-  { description, on, command, learn, ...stage }: NonNullable<ValidInput["tasks"]>[string],
+  { description, on, command, pipeline, learn, ...stage }: NonNullable<ValidInput["tasks"]>[string],
 ): Task {
   return {
     name,
@@ -390,14 +412,27 @@ function normalizeTask(
     on: normalizeTrigger(on),
     ...optional("learn", learn),
     stage:
-      command === undefined
-        ? ({
-            ...normalizeStage(input, name, stage),
-            // What agents are told is for a person to approve, and so is work on an alert:
-            // anyone who can make the software fail can write what it says.
-            ...((learn || on.alert !== undefined) && { autoApprove: false as const }),
-          } as AgentStage)
-        : { kind: "command", name, command, network: list(stage.network) },
+      pipeline !== undefined
+        ? {
+            kind: "command",
+            name,
+            command: "",
+            network: [],
+            pipeline: {
+              ...(pipeline.workflow !== undefined && { workflow: pipeline.workflow }),
+              ref: pipeline.ref ?? "default",
+              inputs: pipeline.inputs ?? {},
+              timeout: pipeline.timeout ?? 60,
+            },
+          }
+        : command === undefined
+          ? ({
+              ...normalizeStage(input, name, stage),
+              // What agents are told is for a person to approve, and so is work on an alert:
+              // anyone who can make the software fail can write what it says.
+              ...((learn || on.alert !== undefined) && { autoApprove: false as const }),
+            } as AgentStage)
+          : { kind: "command", name, command, network: list(stage.network) },
   };
 }
 

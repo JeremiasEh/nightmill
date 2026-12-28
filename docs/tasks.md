@@ -127,6 +127,25 @@ Started by an event, its result is shown at the commit as the check `nightmill/<
 
 An agent and a command go well together: a task on `checks-failed` also starts if `nightmill/e2e` failed.
 
+## Pipelines of your CI/CD
+
+A task can also start a pipeline of the repository's own CI/CD, such as a release or a deployment of what was merged, and follow it, like a [deploy stage](factory-yaml.md#deploying-with-your-cicd) does:
+
+```yaml
+tasks:
+  release:
+    description: Weekly release
+    on: { schedule: "0 9 * * 2", timeZone: Europe/Berlin } # Tuesdays at 9:00
+    pipeline:
+      workflow: release.yml
+      inputs: { channel: stable, commit: <commit> }
+```
+
+- It runs at the default branch, or at `ref` if it names a branch or tag. `<commit>` stands for the commit there, as nightmill saw it when it started the pipeline.
+- Its ticket shows the link to the pipeline. A pipeline that fails, is cancelled or takes longer than `timeout` minutes (default 60) blocks the ticket with that link; a retry starts a new one.
+- Nothing runs in nightmill's sandbox, and nightmill holds none of the credentials the pipeline releases or deploys with: they stay in the CI.
+- `on: { push: true }` deploys each merge, and `on: { tag: "v*" }` with `ref` naming the branch releases on each new tag. Any task can also be [started by hand](#what-happens), on the Tasks page or with `nightmill start <project>/<task>`, for a release when people choose.
+
 ## Learning from feedback
 
 Reviewers often say the same thing more than once. A task with `learn` turns that into [principles](factory-yaml.md), the guidelines every agent is given:

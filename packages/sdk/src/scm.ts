@@ -143,6 +143,36 @@ export interface ScmHost {
    * Throws a {@link WebhookRefused} if the delivery is not the host's.
    */
   readWebhook?(delivery: WebhookDelivery): Promise<WebhookEvent>;
+  /**
+   * Starts a pipeline of the repository's own CI/CD, such as a GitHub Actions
+   * workflow, a GitLab pipeline or a Bitbucket custom pipeline, for a
+   * deployment or a release. The credentials it deploys with stay in the CI.
+   * Hosts without pipelines leave it out.
+   */
+  startPipeline?(repo: RepoRef, input: PipelineInput): Promise<PipelineRun>;
+  /** How a pipeline that {@link startPipeline} started is going. */
+  pipeline?(repo: RepoRef, id: string): Promise<PipelineRun>;
+}
+
+export interface PipelineInput {
+  /**
+   * Which pipeline: on GitHub the workflow's file name, such as `deploy.yml`;
+   * on Bitbucket a custom pipeline's name; on GitLab none, since a ref has one
+   * pipeline (its variables then tell the jobs what to do).
+   */
+  workflow?: string;
+  /** The branch or tag it runs at. */
+  ref: string;
+  /** Inputs (GitHub) or variables (GitLab, Bitbucket). */
+  inputs: Record<string, string>;
+}
+
+export interface PipelineRun {
+  /** The host's id, to ask about it later. */
+  id: string;
+  /** Its page on the host. */
+  url: string;
+  state: "queued" | "running" | "succeeded" | "failed" | "cancelled";
 }
 
 export interface WebhookDelivery {

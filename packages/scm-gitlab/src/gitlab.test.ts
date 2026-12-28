@@ -206,6 +206,42 @@ describe("GitLab as SCM host", () => {
     ).rejects.toThrow("GitLab answered 403 to POST");
   });
 
+  it("starts a pipeline of a ref with variables, and follows it", async () => {
+    const { host: gl, requests } = host({
+      [`POST ${PROJECT}/pipeline`]: {
+        id: 41,
+        web_url: "https://gitlab.com/acme/shop/-/pipelines/41",
+        status: "created",
+      },
+      [`GET ${PROJECT}/pipelines/41`]: {
+        id: 41,
+        web_url: "https://gitlab.com/acme/shop/-/pipelines/41",
+        status: "success",
+      },
+    });
+    const started = await gl.startPipeline(repo, {
+      ref: "main",
+      inputs: { ENVIRONMENT: "production" },
+    });
+    expect(started).toEqual({
+      id: "41",
+      url: "https://gitlab.com/acme/shop/-/pipelines/41",
+      state: "queued",
+    });
+    expect(requests[0]?.body).toEqual({
+      ref: "main",
+      variables: [{ key: "ENVIRONMENT", value: "production", variable_type: "env_var" }],
+    });
+    expect((await gl.pipeline(repo, "41")).state).toBe("succeeded");
+    await expect(gl.pipeline(repo, "41/../x")).rejects.toThrow("not a pipeline");
+    await expect(gl.startPipeline(repo, { ref: "main", inputs: { "a-b": "x" } })).rejects.toThrow(
+      "not a GitLab variable name",
+    );
+    await expect(
+      gl.startPipeline(repo, { workflow: "deploy.yml", ref: "main", inputs: {} }),
+    ).rejects.toThrow("leave out workflow");
+  });
+
   it("merges only the commit it was told, when GitLab says it can, and says why not", async () => {
     const merge = (request: object, answer?: Response) => {
       const api = host({

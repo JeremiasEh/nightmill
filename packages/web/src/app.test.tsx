@@ -121,6 +121,7 @@ const run = (fields: Partial<RunView> = {}): RunView => ({
   agent: "developer",
   model: "claude-opus-5-5",
   failoverFrom: null,
+  pipelineUrl: null,
   inputTokens: 1200,
   outputTokens: 300,
   costMicroUsd: 500_000,
@@ -3296,6 +3297,14 @@ describe("ticket", () => {
           related: [{ name: "lib", id: "3", url: "https://example.com/lib/pull/3", sha: "b" }],
         },
         runs: [
+          run({
+            id: "r3",
+            stage: "deploy.staging",
+            model: null,
+            pipelineUrl: "https://github.com/acme/shop/actions/runs/9",
+            status: "running",
+            finishedAt: null,
+          }),
           run({ status: "failed", error: "timeout" }),
           run({ id: "r2", attempt: 2, model: "vertex/opus", failoverFrom: "claude-opus-5-5" }),
         ],
@@ -3323,6 +3332,9 @@ describe("ticket", () => {
     open("/tickets/t1");
     await screen.findByText("second run");
     expect(screen.getByText("instead of claude-opus-5-5")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "CI pipeline" }).getAttribute("href")).toBe(
+      "https://github.com/acme/shop/actions/runs/9",
+    );
     expect(screen.getByText("Bash")).toBeTruthy();
     expect(screen.getByText("Ada (a.ts:3): Rename it")).toBeTruthy();
     expect(screen.getAllByText("7m 5s")).toHaveLength(2);

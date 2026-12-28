@@ -414,6 +414,11 @@ export const runs = pgTable(
     policy: jsonb("policy"),
     /** The model it replaced, because that model's provider failed the try before. */
     failoverFrom: text("failover_from"),
+    /**
+     * A deployment the repository's CI/CD does: the pipeline nightmill started,
+     * by the host's id, its page, and where it ran.
+     */
+    pipeline: jsonb("pipeline").$type<{ id: string; url: string; ref: string; commit: string }>(),
     /** When the recordings go: set once the ticket is over, or a later run of the stage records. */
     recordingsExpireAt: timestamp("recordings_expire_at", { withTimezone: true }),
     error: text("error"),

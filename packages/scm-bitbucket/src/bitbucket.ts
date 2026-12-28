@@ -7,6 +7,8 @@ import {
   type GitRemote,
   type MergeInput,
   type MergeOutcome,
+  type PipelineInput,
+  type PipelineRun,
   type RepoRef,
   type RepositoryListing,
   type Review,
@@ -19,6 +21,16 @@ import {
 } from "@nightmill/sdk";
 import { BITBUCKET_HOST, BitbucketApi, type BitbucketApiOptions, BitbucketError } from "./api.js";
 import { readBitbucketDelivery } from "./webhook.js";
+
+interface PipelineJson {
+  uuid: string;
+  build_number: number;
+  state: { name: string; result?: { name: string } };
+}
+/** Bitbucket's names for a variable. */
+const VARIABLE = /^[A-Za-z_][A-Za-z0-9_]*$/;
+/** A custom pipeline's name in bitbucket-pipelines.yml. */
+const CUSTOM = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
 export interface BitbucketHostOptions extends BitbucketApiOptions {
   /** The secret of the repository's webhook, if it has one. */
@@ -359,6 +371,58 @@ export class BitbucketHost implements ScmHost {
     return reviews
       .sort((a, b) => a.submittedAt.getTime() - b.submittedAt.getTime())
       .map((review) => ({ ...review, canWrite: writers.has(review.author) }));
+  }
+
+  /** Runs a custom pipeline (`pipelines.custom.<workflow>`) at a branch, with variables. */
+  async startPipeline(repo: RepoRef, input: PipelineInput): Promise<PipelineRun> {
+    const workflow = input.workflow ?? "";
+    if (!CUSTOM.test(workflow)) {
+      throw new Error(
+        `not a custom pipeline of bitbucket-pipelines.yml: ${JSON.stringify(workflow)}`,
+      );
+    }
+    const variables = Object.entries(input.inputs).map(([key, value]) => {
+      if (!VARIABLE.test(key)) throw new Error(`not a Bitbucket variable name: ${key}`);
+      return { key, value };
+    });
+    const started = await this.#api.request<PipelineJson>(
+      "POST",
+      `${this.#api.repository(repo)}/pipelines/`,
+      {
+        target: {
+          type: "pipeline_ref_target",
+          ref_type: "branch",
+          ref_name: input.ref,
+          selector: { type: "custom", pattern: workflow },
+        },
+        variables,
+      },
+    );
+    return this.#pipelineRun(repo, started);
+  }
+
+  async pipeline(repo: RepoRef, id: string): Promise<PipelineRun> {
+    if (!/^\{[0-9a-f-]{36}\}$/i.test(id)) throw new Error(`not a pipeline: ${id}`);
+    const path = `${this.#api.repository(repo)}/pipelines/${encodeURIComponent(id)}`;
+    return this.#pipelineRun(repo, await this.#api.request<PipelineJson>("GET", path));
+  }
+
+  #pipelineRun(repo: RepoRef, pipeline: PipelineJson): PipelineRun {
+    const { name, result } = pipeline.state;
+    return {
+      id: pipeline.uuid,
+      url: `https://${BITBUCKET_HOST}/${repo.path}/pipelines/results/${pipeline.build_number}`,
+      state:
+        name === "COMPLETED"
+          ? result?.name === "SUCCESSFUL"
+            ? "succeeded"
+            : result?.name === "STOPPED"
+              ? "cancelled"
+              : "failed"
+          : name === "IN_PROGRESS"
+            ? "running"
+            : "queued",
+    };
   }
 
   async comment(repo: RepoRef, id: string, body: string): Promise<void> {
