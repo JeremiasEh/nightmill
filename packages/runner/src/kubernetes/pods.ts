@@ -19,7 +19,7 @@
  */
 import { createHash } from "node:crypto";
 import type { RunSpec } from "@nightmill/sdk";
-import { LABEL_INSTANCE, LABEL_MANAGED, LABEL_RUN } from "../containers.js";
+import { LABEL_INSTANCE, LABEL_MANAGED, LABEL_RUN, LABEL_RUNNER } from "../containers.js";
 import type { EgressAttachment } from "../egress.js";
 import { RESULT_REFS } from "../result-refs.js";
 import { takeInput } from "../take-input.js";
@@ -43,6 +43,8 @@ export const READY_FILE = ".ready";
 
 export interface PodSettings {
   instance: string;
+  /** The runner that starts the pod, as a label value. */
+  runner: string;
   runtimeClass: string;
   helperImage: string;
   imagePullSecrets: readonly string[];
@@ -147,7 +149,11 @@ export function runPod(spec: RunSpec, settings: PodSettings, egress: EgressAttac
     kind: "Pod",
     metadata: {
       name: podName(settings.instance, spec.runId),
-      labels: { [LABEL_MANAGED]: "true", [LABEL_INSTANCE]: settings.instance },
+      labels: {
+        [LABEL_MANAGED]: "true",
+        [LABEL_INSTANCE]: settings.instance,
+        [LABEL_RUNNER]: settings.runner,
+      },
       annotations: { [LABEL_RUN]: spec.runId },
     },
     spec: {
@@ -252,7 +258,11 @@ export function networkCheckPod(name: string, settings: PodSettings) {
     kind: "Pod",
     metadata: {
       name,
-      labels: { [LABEL_MANAGED]: "true", [LABEL_INSTANCE]: settings.instance },
+      labels: {
+        [LABEL_MANAGED]: "true",
+        [LABEL_INSTANCE]: settings.instance,
+        [LABEL_RUNNER]: settings.runner,
+      },
     },
     spec: {
       runtimeClassName: settings.runtimeClass,

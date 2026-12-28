@@ -23,7 +23,7 @@ const spec: RunSpec = {
 const defaults = KubernetesRunnerSettings.parse({
   helperImage: `registry.example/helper@${digest}`,
 });
-const settings: PodSettings = { ...defaults, runtimeClass: "gvisor" };
+const settings: PodSettings = { ...defaults, runner: "server-0", runtimeClass: "gvisor" };
 const egress = {
   env: { HTTPS_PROXY: "http://nightmill-egress:3128" },
   hosts: { "nightmill-egress": "10.96.0.10" },
@@ -127,6 +127,7 @@ describe("the network check", () => {
     expect(pod.metadata.labels).toEqual({
       "io.nightmill.managed": "true",
       "io.nightmill.instance": "nightmill",
+      "io.nightmill.runner": "server-0",
     });
   });
 });

@@ -8,6 +8,10 @@ Before any update, back up: `docker compose run --rm backup now` (see [Backups](
 
 **What you have to do:** nothing beyond the update. The database changes at the first start, by itself.
 
+**What behaves differently:**
+
+- Kubernetes with several servers: a server that starts no longer deletes the run pods of the other servers, which ended their runs during rolling updates. Run pods carry the label `io.nightmill.runner` with their server's pod name. A pod whose server is gone is removed once its run is over, within about 3 minutes, where it was removed at the next start before.
+
 **What you can now turn on:**
 
 - [Private package registries](egress.md#private-package-registries) through the egress proxy: `registries` in `egress.json` with the secret `registry_<name>_token`, and in `nightmill.yaml` the projects that may read them. Runners and proxies of 0.10 belong together: a runner of 0.10 with an older proxy fails runs that read registries.

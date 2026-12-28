@@ -208,6 +208,20 @@ describe("RunnerService with RemoteRunner", () => {
     rmSync(directory, { recursive: true, force: true });
   });
 
+  it("passes the runs that go on to a runner that removes what others left behind", async () => {
+    expect(await client.removeStale(["run-1"])).toBeUndefined();
+    const seen: string[][] = [];
+    Object.assign(fake, {
+      removeStale: async (running: ReadonlySet<string>) => {
+        seen.push([...running]);
+        return 2;
+      },
+    });
+    expect(await client.removeStale(["run-1", "run-2"])).toBe(2);
+    expect(seen).toEqual([["run-1", "run-2"]]);
+    await expect(client.removeStale(["../x"])).rejects.toThrow(/run ids/);
+  });
+
   it("offers the runner's isolations", () => {
     expect(client.isolations).toEqual(["gvisor"]);
   });
