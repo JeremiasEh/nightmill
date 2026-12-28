@@ -20,9 +20,14 @@
 import { createHash } from "node:crypto";
 import type { RunSpec } from "@nightmill/sdk";
 import { LABEL_INSTANCE, LABEL_MANAGED, LABEL_RUN, LABEL_RUNNER } from "../containers.js";
-import type { EgressAttachment } from "../egress.js";
+import { type EgressAttachment, wantsEgress } from "../egress.js";
 import { RESULT_REFS } from "../result-refs.js";
 import { takeInput } from "../take-input.js";
+
+/** What another runner needs to follow a run pod whose own runner is gone. */
+export const ANNOTATION_BRANCH = "io.nightmill.branch";
+export const ANNOTATION_TIMEOUT = "io.nightmill.timeout-seconds";
+export const ANNOTATION_EGRESS = "io.nightmill.egress";
 
 /**
  * Paths in the helper containers. The workspace and the home directory are
@@ -154,7 +159,12 @@ export function runPod(spec: RunSpec, settings: PodSettings, egress: EgressAttac
         [LABEL_INSTANCE]: settings.instance,
         [LABEL_RUNNER]: settings.runner,
       },
-      annotations: { [LABEL_RUN]: spec.runId },
+      annotations: {
+        [LABEL_RUN]: spec.runId,
+        [ANNOTATION_BRANCH]: spec.workspace.branch,
+        [ANNOTATION_TIMEOUT]: String(spec.limits.timeoutSeconds),
+        [ANNOTATION_EGRESS]: String(wantsEgress(spec)),
+      },
     },
     spec: {
       runtimeClassName: settings.runtimeClass,

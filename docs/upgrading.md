@@ -11,6 +11,7 @@ Before any update, back up: `docker compose run --rm backup now` (see [Backups](
 **What behaves differently:**
 
 - Kubernetes with several servers: a server that starts no longer deletes the run pods of the other servers, which ended their runs during rolling updates. Run pods carry the label `io.nightmill.runner` with their server's pod name. A pod whose server is gone is removed once its run is over, within about 3 minutes, where it was removed at the next start before.
+- Kubernetes: runs survive their server. When a server pod fails or is replaced, the server that takes over its jobs follows its running runs to their end, instead of starting them again. This needs run pods made by 0.10: those of 0.9 are started again, as before.
 
 **What you can now turn on:**
 

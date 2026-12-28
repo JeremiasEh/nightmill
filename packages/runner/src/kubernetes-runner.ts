@@ -25,6 +25,9 @@ import { wantsEgress } from "./egress.js";
 import type { ContainerState, KubernetesClient, Pod } from "./kubernetes/client.js";
 import { closedPodEgress, type PodEgress } from "./kubernetes/egress.js";
 import {
+  ANNOTATION_BRANCH,
+  ANNOTATION_EGRESS,
+  ANNOTATION_TIMEOUT,
   COLLECT_SCRIPT,
   networkCheckPod,
   POD_PATHS,
@@ -78,6 +81,16 @@ class ActiveRun {
   readonly events = new Channel<RunnerEvent>();
   readonly cancelled = new AbortController();
   stop: Stop | undefined;
+}
+
+/** What following a run pod needs of its spec: also what its annotations say. */
+interface Job {
+  runId: string;
+  branch: string;
+  /** From when the agent runs; undefined if it has ended already. */
+  timeoutMs: number | undefined;
+  /** Output only from then on, as when another runner followed it until then. */
+  since?: string;
 }
 
 /** A run that cannot go on, with the reason it ended. */
@@ -362,53 +375,161 @@ export class KubernetesRunner implements Runner {
         });
       }
 
-      // 2. agent
-      end = await this.#agent(spec, run, name, emit);
-
-      // 3. collect, unless a human cancelled the run
-      if (end.reason !== "cancelled") {
-        const bundle = await this.#collect(spec, run, name, emit);
-        if (bundle !== undefined) end.resultBundle = await this.#bundles.write(spec.runId, bundle);
-        else if (run.stop === "cancelled") end = { type: "end", reason: "cancelled" };
-        else end.message = "collecting the result failed";
-      }
+      // 2. agent, 3. collect
+      end = await this.#agentAndResult(
+        {
+          runId: spec.runId,
+          branch: spec.workspace.branch,
+          timeoutMs: spec.limits.timeoutSeconds * 1000,
+        },
+        run,
+        name,
+        emit,
+      );
     } catch (error) {
-      if (error instanceof RunEnded) end = error.end;
-      else if (run.stop === "cancelled") end = { type: "end", reason: "cancelled" };
-      else {
-        this.#logger.error("run failed", { runId: spec.runId, error: String(error) });
-        end = { type: "end", reason: "error", message: describe(error) };
-      }
+      end = this.#endOf(error, run, spec.runId);
     }
+    await this.#end(spec.runId, name, egress, created, end, run, () => {
+      ended = true;
+    });
+  }
 
-    const { problems, usage } = await this.#cleanup(spec.runId, name, egress, created);
+  /**
+   * Follows the run pod of another runner, such as that of a server that is
+   * gone, from its agent on, as its own runner would have. Fails if there is
+   * no such pod, if it is not that far, or if its runner did not note enough.
+   */
+  async adopt(runId: string): Promise<RunHandle> {
+    if (this.#active.has(runId)) throw new Error(`run ${runId} is followed here already`);
+    const name = podName(this.#settings.instance, runId);
+    const pod = await this.#client.getPod(this.#namespace, name);
+    if (pod === undefined || pod.metadata.deletionTimestamp !== undefined) {
+      throw new Error(`run ${runId} has no pod`);
+    }
+    const notes = pod.metadata.annotations ?? {};
+    const branch = notes[ANNOTATION_BRANCH];
+    const timeoutSeconds = Number(notes[ANNOTATION_TIMEOUT]);
+    if (notes[LABEL_RUN] !== runId || branch === undefined || !(timeoutSeconds > 0)) {
+      throw new Error(`the pod of run ${runId} does not say enough to follow it`);
+    }
+    if (pod.status?.phase !== "Running") {
+      throw new Error(`the pod of run ${runId} is ${pod.status?.phase ?? "in no phase"}`);
+    }
+    const agent = stateOf(pod, "agent");
+    const startedAt = Date.parse(agent?.running?.startedAt ?? "");
+    if (agent?.terminated === undefined && !Number.isFinite(startedAt)) {
+      // Its input went with its runner: it cannot be prepared again.
+      throw new Error(`run ${runId} cannot be followed: its agent has not started`);
+    }
+    const job: Job = {
+      runId,
+      branch,
+      timeoutMs:
+        agent?.terminated !== undefined
+          ? undefined
+          : Math.max(0, startedAt + timeoutSeconds * 1000 - Date.now()),
+      since: new Date().toISOString(),
+    };
+    const run = new ActiveRun();
+    this.#active.set(runId, run);
+    this.#logger.info("following the run pod of another runner", { runId });
+    void this.#resume(job, notes[ANNOTATION_EGRESS] === "true", run, name).finally(() =>
+      this.#active.delete(runId),
+    );
+    return {
+      runId,
+      events: () => run.events.read(),
+      cancel: async () => {
+        run.stop ??= "cancelled";
+        run.cancelled.abort(new Error("cancelled"));
+      },
+    };
+  }
+
+  async #resume(job: Job, egress: boolean, run: ActiveRun, name: string): Promise<void> {
+    let ended = false;
+    const emit = (stream: OutputStream, line: string) => {
+      if (!ended) run.events.push({ type: "output", stream, line });
+    };
+    emit("stderr", "[nightmill] the runner that started this run is gone: followed from here on");
+    let end: End;
+    try {
+      end = await this.#agentAndResult(job, run, name, emit);
+    } catch (error) {
+      end = this.#endOf(error, run, job.runId);
+    }
+    await this.#end(job.runId, name, egress, true, end, run, () => {
+      ended = true;
+    });
+  }
+
+  /** The agent until it ends, then its result, unless a human cancelled the run. */
+  async #agentAndResult(
+    job: Job,
+    run: ActiveRun,
+    name: string,
+    emit: (stream: OutputStream, line: string) => void,
+  ): Promise<End> {
+    let end = await this.#agent(job, run, name, emit);
+    if (end.reason !== "cancelled") {
+      const bundle = await this.#collect(job, run, name, emit);
+      if (bundle !== undefined) end.resultBundle = await this.#bundles.write(job.runId, bundle);
+      else if (run.stop === "cancelled") end = { type: "end", reason: "cancelled" };
+      else end.message = "collecting the result failed";
+    }
+    return end;
+  }
+
+  #endOf(error: unknown, run: ActiveRun, runId: string): End {
+    if (error instanceof RunEnded) return error.end;
+    if (run.stop === "cancelled") return { type: "end", reason: "cancelled" };
+    this.#logger.error("run failed", { runId, error: String(error) });
+    return { type: "end", reason: "error", message: describe(error) };
+  }
+
+  async #end(
+    runId: string,
+    name: string,
+    egress: boolean,
+    created: boolean,
+    end: End,
+    run: ActiveRun,
+    stopOutput: () => void,
+  ): Promise<void> {
+    const { problems, usage } = await this.#cleanup(runId, name, egress, created);
     if (usage.length > 0) end.usage = usage;
     if (problems.length > 0) {
       end.message = [end.message, `cleanup failed: ${problems.join("; ")}`]
         .filter(Boolean)
         .join("; ");
     }
-    ended = true;
+    stopOutput();
     run.events.push(end);
     run.events.close();
   }
 
   /** Runs the agent until it ends, its time limit, or a cancel. */
   async #agent(
-    spec: RunSpec,
+    job: Job,
     run: ActiveRun,
     name: string,
     emit: (stream: OutputStream, line: string) => void,
   ): Promise<End> {
     await this.#until(run, name, "agent", this.#settings.startTimeoutSeconds, { running: true });
     // Kubernetes gives stdout and stderr as one stream. Never fails.
-    const output = this.#forward(name, "agent", true, (line) => emit("stdout", line));
-    const timer = setTimeout(() => {
-      run.stop ??= "timeout";
-      void this.#exec(name, ["/bin/sh", "-c", STOP_SCRIPT], {}).catch((error: unknown) => {
-        this.#logger.warn("cannot stop the agent", { runId: spec.runId, error: String(error) });
-      });
-    }, spec.limits.timeoutSeconds * 1000);
+    const output = this.#forward(name, "agent", true, (line) => emit("stdout", line), job.since);
+    const timer =
+      job.timeoutMs === undefined
+        ? undefined
+        : setTimeout(() => {
+            run.stop ??= "timeout";
+            void this.#exec(name, ["/bin/sh", "-c", STOP_SCRIPT], {}).catch((error: unknown) => {
+              this.#logger.warn("cannot stop the agent", {
+                runId: job.runId,
+                error: String(error),
+              });
+            });
+          }, job.timeoutMs);
     let pod: Pod;
     try {
       pod = await this.#until(run, name, "agent", undefined, {});
@@ -430,7 +551,7 @@ export class KubernetesRunner implements Runner {
   }
 
   async #collect(
-    spec: RunSpec,
+    job: Job,
     run: ActiveRun,
     name: string,
     emit: (stream: OutputStream, line: string) => void,
@@ -444,7 +565,7 @@ export class KubernetesRunner implements Runner {
     try {
       const { exitCode } = await this.#exec(
         name,
-        ["/bin/sh", "-c", COLLECT_SCRIPT, "collect", spec.workspace.branch, spec.runId],
+        ["/bin/sh", "-c", COLLECT_SCRIPT, "collect", job.branch, job.runId],
         {
           onStdout: (chunk) => {
             size += chunk.length;
@@ -504,10 +625,14 @@ export class KubernetesRunner implements Runner {
     container: string,
     follow: boolean,
     onLine: (line: string) => void,
+    sinceTime?: string,
   ): Promise<void> {
     let body: Readable;
     try {
-      body = await this.#client.logs(this.#namespace, name, container, { follow });
+      body = await this.#client.logs(this.#namespace, name, container, {
+        follow,
+        ...(sinceTime !== undefined && { sinceTime }),
+      });
     } catch (error) {
       onLine(`[nightmill] cannot read the output: ${describe(error)}`);
       return;

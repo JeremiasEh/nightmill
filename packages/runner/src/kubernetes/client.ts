@@ -170,9 +170,11 @@ export class KubernetesClient {
     namespace: string,
     pod: string,
     container: string,
-    options: { follow: boolean },
+    /** `sinceTime`: only what came from then on (RFC 3339). */
+    options: { follow: boolean; sinceTime?: string },
   ): Promise<Readable> {
     const query = new URLSearchParams({ container, follow: String(options.follow) });
+    if (options.sinceTime !== undefined) query.set("sinceTime", options.sinceTime);
     const response = await request(
       new URL(`/api/v1/namespaces/${namespace}/pods/${pod}/log?${query}`, this.#server),
       { method: "GET", headers: await this.#headers(), dispatcher: this.#dispatcher },

@@ -162,10 +162,13 @@ database:
   bundles and run logs. The chart refuses replicas above 1 without
   `ReadWriteMany` storage or with the built-in PostgreSQL, which is a single pod.
 - **A server that fails:** its jobs go to the others after 90 seconds. Runs it
-  had started are started again from their stage, as their runner was in the
-  failed pod. The old run's pod, and its way out, are removed within about 3
-  minutes after that; a server that starts leaves the other servers' runs
-  alone.
+  had started go on: their pods keep running, and the server that takes the
+  job over follows them with its runner, from its agent's output of that
+  moment on, collects the result and reports the tokens of the whole run. A
+  run whose agent had not started yet is started again from its stage, as
+  its input went with the failed pod; its old pod, and its way out, are
+  removed within about 3 minutes. A server that starts leaves the other
+  servers' runs alone.
 - **Updates** replace one pod at a time, and a PodDisruptionBudget keeps one
   running while nodes are drained.
 - **Runs at once:** `runner.maxConcurrentRuns` is for all servers together.
