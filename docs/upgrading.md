@@ -17,6 +17,7 @@ Before any update, back up: `docker compose run --rm backup now` (see [Backups](
 **What you can now turn on:**
 
 - [Change failures](quality.md#change-failures) reported by people or an incident tool, with `POST /api/v1/tickets/:id/failure`.
+- [Private package registries](egress.md#private-package-registries) through the egress proxy: `registries` in `egress.json` with the secret `registry_<name>_token`, and in `nightmill.yaml` the projects that may read them. Runners and proxies of 0.9 belong together: a runner of 0.9 with an older proxy fails runs that read registries.
 - Stricter [thresholds for autonomy](quality.md#earned-autonomy) for a group such as payments: `library.groups.<name>.autonomy`.
 
 ## From 0.7 to 0.8

@@ -59,6 +59,8 @@ export interface RunSpec {
   models: string[];
   /** MCP servers the run may use through the egress proxy; see `mcpEndpoint`. */
   mcp: string[];
+  /** Private package registries the run may read through the egress proxy; see `registryEndpoint`. */
+  registries?: string[] | undefined;
   /**
    * The models the run may call, as lists of `<provider>/<model>` or patterns
    * ending in `*`; a model has to be in each. The egress proxy refuses others.

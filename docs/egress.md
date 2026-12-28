@@ -186,6 +186,32 @@ that matters to you, use files.
 depends on the provider's terms; the operator decides, and has to enable it
 with `allowSubscription: true`.
 
+## Private package registries
+
+A company's own npm, PyPI, Maven, NuGet or Go registry usually needs a login, and an agent that installs packages would need it in the sandbox. Instead, the proxy keeps it: a run reads the registry through the proxy, which adds the credential, and only reads. No run can publish, change or delete a package, or see the credential.
+
+```json
+{
+  "registries": {
+    "npm": { "url": "https://npm.acme.example/", "credential": "bearer" },
+    "pypi": {
+      "url": "https://acme.jfrog.io/artifactory/api/pypi/pypi/simple",
+      "credential": "basic"
+    }
+  }
+}
+```
+
+- **The address** may be in the company's network: unlike hosts a run tunnels to, the proxy goes where this file says, private addresses too, as for [MCP servers](mcp.md). Only the operator sets it. `http://` needs `"allowHttp": true`, for a registry in the same Docker network.
+- **The credential** is the secret `registry_<name>_token`, a file in the proxy's secrets directory, read again for each request. `bearer` sends `Authorization: Bearer <token>`, `basic` takes `user:password` from it, `{ "header": "X-JFrog-Art-Api" }` sends it in that header as it is, and `none` sends nothing. A read-only token is the right one: the proxy only lets runs read, but a token that can do less is safer still.
+- **Who may read it:** `library.registries`, a group's `registries` and a project's own `registries` in `nightmill.yaml` (Admin → Library → **Package registries**). The runs of those projects' stages that may use the network (`network` in `factory.yaml`) get them. Risk ratings, which have no network, do not.
+- **How a run reaches it:** at `http://nightmill-egress:3128/registry/<name>/`, also in the variable `NIGHTMILL_REGISTRY_<NAME>` (`-` becomes `_`). For example in `.npmrc`, `registry=${NIGHTMILL_REGISTRY_NPM}`; for pip, `PIP_INDEX_URL=$NIGHTMILL_REGISTRY_PYPI`; for Go, `GOPROXY=$NIGHTMILL_REGISTRY_GO`; for Maven, a mirror in `settings.xml` with that URL. A [project image](project-images.md) can set them for every run.
+- **Only `GET` and `HEAD`.** Everything else gets 405. Dot segments in the path are refused.
+- **Addresses in answers:** registries name their own address in their answers, such as npm's tarball URLs and the links of a PyPI index. The proxy points those at itself, so that packages come the same way, with the credential: in JSON, HTML, XML and text answers up to 32 MB, and in redirects within the registry. A redirect elsewhere, such as to a bucket with a signed URL, stays as it is: add that host to the stage's network profile (`networks.<name>` in the settings) for the run to follow it.
+- **In the log** as `kind: registry`, with the method, the path and the status, never the credential.
+
+A name in `nightmill.yaml` that the proxy does not know makes runs fail to start, with `no such package registry`. `GET /v1/health` lists the registries the proxy knows.
+
 ## Admin API
 
 The runner registers runs over a unix socket that only it shares with the
@@ -199,7 +225,7 @@ proxy, or, in Kubernetes, over `adminPort`. Every request needs
 | PUT    | `/v1/providers/:name`        | Sets up a provider, such as `{ "kind": "custom", "upstream": "http://ollama:11434/v1", "credential": "none" }`. 409 if the config file sets the name |
 | DELETE | `/v1/providers/:name`        | Removes a provider set up that way, and its sealed credential                                                                                        |
 | GET    | `/v1/providers/:name/models` | The models a provider lists (`ModelProvider.models`: Anthropic, and APIs in OpenAI's form), with its credential; kept for 10 minutes                 |
-| PUT    | `/v1/runs/:id`               | Registers a run: address, hosts, providers, allowed models, MCP servers, what it is for                                                              |
+| PUT    | `/v1/runs/:id`               | Registers a run: address, hosts, providers, allowed models, MCP servers, package registries, what it is for                                          |
 | DELETE | `/v1/runs/:id`               | Unregisters it and returns its traffic and tokens                                                                                                    |
 
 Registrations are kept in memory. If the proxy restarts, active runs lose their

@@ -2640,6 +2640,7 @@ describe("audit log", () => {
     let principles = [{ name: "security", text: "Never log secrets.", required: true }];
     let skills: unknown[] = [];
     let mcp: string[] = [];
+    let registries: string[] = [];
     let minimum = { gate: "auto", autoApprove: "medium", autoMerge: true, stages: [] as string[] };
     let limited: unknown[] = [];
     let groups: { name: string; projects: string[]; [key: string]: unknown }[] = [];
@@ -2653,6 +2654,7 @@ describe("audit log", () => {
         principles,
         skills,
         mcp,
+        registries,
         minimum,
         models: { aliases: {}, allowed: [] },
         runs,
@@ -2805,6 +2807,19 @@ describe("audit log", () => {
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByText("sentry")).toBeTruthy();
     expect(sent.at(-1)).toEqual({ servers: ["docs", "sentry"] });
+
+    answers["PUT /library/registries"] = ({ body }) => {
+      sent.push(body);
+      registries = (body as { registries: string[] }).registries;
+      return [200, { version: 5 }];
+    };
+    const packages = screen.getByRole("region", { name: "Package registries" });
+    expect(packages.textContent).toContain("None: each project may read only those");
+    await user.click(within(packages).getByRole("button", { name: "Change…" }));
+    await user.type(within(packages).getByLabelText(/Names, as in/), "npm-internal");
+    await user.click(within(packages).getByRole("button", { name: "Save" }));
+    expect(await within(packages).findByText("npm-internal")).toBeTruthy();
+    expect(sent.at(-1)).toEqual({ registries: ["npm-internal"] });
 
     answers["PUT /library/minimum"] = ({ body, url }) => {
       if (url.searchParams.get("preview") === "true") {

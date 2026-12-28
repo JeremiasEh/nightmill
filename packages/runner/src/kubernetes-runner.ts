@@ -20,6 +20,7 @@ import { homeArchive, runProblems } from "./checks.js";
 import { LABEL_INSTANCE, LABEL_RUN } from "./containers.js";
 import { LineSplitter, type OutputStream } from "./docker/stream.js";
 import { packTar } from "./docker/tar.js";
+import { wantsEgress } from "./egress.js";
 import type { ContainerState, KubernetesClient, Pod } from "./kubernetes/client.js";
 import { closedPodEgress, type PodEgress } from "./kubernetes/egress.js";
 import {
@@ -259,7 +260,7 @@ export class KubernetesRunner implements Runner {
 
   async #execute(spec: RunSpec, run: ActiveRun): Promise<void> {
     const name = podName(this.#settings.instance, spec.runId);
-    const egress = spec.egress.length + spec.models.length + spec.mcp.length > 0;
+    const egress = wantsEgress(spec);
     let ended = false;
     // Output may still come in while a cancelled run's pod goes away.
     const emit = (stream: OutputStream, line: string) => {
@@ -287,6 +288,7 @@ export class KubernetesRunner implements Runner {
             hosts: spec.egress,
             models: spec.models,
             mcp: spec.mcp,
+            registries: spec.registries,
             allowedModels: spec.allowedModels,
             about: spec.about,
           },

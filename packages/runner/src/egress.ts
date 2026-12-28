@@ -22,6 +22,8 @@ export interface EgressRequest {
   models: readonly string[];
   /** MCP servers the run may use. */
   mcp: readonly string[];
+  /** Private package registries it may read. */
+  registries?: readonly string[] | undefined;
   /** The models it may call, already checked by `checkRunSpec`; none: any of `models`. */
   allowedModels?: readonly (readonly string[])[] | undefined;
   about: RunAbout;
@@ -44,10 +46,25 @@ export interface EgressGateway {
   detach(runId: string, network: string): Promise<void>;
 }
 
+/** Whether a run needs the proxy at all. */
+export function wantsEgress(request: {
+  hosts?: readonly string[];
+  egress?: readonly string[];
+  models: readonly string[];
+  mcp: readonly string[];
+  registries?: readonly string[] | undefined;
+}): boolean {
+  const hosts = request.hosts ?? request.egress ?? [];
+  return (
+    hosts.length + request.models.length + request.mcp.length + (request.registries ?? []).length >
+    0
+  );
+}
+
 /** No way out. Runs that ask for egress or models are refused. */
 export const closedEgress: EgressGateway = {
   async attach(request) {
-    if (request.hosts.length + request.models.length + request.mcp.length > 0) {
+    if (wantsEgress(request)) {
       throw new Error("the run asks for egress, but this runner has no egress proxy configured");
     }
     return { env: {}, hosts: {} };

@@ -1625,7 +1625,10 @@ principles: ["repo://docs/*.md"]
       },
     );
     // The models the project may use go to the egress proxy with the run.
-    Object.assign(t.project, { modelLimits: [["anthropic/*", "test/*"], ["test/*"]] });
+    Object.assign(t.project, {
+      modelLimits: [["anthropic/*", "test/*"], ["test/*"]],
+      registries: ["npm", "maven-central"],
+    });
     t.tracker.tickets.push({ externalId: "R-1", title: "Resolve", body: "", labels: [] });
     await t.poll();
     await until(
@@ -1642,6 +1645,12 @@ principles: ["repo://docs/*.md"]
     ]);
     expect(t.runner.specs[0]?.egress).toEqual(["registry.npmjs.org"]);
     expect(t.runner.specs[0]?.allowedModels).toEqual([["anthropic/*", "test/*"], ["test/*"]]);
+    // A run that may use the network also reads the project's private registries.
+    expect(t.runner.specs[0]?.registries).toEqual(["npm", "maven-central"]);
+    expect(t.runner.specs[0]?.env).toMatchObject({
+      NIGHTMILL_REGISTRY_NPM: "http://nightmill-egress:3128/registry/npm/",
+      NIGHTMILL_REGISTRY_MAVEN_CENTRAL: "http://nightmill-egress:3128/registry/maven-central/",
+    });
 
     const commitSha = git(t.origin, "rev-parse", "refs/heads/nightmill/r-1");
     t.scm.review("1", { author: "bob", verdict: "approved", body: "", commitSha });
@@ -1660,6 +1669,8 @@ stages:
 
   it("runs in the image of the project's Dockerfile, as it is on the default branch", async () => {
     const t = await setUp(commitFile("box/Dockerfile", "FROM evil\n"), sandbox, box);
+    // Its stage may not use the network: so not the registries either.
+    Object.assign(t.project, { registries: ["npm"] });
     t.tracker.tickets.push({ externalId: "I-1", title: "Image", body: "", labels: [] });
     await t.poll();
     await until(
@@ -1676,6 +1687,7 @@ stages:
     });
     expect(spec?.image).toBe("sha256:built");
     expect(spec?.egress).toEqual([]);
+    expect(spec?.registries).toBeUndefined();
 
     // The run changed the Dockerfile on its branch; the next run does not use that.
     const commitSha = git(t.origin, "rev-parse", "refs/heads/nightmill/i-1");

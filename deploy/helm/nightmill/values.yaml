@@ -59,7 +59,8 @@ runner:
   maxConcurrentRuns: 4
 
 egress:
-  # More of egress.json: models, mcp, allowSubscription... (see docs/egress.md).
+  # More of egress.json: models, mcp, registries, allowSubscription... (see docs/egress.md).
+  # A registry's credential is the file `registry_<name>_token` in `secret`.
   config:
     models:
       anthropic: { credential: api-key }

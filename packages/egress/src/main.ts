@@ -13,6 +13,7 @@ import { EgressConfig } from "./config.js";
 import { ManagedProviders } from "./managed-providers.js";
 import type { McpServer } from "./mcp.js";
 import openai from "./openai.js";
+import type { PackageRegistry } from "./package-registry.js";
 import { readPolicies } from "./policies.js";
 import { ProviderSet } from "./provider-set.js";
 import { EgressProxy } from "./proxy.js";
@@ -88,6 +89,24 @@ async function main(): Promise<void> {
     await headers();
     mcp.set(name, { url, tools, headers });
   }
+  const packageRegistries = new Map<string, PackageRegistry>();
+  for (const [name, { url, credential }] of Object.entries(config.registries)) {
+    // Read for each request, so a rotated secret takes effect without a restart.
+    const token = () => fileSecrets(config.secretsDirectory, `registry_${name}`)("token");
+    const headers = async (): Promise<Record<string, Secret>> => {
+      if (credential === "none") return {};
+      if (credential === "bearer") {
+        return { authorization: new Secret(`Bearer ${(await token()).reveal()}`) };
+      }
+      if (credential === "basic") {
+        const encoded = Buffer.from((await token()).reveal().trim()).toString("base64");
+        return { authorization: new Secret(`Basic ${encoded}`) };
+      }
+      return { [credential.header.toLowerCase()]: await token() };
+    };
+    await headers();
+    packageRegistries.set(name, { url, headers });
+  }
   const policies = await readPolicies(config.policies, (error) =>
     logger.error("a policy failed, so the request is refused", { error }),
   );
@@ -101,6 +120,7 @@ async function main(): Promise<void> {
     identifyBy: config.identifyBy,
     providers,
     mcp,
+    packageRegistries,
     policies,
     logger,
     ports: config.ports,
@@ -113,6 +133,7 @@ async function main(): Promise<void> {
     // With `webProviders: none`, the admin API offers no providers to set up.
     ...(config.webProviders === "none" ? {} : { managed: set.managed() }),
     mcp: [...mcp.keys()],
+    registries: [...packageRegistries.keys()],
     credentials: {
       publicKey: credentials.publicKey,
       status: () => set.status(),

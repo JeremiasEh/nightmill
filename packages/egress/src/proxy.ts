@@ -22,6 +22,7 @@ import {
   modelInBody,
   modelInLists,
   RefusedRequest,
+  registryEndpoint,
   type UsageMeter,
 } from "@nightmill/sdk";
 import {
@@ -33,6 +34,13 @@ import {
   toolAllowed,
   unsupportedMethod,
 } from "./mcp.js";
+import {
+  MAX_REWRITTEN,
+  type PackageRegistry,
+  rewritable,
+  rewriteAddresses,
+  rewriteLocation,
+} from "./package-registry.js";
 import { Policies } from "./policies.js";
 import { hostAllowed, isPublicAddress, normalizeHost, plainAddress } from "./policy.js";
 import type { RegisteredRun, Registry } from "./registry.js";
@@ -50,6 +58,8 @@ export interface EgressProxyOptions {
   providers: ReadonlyMap<string, ModelProvider>;
   /** MCP servers by name. */
   mcp?: ReadonlyMap<string, McpServer>;
+  /** Private package registries by name, read-only. */
+  packageRegistries?: ReadonlyMap<string, PackageRegistry>;
   /** What no run may do, whatever else allows it. */
   policies?: Policies;
   logger?: Logger;
@@ -91,10 +101,11 @@ const MAX_MCP_ANSWER = 16 * 1024 * 1024;
 const MAX_PREPARED_REQUEST = 32 * 1024 * 1024;
 const MAX_MODEL_LIST = 4 * 1024 * 1024;
 const MODEL_PATH = /^\/model\/([^/?#]+)(\/[^?#]*)?(\?[^#]*)?$/;
+const REGISTRY_PATH = /^\/registry\/([^/?#]+)(\/[^?#]*)?(\?[^#]*)?$/;
 
 interface Entry {
   runId: string | undefined;
-  kind: "tunnel" | "model" | "mcp";
+  kind: "tunnel" | "model" | "mcp" | "registry";
   target: string;
   started: number;
 }
@@ -129,6 +140,7 @@ export class EgressProxy {
   readonly #registry: Registry;
   readonly #providers: ReadonlyMap<string, ModelProvider>;
   readonly #mcpServers: ReadonlyMap<string, McpServer>;
+  readonly #packageRegistries: ReadonlyMap<string, PackageRegistry>;
   readonly #policies: Policies;
   readonly #logger: Logger;
   readonly #ports: readonly number[];
@@ -152,6 +164,7 @@ export class EgressProxy {
     this.#registry = options.registry;
     this.#providers = options.providers;
     this.#mcpServers = options.mcp ?? new Map();
+    this.#packageRegistries = options.packageRegistries ?? new Map();
     this.#policies = options.policies ?? new Policies("");
     this.#logger = options.logger ?? silent;
     this.#ports = options.ports ?? [443];
@@ -444,8 +457,15 @@ export class EgressProxy {
       entry.target = server;
       return this.#mcp(run, server, entry, refuse, request, response);
     }
+    const registry = REGISTRY_PATH.exec(path);
+    if (registry !== null) {
+      entry.kind = "registry";
+      return this.#packageRegistry(run, registry, entry, refuse, request, response);
+    }
     const match = MODEL_PATH.exec(path);
-    if (match === null) return refuse(404, "use /model/<provider>/... or /mcp/<server>");
+    if (match === null) {
+      return refuse(404, "use /model/<provider>/..., /mcp/<server> or /registry/<name>/...");
+    }
     const name = match[1] as string;
     const rest = match[2] ?? "/";
     const query = match[3] ?? "";
@@ -588,6 +608,119 @@ export class EgressProxy {
       run.summary.bytesReceived += bytesReceived;
       this.#log(entry, { decision: "allowed", provider: name, status, bytesSent, bytesReceived });
     });
+  }
+
+  /**
+   * Reads from a private package registry, with its credential. Only GET and
+   * HEAD: a run can install packages, never publish or delete them. The
+   * registry's own addresses in its answers point at the proxy, so that
+   * packages are fetched the same way.
+   */
+  async #packageRegistry(
+    run: RegisteredRun,
+    match: RegExpExecArray,
+    entry: Entry,
+    refuse: (status: number, reason: string) => void,
+    request: IncomingMessage,
+    response: ServerResponse,
+  ): Promise<void> {
+    const name = match[1] as string;
+    const rest = match[2] ?? "/";
+    const query = match[3] ?? "";
+    entry.target = `${request.method} ${name}${rest}`;
+    const registry = this.#packageRegistries.get(name);
+    if (registry === undefined || !(run.registration.registries ?? []).includes(name)) {
+      return refuse(403, `the run may not use the package registry ${name}`);
+    }
+    if (request.method !== "GET" && request.method !== "HEAD") {
+      return refuse(405, "package registries are read-only: only GET and HEAD");
+    }
+    // A server may read encoded slashes and backslashes as slashes; npm sends `@scope%2fname`.
+    const segments = rest.replace(/%2f|%5c|\\/gi, "/").split("/");
+    if (segments.some((segment) => /^(?:\.|%2e){1,2}$/i.test(segment))) {
+      return refuse(400, "dot segments are not allowed");
+    }
+    const upstream = new URL(registry.url);
+    const base = `${upstream.origin}${upstream.pathname.replace(/\/+$/, "")}`;
+    // As runs reach it, whatever port the proxy listens on inside.
+    const local = registryEndpoint(name);
+    const target = new URL(`${base}${rest}${query}`);
+    // As the URL parser reads it, backslashes and encoded dots included: never outside the registry.
+    if (
+      target.origin !== upstream.origin ||
+      !`${target.pathname}/`.startsWith(`${new URL(base).pathname}/`)
+    ) {
+      return refuse(400, "the path leads outside the registry");
+    }
+    const headers = forwardHeaders(request.headers);
+    delete headers.host;
+    // Read whole to be rewritten, so plain.
+    headers["accept-encoding"] = "identity";
+    try {
+      for (const [key, value] of Object.entries(await registry.headers())) {
+        headers[key] = value.reveal();
+      }
+    } catch (error) {
+      this.#logger.error("package registry credential unavailable", {
+        registry: name,
+        error: String(error),
+      });
+      return refuse(502, `no credential for the package registry ${name}`);
+    }
+    const secure = target.protocol === "https:";
+    let status = 0;
+    let bytesReceived = 0;
+    const outgoing = (secure ? httpsRequest : httpRequest)(target, {
+      method: request.method,
+      headers,
+      agent: secure ? this.#agents.https : this.#agents.http,
+      timeout: this.#idleMs,
+    });
+    response.on("close", () => {
+      if (!response.writableFinished) outgoing.destroy();
+      if (status === 0) return;
+      run.summary.bytesReceived += bytesReceived;
+      this.#log(entry, { decision: "allowed", registry: name, status, bytesReceived });
+    });
+    outgoing.on("error", () => {
+      if (!response.headersSent) return refuse(502, `cannot reach the package registry ${name}`);
+      response.destroy();
+    });
+    outgoing.on("timeout", () => outgoing.destroy(new Error("timed out")));
+    outgoing.on("response", async (answer) => {
+      status = answer.statusCode ?? 502;
+      const out = responseHeaders(answer.headers);
+      const location = answer.headers.location;
+      if (typeof location === "string") {
+        out.location = rewriteLocation(new URL(location, target).href, base, local);
+      }
+      const length = Number(answer.headers["content-length"] ?? Number.NaN);
+      const rewrite =
+        request.method === "GET" &&
+        rewritable(answer.headers["content-type"]) &&
+        !(length > MAX_REWRITTEN) &&
+        (answer.headers["content-encoding"] ?? "identity") === "identity";
+      if (!rewrite) {
+        response.writeHead(status, out);
+        answer.on("data", (chunk: Buffer) => {
+          bytesReceived += chunk.length;
+        });
+        answer.pipe(response);
+        return;
+      }
+      const body = await readBytes(answer, MAX_REWRITTEN);
+      if (body === undefined) {
+        status = 0;
+        return refuse(502, `an answer of the package registry ${name} is too large to read`);
+      }
+      bytesReceived = body.length;
+      const text = Buffer.from(rewriteAddresses(body.toString("utf8"), base, local), "utf8");
+      out["content-length"] = String(text.length);
+      delete out.etag;
+      response.writeHead(status, out);
+      response.end(text);
+    });
+    outgoing.end();
   }
 
   /** The MCP transport "Streamable HTTP", as far as it takes to call tools. */

@@ -490,6 +490,7 @@ export class ConfiguredProjects implements Projects {
       id: projectId,
       orgId,
       slug: project.slug,
+      registries: [...new Set([...project.registries, ...library.registries])],
       config: limits ? tightenConfig(own, tightened.reason) : own,
       ...(limits &&
         own.risk && {
