@@ -7,6 +7,8 @@
 !tsconfig.base.json
 !tsconfig.json
 !packages
+# The web interface's build writes its licence notices with it.
+!scripts/third-party-notices.mjs
 **/node_modules
 **/dist
 **/*.tsbuildinfo
