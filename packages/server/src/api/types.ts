@@ -501,6 +501,8 @@ export interface LibraryContentView {
   skills: { name: string; description: string; text: string; required: boolean }[];
   /** MCP servers its projects may name. */
   mcp: string[];
+  /** Private package registries its projects' runs may read. */
+  registries: string[];
   /** What none of its projects can go below. */
   minimum: {
     gate: "auto" | "review";

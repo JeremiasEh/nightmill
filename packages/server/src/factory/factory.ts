@@ -62,6 +62,7 @@ import {
   type RunnerEvent,
   RunRejectedError,
   type RunSpec,
+  registryEndpoint,
 } from "@nightmill/sdk";
 import type { Pool } from "pg";
 import { audit, NIGHTMILL } from "../api/audit.js";
@@ -210,6 +211,19 @@ const DEFAULT_PROMPT = [
   "Keep the change focused on the ticket, follow the conventions you find,",
   "and add or update tests where the repository has them.",
 ].join("\n");
+
+/**
+ * Where a run reads each private registry: `NIGHTMILL_REGISTRY_<NAME>`, such
+ * as `NIGHTMILL_REGISTRY_NPM`, for `.npmrc`, `pip.conf` and the like.
+ */
+export function registryEnv(names: readonly string[]): Record<string, string> {
+  return Object.fromEntries(
+    names.map((name) => [
+      `NIGHTMILL_REGISTRY_${name.toUpperCase().replace(/[^A-Z0-9]/g, "_")}`,
+      `${registryEndpoint(name)}/`,
+    ]),
+  );
+}
 
 /** Added to every task: its prompt is written once, and then runs unattended. */
 const taskNote = (cause: Cause | null) =>
@@ -1099,11 +1113,13 @@ export class Factory {
       }
       image = built.image;
     }
+    // Runs that may use the network may also read the project's private registries.
+    const registries = stage.network.length > 0 ? [...(project.registries ?? [])] : [];
     const spec: RunSpec = {
       runId: run.id,
       image,
       command: invocation.command,
-      env: invocation.env,
+      env: { ...invocation.env, ...registryEnv(registries) },
       files: invocation.files,
       workspace: { bundle, branch, path: WORKSPACE },
       egress: [
@@ -1111,6 +1127,7 @@ export class Factory {
       ],
       models,
       mcp: stage.kind === "agent" ? stage.mcp : [],
+      ...(registries.length > 0 && { registries }),
       // The egress proxy holds the run to the models the project may use.
       ...((project.modelLimits?.length ?? 0) > 0 && {
         allowedModels: project.modelLimits?.map((list) => [...list]),

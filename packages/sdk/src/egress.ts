@@ -21,6 +21,15 @@ export function modelEndpoint(provider: string): string {
  * `http://nightmill-egress:3128/mcp/issues`. The proxy forwards to the real
  * one, adds the credential, and checks each call.
  */
+/**
+ * Where a run reads a private package registry, such as
+ * `http://nightmill-egress:3128/registry/npm`. The proxy adds the credential
+ * and lets it only read.
+ */
+export function registryEndpoint(name: string): string {
+  return `${EGRESS_URL}/registry/${name}`;
+}
+
 export function mcpEndpoint(server: string): string {
   return `${EGRESS_URL}/mcp/${server}`;
 }

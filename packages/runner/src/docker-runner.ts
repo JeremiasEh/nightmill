@@ -405,6 +405,7 @@ export class DockerRunner implements Runner, ImageBuilder {
         hosts: spec.egress,
         models: spec.models,
         mcp: spec.mcp,
+        registries: spec.registries,
         allowedModels: spec.allowedModels,
         about: spec.about,
       });

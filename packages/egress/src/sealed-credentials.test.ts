@@ -118,6 +118,7 @@ describe("sealed credentials", () => {
       expect(await client.health()).toEqual({
         providers: ["anthropic"],
         mcp: [],
+        registries: [],
         sealingKey: key.publicKey,
         credentials: { anthropic: { name: NAME, source: "missing" } },
       });

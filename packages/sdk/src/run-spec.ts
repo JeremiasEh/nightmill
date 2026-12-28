@@ -150,6 +150,12 @@ export function checkRunSpec(spec: RunSpec, options: CheckRunSpecOptions = {}): 
   });
   if ((spec.allowedModels ?? []).length > 20) problem("allowedModels", "give at most 20 lists");
 
+  (spec.registries ?? []).forEach((name, index) => {
+    if (!PROVIDER_NAME.test(name)) {
+      problem(`registries[${index}]`, "use the name of a package registry, such as `npm`");
+    }
+  });
+
   spec.mcp.forEach((server, index) => {
     if (!PROVIDER_NAME.test(server)) {
       problem(`mcp[${index}]`, "use the name of an MCP server, such as `issues`");

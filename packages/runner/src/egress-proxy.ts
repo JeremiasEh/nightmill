@@ -13,6 +13,7 @@ import {
   type EgressGateway,
   type EgressRequest,
   proxyEnv,
+  wantsEgress,
 } from "./egress.js";
 
 export interface ProxyEgressSettings {
@@ -54,7 +55,7 @@ export class ProxyEgressGateway implements EgressGateway {
   }
 
   async attach(request: EgressRequest): Promise<EgressAttachment> {
-    if (request.hosts.length + request.models.length + request.mcp.length === 0) {
+    if (!wantsEgress(request)) {
       return { env: {}, hosts: {} };
     }
     const address = await this.#docker.connectNetwork(request.network, this.#container);
@@ -63,6 +64,7 @@ export class ProxyEgressGateway implements EgressGateway {
       hosts: [...request.hosts],
       models: [...request.models],
       mcp: [...request.mcp],
+      ...(request.registries?.length && { registries: [...request.registries] }),
       ...(request.allowedModels && {
         allowedModels: request.allowedModels.map((list) => [...list]),
       }),

@@ -4,6 +4,14 @@ How to update is in [Deployment](deployment.md#operating-it) (Docker Compose) an
 
 Before any update, back up: `docker compose run --rm backup now` (see [Backups](deployment.md#backups)). Updates skip no release: going from 0.1 to 0.3 means reading both sections below.
 
+## From 0.9 to 0.10 (not released yet)
+
+**What you have to do:** nothing beyond the update.
+
+**What you can now turn on:**
+
+- [Private package registries](egress.md#private-package-registries) through the egress proxy: `registries` in `egress.json` with the secret `registry_<name>_token`, and in `nightmill.yaml` the projects that may read them. Runners and proxies of 0.10 belong together: a runner of 0.10 with an older proxy fails runs that read registries.
+
 ## From 0.8 to 0.9
 
 **What you have to do:** nothing beyond the update. The database changes at the first start, by itself.

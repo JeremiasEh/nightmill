@@ -580,7 +580,11 @@ describe("AdminServer", () => {
   });
 
   it("registers and unregisters runs", async () => {
-    expect(await client.health()).toEqual({ providers: ["anthropic"], mcp: ["issues"] });
+    expect(await client.health()).toEqual({
+      providers: ["anthropic"],
+      mcp: ["issues"],
+      registries: [],
+    });
     await client.register("run-1", {
       address: "172.30.0.2",
       hosts: ["registry.npmjs.org"],
