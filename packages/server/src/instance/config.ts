@@ -472,6 +472,107 @@ const PolicyException = z.strictObject({
   expires: z.iso.date(),
 });
 
+const HttpsUrl = z.url({ protocol: /^https$/ }).refine((url) => {
+  const parsed = new URL(url);
+  return (
+    parsed.username === "" && parsed.password === "" && parsed.search === "" && parsed.hash === ""
+  );
+}, "an https address without login, query or fragment");
+
+/**
+ * HashiCorp Vault (or OpenBao), for secrets and as a key service. Its own
+ * credential is a file in the secrets directory, or the pod's identity.
+ */
+export const InstanceVault = z.strictObject({
+  address: HttpsUrl,
+  /** Vault Enterprise namespace. */
+  namespace: z.string().min(1).optional(),
+  /** A CA certificate file for Vault's TLS, if it is not publicly trusted. */
+  caFile: z.string().min(1).optional(),
+  auth: z
+    .discriminatedUnion("method", [
+      /** The token in the file `vault_token`. */
+      z.strictObject({ method: z.literal("token") }),
+      /** The pod's service account token, for a Vault role. */
+      z.strictObject({
+        method: z.literal("kubernetes"),
+        role: z.string().min(1),
+        mount: z
+          .string()
+          .regex(/^[a-z0-9_/-]+$/)
+          .default("kubernetes"),
+        tokenFile: z.string().min(1).default("/var/run/secrets/kubernetes.io/serviceaccount/token"),
+      }),
+      /** The role id in `vault_role_id`, the secret id in `vault_secret_id`. */
+      z.strictObject({
+        method: z.literal("approle"),
+        mount: z
+          .string()
+          .regex(/^[a-z0-9_/-]+$/)
+          .default("approle"),
+      }),
+    ])
+    .prefault({ method: "token" }),
+  /**
+   * Plugin secrets from a KV version 2 engine: `<plugin>_<name>` is the key
+   * `value` of the secret `<path>/<plugin>_<name>`, after files, before stored ones.
+   */
+  secrets: z
+    .strictObject({
+      mount: z
+        .string()
+        .regex(/^[a-z0-9_/-]+$/)
+        .default("secret"),
+      path: z
+        .string()
+        .regex(/^[A-Za-z0-9_./-]*$/)
+        .default("nightmill"),
+    })
+    .optional(),
+});
+export type InstanceVault = z.infer<typeof InstanceVault>;
+
+/**
+ * Where the key that encrypts stored secrets and backup copies comes from:
+ * by default the file `secrets_key`; with `kms`, the file
+ * `secrets_key.wrapped`, which only that key service can open.
+ */
+export const InstanceSecretsKey = z.strictObject({
+  kms: z.discriminatedUnion("provider", [
+    z.strictObject({
+      provider: z.literal("aws"),
+      /** A key's ARN, or an alias ARN. */
+      key: z.string().regex(/^arn:aws[a-z-]*:kms:[a-z0-9-]+:\d{12}:(key|alias)\/[A-Za-z0-9/_-]+$/),
+      /** For a VPC endpoint: its https address. */
+      endpoint: HttpsUrl.optional(),
+    }),
+    z.strictObject({
+      provider: z.literal("azure"),
+      /** `https://<vault>.vault.azure.net/keys/<name>/<version>`: an RSA key. */
+      key: HttpsUrl.refine(
+        (url) => /^\/keys\/[A-Za-z0-9-]+\/[A-Za-z0-9]+$/.test(new URL(url).pathname),
+        "the key's address with its version: https://<vault>.vault.azure.net/keys/<name>/<version>",
+      ),
+    }),
+    z.strictObject({
+      provider: z.literal("gcp"),
+      key: z
+        .string()
+        .regex(/^projects\/[^/]+\/locations\/[^/]+\/keyRings\/[^/]+\/cryptoKeys\/[^/]+$/),
+    }),
+    z.strictObject({
+      provider: z.literal("vault"),
+      /** The transit engine's key name; Vault itself is set in `vault`. */
+      key: z.string().regex(/^[A-Za-z0-9_.-]+$/),
+      mount: z
+        .string()
+        .regex(/^[a-z0-9_/-]+$/)
+        .default("transit"),
+    }),
+  ]),
+});
+export type InstanceSecretsKey = z.infer<typeof InstanceSecretsKey>;
+
 /** `nightmill.yaml`: one nightmill instance and the projects it works on. */
 export const InstanceConfig = z
   .strictObject({
@@ -486,6 +587,10 @@ export const InstanceConfig = z
       .prefault({}),
     /** Plugin secrets, as `<plugin>_<name>` files. */
     secretsDirectory: z.string().min(1).default("/run/secrets"),
+    /** The key of stored secrets from a key service (KMS) instead of a file. */
+    secretsKey: InstanceSecretsKey.optional(),
+    /** HashiCorp Vault: plugin secrets, and the transit key for `secretsKey`. */
+    vault: InstanceVault.optional(),
     /** The git copies of the repositories. */
     gitDirectory: z.string().min(1).default("/var/lib/nightmill/git"),
     /** Run bundles, shared with the runner service. */
@@ -730,6 +835,13 @@ export const InstanceConfig = z
       .prefault({}),
   })
   .superRefine((config, context) => {
+    if (config.secretsKey?.kms.provider === "vault" && config.vault === undefined) {
+      context.addIssue({
+        code: "custom",
+        path: ["secretsKey", "kms"],
+        message: "the key is in Vault: set `vault` with its address and how nightmill logs in",
+      });
+    }
     const issue = (path: (string | number)[], message: string) =>
       context.addIssue({ code: "custom", path, message });
     const { assess } = config.risk ?? {};

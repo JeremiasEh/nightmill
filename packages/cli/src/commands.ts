@@ -47,6 +47,10 @@ export const USAGE = `usage: nightmill <command>
   secret decrypt            a download of the secrets (Setup → Backups) from standard
                             input, as a tar to standard output; the passphrase in
                             NIGHTMILL_PASSPHRASE
+  secrets-key wrap          the key of the stored secrets, wrapped by the key service
+                            of secretsKey.kms, to standard output: save it as
+                            secrets_key.wrapped, then delete secrets_key
+  secrets-key check         whether the key service opens secrets_key.wrapped
   backup decrypt <name>     decrypt a copy of a backup from standard input to standard
                             output; <name> is the backup's, such as
                             nightmill-20261217T030000Z.dump

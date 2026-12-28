@@ -13,6 +13,8 @@ import {
   ENCRYPTED,
   type InstanceConfig,
   jsonLogger,
+  keyService,
+  loadSecretsKey,
   openMirror,
   openPool,
   openRunLogs,
@@ -26,6 +28,8 @@ import {
   SecretsFileError,
   SettingsStore,
   tarOf,
+  VaultClient,
+  WRAPPED_KEY_FILE,
   withoutSettings,
 } from "@nightmill/server";
 import type { Pool } from "pg";
@@ -97,7 +101,7 @@ async function decryptBackup(args: string[], config: InstanceConfig): Promise<vo
   }
   const file = basename(given);
   const name = file.endsWith(ENCRYPTED) ? file.slice(0, -ENCRYPTED.length) : file;
-  const key = await readSecretsKey(config.secretsDirectory);
+  const key = await loadSecretsKey(config);
   if (key === undefined) {
     throw new UsageError("secrets_key is missing: copy secrets/ from the old host first");
   }
@@ -108,6 +112,47 @@ async function decryptBackup(args: string[], config: InstanceConfig): Promise<vo
     if (error instanceof CopyDecryptionError) throw new UsageError(error.message);
     throw error;
   }
+}
+
+/**
+ * `secrets-key wrap`: the plain key, wrapped by the key service, for
+ * `secrets_key.wrapped`; checked by opening it again. `secrets-key check`:
+ * whether the key service opens the wrapped one.
+ */
+async function secretsKeyCommand(args: string[], config: InstanceConfig): Promise<void> {
+  const [verb] = args;
+  if ((verb !== "wrap" && verb !== "check") || args.length !== 1) {
+    throw new UsageError(
+      "nightmill secrets-key wrap > secrets_key.wrapped | nightmill secrets-key check",
+    );
+  }
+  if (config.secretsKey === undefined) {
+    throw new UsageError(
+      "set secretsKey.kms in nightmill.yaml first: which key service, which key",
+    );
+  }
+  const vault = config.vault && new VaultClient(config.vault, config.secretsDirectory);
+  const service = keyService(config.secretsKey, {
+    secretsDirectory: config.secretsDirectory,
+    ...(vault && { vault }),
+  });
+  if (verb === "check") {
+    await loadSecretsKey(config, { warn: (message) => process.stderr.write(`${message}\n`) });
+    write(`${service.name} opens ${WRAPPED_KEY_FILE}\n`);
+    return;
+  }
+  const key = await readSecretsKey(config.secretsDirectory);
+  if (key === undefined) throw new UsageError("secrets_key is missing: there is nothing to wrap");
+  if (process.stdout.isTTY)
+    throw new UsageError(`send the output to a file: > ${WRAPPED_KEY_FILE}`);
+  const wrapped = await service.wrap(key);
+  if (!(await service.unwrap(wrapped)).equals(key)) {
+    throw new Error(`${service.name} did not give the key back: nothing written`);
+  }
+  write(`${wrapped}\n`);
+  process.stderr.write(
+    `wrapped by ${service.name}; save it as ${WRAPPED_KEY_FILE} in the secrets directory, restart, then delete secrets_key\n`,
+  );
 }
 
 /**
@@ -163,6 +208,9 @@ async function main(): Promise<void> {
   if (command === "backup") {
     return decryptBackup(args.slice(1), parseInstanceConfig(withoutSettings(file), path));
   }
+  if (command === "secrets-key") {
+    return secretsKeyCommand(args.slice(1), parseInstanceConfig(withoutSettings(file), path));
+  }
   const pool = await openPool(parseInstanceConfig(withoutSettings(file), path), logger);
   try {
     const store = new SettingsStore({ pool, file, source: path });
@@ -178,7 +226,8 @@ async function main(): Promise<void> {
     const bootstrap = parseInstanceConfig(withoutSettings(file), path);
     const secrets = new SecretStore({
       pool,
-      key: await readSecretsKey(bootstrap.secretsDirectory),
+      key: await loadSecretsKey(bootstrap),
+      vault: bootstrap.vault && new VaultClient(bootstrap.vault, bootstrap.secretsDirectory),
     });
     if (command === "secret") {
       return await runSecretCommand(args.slice(1), {

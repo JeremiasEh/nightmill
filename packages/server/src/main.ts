@@ -32,10 +32,11 @@ import {
 } from "./instance/config.js";
 import { COPY_SECRETS, copyKind, copyTarget, copyWhere } from "./instance/copy-targets.js";
 import { jsonLogger, openMirror, openPool, openRunLogs, readSecret } from "./instance/instance.js";
+import { VaultClient } from "./instance/kms.js";
 import { joinServers } from "./instance/presence.js";
 import { ProjectSetup } from "./instance/project-setup.js";
 import { ConfiguredProjects } from "./instance/projects.js";
-import { pluginSecrets, readSecretsKey, SecretStore } from "./instance/secrets.js";
+import { loadSecretsKey, pluginSecrets, SecretStore } from "./instance/secrets.js";
 import { readSecretFiles } from "./instance/secrets-export.js";
 import { SettingsStore, withoutSettings } from "./instance/settings.js";
 import { UpdateCheck } from "./instance/updates.js";
@@ -71,7 +72,18 @@ async function main(): Promise<void> {
       { keys: ignored },
     );
   }
-  const secrets = new SecretStore({ pool, key: await readSecretsKey(config.secretsDirectory) });
+  // From its file, or opened by the key service (KMS) once, now.
+  const vault = config.vault && new VaultClient(config.vault, config.secretsDirectory);
+  const secretsKey = await loadSecretsKey(config, {
+    warn: (message) => logger.warn(message),
+    ...(vault && { context: { vault } }),
+  });
+  if (config.secretsKey !== undefined) {
+    logger.info("the key of the stored secrets came from the key service", {
+      provider: config.secretsKey.kms.provider,
+    });
+  }
+  const secrets = new SecretStore({ pool, key: secretsKey, vault });
   if (!secrets.available) logger.warn("secrets cannot be set in nightmill: run ./setup.sh");
   // Evidence packages are signed with a key from the secrets key: the same for as long as it is.
   const stops = new Stops(pool);
@@ -163,7 +175,7 @@ async function main(): Promise<void> {
       redirectUri: new URL(OIDC_CALLBACK, config.http.publicUrl).href,
       logger,
     });
-  const copies = await startCopies(config, secrets, logger);
+  const copies = await startCopies(config, secrets, secretsKey, logger);
   // Built by the package next to this one.
   const pages = await readPages(fileURLToPath(new URL("../../web/dist", import.meta.url)));
   const updates = new UpdateCheck({
@@ -432,6 +444,7 @@ async function recordingStorage(
 async function startCopies(
   config: InstanceConfig,
   secrets: SecretStore | undefined,
+  secretsKey: Buffer | undefined,
   logger: Logger,
 ): Promise<Pick<BackupCopies, "status" | "run"> | undefined> {
   const settings = config.backups.copies;
@@ -440,7 +453,6 @@ async function startCopies(
   const kind = copyKind(settings);
   const secret = pluginSecrets(config.secretsDirectory, kind, secrets);
   try {
-    const secretsKey = await readSecretsKey(config.secretsDirectory);
     if (secretsKey === undefined) {
       throw new Error(
         "the copies are encrypted with secrets_key, which is missing: run ./setup.sh",

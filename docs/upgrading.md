@@ -11,6 +11,7 @@ Before any update, back up: `docker compose run --rm backup now` (see [Backups](
 **What you can now turn on:**
 
 - [Private package registries](egress.md#private-package-registries) through the egress proxy: `registries` in `egress.json` with the secret `registry_<name>_token`, and in `nightmill.yaml` the projects that may read them. Runners and proxies of 0.10 belong together: a runner of 0.10 with an older proxy fails runs that read registries.
+- The key of the stored secrets can come from a [key service](deployment.md#keys-from-a-key-service) (AWS KMS, Azure Key Vault, Google Cloud KMS, Vault transit), and plugin secrets from [Vault](deployment.md#secrets-from-vault). Nothing changes unless you set `secretsKey` or `vault`.
 
 ## From 0.8 to 0.9
 

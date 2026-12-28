@@ -44,6 +44,13 @@ server:
   resources:
     requests: { cpu: 250m, memory: 512Mi }
     limits: { cpu: "2", memory: 2Gi }
+  # Annotations of the pod's service account, such as for a cloud's workload
+  # identity with access to a key service (docs/deployment.md#keys-from-a-key-service).
+  serviceAccountAnnotations: {}
+  # A token of the pod's service account for another audience than the
+  # Kubernetes API, such as `vault` for Vault's Kubernetes login, at
+  # /run/nightmill-identity/token. The Kubernetes API does not accept it.
+  identityTokenAudience: ""
   # Server pods, each with its runner. Above 1, they share the work and
   # one may fail: that needs ReadWriteMany storage below and a PostgreSQL
   # of your own (docs/kubernetes.md#several-servers).
