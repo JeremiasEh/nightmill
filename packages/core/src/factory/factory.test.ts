@@ -119,7 +119,16 @@ stages:
   it("gives each deploy environment its own gate, in rollout order", () => {
     const deploy: DeployStage = stage(config, "deploy", "deploy");
     expect(deploy.environments).toEqual([
-      { name: "staging", gate: { mode: "auto", approvers: [] } },
+      {
+        name: "staging",
+        gate: { mode: "auto", approvers: [] },
+        pipeline: {
+          workflow: "deploy.yml",
+          ref: "branch",
+          inputs: { environment: "<environment>" },
+          timeout: 60,
+        },
+      },
       { name: "production", gate: { mode: "manual", approvers: [] } },
     ]);
   });
@@ -351,7 +360,26 @@ tasks:
       command: "pnpm e2e",
       network: ["npm"],
     });
-    expect(task("network: npm")).toEqual(["needs either an `agent` or a `command`"]);
+    expect(task("network: npm")).toEqual(["needs one of `agent`, `command` or `pipeline`"]);
+    // A release by the CI, at the default branch unless it names another ref.
+    expect(task("pipeline: { workflow: release.yml, inputs: { version: next } }")).toEqual({
+      kind: "command",
+      name: "e2e",
+      command: "",
+      network: [],
+      pipeline: {
+        workflow: "release.yml",
+        ref: "default",
+        inputs: { version: "next" },
+        timeout: 60,
+      },
+    });
+    expect(task("pipeline: { workflow: release.yml, ref: branch }")).toEqual([
+      "a task has no branch of its own: use `default` or a name",
+    ]);
+    expect(task('pipeline: { workflow: release.yml }, command: "x"')).toEqual([
+      "needs one of `agent`, `command` or `pipeline`",
+    ]);
     expect(task('agent: developer, prompt: "repo://x.md", command: x')).toHaveLength(1);
     expect(task("agent: developer")).toEqual(["needs a `prompt` for its agent"]);
     expect(task("command: x, gate: auto, model: a/b")).toEqual([

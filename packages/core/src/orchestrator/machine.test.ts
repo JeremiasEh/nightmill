@@ -397,7 +397,7 @@ stages:
     expect(atQa.state).toMatchObject({
       phase: "manual",
       environment: "qa",
-      reason: "a human deploys to qa: it has no `command` in factory.yaml",
+      reason: "a human deploys to qa: it has no `command` or `pipeline` in factory.yaml",
     });
     const atProduction = run(config, [decided("rejected"), decided("approved")], atQa.state);
     expect(atProduction.ignored).toEqual([

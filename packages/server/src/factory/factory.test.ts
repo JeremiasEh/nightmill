@@ -492,6 +492,7 @@ describe.skipIf(!databaseUrl)("Factory", () => {
       tracer: { record: (span: SpanRecord) => spans.push(span) } as unknown as Tracer,
       logs,
       pool: db.pool,
+      pipelinePollMs: 20,
       projects: { get: async () => project, list: async () => [project] },
       stops: new Stops(db.pool),
       notifier: new Notifier({
@@ -3437,6 +3438,90 @@ stages:
     });
     expect(blocked.reason).toContain("deploying good");
     expect(blocked.reason).toContain("nightmill: step check staging failed");
+  });
+
+  it("deploys with the repository's own CI/CD: starts the pipeline and follows it", async () => {
+    const t = await setUp(
+      commitFile("feature.txt", "good\n"),
+      factoryConfig(`stages:
+  implement: { agent: developer, gate: auto }
+  deploy:
+    environments:
+      staging:
+        pipeline:
+          workflow: deploy.yml
+          inputs: { environment: <environment>, ticket: <ticket>, sha: <commit> }
+        gate: review
+      production:
+        pipeline: { workflow: deploy.yml, ref: default, inputs: { environment: production } }
+        gate: auto
+`),
+    );
+    const started: unknown[] = [];
+    let state: "running" | "succeeded" | "failed" = "running";
+    Object.assign(t.scm, {
+      startPipeline: async (_repo: unknown, input: unknown) => {
+        started.push(input);
+        return {
+          id: `${started.length}`,
+          url: `https://ci.example.com/${started.length}`,
+          state: "queued",
+        };
+      },
+      pipeline: async (_repo: unknown, id: string) => ({
+        id,
+        url: `https://ci.example.com/${id}`,
+        state,
+      }),
+    });
+    t.tracker.tickets.push({ externalId: "PL-1", title: "P", body: "Ship it.", labels: [] });
+    await t.poll();
+    const id = await t.ticketId("PL-1");
+    const pipelineOf = async () =>
+      (
+        await db.pool.query<{
+          pipeline: { url: string; ref: string; commit: string } | null;
+          status: string;
+        }>("select pipeline, status from runs where ticket_id = $1 and stage = 'deploy.staging'", [
+          id,
+        ])
+      ).rows[0];
+    const running = await until(pipelineOf, (row) => row?.pipeline != null);
+    expect(running?.status).toBe("running");
+    expect(running?.pipeline).toMatchObject({
+      url: "https://ci.example.com/1",
+      ref: "nightmill/pl-1",
+    });
+    expect(started[0]).toEqual({
+      workflow: "deploy.yml",
+      ref: "nightmill/pl-1",
+      inputs: { environment: "staging", ticket: "pl-1", sha: running?.pipeline?.commit },
+    });
+    expect(running?.pipeline?.commit).toMatch(/^[0-9a-f]{40,64}$/);
+    // Nothing ran in nightmill's sandbox for it.
+    expect(t.runner.specs.filter((spec) => spec.about.stage.startsWith("deploy"))).toEqual([]);
+
+    state = "succeeded";
+    const atGate = await until(
+      () => t.state("PL-1"),
+      (s) => s.phase === "gate",
+    );
+    expect(atGate).toMatchObject({ stage: "deploy", environment: "staging" });
+
+    // Production runs at the default branch, and its failure blocks the ticket with the link.
+    state = "failed";
+    await t.submit(id, {
+      type: "gate.decided",
+      stage: "deploy",
+      decision: "approved",
+      feedback: [],
+    });
+    const blocked = await until(
+      () => t.state("PL-1"),
+      (s) => s.phase === "blocked",
+    );
+    expect(started[1]).toMatchObject({ ref: "main", inputs: { environment: "production" } });
+    expect(blocked.reason).toContain("the pipeline failed: https://ci.example.com/2");
   });
 
   it("keeps what the tests recorded for the review, also when they fail, until the ticket is over", async () => {

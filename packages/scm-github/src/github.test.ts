@@ -284,6 +284,62 @@ describe("GitHubAppHost", () => {
     });
   });
 
+  it("starts a workflow with a token that may only do that, and follows its run", async () => {
+    const run = (id: number, status: string, conclusion: string | null) => ({
+      id,
+      html_url: `https://github.com/acme/shop/actions/runs/${id}`,
+      status,
+      conclusion,
+      created_at: new Date().toISOString(),
+    });
+    routes["POST /repos/acme/shop/actions/workflows/deploy.yml/dispatches"] = (
+      _request,
+      response,
+    ) => json(response, 200, { workflow_run_id: 9 });
+    routes["GET /repos/acme/shop/actions/runs/9"] = (_request, response) =>
+      json(response, 200, run(9, "queued", null));
+    const started = await host().startPipeline(repo, {
+      workflow: "deploy.yml",
+      ref: "nightmill/sh-1",
+      inputs: { environment: "staging" },
+    });
+    expect(started).toEqual({
+      id: "9",
+      url: "https://github.com/acme/shop/actions/runs/9",
+      state: "queued",
+    });
+    const dispatch = requests.find((r) => r.url.endsWith("/dispatches"));
+    expect(dispatch?.body).toEqual({
+      ref: "nightmill/sh-1",
+      inputs: { environment: "staging" },
+      return_run_details: true,
+    });
+    const tokens = requests.filter(({ url }) => url.endsWith("/access_tokens"));
+    expect(tokens.at(-1)?.body).toMatchObject({ permissions: { actions: "write" } });
+
+    // Where GitHub names no run, it is the newest of that workflow and ref.
+    routes["POST /repos/acme/shop/actions/workflows/deploy.yml/dispatches"] = (
+      _request,
+      response,
+    ) => {
+      response.writeHead(204).end();
+    };
+    routes["GET /repos/acme/shop/actions/workflows/deploy.yml/runs"] = (_request, response) =>
+      json(response, 200, { workflow_runs: [run(10, "in_progress", null)] });
+    expect(
+      await host().startPipeline(repo, { workflow: "deploy.yml", ref: "main", inputs: {} }),
+    ).toMatchObject({ id: "10", state: "running" });
+    expect(requests.at(-1)?.url).toContain("event=workflow_dispatch&branch=main");
+
+    routes["GET /repos/acme/shop/actions/runs/9"] = (_request, response) =>
+      json(response, 200, run(9, "completed", "failure"));
+    expect((await host().pipeline(repo, "9")).state).toBe("failed");
+    await expect(
+      host().startPipeline(repo, { workflow: "../x.yml", ref: "main", inputs: {} }),
+    ).rejects.toThrow("not a workflow");
+    await expect(host().pipeline(repo, "9/../../x")).rejects.toThrow("not a workflow run");
+  });
+
   it("tells when GitHub asks to wait, for its primary and secondary limits", async () => {
     routes["GET /repos/acme/shop/pulls"] = (_request, response) =>
       json(

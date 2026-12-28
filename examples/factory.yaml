@@ -34,7 +34,9 @@ stages:
   verification: { agent: qa, gate: review, autoApprove: false }
   deploy:
     environments:
-      staging: { gate: auto }
+      staging: # the repository's CI deploys: nightmill starts the workflow and follows it
+        pipeline: { workflow: deploy.yml, inputs: { environment: <environment> } }
+        gate: auto
       production: { gate: manual }
 
 risk:
@@ -51,6 +53,10 @@ tasks:
     agent: developer
     prompt: repo://.nightmill/tasks/dependencies.md
     network: npm
+  release:
+    description: Weekly release
+    on: { schedule: "0 9 * * 2", timeZone: Europe/Berlin } # Tuesdays at 9:00
+    pipeline: { workflow: release.yml, inputs: { commit: <commit> } }
 
 principles:
   - repo://docs/principles/*.md

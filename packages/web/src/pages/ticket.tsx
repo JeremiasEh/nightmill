@@ -216,7 +216,19 @@ function RunTable({
                 <RunTime run={run} />
               </td>
               <td className={cell}>
-                {run.model ?? "–"}
+                {run.pipelineUrl && /^https?:\/\//.test(run.pipelineUrl) ? (
+                  <a
+                    href={run.pipelineUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="underline underline-offset-4"
+                    title="The repository's CI/CD deploys; nightmill started this pipeline and follows it"
+                  >
+                    CI pipeline
+                  </a>
+                ) : (
+                  (run.model ?? "–")
+                )}
                 {run.failoverFrom && (
                   <div
                     className="text-muted-foreground text-xs"

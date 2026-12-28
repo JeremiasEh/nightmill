@@ -165,7 +165,36 @@ stages:
 - **An environment without `command` and `check`** is deployed by a human, who approves it when it is done.
 - **A failed deployment or check** stops the ticket for a human: it may be the code or the environment. A retry deploys to that environment again.
 - **Canary, rollback and what comes after:** see [below](#canary-rollback-and-after).
-- **They get no credentials.** The scripts run the ticket's code, which an agent wrote, with the stage's and the environment's `network` and nothing else. So for now nightmill deploys only where that is enough: an environment in a network that the profile opens, a preview that needs no key, and checks against what is deployed. To deploy with credentials, let the pipeline of your CI deploy what nightmill merged.
+- **They get no credentials.** The scripts run the ticket's code, which an agent wrote, with the stage's and the environment's `network` and nothing else. So scripts deploy only where that is enough: an environment in a network that the profile opens, a preview that needs no key, and checks against what is deployed. Where a deployment needs credentials, let your CI/CD deploy: see [Deploying with your CI/CD](#deploying-with-your-cicd).
+
+### Deploying with your CI/CD
+
+In most companies, deployments run in their CI/CD pipelines, where the credentials and the protection rules of each environment are. With `pipeline`, nightmill starts such a pipeline for an environment, follows it, and counts the deployment once it succeeded; the gate then decides as above.
+
+```yaml
+stages:
+  implementation: { agent: developer, gate: auto }
+  deploy:
+    environments:
+      preview:
+        pipeline:
+          workflow: deploy.yml # GitHub: .github/workflows/deploy.yml, with on: workflow_dispatch
+          inputs: { environment: <environment>, ticket: <ticket> }
+        url: https://<ticket>.preview.example.com/
+        gate: review
+```
+
+| Field      | What it is                                                                                                                                                                                                                                                                     |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `workflow` | On GitHub, the workflow's file in `.github/workflows`; it needs `on: workflow_dispatch`, with an input for each of `inputs`. On Bitbucket, a custom pipeline of `bitbucket-pipelines.yml`. On GitLab, leave it out: a ref has one pipeline, and `inputs` become its variables. |
+| `ref`      | Where it runs: `branch`, the ticket's branch (default), or a branch or tag by name.                                                                                                                                                                                            |
+| `inputs`   | Inputs on GitHub, variables on GitLab and Bitbucket. `<ticket>`, `<branch>`, `<commit>` and `<environment>` stand for the ticket, its branch, the commit at `ref` and the environment.                                                                                         |
+| `timeout`  | Minutes to wait before the deployment counts as failed. Default: 60.                                                                                                                                                                                                           |
+
+- **Nothing runs in nightmill's sandbox** for it, and nightmill holds no deployment credential: the CI's environments and their rules decide, as for any other pipeline. `pipeline` goes without `command`, `check`, `canary`, `after`, `rollback` and `network`; the pipeline does those.
+- **The run's page links to the pipeline**, and a failed or cancelled pipeline, or one past its `timeout`, stops the ticket for a human with that link. A retry starts a new pipeline. If nightmill restarts meanwhile, it follows the same pipeline on.
+- **A deploy stage comes before the merge,** so the ticket's branch is what it deploys: for previews and test environments. Deploy production from the default branch once it is merged, as your CI does today, or with a [task](tasks.md#pipelines-of-your-cicd) on `push`. Keep the credentials of environments that should never get unmerged code in rules that only the default branch passes, such as GitHub's deployment branches of an environment or GitLab's protected variables.
+- **What the code host needs:** on GitHub, the app's permission **Actions: Read and write** ([GitHub](scm-github.md#by-hand)); on GitLab, the token's role may run pipelines on that ref ([GitLab](scm-gitlab.md#the-token)); on Bitbucket, the scope **Pipelines: Write** ([Bitbucket](scm-bitbucket.md#the-token)).
 
 ### Canary, rollback and after
 

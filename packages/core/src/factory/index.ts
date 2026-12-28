@@ -35,6 +35,7 @@ export {
   isReviewName,
   type ManualStage,
   normalizeFactory,
+  type PipelineStep,
   pipelineOf,
   previewUrl,
   reviewName,

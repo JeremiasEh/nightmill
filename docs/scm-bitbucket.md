@@ -17,7 +17,7 @@ projects:
 
 nightmill uses one access token, stored as the plugin secret `token`: the file `bitbucket_token` in the [deployment](deployment.md), or entered under **Setup → Your code → Bitbucket**, which stores it [in nightmill](deployment.md#secrets-stored-in-nightmill) and sets `scm.bitbucket` in the stored settings.
 
-Use a **repository access token** (or a project or workspace access token, with Premium, for several repositories): its user is a bot that belongs to them only. Give it the scopes **Repositories: Write**, **Pull requests: Write** and **Pipelines: Read**.
+Use a **repository access token** (or a project or workspace access token, with Premium, for several repositories): its user is a bot that belongs to them only. Give it the scopes **Repositories: Write**, **Pull requests: Write** and **Pipelines: Read**; **Pipelines: Write** too to start [custom pipelines](factory-yaml.md#deploying-with-your-cicd) for deployments and releases.
 
 - **Who may approve:** Bitbucket tells a token whether someone may write to the repository only with **Repositories: Admin**. Without that scope, nightmill counts the approvals and requested changes only of the [approvers](factory-yaml.md) a gate names, such as `approvers: ["user:alice"]`, with the Bitbucket nickname. With it, it also counts everyone who has write or admin permission on the repository itself; permissions through groups or the workspace are not seen, so name those people as approvers.
 - Protect the default branch with a **branch restriction** so that nobody, nightmill included, pushes to it directly. nightmill pushes only `nightmill/…` branches anyway.

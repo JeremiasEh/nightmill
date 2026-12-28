@@ -83,6 +83,50 @@ const Sandbox = z
   .strict()
   .meta({ description: "The tools agents find in their sandbox, besides the agent's own." });
 
+/** A deployment or release by the repository's own CI/CD, which nightmill starts and follows. */
+const Pipeline = z
+  .object({
+    workflow: z
+      .string()
+      .trim()
+      .min(1)
+      .max(200)
+      .optional()
+      .meta({
+        description:
+          "Which pipeline: on GitHub the workflow's file in `.github/workflows`, such as `deploy.yml` " +
+          "(it needs `on: workflow_dispatch`); on Bitbucket a custom pipeline of " +
+          "`bitbucket-pipelines.yml`. Leave it out on GitLab, which runs the pipeline of `ref`.",
+      }),
+    ref: z
+      .string()
+      .trim()
+      .min(1)
+      .max(200)
+      .regex(/^[A-Za-z0-9._/-]+$/, "must be `branch`, `default` or a branch or tag name")
+      .optional()
+      .meta({
+        description:
+          "Where it runs: `branch`, the ticket's branch (default); `default`, the repository's " +
+          "default branch, such as after a merge or for a release; or a branch or tag by name.",
+      }),
+    inputs: z
+      .record(
+        z.string().regex(/^[A-Za-z_][A-Za-z0-9_-]{0,99}$/, "must be a name such as `environment`"),
+        z.string().max(1000),
+      )
+      .optional()
+      .meta({
+        description:
+          "Inputs (GitHub) or variables (GitLab, Bitbucket). `<ticket>`, `<branch>`, `<commit>` and " +
+          "`<environment>` stand for the ticket, its branch, the commit and the environment.",
+      }),
+    timeout: z.int().min(1).max(720).optional().meta({
+      description: "Minutes to wait for it before the deployment counts as failed. Default: 60.",
+    }),
+  })
+  .strict();
+
 const Environment = z
   .object({
     gate: GateModeSchema.optional(),
@@ -168,6 +212,12 @@ const Environment = z
       }),
     network: NetworkProfiles.optional().meta({
       description: "Network profiles the scripts may use, besides the stage's.",
+    }),
+    pipeline: Pipeline.optional().meta({
+      description:
+        "Deploy with the repository's own CI/CD instead of scripts in nightmill's sandbox: " +
+        "nightmill starts the pipeline, follows it and counts the deployment once it succeeded. " +
+        "The credentials stay in the CI, with its own protection rules. Not with the scripts.",
     }),
     url: z
       .string()
@@ -430,6 +480,11 @@ export const TaskInput = z
           "Shell script to run in the project's sandbox instead of an agent. Fails if a command in " +
           "it does. Changes nothing in the repository.",
       }),
+    pipeline: Pipeline.optional().meta({
+      description:
+        "Start a pipeline of the repository's own CI/CD instead, such as a release, and follow it. " +
+        "`ref` defaults to `default`, the default branch.",
+    }),
     agent: StageInput.shape.agent,
     model: StageInput.shape.model,
     prompt: StageInput.shape.prompt,
@@ -678,11 +733,16 @@ export const FactoryInput = z
       checkStage(config, ["stages", name], stage, ctx);
     }
     for (const [name, task] of Object.entries(config.tasks ?? {})) {
-      const { description: _, on, command, learn, ...stage } = task;
+      const { description: _, on, command: script, pipeline, learn, ...stage } = task;
       const issue = (path: string[], message: string) =>
         ctx.addIssue({ code: "custom", path: ["tasks", name, ...path], message });
-      if ((command === undefined) === (stage.agent === undefined)) {
-        issue([], "needs either an `agent` or a `command`");
+      if (pipeline?.ref === "branch") {
+        issue(["pipeline", "ref"], "a task has no branch of its own: use `default` or a name");
+      }
+      const command = script ?? pipeline;
+      const ways = [script, pipeline, stage.agent].filter((way) => way !== undefined).length;
+      if (ways !== 1) {
+        issue([], "needs one of `agent`, `command` or `pipeline`");
       } else if (command !== undefined) {
         for (const field of [
           "model",
@@ -861,6 +921,24 @@ function checkStage(
       issue("environments", "needs at least one environment");
     }
     for (const [env, settings] of Object.entries(stage.environments)) {
+      if (settings.pipeline !== undefined) {
+        for (const field of [
+          "command",
+          "check",
+          "canary",
+          "after",
+          "rollback",
+          "network",
+        ] as const) {
+          if (settings[field] !== undefined) {
+            ctx.addIssue({
+              code: "custom",
+              path: [...path, "environments", env, field],
+              message: `\`${field}\` runs in nightmill's sandbox; with \`pipeline\`, the CI does it`,
+            });
+          }
+        }
+      }
       for (const field of ["canary", "rollback"] as const) {
         if (settings[field] !== undefined && settings.command === undefined) {
           ctx.addIssue({

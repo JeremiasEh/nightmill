@@ -553,8 +553,8 @@ function deployTo(
   const environment = stage.environments[index];
   if (environment === undefined) throw new Error(`stage ${stage.name} has no environment ${index}`);
   const { name } = environment;
-  if (environment.run === undefined) {
-    const reason = `a human deploys to ${name}: it has no \`command\` in factory.yaml`;
+  if (environment.run === undefined && environment.pipeline === undefined) {
+    const reason = `a human deploys to ${name}: it has no \`command\` or \`pipeline\` in factory.yaml`;
     return to(
       before,
       { ...inPhase(stage.name, "manual", { ...extra, environment: name }), reason },
