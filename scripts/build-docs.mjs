@@ -189,6 +189,11 @@ ${edit}
 </main>
 ${contents}
 </div>
+<footer class="legal">
+  <a href="${version.site}legal-notice.html">Legal notice</a>
+  <a href="${version.site}privacy.html">Privacy</a>
+  <a href="${version.site}terms.html">Terms</a>
+</footer>
 </body>
 </html>
 `;
