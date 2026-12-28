@@ -2503,6 +2503,104 @@ describe.skipIf(!databaseUrl)("API", () => {
     });
   });
 
+  describe("readiness", () => {
+    const parsed = parseFactoryYaml(
+      "version: 1\nmodels: { default: a/b }\ntasks:\n  readiness: { on: { readiness: true }, agent: developer }\nstages: { x: { gate: manual } }\n",
+    );
+    if (!parsed.ok) throw new Error(JSON.stringify(parsed.errors));
+    const [readinessTask] = parsed.config.tasks;
+    const finding = (key: string, ok: boolean) => ({
+      key,
+      title: `About ${key}`,
+      ok,
+      weight: 10,
+      detail: ok ? "there" : "missing",
+      advice: ok ? null : `Add ${key}.`,
+    });
+    const report = {
+      score: 50,
+      level: "partly",
+      findings: [finding("tests", false), finding("ci", false), finding("readme", true)],
+      commit: "c0ffee",
+      checkedAt: "2026-12-28T00:00:00.000Z",
+    };
+
+    it("says how ready a repository is, and makes tickets of what is missing", async () => {
+      const withTask = await createApi({
+        ...options,
+        readinessOf: async (slug) => (slug === "shop" ? (report as never) : undefined),
+        tasks: async () => [{ projectId: ids.project, task: readinessTask as never }],
+      });
+      const read = await call("GET", "/projects/shop/readiness", {}, withTask);
+      expect(read.statusCode).toBe(200);
+      expect(read.json().readiness).toMatchObject({ score: 50, level: "partly" });
+      expect((await call("GET", "/projects/nope/readiness", {}, withTask)).statusCode).toBe(404);
+
+      const reviewer = await login(
+        "ready@example.com",
+        await accounts.add("ready@example.com", "R", "reviewer"),
+      );
+      const make = (body: object, headers?: Record<string, string>) =>
+        call(
+          "POST",
+          "/projects/shop/readiness/tickets",
+          { body, ...(headers && { headers }) },
+          withTask,
+        );
+      expect((await make({}, { cookie: reviewer.cookie })).statusCode).toBe(403);
+      expect((await make({ keys: ["Not valid"] })).statusCode).toBe(400);
+      const made = await make({ keys: ["tests", "readme"] });
+      expect(made.statusCode).toBe(200);
+      expect(made.json().tickets).toEqual([
+        { finding: "tests", ticket: "readiness-1", started: true },
+      ]);
+      // An open ticket per finding: only the other one is new.
+      const again = (await make({})).json().tickets;
+      expect(again).toMatchObject([
+        { finding: "tests", started: false },
+        { finding: "ci", ticket: "readiness-2", started: true },
+      ]);
+      const { rows } = await db.pool.query<{ title: string; about: string }>(
+        `select title, cause->>'about' as about from tickets
+         where project_id = $1 and task = 'readiness' order by external_id`,
+        [ids.project],
+      );
+      expect(rows[0]?.title).toBe("readiness (About tests)");
+      expect(rows[0]?.about).toMatch(
+        /found: \*\*About tests\*\*: not yet \(missing\)\.\n\nAdd tests\./,
+      );
+      const audited = await db.pool.query(
+        "select 1 from audit_events where action = 'project.readiness_tickets'",
+      );
+      expect(audited.rowCount).toBe(2);
+      // Started by hand, it would have nothing to work on.
+      expect(
+        (await call("POST", "/projects/shop/tasks/readiness/start", {}, withTask)).statusCode,
+      ).toBe(409);
+      await accounts.remove("ready@example.com");
+      await db.pool.query("update tickets set status = 'cancelled' where task = 'readiness'");
+
+      const withoutTask = await createApi({ ...options, readinessOf: async () => report as never });
+      const refused = await call(
+        "POST",
+        "/projects/shop/readiness/tickets",
+        { body: {} },
+        withoutTask,
+      );
+      expect(refused.statusCode).toBe(409);
+      expect(refused.json().error).toMatch(/on: \{ readiness: true \}/);
+      const failing = await createApi({
+        ...options,
+        readinessOf: async () => {
+          throw new Error("git said https://token@example.com");
+        },
+      });
+      const broken = await call("GET", "/projects/shop/readiness", {}, failing);
+      expect(broken.statusCode).toBe(502);
+      expect(broken.body).not.toContain("token");
+    });
+  });
+
   describe("alerts", () => {
     const parsedAlerts = parseFactoryYaml(
       "version: 1\nmodels: { default: a/b }\ntasks:\n  fix-errors: { on: { alert: true }, agent: developer, prompt: repo://fix.md }\nstages: { x: { gate: manual } }\n",

@@ -377,6 +377,14 @@ const Trigger = z
           "When an error tracker or monitoring system reports a problem, such as Sentry or " +
           "Alertmanager. One open ticket per problem.",
       }),
+    readiness: z
+      .literal(true)
+      .optional()
+      .meta({
+        description:
+          "When an administrator makes tickets of what nightmill's readiness check found, such " +
+          "as missing tests or CI. One ticket per finding.",
+      }),
     pullRequest: z
       .enum(PULL_REQUEST_EVENTS)
       .optional()
@@ -403,7 +411,7 @@ const Trigger = z
   .strict()
   .meta({
     description:
-      "What starts the task: one of `schedule`, `push`, `tag`, `pullRequest` or `alert`.",
+      "What starts the task: one of `schedule`, `push`, `tag`, `pullRequest`, `alert` or `readiness`.",
   });
 
 export const TaskInput = z
@@ -688,7 +696,10 @@ export const FactoryInput = z
         }
         if (learn) issue(["learn"], "`learn` needs an `agent`");
       } else {
-        if (stage.prompt === undefined && !learn) issue([], "needs a `prompt` for its agent");
+        // A finding of the readiness check says what to do; the default prompt does the rest.
+        if (stage.prompt === undefined && !learn && on.readiness === undefined) {
+          issue([], "needs a `prompt` for its agent");
+        }
         if (learn) {
           if (on.schedule === undefined) issue(["on"], "`learn` needs a `schedule`");
           if (stage.gate === "auto") {
@@ -707,6 +718,9 @@ export const FactoryInput = z
       if (on.alert !== undefined && command !== undefined) {
         issue(["command"], "an alert needs an `agent` to work on it");
       }
+      if (on.readiness !== undefined && command !== undefined) {
+        issue(["command"], "the readiness check's findings need an `agent` to work on them");
+      }
       checkTrigger(["tasks", name, "on"], on, ctx);
     }
   })
@@ -718,11 +732,12 @@ export type StageInput = z.input<typeof StageInput>;
 function checkTrigger(path: string[], on: z.output<typeof Trigger>, ctx: z.RefinementCtx): void {
   const issue = (field: string, message: string) =>
     ctx.addIssue({ code: "custom", path: [...path, field], message });
-  const kinds = (["schedule", "push", "tag", "pullRequest", "alert"] as const).filter(
+  const kinds = (["schedule", "push", "tag", "pullRequest", "alert", "readiness"] as const).filter(
     (kind) => on[kind] !== undefined,
   );
   if (kinds.length !== 1) {
-    const message = "needs exactly one of `schedule`, `push`, `tag`, `pullRequest` or `alert`";
+    const message =
+      "needs exactly one of `schedule`, `push`, `tag`, `pullRequest`, `alert` or `readiness`";
     ctx.addIssue({ code: "custom", path, message });
     return;
   }

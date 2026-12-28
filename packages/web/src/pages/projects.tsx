@@ -11,6 +11,7 @@ import { Card } from "../components/ui/card.js";
 import { Input } from "../components/ui/input.js";
 import {
   changeProject,
+  checkReadiness,
   type FactoryChange,
   type ProjectChange,
   type ProjectSettingsView,
@@ -18,6 +19,7 @@ import {
   projectsQuery,
   proposeFactory,
   type RoleView,
+  readinessTickets,
   removeProject,
   repositoriesQuery,
   restoreAutonomy,
@@ -242,6 +244,7 @@ function ProjectCard({
         </dl>
       )}
       <Pipeline project={project} />
+      <ReadinessCheck slug={project.slug} hasTask={project.pipeline?.readinessTask ?? false} />
     </Card>
   );
 }
@@ -308,6 +311,100 @@ function Autonomy({
         </p>
       )}
       {restore.isSuccess && <p role="status">Restored: from its next run on.</p>}
+    </div>
+  );
+}
+
+const LEVELS = { ready: "ready", partly: "partly ready", "not-ready": "not ready yet" } as const;
+
+/** How ready the repository is for agents, on request, and tickets for what is missing. */
+function ReadinessCheck({ slug, hasTask }: { slug: string; hasTask: boolean }) {
+  const check = useMutation({ mutationFn: () => checkReadiness(slug) });
+  const tickets = useMutation({ mutationFn: () => readinessTickets(slug) });
+  const readiness = check.data?.readiness;
+  const missing = readiness?.findings.filter((finding) => !finding.ok) ?? [];
+  return (
+    <div className="mt-4 border-t pt-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h3 className="font-medium">
+          Readiness
+          {readiness && (
+            <span className="font-normal text-muted-foreground">
+              {" "}
+              · {readiness.score} of 100, {LEVELS[readiness.level]}
+            </span>
+          )}
+        </h3>
+        <Button
+          variant="outline"
+          disabled={check.isPending}
+          onClick={() => {
+            tickets.reset();
+            check.mutate();
+          }}
+        >
+          {readiness ? "Check again" : "Check readiness"}
+        </Button>
+      </div>
+      {!readiness && !check.isError && (
+        <p className="text-muted-foreground">
+          Whether agents find what they need in the repository: tests, CI, instructions, the
+          architecture. Read from its default branch, without running anything.
+        </p>
+      )}
+      {check.isError && (
+        <p role="alert" className="text-destructive">
+          {check.error.message}
+        </p>
+      )}
+      {readiness && (
+        <>
+          <ul className="mt-2 space-y-1">
+            {readiness.findings.map((finding) => (
+              <li key={finding.key}>
+                <Badge tone={finding.ok ? "success" : "warning"}>
+                  {finding.ok ? "yes" : "not yet"}
+                </Badge>{" "}
+                {finding.title}: <span className="text-muted-foreground">{finding.detail}</span>
+                {finding.advice && <p className="ml-6 text-muted-foreground">{finding.advice}</p>}
+              </li>
+            ))}
+          </ul>
+          {missing.length > 0 &&
+            (hasTask ? (
+              <Button
+                className="mt-2"
+                variant="outline"
+                disabled={tickets.isPending || tickets.isSuccess}
+                onClick={() => tickets.mutate()}
+              >
+                Make tickets of what is missing
+              </Button>
+            ) : (
+              <p className="mt-2 text-muted-foreground">
+                To make tickets of what is missing, give the project a task with{" "}
+                <code>on: {"{ readiness: true }"}</code> in its <code>factory.yaml</code>.
+              </p>
+            ))}
+          {tickets.isError && (
+            <p role="alert" className="text-destructive">
+              {tickets.error.message}
+            </p>
+          )}
+          {tickets.data && (
+            <p role="status">
+              {tickets.data.tickets
+                .map((each) =>
+                  each.started
+                    ? `${each.ticket} started`
+                    : `${each.finding}: ${each.reason ?? "not started"}`,
+                )
+                .join("; ")}
+              .
+            </p>
+          )}
+        </>
+      )}
     </div>
   );
 }

@@ -1792,6 +1792,88 @@ describe("people", () => {
     expect(removed).toBe(true);
   });
 
+  it("checks a project's readiness, and makes tickets of what is missing", async () => {
+    answers["GET /roles"] = () => [200, ROLES_VIEW];
+    answers["GET /projects"] = () => [200, { projects: [] }];
+    answers["GET /setup/projects"] = () => [
+      200,
+      {
+        projects: [
+          {
+            slug: "shop",
+            name: null,
+            repository: "github.com/acme/shop",
+            url: "https://github.com/acme/shop",
+            scm: "github",
+            repositories: [],
+            tracker: { plugin: "github", settings: false, issues: "github" },
+            factory: "factory.yaml",
+            budget: null,
+            roles: {},
+            pipeline: {
+              stages: [],
+              autoApprove: null,
+              autoMerge: false,
+              tasks: ["readiness"],
+              readinessTask: true,
+              limited: [],
+            },
+            problem: null,
+          },
+        ],
+        changeable: true,
+        source: "store",
+      },
+    ];
+    answers["GET /projects/shop/readiness"] = () => [
+      200,
+      {
+        readiness: {
+          score: 60,
+          level: "partly",
+          findings: [
+            {
+              key: "tests",
+              title: "It has tests",
+              ok: true,
+              weight: 25,
+              detail: "12 test files",
+              advice: null,
+            },
+            {
+              key: "ci",
+              title: "Changes are checked by CI",
+              ok: false,
+              weight: 15,
+              detail: "no CI configuration found",
+              advice: "Add a CI pipeline.",
+            },
+          ],
+          commit: "abc",
+          checkedAt: "2026-12-28T00:00:00.000Z",
+        },
+      },
+    ];
+    let made = false;
+    answers["POST /projects/shop/readiness/tickets"] = () => {
+      made = true;
+      return [200, { tickets: [{ finding: "ci", ticket: "readiness-1", started: true }] }];
+    };
+    open("/projects");
+    const user = userEvent.setup();
+    const shop = await screen.findByRole("region", { name: "shop" });
+    await user.click(within(shop).getByRole("button", { name: "Check readiness" }));
+    await waitFor(() => expect(shop.textContent).toContain("Readiness · 60 of 100, partly ready"));
+    expect(shop.textContent).toContain("yes It has tests: 12 test files");
+    expect(shop.textContent).toContain(
+      "not yet Changes are checked by CI: no CI configuration found",
+    );
+    expect(shop.textContent).toContain("Add a CI pipeline.");
+    await user.click(within(shop).getByRole("button", { name: "Make tickets of what is missing" }));
+    expect((await within(shop).findByRole("status")).textContent).toBe("readiness-1 started.");
+    expect(made).toBe(true);
+  });
+
   it("shows a project's tightened autonomy, and restores it", async () => {
     answers["GET /roles"] = () => [200, ROLES_VIEW];
     let tightened = true;

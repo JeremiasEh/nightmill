@@ -3731,6 +3731,123 @@
         }
       }
     },
+    "/api/v1/projects/{slug}/readiness": {
+      "get": {
+        "operationId": "getProjectsSlugReadiness",
+        "tags": ["Projects"],
+        "summary": "How ready the project's repository is for nightmill",
+        "description": "Read from the default branch as it is now, without running anything: a score from 0 to 100 and each finding, such as tests, CI, agent instructions and the architecture model, with what to do about what is missing. For the project's reviewers.\n\nNeeds the role reviewer in the project; an API token reaches it too.\n\nAnswers `{ readiness: Readiness }`.",
+        "x-nightmill-role": "reviewer",
+        "x-nightmill-token": true,
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ readiness: Readiness }`",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{slug}/readiness/tickets": {
+      "post": {
+        "operationId": "postProjectsSlugReadinessTickets",
+        "tags": ["Projects"],
+        "summary": "Makes tickets of what the readiness check found missing",
+        "description": "For the project's administrators: one ticket per missing finding, or those in `keys`, for the project's task with `on: { readiness: true }` (409 without one). A finding with an open ticket gets no second one.\n\nNeeds the role admin in the project; an API token reaches it too.\n\nAnswers `{ tickets: { finding, ticket, started, reason? }[] }`.",
+        "x-nightmill-role": "admin",
+        "x-nightmill-token": true,
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "keys": {
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[a-z-]{1,40}$"
+                    }
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`{ tickets: { finding, ticket, started, reason? }[] }`",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/projects/{slug}/runs": {
       "put": {
         "operationId": "putProjectsSlugRuns",

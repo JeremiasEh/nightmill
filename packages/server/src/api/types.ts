@@ -136,6 +136,8 @@ export interface ProjectSettingsView {
     autoApprove: string | null;
     autoMerge: boolean;
     tasks: string[];
+    /** Whether a task works on the readiness check's findings: `on: { readiness: true }`. */
+    readinessTask: boolean;
     /** What the organization's minimum gates change here. */
     limited: string[];
   } | null;

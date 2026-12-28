@@ -45,6 +45,7 @@ import { branchSegment } from "../factory/factory.js";
 import { dismissFailure, FailureRefused, readFailure, reportFailure } from "../factory/failures.js";
 import { LIST_PRICES } from "../factory/price-list.js";
 import { defaultPriceOf, priceOf } from "../factory/prices.js";
+import { type Readiness, readinessAbout } from "../factory/readiness.js";
 import { resolveApprovers } from "../factory/resolve.js";
 import type { RunLogs } from "../factory/run-logs.js";
 import type { StopScope, Stops } from "../factory/stops.js";
@@ -220,6 +221,8 @@ export interface ApiOptions {
   budgetOf: (slug: string) => Budget | undefined;
   /** A configured project's autonomy as it stands; undefined if it cannot be read. */
   autonomyOf?: (slug: string) => Promise<AutonomyView | undefined>;
+  /** How ready a configured project's repository is for nightmill; undefined if it is not configured. */
+  readinessOf?: (slug: string) => Promise<Readiness | undefined>;
   /** Gives a tightened project its autonomy back; false if it was not tightened. */
   restoreAutonomy?: (slug: string, userId: string) => Promise<boolean>;
   /** The tasks of all configured projects. */
@@ -678,6 +681,8 @@ export const TOKEN_ROUTES: ReadonlySet<string> = new Set([
   "POST /api/v1/tickets/:id/failure",
   "DELETE /api/v1/tickets/:id/failure",
   "POST /api/v1/projects/:slug/autonomy/restore",
+  "GET /api/v1/projects/:slug/readiness",
+  "POST /api/v1/projects/:slug/readiness/tickets",
   "DELETE /api/v1/session/token",
 ]);
 const FirstAdmin = z.strictObject({
@@ -688,6 +693,13 @@ const FirstAdmin = z.strictObject({
 });
 const GiveBack = z.strictObject({ message: z.string().max(20_000).default("") });
 const FailureReport = z.strictObject({ reason: z.string().trim().min(1).max(2000) });
+const ReadinessTickets = z.strictObject({
+  /** Only these findings; left out: all that are missing. */
+  keys: z
+    .array(z.string().regex(/^[a-z-]{1,40}$/))
+    .max(20)
+    .optional(),
+});
 const TicketQuery = z.strictObject({
   project: z.string().optional(),
   /** Comma-separated, or `all`. */
@@ -2242,6 +2254,100 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       ),
     };
   });
+  /** The project's row, if the account may see it and it is still configured. */
+  const visibleProject = async (slug: string, orgIds: string[]) => {
+    const { rows } = await pool.query<{ id: string; orgId: string }>(
+      `select id, org_id as "orgId" from projects where slug = $1 and org_id = any($2)`,
+      [slug, orgIds],
+    );
+    const project = rows[0];
+    if (project === undefined || !options.isConfigured(slug)) {
+      throw new ApiError(404, "no such project");
+    }
+    return project;
+  };
+  const readinessOf = async (slug: string): Promise<Readiness> => {
+    let found: Readiness | undefined;
+    try {
+      found = await options.readinessOf?.(slug);
+    } catch (error) {
+      logger.warn("cannot check the readiness", {
+        project: slug,
+        reason: error instanceof Error ? error.message : String(error),
+      });
+      throw new ApiError(502, "cannot read the repository; the server's log says why");
+    }
+    if (found === undefined) throw new ApiError(404, "no such project");
+    return found;
+  };
+  app.get(
+    "/api/v1/projects/:slug/readiness",
+    { config: { role: "reviewer", inProject: true } },
+    async (request) => {
+      const { slug } = parse(Slug, request.params);
+      await visibleProject(slug, accountOf(request).orgIds);
+      return { readiness: await readinessOf(slug) };
+    },
+  );
+  // Tickets for what is missing, worked on by the project's task `on: { readiness: true }`.
+  app.post(
+    "/api/v1/projects/:slug/readiness/tickets",
+    { config: { role: "admin", inProject: true } },
+    async (request) => {
+      const { slug } = parse(Slug, request.params);
+      const { keys } = parse(ReadinessTickets, request.body ?? {});
+      const project = await visibleProject(slug, accountOf(request).orgIds);
+      const task = (await options.tasks()).find(
+        (each) => each.projectId === project.id && each.task.on.type === "readiness",
+      )?.task;
+      if (task === undefined) {
+        throw new ApiError(
+          409,
+          "no task of this project works on the readiness check's findings: `on: { readiness: true }`",
+        );
+      }
+      const readiness = await readinessOf(slug);
+      const missing = readiness.findings.filter(
+        (finding) => !finding.ok && (keys === undefined || keys.includes(finding.key)),
+      );
+      const tickets: {
+        finding: string;
+        ticket: string | null;
+        started: boolean;
+        reason?: string;
+      }[] = [];
+      for (const finding of missing) {
+        const result = await store.startTask(
+          {
+            orgId: project.orgId,
+            projectId: project.id,
+            task,
+            cause: {
+              key: `readiness:${finding.key}:${readiness.commit}`,
+              group: `readiness:${finding.key}`,
+              label: finding.title,
+              about: readinessAbout(finding, slug),
+            },
+          },
+          { type: "user", id: accountOf(request).id },
+        );
+        tickets.push({
+          finding: finding.key,
+          ticket: result.externalId ?? null,
+          started: result.started,
+          ...(result.started ? {} : { reason: result.reason }),
+        });
+      }
+      await audit(pool, actorOf(request), {
+        action: "project.readiness_tickets",
+        subject: slug,
+        details: {
+          started: tickets.filter(({ started }) => started).map(({ finding }) => finding),
+        },
+      });
+      return { tickets };
+    },
+  );
   // Only an administrator of the project gives back what nightmill took for its failures.
   app.post(
     "/api/v1/projects/:slug/autonomy/restore",
@@ -2329,6 +2435,12 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       }
       if (found.task.on.type === "alert") {
         throw new ApiError(409, "this task needs an alert to work on; it starts when one comes");
+      }
+      if (found.task.on.type === "readiness") {
+        throw new ApiError(
+          409,
+          "this task works on the readiness check's findings: make tickets of them",
+        );
       }
       const result = await store.startTask(
         { orgId: project.orgId, projectId: project.id, task: found.task },
@@ -3852,6 +3964,19 @@ export const ROUTE_DOCS: Readonly<Record<string, RouteDoc>> = {
   "GET /api/v1/projects": {
     summary: "Projects with their cost, tickets, budgets and autonomy",
     answer: "`{ projects: ProjectView[] }`",
+  },
+  "GET /api/v1/projects/:slug/readiness": {
+    summary: "How ready the project's repository is for nightmill",
+    description:
+      "Read from the default branch as it is now, without running anything: a score from 0 to 100 and each finding, such as tests, CI, agent instructions and the architecture model, with what to do about what is missing. For the project's reviewers.",
+    answer: "`{ readiness: Readiness }`",
+  },
+  "POST /api/v1/projects/:slug/readiness/tickets": {
+    summary: "Makes tickets of what the readiness check found missing",
+    description:
+      "For the project's administrators: one ticket per missing finding, or those in `keys`, for the project's task with `on: { readiness: true }` (409 without one). A finding with an open ticket gets no second one.",
+    body: ReadinessTickets,
+    answer: "`{ tickets: { finding, ticket, started, reason? }[] }`",
   },
   "POST /api/v1/projects/:slug/autonomy/restore": {
     summary: "Gives a project back the autonomy nightmill took",

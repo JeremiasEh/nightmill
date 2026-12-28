@@ -365,6 +365,36 @@ The project starts working once the pull request is merged: the pipeline always 
 | `low`    | a small model rates each change; low risk is approved and merged once the checks pass |
 | `medium` | the same for low and medium risk; high risk always waits                              |
 
+Every preset also has a task `readiness`, which works on what the readiness check finds missing.
+
+### Readiness of a repository
+
+How well nightmill works on a repository depends on what the repository gives the agents: tests to check their changes, CI that stops what fails, instructions, an architecture to see what a change affects. **Check readiness** on Admin → Projects, `nightmill readiness <project>` or `GET /api/v1/projects/:slug/readiness` reads the default branch as it is, without running anything, and answers a score from 0 to 100 with each finding:
+
+| Finding                                                                                     | Counts |
+| ------------------------------------------------------------------------------------------- | ------ |
+| nightmill can read a valid `factory.yaml`                                                   | 15     |
+| test files, of the usual names for the language                                             | 25     |
+| one command runs the tests: a `test` script, a Makefile target, pytest, `go test`, Cargo, … | 15     |
+| a CI configuration: GitHub Actions, GitLab CI, Bitbucket Pipelines, Jenkins, CircleCI, …    | 15     |
+| instructions for agents: `AGENTS.md`, `CLAUDE.md` or the like                               | 10     |
+| a README of at least ten lines                                                              | 5      |
+| a lock file beside the dependency manifest                                                  | 5      |
+| a linter or formatter configuration                                                         | 5      |
+| an [architecture model](factory-yaml.md#architecture) (LikeC4)                              | 5      |
+
+From 80 the repository is ready, from 50 partly. Files in `node_modules`, `vendor`, `dist` and the like don't count. Each finding that is missing says what to do. It is a quick look at the files, not a judgement of the code: a repository can score well and still have poor tests.
+
+**Make tickets of what is missing** (`nightmill readiness <project> --tickets`, `POST /api/v1/projects/:slug/readiness/tickets`, administrators) starts the project's task with `on: { readiness: true }` once for each missing finding: its agent adds the tests, the CI pipeline or the `AGENTS.md`, and a person reviews the pull request as for any task. A finding whose ticket is still open gets no second one. Projects added before 0.9 have no such task; add one to `factory.yaml`:
+
+```yaml
+tasks:
+  readiness:
+    agent: developer
+    on: { readiness: true } # needs no prompt: each ticket says what to do
+    gate: review
+```
+
 ## Notifications
 
 nightmill tells a chat or another service when a ticket waits for a person: at a gate, with a question the agent asks, or blocked. So nobody has to watch the inbox. It also tells when a [budget](#budgets) reaches one of its alerts.

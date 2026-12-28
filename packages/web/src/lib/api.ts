@@ -289,6 +289,27 @@ export const changeProject = (slug: string, change: ProjectChange) =>
   request<{ restart: true }>("PUT", `/setup/projects/${encodeURIComponent(slug)}`, {
     body: change,
   });
+/** How ready a project's repository is for nightmill: see `Readiness` on the server. */
+export interface ReadinessView {
+  score: number;
+  level: "ready" | "partly" | "not-ready";
+  findings: {
+    key: string;
+    title: string;
+    ok: boolean;
+    weight: number;
+    detail: string;
+    advice: string | null;
+  }[];
+  commit: string;
+  checkedAt: string;
+}
+export const checkReadiness = (slug: string) =>
+  request<{ readiness: ReadinessView }>("GET", `/projects/${encodeURIComponent(slug)}/readiness`);
+export const readinessTickets = (slug: string) =>
+  request<{
+    tickets: { finding: string; ticket: string | null; started: boolean; reason?: string }[];
+  }>("POST", `/projects/${encodeURIComponent(slug)}/readiness/tickets`, { body: {} });
 /** Gives a project the autonomy back that nightmill took for its failures or rework. */
 export const restoreAutonomy = (slug: string) =>
   request<{ autonomy: ProjectView["autonomy"] }>(

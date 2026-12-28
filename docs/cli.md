@@ -76,24 +76,25 @@ In CI, or anywhere without a person to sign in, set `NIGHTMILL_URL` and `NIGHTMI
 A ticket is named by its id in the tracker, such as `SHOP-12`. If two projects have one by that
 name, use `<project>/SHOP-12`. nightmill's own id works too.
 
-| Command                                                       | What it does                                                                                               |
-| ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `nightmill tickets [--project p] [--status s \| --all]`       | The open, running and waiting tickets, or those of the statuses given, such as `--status done,cancelled`.  |
-| `nightmill show <ticket>`                                     | Where the ticket stands and why, its pull request and cost, and its runs.                                  |
-| `nightmill logs <ticket\|run> [--stage s] [--attempt n] [-f]` | The log of the ticket's latest run, or of the stage and attempt given. `-f` follows it until the run ends. |
-| `nightmill changes <ticket>`                                  | The files its pull request changes, the riskiest first, also in the project's other repositories.          |
-| `nightmill open <ticket>`                                     | Opens the ticket's page in the browser.                                                                    |
-| `nightmill approve <ticket> [-m comment]`                     | Approves the work at the gate the ticket waits at.                                                         |
-| `nightmill request-changes <ticket> -m "…"`                   | Sends it back to the agent, with what to change.                                                           |
-| `nightmill take <ticket>`                                     | Takes the ticket over, to work on its branch by hand (see below).                                          |
-| `nightmill give-back <ticket> [-m "…"]`                       | Gives a ticket you took over back to the agent, with what you did and what is left.                        |
-| `nightmill failure <ticket> -m "…"`                           | Its merged change failed after all ([more](quality.md#change-failures)); `--dismiss`: it was none.         |
-| `nightmill autonomy [project]`                                | Whether it approves and merges by itself ([more](quality.md#earned-autonomy)); `--restore` (admins).       |
-| `nightmill retry <ticket>`                                    | Runs a blocked stage again. Needs an administrator.                                                        |
-| `nightmill cancel <ticket>`                                   | Stops work on the ticket. Needs an administrator.                                                          |
-| `nightmill delivery [--project p \| --group g] [--weeks n]`   | How they deliver, week by week; see [Delivery](quality.md#delivery).                                       |
-| `nightmill costs [--from day] [--to day]`                     | What finished runs cost, as CSV, by UTC day, project, stage and model; by default this month.              |
-| `nightmill whoami`                                            | Who you are signed in as, where, and with which roles.                                                     |
+| Command                                                       | What it does                                                                                                                          |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `nightmill tickets [--project p] [--status s \| --all]`       | The open, running and waiting tickets, or those of the statuses given, such as `--status done,cancelled`.                             |
+| `nightmill show <ticket>`                                     | Where the ticket stands and why, its pull request and cost, and its runs.                                                             |
+| `nightmill logs <ticket\|run> [--stage s] [--attempt n] [-f]` | The log of the ticket's latest run, or of the stage and attempt given. `-f` follows it until the run ends.                            |
+| `nightmill changes <ticket>`                                  | The files its pull request changes, the riskiest first, also in the project's other repositories.                                     |
+| `nightmill open <ticket>`                                     | Opens the ticket's page in the browser.                                                                                               |
+| `nightmill approve <ticket> [-m comment]`                     | Approves the work at the gate the ticket waits at.                                                                                    |
+| `nightmill request-changes <ticket> -m "…"`                   | Sends it back to the agent, with what to change.                                                                                      |
+| `nightmill take <ticket>`                                     | Takes the ticket over, to work on its branch by hand (see below).                                                                     |
+| `nightmill give-back <ticket> [-m "…"]`                       | Gives a ticket you took over back to the agent, with what you did and what is left.                                                   |
+| `nightmill failure <ticket> -m "…"`                           | Its merged change failed after all ([more](quality.md#change-failures)); `--dismiss`: it was none.                                    |
+| `nightmill autonomy [project]`                                | Whether it approves and merges by itself ([more](quality.md#earned-autonomy)); `--restore` (admins).                                  |
+| `nightmill readiness <project>`                               | How ready its repository is for agents ([more](deployment.md#readiness-of-a-repository)); exits 1 unless ready; `--tickets` (admins). |
+| `nightmill retry <ticket>`                                    | Runs a blocked stage again. Needs an administrator.                                                                                   |
+| `nightmill cancel <ticket>`                                   | Stops work on the ticket. Needs an administrator.                                                                                     |
+| `nightmill delivery [--project p \| --group g] [--weeks n]`   | How they deliver, week by week; see [Delivery](quality.md#delivery).                                                                  |
+| `nightmill costs [--from day] [--to day]`                     | What finished runs cost, as CSV, by UTC day, project, stage and model; by default this month.                                         |
+| `nightmill whoami`                                            | Who you are signed in as, where, and with which roles.                                                                                |
 
 With `--json`, a command prints what nightmill answers instead of a table, for scripts. `logs`
 then prints one entry per line. Colors are used only in a terminal, and never with `NO_COLOR` set.
