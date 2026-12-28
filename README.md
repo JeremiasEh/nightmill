@@ -114,4 +114,4 @@ needs a DCO sign-off (`git commit -s`).
 
 ## License
 
-[Apache License 2.0](LICENSE)
+[Apache License 2.0](LICENSE). The software nightmill bundles keeps its own licences: their notices come with every build, at `/THIRD-PARTY-NOTICES.txt` of the web interface and inside the Mac app (`Contents/Resources`). The server image keeps them in each package's folder under `/app/node_modules`.

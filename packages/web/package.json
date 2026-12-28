@@ -9,7 +9,7 @@
     "dist"
   ],
   "scripts": {
-    "build": "vite build",
+    "build": "vite build && node ../../scripts/third-party-notices.mjs dist/THIRD-PARTY-NOTICES.txt --npm @nightmill/web",
     "dev": "vite"
   },
   "devDependencies": {

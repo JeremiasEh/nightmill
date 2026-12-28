@@ -6,7 +6,7 @@
   "build": {
     "beforeDevCommand": "pnpm exec vite",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "pnpm exec vite build",
+    "beforeBuildCommand": "pnpm exec vite build && node ../../scripts/third-party-notices.mjs dist/THIRD-PARTY-NOTICES.txt --npm @nightmill/desktop --cargo src-tauri/Cargo.toml --platform aarch64-apple-darwin --platform x86_64-apple-darwin",
     "frontendDist": "../dist"
   },
   "app": {
