@@ -334,6 +334,19 @@ td code {
 .card code {
   font-size: 12px;
 }
+.legal {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 22px;
+  max-width: 1304px;
+  margin: 40px auto 0;
+  padding: 18px 0 36px;
+  border-top: 1px solid var(--line);
+  font-size: 13.5px;
+}
+.legal a {
+  color: var(--dim);
+}
 .edit {
   margin-top: 56px;
   padding-top: 16px;
