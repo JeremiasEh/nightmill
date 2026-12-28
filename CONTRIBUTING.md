@@ -120,6 +120,10 @@ Things Drizzle cannot express (triggers, functions) go into a hand-written migra
 Migrations are never edited once merged, and must work with the previous release still running
 (rolling updates): add first, remove in a later release.
 
+## Dependencies
+
+`pnpm-workspace.yaml` sets `minimumReleaseAge` to three days: pnpm installs no version that was published more recently, since a hijacked release is usually found and pulled within that time. A fix you need sooner can be listed under `minimumReleaseAgeExclude`, with a comment saying why. Only the packages under `allowBuilds` may run install scripts.
+
 ## Pull requests
 
 - Keep pull requests focused on one change.

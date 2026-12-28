@@ -8,3 +8,7 @@ allowBuilds:
 permissions:
   "@tanstack/react-router":
     skills: false
+
+# Versions younger than three days are not installed: a hijacked release is
+# usually found and pulled within that time. In minutes.
+minimumReleaseAge: 4320
