@@ -182,6 +182,22 @@ export const InstanceRecordings = z
     message: "set at most one of `s3`, `azure` or `webdav`",
   });
 
+/**
+ * Object storage that servers share instead of a shared directory: run
+ * results until they are pushed, the output of runs, and recordings that have
+ * no storage of their own. Each server then keeps git copies of its own. The
+ * secrets are `shared_<kind>_<name>`, such as `shared_s3_access_key_id`.
+ */
+export const InstanceSharedStorage = z
+  .strictObject({
+    s3: S3Copies.optional(),
+    azure: AzureCopies.optional(),
+    webdav: WebDavCopies.optional(),
+  })
+  .refine((shared) => COPY_KINDS.filter((kind) => shared[kind] !== undefined).length === 1, {
+    message: "set one of `s3`, `azure` or `webdav`",
+  });
+
 /** Whether the recordings go to storage elsewhere. */
 export const hasRecordingStorage = (recordings: z.infer<typeof InstanceRecordings>) =>
   COPY_KINDS.some((kind) => recordings[kind] !== undefined);
@@ -604,6 +620,7 @@ export const InstanceConfig = z
       })
       .prefault({}),
     recordings: InstanceRecordings.prefault({}),
+    sharedStorage: InstanceSharedStorage.optional(),
     /** Whether to ask GitHub for new releases, to tell administrators. It sends nothing about the instance. */
     updates: z.strictObject({ check: z.boolean().default(true) }).prefault({}),
     /** The output of runs. */

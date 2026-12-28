@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { runMigrations } from "@nightmill/db";
 import { DirectoryBundleStore } from "@nightmill/runner";
 import { RemoteRunner } from "@nightmill/runner/client";
-import type { Logger, Secret } from "@nightmill/sdk";
+import type { Logger, RepoRef, Secret } from "@nightmill/sdk";
 import { Accounts } from "./api/accounts.js";
 import { AuditForwarder } from "./api/audit-forward.js";
 import { Oidc } from "./api/oidc.js";
@@ -39,6 +39,7 @@ import { ConfiguredProjects } from "./instance/projects.js";
 import { loadSecretsKey, pluginSecrets, SecretStore } from "./instance/secrets.js";
 import { readSecretFiles } from "./instance/secrets-export.js";
 import { SettingsStore, withoutSettings } from "./instance/settings.js";
+import { openSharedStorage } from "./instance/shared-storage.js";
 import { UpdateCheck } from "./instance/updates.js";
 /**
  * The control plane: `nightmill-server [nightmill.yaml]`, or the config file
@@ -114,10 +115,29 @@ async function main(): Promise<void> {
     throw new Error(`the runner does not offer ${isolation}, only ${runner.isolations.join(", ")}`);
   }
 
-  const mirror = openMirror(config, pool);
+  // Servers without a shared directory: what they all need goes to shared storage.
+  const shared = await openSharedStorage(config, secrets);
+  const mirror = openMirror(
+    config,
+    pool,
+    shared && {
+      storage: shared.results,
+      logger,
+      remote: async (repo) => {
+        const same = (other: RepoRef) => other.host === repo.host && other.path === repo.path;
+        for (const project of await projects.list()) {
+          for (const where of [project, ...(project.related ?? []), ...(project.hidden ?? [])]) {
+            if (same(where.repo)) return where.scm.remote(repo);
+          }
+        }
+        throw new Error(`no project has the repository ${repo.host}/${repo.path}`);
+      },
+    },
+  );
   const projects = new ConfiguredProjects({ config, pool, mirror, logger, secrets });
   await projects.prepare();
-  const logs = openRunLogs(config, logger);
+  const logs = openRunLogs(config, logger, shared?.logs);
+  if (shared) logger.info("servers share their work through storage", { where: shared.where });
   const tracer = tracerFromEnv(process.env, {
     logger,
     version: process.env.NIGHTMILL_VERSION ?? "dev",
@@ -128,7 +148,7 @@ async function main(): Promise<void> {
     repoOf: async (projectId) => (await projects.get(projectId)).repo,
     logger,
     keepDays: config.recordings.keepDays,
-    storage: await recordingStorage(config, secrets, logger),
+    storage: (await recordingStorage(config, secrets, logger)) ?? shared?.recordings,
   });
   const factory = new Factory({
     recordings,
@@ -158,8 +178,8 @@ async function main(): Promise<void> {
     everyMinute: () => factory.poll(engine.store),
     pollProject: (projectId) => factory.pollProject(engine.store, projectId),
   });
-  // Several servers may share the database, and then the directories too.
-  await joinServers(pool, config.gitDirectory);
+  // Several servers may share the database, and then the directories too, or storage.
+  if (shared === undefined) await joinServers(pool, config.gitDirectory);
   await engine.start({ recover: true });
 
   const roles = new RoleCatalog(config.roles);

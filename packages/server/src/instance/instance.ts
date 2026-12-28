@@ -1,9 +1,11 @@
 import { readFile } from "node:fs/promises";
+import { hostname } from "node:os";
 import { GitMirror } from "@nightmill/git";
-import { type Logger, Secret } from "@nightmill/sdk";
+import { type GitRemote, type Logger, type RepoRef, Secret } from "@nightmill/sdk";
 import pg from "pg";
-import { RunLogs } from "../factory/run-logs.js";
+import { RunLogs, type SharedLogStorage } from "../factory/run-logs.js";
 import type { InstanceConfig } from "./config.js";
+import { SharedMirror } from "./shared-mirror.js";
 
 /** JSON lines, like the other nightmill services. */
 export function jsonLogger(): Logger {
@@ -49,11 +51,26 @@ export async function openPool(
  * The git mirrors. With `pool`, a mirror's sync waits for the same mirror's
  * syncs on other servers, which share the directory.
  */
-export function openMirror(config: InstanceConfig, pool?: pg.Pool): GitMirror {
-  return new GitMirror({
+export function openMirror(
+  config: InstanceConfig,
+  pool?: pg.Pool,
+  /** Storage that servers share: then each has git copies of its own. */
+  shared?: {
+    storage: SharedLogStorage;
+    remote: (repo: RepoRef) => Promise<GitRemote>;
+    logger: Logger;
+  },
+): GitMirror {
+  // Copies of its own: other servers' syncs of the same repository need not wait.
+  const scope = shared ? `${hostname()}:` : "";
+  const options = {
     root: config.gitDirectory,
-    ...(pool && { lock: (dir, work) => withAdvisoryLock(pool, `mirror:${dir}`, work) }),
-  });
+    ...(pool && {
+      lock: <T>(dir: string, work: () => Promise<T>) =>
+        withAdvisoryLock(pool, `mirror:${scope}${dir}`, work),
+    }),
+  };
+  return shared ? new SharedMirror(options, shared) : new GitMirror(options);
 }
 
 /** Runs `work` while holding a Postgres advisory lock: one process at a time, across servers. */
@@ -75,9 +92,19 @@ export async function withAdvisoryLock<T>(
   }
 }
 
-export function openRunLogs(config: InstanceConfig, logger: Logger): RunLogs {
+export function openRunLogs(
+  config: InstanceConfig,
+  logger: Logger,
+  shared?: SharedLogStorage,
+): RunLogs {
   const { directory, maxMegabytesPerRun, keepDays } = config.logs;
-  return new RunLogs({ directory, keepDays, maxBytes: maxMegabytesPerRun * 1024 * 1024, logger });
+  return new RunLogs({
+    directory,
+    keepDays,
+    maxBytes: maxMegabytesPerRun * 1024 * 1024,
+    logger,
+    shared,
+  });
 }
 
 /** Network errors of a database that is still starting, as beside it in a cluster. */

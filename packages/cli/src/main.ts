@@ -19,6 +19,7 @@ import {
   openPool,
   openRunLogs,
   openSecrets,
+  openSharedStorage,
   parseInstanceConfig,
   priceOf,
   RoleCatalog,
@@ -265,6 +266,8 @@ async function main(): Promise<void> {
       logger,
       secrets,
     });
+    // Run logs of every server, where they share storage.
+    const shared = await openSharedStorage(config, secrets);
     await runTicketCommand(args, {
       pool,
       configFor: async (projectId) => {
@@ -272,7 +275,7 @@ async function main(): Promise<void> {
         // The server keeps the git copy up to date; two processes must not both fetch into it.
         return (await projects.load(projectId, { sync: false })).config;
       },
-      logs: openRunLogs(config, logger),
+      logs: openRunLogs(config, logger, shared?.logs),
       agent: (name) => projects.agent(name),
       write,
     });
