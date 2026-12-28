@@ -28,7 +28,7 @@ Not promised: the database schema (use the API, not the tables), the contents of
 
 ## How a breaking change is made
 
-1. **Said ahead:** where it can be, the old form keeps working for at least one more minor release, and `nightmill check` and the server log warn where it is used, saying what to use instead.
+1. **Said ahead:** where it can be, the old form keeps working for at least one more minor release and at least 30 days, whichever is longer, and `nightmill check` and the server log warn where it is used, saying what to use instead.
 2. **Listed:** [Upgrading](upgrading.md) names it under "What you have to do" or "What behaves differently", with the release it came in.
 3. **Safe by default:** a change that touches security, such as a role, what a token reaches, or what runs may access, never opens anything by itself. If in doubt, the new version is stricter, and Upgrading says how to open it again.
 4. **In the release notes:** the pull request's title says what changed for users.
