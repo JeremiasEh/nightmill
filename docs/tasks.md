@@ -40,6 +40,7 @@ Each task has exactly one of these in `on`:
 | `{ pullRequest: updated, authors: ["*"] }`                   | For each new pull request, and whenever it has new commits                                                               |
 | `{ pullRequest: checks-failed, authors: ["renovate[bot]"] }` | When all checks of a pull request are through and at least one failed                                                    |
 | `{ alert: true }`                                            | When an error tracker or monitoring system reports a problem in production; see [below](#alerts-from-production)         |
+| `{ readiness: true }`                                        | When an administrator makes tickets of what the [readiness check](deployment.md#readiness-of-a-repository) found missing |
 
 nightmill looks for events once a minute. Several pushes in that time count as one. Events from before it knew the task do not count, except checks that have failed already.
 

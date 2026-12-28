@@ -127,3 +127,10 @@ export interface ProjectView {
   removed: boolean;
   autonomy?: AutonomyView | null;
 }
+
+export interface ReadinessView {
+  score: number;
+  level: "ready" | "partly" | "not-ready";
+  findings: { key: string; title: string; ok: boolean; detail: string; advice: string | null }[];
+  commit: string;
+}

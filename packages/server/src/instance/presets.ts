@@ -118,7 +118,14 @@ export function projectFiles(options: {
       "    autoApprove: false",
     );
   }
-  lines.push(`  implementation: { agent: ${agent}, gate: review }`);
+  lines.push(
+    `  implementation: { agent: ${agent}, gate: review }`,
+    "tasks:",
+    "  readiness: # Admin → Projects makes tickets of what the readiness check finds missing",
+    `    agent: ${agent}`,
+    "    on: { readiness: true }",
+    "    gate: review",
+  );
   const files: Record<string, string> = { "factory.yaml": `${lines.join("\n")}\n` };
   if (preset !== "direct") files[".nightmill/story.md"] = STORY_PROMPT;
   if (preset === "architecture") {

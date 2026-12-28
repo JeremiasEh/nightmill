@@ -371,6 +371,7 @@ function normalizeTrigger(on: NonNullable<ValidInput["tasks"]>[string]["on"]): T
   }
   if (on.tag !== undefined) return { type: "tag", pattern: on.tag };
   if (on.alert !== undefined) return { type: "alert" };
+  if (on.readiness !== undefined) return { type: "readiness" };
   if (on.pullRequest !== undefined) {
     const { authors = [], branches } = on;
     return { type: "pull-request", event: on.pullRequest, authors, branches: list(branches) };

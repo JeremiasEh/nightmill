@@ -231,6 +231,10 @@ async function main(): Promise<void> {
       const id = projects.slugs().get(slug);
       return id === undefined ? undefined : autonomyView(pool, await projects.get(id));
     },
+    readinessOf: async (slug) => {
+      const id = projects.slugs().get(slug);
+      return id === undefined ? undefined : projects.readiness(id);
+    },
     restoreAutonomy: async (slug, userId) => {
       const id = projects.slugs().get(slug);
       if (id === undefined || !(await restoreAutonomy(pool, id, userId))) return false;

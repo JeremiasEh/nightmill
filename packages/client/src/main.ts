@@ -16,6 +16,7 @@ import {
   findTicket,
   giveBack,
   logs,
+  readiness,
   resume,
   retry,
   show,
@@ -59,6 +60,10 @@ export const HELP = `nightmill: follow nightmill's tickets and runs, and decide 
   nightmill autonomy [project]        whether it approves and merges by itself,
                                       or nightmill tightened that;
                                       --restore: give it back (admins)
+  nightmill readiness <project>       how ready its repository is for agents:
+                                      tests, CI, instructions; exits 1 unless
+                                      ready; --tickets: make tickets of what
+                                      is missing (admins)
   nightmill retry <ticket>            run a blocked stage again
   nightmill cancel <ticket>           stop working on a ticket
 
@@ -118,6 +123,7 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv = process.env)
       "no-browser": { type: "boolean" },
       dismiss: { type: "boolean" },
       restore: { type: "boolean" },
+      tickets: { type: "boolean" },
       help: { type: "boolean", short: "h" },
       version: { type: "boolean", short: "v" },
     },
@@ -266,6 +272,8 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv = process.env)
     case "autonomy":
       await autonomy(context, reference, { restore: values.restore ?? false });
       return 0;
+    case "readiness":
+      return (await readiness(context, reference, { tickets: values.tickets ?? false })) ? 0 : 1;
     case "retry":
       await retry(context, need());
       return 0;

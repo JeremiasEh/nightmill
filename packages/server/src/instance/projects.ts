@@ -29,6 +29,7 @@ import linearPlugin from "@nightmill/tracker-linear";
 import type { Pool } from "pg";
 import { hasAutonomy, readState, tightenConfig } from "../factory/autonomy.js";
 import type { Project, Projects } from "../factory/projects.js";
+import { checkReadiness, type Readiness } from "../factory/readiness.js";
 import {
   checkOffer,
   DEFAULTS,
@@ -386,6 +387,37 @@ export class ConfiguredProjects implements Projects {
       }
     }
     return projects;
+  }
+
+  /**
+   * How ready the project's repository is for nightmill: read from its
+   * default branch as it is now, without running anything.
+   */
+  async readiness(projectId: string): Promise<Readiness> {
+    const entry = this.#entries.get(projectId);
+    if (entry === undefined) throw new Error(`project ${projectId} is not configured`);
+    const { mirror } = this.#options;
+    const { project } = entry;
+    const [host, ...path] = project.repository.split("/") as [string, ...string[]];
+    const repo: RepoRef = { host, path: path.join("/") };
+    const scm = await this.#host(this.#scmName(project));
+    await mirror.sync(repo, await scm.remote(repo));
+    const branch = await scm.defaultBranch(repo);
+    const commit = await mirror.head(repo, branch);
+    if (commit === undefined) throw new Error(`the repository has no branch ${branch}`);
+    let config: FactoryConfig | null = null;
+    let problem: string | null = null;
+    try {
+      config = (await this.load(projectId, { sync: false })).config;
+    } catch (error) {
+      problem = error instanceof Error ? error.message : String(error);
+    }
+    const paths = await mirror.files(repo, commit);
+    return checkReadiness(
+      { paths, read: (file) => mirror.readFile(repo, commit, file) },
+      { config, problem, path: project.factory },
+      commit,
+    );
   }
 
   /** Reads a project. With `sync: false`, from the git copy as it is. */
