@@ -179,6 +179,47 @@ describe("the vertex model plugin", () => {
     });
   });
 
+  it("sends every other model to the project's OpenAI-compatible API", async () => {
+    const sent =
+      "https://europe-west1-aiplatform.googleapis.com/v1/projects/shop-prod/locations/europe-west1/endpoints/openapi/chat/completions";
+    for (const asked of [
+      "/chat/completions",
+      "/projects/other/locations/us-central1/endpoints/openapi/chat/completions",
+    ]) {
+      expect((await provider.prepare?.(request(asked), credential))?.url.href).toBe(sent);
+    }
+    for (const path of [
+      "/chat/completions/x",
+      "/projects/p/locations/l/endpoints/other/chat/completions",
+      "/embeddings",
+    ]) {
+      expect(() => provider.prepare?.(request(path), credential)).toThrow(RefusedRequest);
+    }
+    expect(() => provider.prepare?.(request("/chat/completions", "GET"), credential)).toThrow(
+      RefusedRequest,
+    );
+  });
+
+  it("names and counts such a model as the body does", () => {
+    const body = Buffer.from('{"model":"google/gemini-2.5-pro","messages":[]}');
+    expect(provider.modelOf?.({ method: "POST", path: "/chat/completions", body })).toBe(
+      "google/gemini-2.5-pro",
+    );
+    const meter = provider.meter?.("application/json", {
+      path: "/v1/projects/shop-prod/locations/europe-west1/endpoints/openapi/chat/completions",
+    });
+    meter?.write(
+      Buffer.from(
+        '{"model":"google/gemini-2.5-pro","usage":{"prompt_tokens":10,"completion_tokens":5}}',
+      ),
+    );
+    expect(meter?.usage()).toMatchObject({
+      model: "google/gemini-2.5-pro",
+      inputTokens: 10,
+      outputTokens: 5,
+    });
+  });
+
   it("knows Vertex AI's endpoint of the region", () => {
     expect(VertexSettings.parse({ project: "shop-prod", region: "global" })).toEqual({
       project: "shop-prod",

@@ -115,7 +115,7 @@ The `bedrock` plugin reaches the models of an AWS account, Claude among them:
 
 ### Google Cloud Vertex AI
 
-The `vertex` plugin reaches Claude on Vertex AI:
+The `vertex` plugin reaches the models of Vertex AI: Claude, Google's Gemini and the other models Vertex AI hosts:
 
 ```json
 {
@@ -127,8 +127,9 @@ The `vertex` plugin reaches Claude on Vertex AI:
 
 - `credential: service-account` is the key file of a service account, as Google gives it: the proxy gets an access token with it from Google and renews it before it expires. Give the account the role _Vertex AI User_, in this project only. `access-token` is a token that something else, such as a sidecar with workload identity, keeps fresh in `vertex_access_token`.
 - `region` is `global` or a region such as `europe-west1`; `upstream` follows from it, or is another endpoint of Vertex AI, ending in `/v1`.
-- Whatever project and region a run puts in a path, the proxy puts its own in: a run cannot reach another project with the token. A run may only call Anthropic's models (`rawPredict`, `streamRawPredict`, `POST`); anything else is refused.
-- The model is named as Vertex names it, such as `vertex/claude-sonnet-5-5`; tokens are counted for that name.
+- Whatever project and region a run puts in a path, the proxy puts its own in: a run cannot reach another project with the token. A run may only call models, with `POST`: Claude in Anthropic's API (`rawPredict`, `streamRawPredict`), and every model in Vertex AI's OpenAI-compatible API (`chat/completions`, under the provider's address or with a project and region). Anything else of the project is refused.
+- The model is named as Vertex names it: Claude as `vertex/claude-sonnet-5-5`, which Claude Code runs; others with their publisher, as `vertex/google/gemini-2.5-pro`, which [OpenCode](agent-opencode.md) runs. Tokens are counted for that name, also from streams.
+- Enable each model in the project's Model Garden first, and pick a `region` that offers it: many are only on `global`. Google's answer `404 … not found or your project does not have access to it` means one of the two.
 - The proxy needs to reach `oauth2.googleapis.com` itself, for the tokens.
 
 A credential is a file in `secretsDirectory`, or one entered on nightmill's

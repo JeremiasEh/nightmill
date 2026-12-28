@@ -2,8 +2,10 @@
 
 The `opencode` agent runtime (package `@nightmill/agent-opencode`) runs
 [OpenCode](https://opencode.ai) headless in a run's sandbox. Use it for models
-that are not Anthropic's: OpenAI, or any OpenAI-compatible API such as Ollama,
-vLLM or llama.cpp. It works with Anthropic's models too.
+that are not Anthropic's: OpenAI, Google's Gemini and the other models on
+[Vertex AI](egress.md#google-cloud-vertex-ai) (`vertex/google/gemini-2.5-pro`),
+or any OpenAI-compatible API such as Ollama, vLLM or llama.cpp. It works with
+Anthropic's models too.
 
 ## The run
 
