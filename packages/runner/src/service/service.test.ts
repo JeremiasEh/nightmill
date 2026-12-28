@@ -208,6 +208,35 @@ describe("RunnerService with RemoteRunner", () => {
     rmSync(directory, { recursive: true, force: true });
   });
 
+  it("takes over a run that another runner started, once, if the runner can", async () => {
+    await expect(client.attach("run-x")).rejects.toThrow(/unknown run/);
+    let adoptions = 0;
+    Object.assign(fake, {
+      adopt: async (runId: string) => {
+        adoptions++;
+        if (runId !== "run-x") throw new Error("no pod");
+        return {
+          runId,
+          events: async function* () {
+            yield { type: "output", stream: "stdout", line: "going on" };
+            yield { type: "end", reason: "exited", exitCode: 0 };
+          },
+          cancel: async () => {},
+        };
+      },
+    });
+    const [one, two] = await Promise.all([client.attach("run-x"), client.attach("run-x")]);
+    expect(adoptions).toBe(1);
+    const seen = [];
+    for await (const event of one.events()) seen.push(event);
+    expect(seen).toEqual([
+      { type: "output", stream: "stdout", line: "going on" },
+      { type: "end", reason: "exited", exitCode: 0 },
+    ]);
+    expect(two.runId).toBe("run-x");
+    await expect(client.attach("run-y")).rejects.toThrow(/unknown run/);
+  });
+
   it("passes the runs that go on to a runner that removes what others left behind", async () => {
     expect(await client.removeStale(["run-1"])).toBeUndefined();
     const seen: string[][] = [];

@@ -1,3 +1,5 @@
+import { Readable } from "node:stream";
+import type { RunnerEvent } from "@nightmill/sdk";
 import { describe, expect, it } from "vitest";
 import type { BundleStore } from "./bundle-store.js";
 import { LABEL_INSTANCE, LABEL_RUN, LABEL_RUNNER } from "./containers.js";
@@ -68,6 +70,112 @@ describe("run pods that no runner follows", () => {
       "nightmill-run-theirs",
       "nightmill-run-theirs-ended",
     ]);
+  });
+});
+
+describe("following the run pod of a runner that is gone", () => {
+  const notes = {
+    [LABEL_RUN]: "run-9",
+    "io.nightmill.branch": "nightmill/ticket-9",
+    "io.nightmill.timeout-seconds": "3600",
+    "io.nightmill.egress": "true",
+  };
+  const agentPod = (state: object, annotations: Record<string, string> = notes): Pod => ({
+    metadata: { name: "nightmill-run-9", annotations },
+    status: { phase: "Running", containerStatuses: [{ name: "agent", state }] },
+  });
+
+  function cluster(pods: Pod[]) {
+    const calls: string[] = [];
+    let looks = 0;
+    const client = {
+      getPod: async () => pods[Math.min(looks++, pods.length - 1)],
+      logs: async (_: string, __: string, container: string, options: { sinceTime?: string }) => {
+        calls.push(`logs ${container} since ${options.sinceTime ? "now" : "start"}`);
+        return Readable.from([Buffer.from("still working\n")]);
+      },
+      exec: async (
+        _: string,
+        __: string,
+        container: string,
+        command: string[],
+        io: { onStdout?: (chunk: Buffer) => void },
+      ) => {
+        calls.push(`exec ${container} ${command.slice(-2).join(" ")}`);
+        io.onStdout?.(Buffer.from("BUNDLE"));
+        return { exitCode: 0 };
+      },
+      deletePod: async (_: string, name: string) => {
+        calls.push(`delete ${name}`);
+      },
+    } as unknown as KubernetesClient;
+    const bundles = {
+      write: async (runId: string, bundle: Buffer) => `file:///bundles/${runId}-${bundle}`,
+    } as unknown as BundleStore;
+    const egress: PodEgress = {
+      attachment: async () => ({ env: {}, hosts: {} }),
+      register: async () => {},
+      close: async (runId) => {
+        calls.push(`egress ${runId}`);
+        return [];
+      },
+    };
+    const runner = new KubernetesRunner(
+      { helperImage: `registry.example/helper@${digest}` },
+      { client, bundles, egress, runnerId: "server-b", pollMs: 1 },
+    );
+    return { runner, calls };
+  }
+
+  async function events(handle: { events(): AsyncIterable<RunnerEvent> }) {
+    const seen: RunnerEvent[] = [];
+    for await (const event of handle.events()) seen.push(event);
+    return seen;
+  }
+
+  it("follows the agent from now, collects its result and cleans up, as its runner would have", async () => {
+    const { runner, calls } = cluster([
+      agentPod({ running: { startedAt: minutesAgo(5) } }),
+      agentPod({ running: { startedAt: minutesAgo(5) } }),
+      agentPod({ terminated: { exitCode: 0 } }),
+    ]);
+    const seen = await events(await runner.adopt("run-9"));
+    expect(seen.at(-1)).toEqual({
+      type: "end",
+      reason: "exited",
+      exitCode: 0,
+      resultBundle: "file:///bundles/run-9-BUNDLE",
+    });
+    expect(seen.filter((e) => e.type === "output").map((e) => e.line)).toEqual([
+      expect.stringContaining("followed from here on"),
+      "still working",
+    ]);
+    expect(calls).toEqual([
+      "logs agent since now",
+      "exec collect nightmill/ticket-9 run-9",
+      "egress run-9",
+      expect.stringMatching(/^delete nightmill-run-/),
+    ]);
+  });
+
+  it("collects at once when the agent has ended", async () => {
+    const { runner, calls } = cluster([agentPod({ terminated: { exitCode: 3 } })]);
+    const seen = await events(await runner.adopt("run-9"));
+    expect(seen.at(-1)).toMatchObject({ reason: "exited", exitCode: 3 });
+    expect(calls).toContain("exec collect nightmill/ticket-9 run-9");
+  });
+
+  it.each([
+    ["no pod", [] as Pod[], /no pod/],
+    ["an agent that has not started", [agentPod({ waiting: {} })], /not started/],
+    [
+      "a pod of a runner that noted too little",
+      [agentPod({ running: { startedAt: minutesAgo(1) } }, { [LABEL_RUN]: "run-9" })],
+      /does not say enough/,
+    ],
+  ])("refuses %s", async (_what, pods, problem) => {
+    const { runner } = cluster(pods.length > 0 ? pods : [undefined as unknown as Pod]);
+    await expect(runner.adopt("run-9")).rejects.toThrow(problem);
   });
 });
 

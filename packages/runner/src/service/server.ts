@@ -24,7 +24,11 @@ import {
 
 /** A runner whose runs others may leave behind, such as other servers' in one Kubernetes namespace. */
 type Runner_ = Runner &
-  Partial<ImageBuilder> & { removeStale?(running: ReadonlySet<string>): Promise<number> };
+  Partial<ImageBuilder> & {
+    removeStale?(running: ReadonlySet<string>): Promise<number>;
+    /** Follows a run that another runner started, such as that of a server that is gone. */
+    adopt?(runId: string): Promise<RunHandle>;
+  };
 
 import { RunLog } from "./run-log.js";
 
@@ -75,6 +79,7 @@ export class RunnerService {
   readonly #settings: RunnerServiceSettings;
   readonly #logger: Logger;
   readonly #runs = new Map<string, ServiceRun>();
+  readonly #adopting = new Map<string, Promise<ServiceRun | undefined>>();
   readonly #pumps = new Set<Promise<void>>();
   readonly #server: Server;
   readonly #sweeper: NodeJS.Timeout;
@@ -276,7 +281,7 @@ export class RunnerService {
       }));
     }
     if (resource === "runs" && runId !== undefined && extra === undefined) {
-      const run = this.#runs.get(runId);
+      const run = this.#runs.get(runId) ?? (await this.#adopt(runId));
       if (run === undefined) throw new HttpError(404, { error: "unknown run" });
       if (action === undefined) {
         allow(method, "GET");
@@ -340,6 +345,33 @@ export class RunnerService {
     this.#pump(id, run);
     this.#logger.info("run started", { runId: id });
     send(response, 201, { runId: id });
+  }
+
+  /** A run this service does not know, if the runner can follow it; once, if asked twice. */
+  #adopt(runId: string): Promise<ServiceRun | undefined> {
+    const adopt = this.#runner.adopt;
+    if (adopt === undefined || this.#closing || !/^[A-Za-z0-9_-]{1,100}$/.test(runId)) {
+      return Promise.resolve(undefined);
+    }
+    let adopting = this.#adopting.get(runId);
+    if (adopting === undefined) {
+      adopting = adopt
+        .call(this.#runner, runId)
+        .then((handle) => {
+          const run: ServiceRun = { handle, log: new RunLog(this.#settings.maxLogBytes) };
+          this.#runs.set(runId, run);
+          this.#pump(runId, run);
+          this.#logger.info("run taken over", { runId });
+          return run;
+        })
+        .catch((error: unknown) => {
+          this.#logger.info("run not taken over", { runId, reason: String(error) });
+          return undefined;
+        })
+        .finally(() => this.#adopting.delete(runId));
+      this.#adopting.set(runId, adopting);
+    }
+    return adopting;
   }
 
   /** Copies the runner's events into the run's log. */
