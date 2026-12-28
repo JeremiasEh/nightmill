@@ -278,7 +278,10 @@ function Layout() {
         <div className="mx-auto flex h-14 max-w-[100rem] items-center justify-between gap-3 px-4">
           {/* On a phone the links scroll sideways rather than squeeze. */}
           <nav className="-my-2 flex min-w-0 items-center gap-3 overflow-x-auto whitespace-nowrap py-2 text-sm sm:gap-5">
-            <span className="hidden font-semibold text-base sm:inline">nightmill</span>
+            <span className="hidden items-center gap-2 font-mono font-semibold text-base sm:inline-flex">
+              <img src="/favicon.svg" alt="" className="size-6" />
+              nightmill
+            </span>
             <NavLink to="/">Board</NavLink>
             <NavLink to="/inbox">
               Inbox <InboxCount />

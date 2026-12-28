@@ -105,7 +105,7 @@ The app then holds a personal token that acts as you, with your roles. It is in 
 
 ## The panel
 
-Click the moon in the menu bar. The number next to it is what waits for you; `stopped` means an emergency stop.
+Click the nightmill icon (an M) in the menu bar. The number next to it is what waits for you; `stopped` means an emergency stop.
 
 - **Waiting for you:** each ticket with its project, risk, stage and how long it has waited.
   - **Approve** asks once more before it approves.
@@ -119,7 +119,7 @@ Click the moon in the menu bar. The number next to it is what waits for you; `st
 
 The app asks nightmill every 30 seconds, and right after anything you do. The panel shows what you may decide only: tickets at a gate of a kind your roles decide, or with questions you may answer, as in the web interface's Inbox.
 
-Right-click the moon for **Open nightmill**, **Inbox**, **Refresh**, **Settings…** and **Quit**.
+Right-click the icon for **Open nightmill**, **Inbox**, **Refresh**, **Settings…** and **Quit**.
 
 ## Taking over
 

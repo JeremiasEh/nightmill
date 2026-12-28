@@ -69,12 +69,20 @@ a:hover {
   text-decoration: none;
 }
 .top .mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
   color: var(--text);
-  font-weight: 700;
-  letter-spacing: 0.02em;
+  font: 700 16px / 1 var(--mono);
+  letter-spacing: 0.01em;
 }
-.top .mark b {
-  color: var(--accent);
+.top .mark:hover {
+  text-decoration: none;
+}
+.logo {
+  width: 24px;
+  height: 24px;
+  flex: none;
 }
 .grow {
   flex: 1;
@@ -165,21 +173,22 @@ main {
   max-width: 820px;
 }
 main h1 {
-  font: 700 clamp(26px, 3.6vw, 36px) / 1.25 var(--mono);
+  font: 700 clamp(26px, 3.6vw, 36px) / 1.25 var(--sans);
   margin: 0 0 18px;
+  letter-spacing: -0.015em;
 }
 main h2 {
-  font: 700 22px / 1.35 var(--mono);
+  font: 700 22px / 1.35 var(--sans);
   margin: 48px 0 12px;
   padding-top: 18px;
   border-top: 1px solid var(--line);
 }
 main h3 {
-  font: 700 17px / 1.4 var(--mono);
+  font: 700 17px / 1.4 var(--sans);
   margin: 32px 0 8px;
 }
 main h4 {
-  font: 600 15px / 1.4 var(--mono);
+  font: 600 15px / 1.4 var(--sans);
   margin: 24px 0 6px;
   color: var(--dim);
 }
@@ -315,7 +324,7 @@ td code {
   text-decoration: none;
 }
 .card b {
-  font: 700 14px var(--mono);
+  font: 650 15px var(--sans);
 }
 .card span {
   color: var(--dim);

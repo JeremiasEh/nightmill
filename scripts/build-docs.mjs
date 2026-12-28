@@ -163,12 +163,13 @@ function page({ title, body, headings, nav, source, version }) {
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="color-scheme" content="dark">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3.5' fill='%2312151a'/%3E%3Cpath d='M4 11.2V4.8l4 4 4-4v6.4' stroke='%23f2b84b' stroke-width='1.7' fill='none' stroke-linejoin='round' stroke-linecap='round'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="docs.css">
 </head>
 <body>
 <a class="skip" href="#content">Skip to the content</a>
 <header class="top">
-  <a class="mark" href="${version.site}"><b>›</b> nightmill</a>
+  <a class="mark" href="${version.site}"><svg class="logo" viewBox="0 0 16 16" aria-hidden="true"><rect width="16" height="16" rx="3.5" fill="#12151a" stroke="#2e3440" stroke-width=".6"/><path d="M4 11.2V4.8l4 4 4-4v6.4" stroke="#f2b84b" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"/></svg>nightmill</a>
   <a href="./">docs</a>
   ${version.menu}
   <span class="grow"></span>
