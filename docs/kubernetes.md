@@ -165,7 +165,7 @@ database:
   moment on, collects the result and reports the tokens of the whole run. A
   run whose agent had not started yet is started again from its stage, as
   its input went with the failed pod; its old pod, and its way out, are
-  removed within about 5 minutes. A server that starts leaves the other
+  removed within about 3 minutes. A server that starts leaves the other
   servers' runs alone.
 - **Updates** replace one pod at a time, and a PodDisruptionBudget keeps one
   running while nodes are drained.

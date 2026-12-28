@@ -253,7 +253,7 @@ export class KubernetesRunner implements Runner {
    * `running`, the control plane's runs that go on: such as those of a server
    * that is gone. A pod of the last minutes stays, as `running` may be older.
    */
-  removeStale(running: ReadonlySet<string>, minAgeMs = 10 * 60_000): Promise<number> {
+  removeStale(running: ReadonlySet<string>, minAgeMs = 2 * 60_000): Promise<number> {
     return this.#remove((runId, pod) => {
       const created = Date.parse(pod.metadata.creationTimestamp ?? "");
       return !running.has(runId) && Number.isFinite(created) && Date.now() - created >= minAgeMs;
