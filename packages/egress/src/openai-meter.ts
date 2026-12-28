@@ -30,10 +30,13 @@ function readUsage(model: string, usage: Json): ModelUsage {
   const input = count(usage.prompt_tokens ?? usage.input_tokens);
   const details = object(usage.prompt_tokens_details ?? usage.input_tokens_details) ?? {};
   const cached = Math.min(input, count(details.cached_tokens));
+  // OpenAI counts thinking in the output; Gemini on Vertex AI apart, in the total only.
+  const output = count(usage.completion_tokens ?? usage.output_tokens);
+  const total = count(usage.total_tokens);
   return {
     model,
     inputTokens: input - cached,
-    outputTokens: count(usage.completion_tokens ?? usage.output_tokens),
+    outputTokens: Math.max(output, total - input),
     cacheReadTokens: cached,
     cacheWriteTokens: 0,
     cacheWriteLongTokens: 0,
