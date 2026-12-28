@@ -48,6 +48,8 @@ export interface SignIn {
   code: string;
   confirm: string;
   expiresIn: number;
+  /** Confirmed in the app's window, which then stays logged in; else in the browser. */
+  inApp: boolean;
 }
 
 export interface Update {
@@ -96,6 +98,8 @@ export const native = {
   signInStart: (url: string) => invoke<SignIn>("sign_in_start", { url }),
   signInFinish: (id: string) => invoke<Instance>("sign_in_finish", { id }),
   signInCancel: (id: string) => invoke<void>("sign_in_cancel", { id }),
+  /** Shows the confirm page again, where it was shown first. */
+  signInShow: (confirm: string) => invoke<boolean>("sign_in_show", { confirm }),
   signOut: (url: string) => invoke<void>("sign_out", { url }),
   switchTo: (url: string) => invoke<void>("use_instance", { url }),
   saveSettings: (settings: Settings) => invoke<Settings>("save_settings", { settings }),

@@ -97,7 +97,7 @@ xcrun stapler staple nightmill.app
 
 ## Sign in
 
-The first time, the panel asks for the address of your nightmill, such as `nightmill.example.com` or `http://localhost:7080` for one on this Mac. Plain `http` is allowed only for this computer. Choose **Sign in**: your browser opens nightmill's page with a code, the same as the panel shows. Confirm it there, logged in as yourself.
+The first time, the panel asks for the address of your nightmill, such as `nightmill.example.com` or `http://localhost:7080` for one on this Mac. Plain `http` is allowed only for this computer. Choose **Sign in**: the app's nightmill window opens the page with a code, the same as the panel shows. Log in there, with your password or your company's sign-in, and confirm the code. That is the only login: the window stays logged in, so **Open nightmill** shows the web interface right away, and **Go on to nightmill** on the confirmed page does too. With **Open the web interface in the browser** set, the page opens in your browser instead, and that is where you stay logged in.
 
 The app then holds a personal token that acts as you, with your roles. It is in the macOS Keychain, not in a file, and only the app's native side uses it: the panel's page never sees it. It is listed under **Your account** in the web interface, named after your Mac, where you can revoke it. **Sign out** in the app's settings revokes it too.
 
