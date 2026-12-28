@@ -1,4 +1,12 @@
-import type { Logger, Secret, TicketProgress, TrackedTicket, Tracker } from "@nightmill/sdk";
+import {
+  type Logger,
+  RateLimitedError,
+  rateLimitedUntil,
+  type Secret,
+  type TicketProgress,
+  type TrackedTicket,
+  type Tracker,
+} from "@nightmill/sdk";
 
 export interface LinearOptions {
   /** The team's key, such as `ENG`. */
@@ -364,6 +372,12 @@ export class LinearTracker implements Tracker {
     // An issue that does not exist, or that the key may not see.
     if (missingIsNull && errors.some(({ extensions }) => extensions?.code === "ENTITY_NOT_FOUND")) {
       return { issue: null } as T;
+    }
+    // Linear answers a limit with 400 and the code RATELIMITED, besides 429.
+    const ratelimited = errors.some(({ extensions }) => extensions?.code === "RATELIMITED");
+    const until = rateLimitedUntil(ratelimited ? 429 : response.status, response.headers);
+    if (until !== undefined) {
+      throw new RateLimitedError(`Linear asks to wait until ${until.toISOString()}`, until);
     }
     if (!response.ok || errors.length > 0 || answer.data === undefined) {
       const message = errors

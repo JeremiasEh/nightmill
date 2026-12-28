@@ -229,6 +229,31 @@ export async function readMetrics(
   for (const row of tightened.rows) {
     out.sample("nightmill_project_autonomy_tightened", { project: row.project }, 1);
   }
+  // Of the whole installation: hosts and servers are not an organization's.
+  const pauses = await pool.query<{ host: string; seconds: number }>(
+    `select host, extract(epoch from until - now())::int as seconds from host_pauses
+     where until > now() order by host`,
+  );
+  out.family(
+    "nightmill_host_paused_seconds",
+    "gauge",
+    "Seconds until nightmill asks a code host or tracker again that said it asks too often.",
+  );
+  for (const row of pauses.rows) {
+    out.sample("nightmill_host_paused_seconds", { host: row.host }, row.seconds);
+  }
+  const workers = await pool.query<{ instance: string; count: string }>(
+    `select instance, count(*) as count from server_workers
+     where heartbeat_at > now() - interval '2 minutes' group by 1 order by 1`,
+  );
+  out.family(
+    "nightmill_server_workers",
+    "gauge",
+    "Job workers of each server process that gave a sign of life in the last two minutes.",
+  );
+  for (const row of workers.rows) {
+    out.sample("nightmill_server_workers", { instance: row.instance }, Number(row.count));
+  }
   out.family("nightmill_runs_active", "gauge", "Runs waiting for a slot or going on.");
   for (const row of runs.rows) {
     if (finished.has(row.status)) continue;

@@ -396,6 +396,10 @@ describe("EgressProxy", () => {
       ["a path outside the gateway", "/admin", 404],
       ["dot segments", "/model/fake/../../etc", 400],
       ["encoded dot segments", "/model/fake/%2e%2e/x", 400],
+      // The URL parser takes backslashes for slashes; a server may decode the others.
+      ["dot segments behind backslashes", "/model/fake/v1\\..\\..\\x", 400],
+      ["dot segments behind encoded backslashes", "/model/fake/v1%5c..%5cx", 400],
+      ["dot segments behind encoded slashes", "/model/fake/v1%2F..%2Fx", 400],
     ])("refuses %s", async (_, path, status) => {
       expect((await call(RUN, proxyPort, path)).status).toBe(status);
       expect(seen).toEqual([]);

@@ -33,6 +33,19 @@ export default definePlugin({
 });
 ```
 
+### When a host asks to wait
+
+When the host answers that the plugin asks too often (429, or GitHub's 403
+with no requests left), throw `RateLimitedError` from `@nightmill/sdk`, with
+the time it names: `rateLimitedUntil(status, headers)` reads `Retry-After` and
+the usual `RateLimit-Reset` headers. nightmill then leaves the host alone
+until then, on every server, and asks less often for an hour.
+
+```ts
+const until = rateLimitedUntil(response.status, response.headers);
+if (until !== undefined) throw new RateLimitedError("Acme asks to wait", until);
+```
+
 ## Security rules
 
 These are part of the contracts, not conventions:

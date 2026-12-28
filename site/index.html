@@ -196,7 +196,9 @@
         <li>Errors from production become tickets, from Sentry or your alerts</li>
         <li>Claude Code, Codex or OpenCode, with models from Anthropic, Amazon Bedrock, Google Vertex AI, OpenAI or your own servers, and fallback models when a provider fails</li>
         <li>Compares models and prompts on real work</li>
-        <li>Shows delivery week by week: lead time, autonomy, rework and cost per accepted ticket</li>
+        <li>Shows delivery week by week: lead time, autonomy, rework, change failures and cost per accepted ticket</li>
+        <li>Earns its autonomy: merges by itself less when its changes fail or come back, until you restore it</li>
+        <li>Checks whether a repository is ready for it, and makes tickets for what is missing</li>
       </ul>
     </section>
     <section>
@@ -208,6 +210,7 @@
         <li>An audit log that shows any tampering, sent to your SIEM; an emergency stop for all runs</li>
         <li>Budgets for projects, groups and the company, with alerts, a limit per ticket and costs as CSV</li>
         <li>Runs at once limited per project and group, with priorities</li>
+        <li>Several servers on one database on Kubernetes, so that one may fail; code hosts that ask it to wait are left alone</li>
         <li>Metrics for Prometheus, traces for OpenTelemetry, tokens for scripts and CI</li>
         <li>A library of principles, skills, tools and minimum gates, for all projects or per group</li>
         <li>Checked backups every day, copied to S3, Azure or WebDAV storage</li>

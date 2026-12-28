@@ -44,10 +44,16 @@ server:
   resources:
     requests: { cpu: 250m, memory: 512Mi }
     limits: { cpu: "2", memory: 2Gi }
+  # Server pods, each with its runner. Above 1, they share the work and
+  # one may fail: that needs ReadWriteMany storage below and a PostgreSQL
+  # of your own (docs/kubernetes.md#several-servers).
+  replicas: 1
   # Git mirrors, bundles and run logs.
   storage:
     size: 20Gi
     storageClass: ""
+    # ReadWriteMany (such as EFS, Azure Files, Filestore or NFS) for replicas above 1.
+    accessMode: ReadWriteOnce
   service:
     type: ClusterIP
     port: 80

@@ -138,6 +138,9 @@ the same database.
   `report` replaces one that was not sent yet.
 - **At most `runSlots` runs** (default 4) are worked on at once; the others wait
   in the queue without holding up publications and reports.
-- **Crash recovery:** started with `recover`, the engine releases the jobs that
-  a stopped process had taken, so they run again at once instead of after the
-  queue's lock timeout. Use it with a single control plane only.
+- **Crash recovery, on any server:** each server's job workers give a sign of
+  life every 15 seconds (`server_workers`). Started with `recover`, the engine
+  gives the jobs of a worker that has been quiet for 90 seconds to another one,
+  on whichever server, without counting the interrupted try. A server that
+  stops on purpose hands its jobs on at once. One server at a time does this,
+  under an advisory lock; several servers may share the queue.

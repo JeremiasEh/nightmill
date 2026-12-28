@@ -348,7 +348,7 @@ describe.skipIf(!databaseUrl)("Engine", () => {
     expect(event).toMatchObject({ reason: "could not run: runner unreachable" });
   }, 60_000);
 
-  it("runs jobs that a crashed process had taken, when started with recovery", async () => {
+  it("runs jobs that a crashed process had taken, once its lease is over", async () => {
     const started: string[] = [];
     const handlers = happyHandlers({
       "start-run": async (_command, context) => {
@@ -361,7 +361,8 @@ describe.skipIf(!databaseUrl)("Engine", () => {
     // A process took the job for its last try and died.
     await db.pool.query(
       `update graphile_worker._private_jobs
-         set locked_at = now(), locked_by = 'dead-worker', attempts = max_attempts where key = $1`,
+         set locked_at = now() - interval '1 hour', locked_by = 'dead-worker',
+             attempts = max_attempts where key = $1`,
       [`${ticketId}:start-run:implement:1`],
     );
     await engine.start({ recover: false });
@@ -375,6 +376,72 @@ describe.skipIf(!databaseUrl)("Engine", () => {
       async () => started,
       (list) => list.includes(ticketId),
     );
+  });
+
+  it("leaves the jobs of a live worker on another server alone, and takes those of a quiet one", async () => {
+    const started: string[] = [];
+    const handlers = happyHandlers({
+      "start-run": async (_command, context) => {
+        started.push(context.ticketId);
+      },
+    });
+    engine = newEngine(handlers);
+    await engine.migrate();
+    const live = await importTicket(engine);
+    const quiet = await importTicket(engine);
+    // Both jobs were taken long ago, by workers of another server.
+    for (const [ticket, worker] of [
+      [live.ticketId, "other-live"],
+      [quiet.ticketId, "other-quiet"],
+    ] as const) {
+      await db.pool.query(
+        `update graphile_worker._private_jobs
+           set locked_at = now() - interval '1 hour', locked_by = $2 where key = $1`,
+        [`${ticket}:start-run:implement:1`, worker],
+      );
+    }
+    await db.pool.query(
+      `insert into server_workers (worker_id, instance, heartbeat_at) values
+         ('other-live', 'b', now()), ('other-quiet', 'b', now() - interval '5 minutes')
+       on conflict (worker_id) do update set heartbeat_at = excluded.heartbeat_at`,
+    );
+    engine = newEngine(handlers);
+    await engine.start({ recover: true });
+    await until(
+      async () => started,
+      (list) => list.includes(quiet.ticketId),
+    );
+    expect(started).not.toContain(live.ticketId);
+    const { rows } = await db.pool.query<{ locked_by: string }>(
+      "select locked_by from graphile_worker._private_jobs where key = $1",
+      [`${live.ticketId}:start-run:implement:1`],
+    );
+    expect(rows[0]?.locked_by).toBe("other-live");
+    // It keeps its own workers alive, under the host's name.
+    const mine = await db.pool.query<{ n: number }>(
+      "select count(*)::int as n from server_workers where worker_id not like 'other-%'",
+    );
+    expect(mine.rows[0]?.n).toBeGreaterThan(0);
+    await db.pool.query("delete from server_workers where worker_id like 'other-%'");
+  });
+
+  it("gives what it held to others at once after stopping on purpose", async () => {
+    engine = newEngine(happyHandlers({}));
+    await engine.start({ recover: true });
+    await until(
+      async () =>
+        (
+          await db.pool.query<{ n: number }>(
+            "select count(*)::int as n from server_workers where heartbeat_at > now() - interval '1 minute'",
+          )
+        ).rows[0]?.n ?? 0,
+      (n) => n > 0,
+    );
+    await engine.stop();
+    const { rows } = await db.pool.query<{ n: number }>(
+      "select count(*)::int as n from server_workers where heartbeat_at > now() - interval '1 minute'",
+    );
+    expect(rows[0]?.n).toBe(0);
   });
 
   it("starts at most `runSlots` runs at once, without holding up other commands", async () => {

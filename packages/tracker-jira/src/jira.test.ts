@@ -1,4 +1,4 @@
-import { Secret } from "@nightmill/sdk";
+import { RateLimitedError, Secret } from "@nightmill/sdk";
 import { describe, expect, it } from "vitest";
 import { JiraError, JiraTracker } from "./jira.js";
 import jira, { JiraSettings } from "./plugin.js";
@@ -181,6 +181,16 @@ const issue = (key: string, changes: Partial<FakeIssue> = {}): FakeIssue => ({
 });
 
 describe("the Jira tracker", () => {
+  it("tells when Jira asks to wait", async () => {
+    const { tracker: limited } = tracker([], {
+      fetch: (async () =>
+        new Response("{}", { status: 429, headers: { "retry-after": "120" } })) as typeof fetch,
+    });
+    const error = await limited.listTickets().catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(RateLimitedError);
+    expect((error as RateLimitedError).until.getTime()).toBeGreaterThan(Date.now() + 100_000);
+  });
+
   it("takes the open issues with the label, in pages, and reads each again only after a change", async () => {
     const issues = [
       issue("SHOP-1"),

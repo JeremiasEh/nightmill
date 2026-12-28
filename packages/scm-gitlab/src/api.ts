@@ -1,4 +1,4 @@
-import type { RepoRef, Secret } from "@nightmill/sdk";
+import { RateLimitedError, type RepoRef, rateLimitedUntil, type Secret } from "@nightmill/sdk";
 
 export interface GitLabApiOptions {
   /** The instance, such as `https://gitlab.com`. */
@@ -128,6 +128,13 @@ export class GitLabApi {
     });
     const text = await response.text();
     if (!response.ok) {
+      const until = rateLimitedUntil(response.status, response.headers);
+      if (until !== undefined) {
+        throw new RateLimitedError(
+          `GitLab asks to wait until ${until.toISOString()} (${method} ${path.split("?")[0]})`,
+          until,
+        );
+      }
       let detail = response.statusText || "request failed";
       try {
         const parsed = JSON.parse(text) as { message?: unknown; error?: unknown };

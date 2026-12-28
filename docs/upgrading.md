@@ -4,7 +4,15 @@ How to update is in [Deployment](deployment.md#operating-it) (Docker Compose) an
 
 Before any update, back up: `docker compose run --rm backup now` (see [Backups](deployment.md#backups)). Updates skip no release: going from 0.1 to 0.3 means reading both sections below.
 
-## From 0.8 to 0.9 (not released yet)
+## From 0.9 to 0.10 (not released yet)
+
+**What you have to do:** nothing beyond the update.
+
+**What you can now turn on:**
+
+- [Private package registries](egress.md#private-package-registries) through the egress proxy: `registries` in `egress.json` with the secret `registry_<name>_token`, and in `nightmill.yaml` the projects that may read them. Runners and proxies of 0.10 belong together: a runner of 0.10 with an older proxy fails runs that read registries.
+
+## From 0.8 to 0.9
 
 **What you have to do:** nothing beyond the update. The database changes at the first start, by itself.
 
@@ -13,12 +21,15 @@ Before any update, back up: `docker compose run --rm backup now` (see [Backups](
 - **nightmill looks for reverts** of merged changes on the default branches of the projects' repositories, every quarter of an hour, and fetches them for that. The changes it finds reverted count as [change failures](quality.md#change-failures): on the ticket, in Delivery and in `nightmill_change_failures_total`. On the first look it reads the last 300 commits of each branch.
 - **Projects that approve or merge by themselves can lose that** when more than 20% of their last 20 merged tickets failed after the merge, or more than half were sent back: nightmill then approves one level of risk less by itself and stops merging by itself, until an administrator restores it. See [Earned autonomy](quality.md#earned-autonomy). Merged tickets from before the update count too, with the reverts nightmill finds on its first look, so a project can be tightened within a quarter of an hour of the update: check Admin → Projects afterwards. To keep a project as it is, give it `autonomy: { failureRate: null, reworkRate: null }`.
 - **Notification channels without `events` also hear of it** (`autonomy`). To keep a channel to what it had, list its `events`.
+- **The Mac app signs in in its own window:** you log in once there, and the web interface in the app is logged in too. With "Open the web interface in the browser" set, it signs in in the browser as before.
 
 **What you can now turn on:**
 
 - [Change failures](quality.md#change-failures) reported by people or an incident tool, with `POST /api/v1/tickets/:id/failure`.
-- [Private package registries](egress.md#private-package-registries) through the egress proxy: `registries` in `egress.json` with the secret `registry_<name>_token`, and in `nightmill.yaml` the projects that may read them. Runners and proxies of 0.9 belong together: a runner of 0.9 with an older proxy fails runs that read registries.
 - The [readiness check](deployment.md#readiness-of-a-repository) of a project's repository, and tickets for what is missing: new projects come with a task `on: { readiness: true }`; give older ones such a task.
+- Several servers on one database: [Several servers](kubernetes.md#several-servers) (`server.replicas` with `ReadWriteMany` storage and a PostgreSQL of your own). A second server no longer refuses to start; it refuses only when it does not share the git directory with the live ones.
+- After a crash, jobs the stopped server had taken run again once 90 seconds have passed since their worker's last sign of life, on whichever server, rather than right at the next start. Stopping on purpose hands them on at once.
+- When GitHub, GitLab, Bitbucket, Jira or Linear say nightmill asks too often, nightmill waits as long as they ask, on all servers, and then looks at their projects less often for an hour. Plugins of your own can do the same with `RateLimitedError` ([Plugins](plugins.md#when-a-host-asks-to-wait)).
 - Stricter [thresholds for autonomy](quality.md#earned-autonomy) for a group such as payments: `library.groups.<name>.autonomy`.
 
 ## From 0.7 to 0.8

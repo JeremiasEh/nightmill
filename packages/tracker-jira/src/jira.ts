@@ -1,4 +1,12 @@
-import type { Logger, Secret, TicketProgress, TrackedTicket, Tracker } from "@nightmill/sdk";
+import {
+  type Logger,
+  RateLimitedError,
+  rateLimitedUntil,
+  type Secret,
+  type TicketProgress,
+  type TrackedTicket,
+  type Tracker,
+} from "@nightmill/sdk";
 import { markdownToWiki } from "./wiki.js";
 
 export interface JiraOptions {
@@ -345,6 +353,13 @@ export class JiraTracker implements Tracker {
     });
     const text = await response.text();
     if (!response.ok) {
+      const until = rateLimitedUntil(response.status, response.headers);
+      if (until !== undefined) {
+        throw new RateLimitedError(
+          `Jira asks to wait until ${until.toISOString()} (${method} ${path.split("?")[0]})`,
+          until,
+        );
+      }
       let message = response.statusText || "request failed";
       try {
         const parsed = JSON.parse(text) as {

@@ -883,7 +883,7 @@ function parseUrl(text: string): URL | undefined {
 export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
   const { pool, store, accounts, logs, agent, logger } = options;
   const tokens = new ApiTokens(pool, accounts);
-  const cliLogins = new CliLogins();
+  const cliLogins = new CliLogins(pool);
   const http = new HttpMetrics();
 
   /**
@@ -2020,7 +2020,7 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
   app.post("/api/v1/cli/logins", { config: { public: true } }, async (request, reply) => {
     const { name } = parse(CliLoginStart, request.body);
     try {
-      const started = cliLogins.start(name, request.ip);
+      const started = await cliLogins.start(name, request.ip);
       const url = new URL("/cli-login", publicUrl);
       url.searchParams.set("code", started.code);
       return reply.code(201).send({ ...started, url: url.href, interval: 2 });
@@ -2032,7 +2032,13 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
   app.post("/api/v1/cli/logins/:id/token", { config: { public: true } }, async (request, reply) => {
     const { id } = parse(CliLoginId, request.params);
     const { secret } = parse(CliLoginPoll, request.body);
-    const result = cliLogins.poll(id, secret);
+    const result = await cliLogins.poll(id, secret, async ({ userId, groups }, name) => {
+      const person = await accounts.byUser(userId, groups);
+      if (person === undefined) return undefined;
+      const { token } = await tokens.createPersonal({ name, days: CLI_TOKEN_DAYS }, person);
+      logger.info("command line signed in", { userId, name });
+      return { token, email: person.email };
+    });
     if (result.state === "pending") return reply.code(202).send({ state: "pending" });
     if (result.state === "denied")
       throw new ApiError(403, "the sign-in was refused in the browser");
@@ -2041,7 +2047,7 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
   });
   app.get("/api/v1/cli/logins/:code", async (request) => {
     const { code } = parse(CliLoginCode, request.params);
-    const found = cliLogins.find(code);
+    const found = await cliLogins.find(code);
     if (found === undefined) throw new ApiError(404, "no sign-in waits for this code; start again");
     return found;
   });
@@ -2049,20 +2055,12 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
     const { code } = parse(CliLoginCode, request.params);
     const { approve } = parse(CliLoginDecision, request.body);
     const account = accountOf(request);
+    if (approve && account.token !== undefined) {
+      throw new ApiError(403, "a token cannot make tokens");
+    }
     const decided = await cliLogins.decide(
       code,
-      approve
-        ? {
-            approve: async (name) => {
-              const { token } = await tokens.createPersonal(
-                { name, days: CLI_TOKEN_DAYS },
-                account,
-              );
-              logger.info("command line signed in", { userId: account.id, name });
-              return { token, email: account.email };
-            },
-          }
-        : "deny",
+      approve ? { userId: account.id, groups: account.groups ?? [] } : "deny",
     );
     if (!decided) throw new ApiError(404, "no sign-in waits for this code; start again");
     return reply.code(204).send();

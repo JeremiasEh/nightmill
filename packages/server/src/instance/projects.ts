@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { claudeCodePlugin } from "@nightmill/agent-claude-code";
 import { codexPlugin } from "@nightmill/agent-codex";
 import { openCodePlugin } from "@nightmill/agent-opencode";
@@ -105,7 +106,7 @@ export class ConfiguredProjects implements Projects {
   #agents: Promise<Map<string, ConfiguredAgent>> | undefined;
   /** Project id → its configuration. */
   readonly #entries = new Map<string, { orgId: string; project: ProjectConfig }>();
-  readonly #trackers = new Map<string, { key: string; tracker: Tracker }>();
+  readonly #trackers = new Map<string, { key: string; tracker: Tracker; host: string }>();
   /** The last good version of each project. */
   readonly #loaded = new Map<string, Project>();
 
@@ -269,7 +270,11 @@ export class ConfiguredProjects implements Projects {
     const tracker = await this.#plugins
       .get("tracker", plugin)
       .create(settings, this.#context(plugin));
-    this.#trackers.set(projectId, { key, tracker });
+    this.#trackers.set(projectId, {
+      key,
+      tracker,
+      host: trackerHost(plugin, settings, this.#scmName(project)),
+    });
     return tracker;
   }
 
@@ -535,10 +540,14 @@ export class ConfiguredProjects implements Projects {
       autonomyRules: autonomyRulesFor(config, project.slug),
       repo,
       scm,
+      scmName: this.#scmName(project),
       ...(related.length > 0 && { related: related.map(({ hidden: _, ...other }) => other) }),
       ...(hidden.length > 0 && { hidden }),
       tracker,
       trackerName: project.tracker.plugin,
+      ...(this.#trackers.get(projectId) && {
+        trackerHost: this.#trackers.get(projectId)?.host as string,
+      }),
       trackerHooked: SCM_TRACKERS.has(project.tracker.plugin),
       networks,
       approvers,
@@ -621,4 +630,29 @@ export function minimumOf(settings: LibraryContent["minimum"]): Minimum {
     ...(Object.keys(settings.suites).length > 0 && { suites: settings.suites }),
     ...(settings.networks !== undefined && { networks: settings.networks }),
   };
+}
+
+/**
+ * Whose limits a tracker's requests count against: the code host's for its
+ * issues; else the plugin with, hashed, the host of its address and the account.
+ */
+export function trackerHost(
+  plugin: string,
+  settings: Record<string, unknown>,
+  scm: string,
+): string {
+  if (SCM_TRACKERS.has(plugin)) return `scm:${scm}`;
+  if (plugin === "git") return "local:git";
+  const address = Object.values(settings).find(
+    (value): value is string => typeof value === "string" && /^https?:\/\//.test(value),
+  );
+  const account = Object.entries(settings)
+    .filter(([name]) => /secret|token|user|email|credential/i.test(name))
+    .map(([name, value]) => `${name}=${String(value)}`)
+    .sort()
+    .join("&");
+  // Hashed: it shows in metrics, which other organizations' people may read.
+  const host = address === undefined ? "" : new URL(address).host;
+  const hashed = createHash("sha256").update(`${host}\n${account}`).digest("hex").slice(0, 12);
+  return `tracker:${plugin}:${hashed}`;
 }

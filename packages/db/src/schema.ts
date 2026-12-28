@@ -760,3 +760,54 @@ export const projectAutonomy = pgTable("project_autonomy", {
   restoredBy: uuid("restored_by").references(() => users.id, { onDelete: "set null" }),
   updatedAt: updatedAt(),
 });
+
+/**
+ * The job workers of the running server processes, with their last sign of
+ * life. Any process gives the jobs of a worker that went quiet to another
+ * one, so that several servers can share the work and one may die.
+ */
+export const serverWorkers = pgTable("server_workers", {
+  workerId: text("worker_id").primaryKey(),
+  /** The process's host name, for operators. */
+  instance: text("instance").notNull(),
+  startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+  heartbeatAt: timestamp("heartbeat_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * Command lines being signed in through the browser, for ten minutes each.
+ * Here, not in one server's memory, so that the person may confirm on one
+ * server and the command line pick up its token from another. The token is
+ * made only then: what is kept here is no secret.
+ */
+export const cliLogins = pgTable("cli_logins", {
+  id: text("id").primaryKey(),
+  /** SHA-256 of what only the command line knows. */
+  secretSha256: text("secret_sha256").notNull(),
+  code: text("code").notNull().unique(),
+  name: text("name").notNull(),
+  address: text("address").notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  /** `approved` or `denied`, once the person decided. */
+  outcome: text("outcome"),
+  approvedBy: uuid("approved_by").references(() => users.id, { onDelete: "cascade" }),
+  /** The groups the identity provider gave the person at their login. */
+  approvedGroups: text("approved_groups").array(),
+});
+
+/**
+ * Code hosts and trackers that said nightmill asks too often: until when
+ * every server leaves them alone.
+ */
+export const hostPauses = pgTable("host_pauses", {
+  host: text("host").primaryKey(),
+  until: timestamp("until", { withTimezone: true }).notNull(),
+  /** When the last pause began: for an hour after, nightmill looks less often. */
+  since: timestamp("since", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** When the factory last did periodic work, such as looking at a project in full, on any server. */
+export const factoryMarks = pgTable("factory_marks", {
+  key: text("key").primaryKey(),
+  at: timestamp("at", { withTimezone: true }).notNull(),
+});
