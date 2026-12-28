@@ -160,7 +160,40 @@ database:
 - **What they share:** the database, with the job queue, sessions, settings and
   the command line's sign-ins in the browser, and a volume for the git mirrors,
   bundles and run logs. The chart refuses replicas above 1 without
-  `ReadWriteMany` storage or with the built-in PostgreSQL, which is a single pod.
+  `ReadWriteMany` storage or shared storage (below), or with the built-in
+  PostgreSQL, which is a single pod.
+- **Without a `ReadWriteMany` volume:** the servers share object storage
+  instead (S3-compatible, Azure Blob Storage or WebDAV), and each has a volume
+  of its own, made with its pod and gone with it:
+
+  ```yaml
+  server:
+    replicas: 2 # storage.accessMode stays ReadWriteOnce
+  config:
+    sharedStorage:
+      s3:
+        endpoint: https://s3.eu-central-1.amazonaws.com
+        region: eu-central-1
+        bucket: acme-nightmill
+        prefix: shared/
+    backups:
+      copies: # needed: the backups on a server's own volume go with it
+        s3: { endpoint: https://s3.eu-central-1.amazonaws.com, region: eu-central-1, bucket: acme-nightmill, prefix: backups/ }
+  ```
+
+  The secrets go into `serverSecret`: `shared_s3_access_key_id` and
+  `shared_s3_secret_access_key`, `shared_azure_sas_token`, or
+  `shared_webdav_password`. Without them a server does not start.
+  - Each server keeps git copies of its own. A run's result also goes to the
+    storage until it is pushed or dropped; a server that needs it, such as for
+    the ticket's changes, takes it from there.
+  - The output of a run reaches the other servers in parts every 5 seconds,
+    and whole once the run ended. The server that follows the run shows it at
+    once.
+  - Recordings go there too, unless `recordings` has storage of its own.
+  - Restoring a backup needs one server: `backup.restore` is refused here.
+  - Give the bucket a lifecycle rule only for what nightmill does not delete
+    itself: nothing, by default. Run logs go after `logs.keepDays`.
 - **A server that fails:** its jobs go to the others after 90 seconds. Runs it
   had started go on: their pods keep running, and the server that takes the
   job over follows them with its runner, from its agent's output of that

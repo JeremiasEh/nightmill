@@ -322,3 +322,35 @@ export function copyTarget(copies: StorageSettings, secrets: Record<string, Secr
   };
   return new S3Target(new S3Bucket(s3, credentials), s3, s3.prefix);
 }
+
+/**
+ * The target of the settings for names that begin with `prefix`, such as one
+ * kind of object in storage that is shared: listing it lists those only.
+ */
+export function prefixedTarget(
+  copies: StorageSettings,
+  secrets: Record<string, Secret>,
+  prefix: string,
+): CopyTarget {
+  if (copies.s3 !== undefined) {
+    return copyTarget({ s3: { ...copies.s3, prefix: copies.s3.prefix + prefix } }, secrets);
+  }
+  if (copies.azure !== undefined) {
+    return copyTarget(
+      { azure: { ...copies.azure, prefix: copies.azure.prefix + prefix } },
+      secrets,
+    );
+  }
+  const target = copyTarget(copies, secrets);
+  return {
+    where: `${target.where}${prefix}*`,
+    list: async () =>
+      (await target.list())
+        .filter((name) => name.startsWith(prefix))
+        .map((name) => name.slice(prefix.length)),
+    put: (name, source) => target.put(prefix + name, source),
+    get: (name) => target.get(prefix + name),
+    delete: (name) => target.delete(prefix + name),
+    check: () => target.check(),
+  };
+}

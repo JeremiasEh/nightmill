@@ -8,4 +8,5 @@ export * from "./projects.js";
 export * from "./secrets.js";
 export { openSecrets, SecretsFileError, tarOf } from "./secrets-export.js";
 export * from "./settings.js";
+export * from "./shared-storage.js";
 export * from "./updates.js";

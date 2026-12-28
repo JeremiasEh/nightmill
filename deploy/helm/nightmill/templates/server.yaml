@@ -1,5 +1,19 @@
 {{- $fullname := include "nightmill.fullname" . -}}
 {{- $component := dict "root" . "component" "server" -}}
+{{- $replicas := int .Values.server.replicas -}}
+{{- /* Several servers without a shared volume: each its own, and shared storage between them. */ -}}
+{{- $ownVolumes := and (gt $replicas 1) (ne .Values.server.storage.accessMode "ReadWriteMany") -}}
+{{- if $ownVolumes }}
+{{- if not .Values.config.sharedStorage }}
+{{- fail "server.replicas above 1 needs server.storage.accessMode ReadWriteMany, or config.sharedStorage: the servers share the run results and run logs" }}
+{{- end }}
+{{- if and .Values.backup.enabled (not (dig "backups" "copies" "" .Values.config)) }}
+{{- fail "server.replicas above 1 with config.sharedStorage needs config.backups.copies: each server's own volume goes with its pod, and the backups on it" }}
+{{- end }}
+{{- if .Values.backup.restore }}
+{{- fail "backup.restore needs one server, or a ReadWriteMany volume: put the backup into the volume of server.replicas 1" }}
+{{- end }}
+{{- end }}
 # The server and, in the same pod, the runner: they share the runner's socket
 # and the bundles. Only the runner gets a token for the Kubernetes API, and
 # its rights are on run pods only.
@@ -12,6 +26,7 @@ metadata:
   annotations: {{- toYaml . | nindent 4 }}
   {{- end }}
 automountServiceAccountToken: false
+{{- if not $ownVolumes }}
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -28,6 +43,7 @@ spec:
   resources:
     requests:
       storage: {{ .Values.server.storage.size }}
+{{- end }}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -37,10 +53,6 @@ metadata:
     {{- include "nightmill.labels" . | nindent 4 }}
     app.kubernetes.io/component: server
 spec:
-  {{- $replicas := int .Values.server.replicas }}
-  {{- if and (gt $replicas 1) (ne .Values.server.storage.accessMode "ReadWriteMany") }}
-  {{- fail "server.replicas above 1 needs server.storage.accessMode ReadWriteMany: the servers share the git mirrors, bundles and run logs" }}
-  {{- end }}
   {{- if and (gt $replicas 1) .Values.database.builtin }}
   {{- fail "server.replicas above 1 needs a PostgreSQL of your own (database.builtin false): the built-in one is a single pod" }}
   {{- end }}
@@ -210,7 +222,23 @@ spec:
         - name: tmp
           emptyDir: {}
         - name: data
+          {{- if $ownVolumes }}
+          # The pod's own git copies, bundles and run logs: made with it, gone with it.
+          ephemeral:
+            volumeClaimTemplate:
+              metadata:
+                labels: {{- include "nightmill.labels" . | nindent 18 }}
+              spec:
+                accessModes: [ReadWriteOnce]
+                {{- with .Values.server.storage.storageClass }}
+                storageClassName: {{ . }}
+                {{- end }}
+                resources:
+                  requests:
+                    storage: {{ .Values.server.storage.size }}
+          {{- else }}
           persistentVolumeClaim: { claimName: {{ $fullname }}-data }
+          {{- end }}
 ---
 apiVersion: v1
 kind: Service

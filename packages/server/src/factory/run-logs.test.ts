@@ -140,3 +140,69 @@ describe("RunLogs", () => {
     expect(await logs.readFrom("file:gone.ndjson", 0)).toBeUndefined();
   });
 });
+
+describe("RunLogs in storage that servers share", () => {
+  let one: string;
+  let two: string;
+  const quiet: Logger = { debug() {}, info() {}, warn() {}, error() {} };
+  const storage = () => {
+    const objects = new Map<string, Buffer>();
+    return {
+      objects,
+      list: async () => [...objects.keys()],
+      put: async (name: string, source: { open(): Iterable<Buffer> }) => {
+        objects.set(name, Buffer.concat([...source.open()]));
+      },
+      get: async (name: string) => objects.get(name),
+      delete: async (name: string) => {
+        objects.delete(name);
+      },
+    };
+  };
+  beforeEach(async () => {
+    one = await mkdtemp(path.join(tmpdir(), "nightmill-logs-one-"));
+    two = await mkdtemp(path.join(tmpdir(), "nightmill-logs-two-"));
+  });
+  afterEach(async () => {
+    await rm(one, { recursive: true, force: true });
+    await rm(two, { recursive: true, force: true });
+  });
+
+  it("shows another server's log a few seconds late, and whole once the run ended", async () => {
+    const shared = storage();
+    const writer = new RunLogs({ directory: one, logger: quiet, shared, flushMs: 10 });
+    const reader = new RunLogs({ directory: two, logger: quiet, shared });
+    const log = await writer.open("run-1");
+    expect(log.location).toMatch(/^shared:\d{8}\/run-1-[0-9a-f]{8}$/);
+    expect(await reader.readFrom(log.location, 0)).toBeUndefined();
+
+    await log.write("stdout", "first");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await log.write("stdout", "second");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const live = await reader.readFrom(log.location, 0);
+    expect(live?.lines.map((line) => line.line)).toEqual(["first", "second"]);
+    // The server that writes it reads its own file, at once.
+    await log.write("stderr", "third");
+    expect((await writer.readFrom(log.location, 0))?.lines).toHaveLength(3);
+
+    await log.close();
+    const names = [...shared.objects.keys()];
+    expect(names).toHaveLength(1);
+    expect(names[0]).toMatch(/^log-\d{8}-run-1-[0-9a-f]{8}$/);
+    const whole = await reader.readFrom(log.location, live?.next ?? 0);
+    expect(whole?.lines.map((line) => line.line)).toEqual(["third"]);
+    const all = [];
+    for await (const line of (await reader.read(log.location)) ?? []) all.push(line.line);
+    expect(all).toEqual(["first", "second", "third"]);
+  });
+
+  it("deletes the logs of old days from the storage too", async () => {
+    const shared = storage();
+    await shared.put("log-20200101-run-1-aaaaaaaa", { open: () => [Buffer.from("x")] });
+    await shared.put("log-29990101-run-2-bbbbbbbb", { open: () => [Buffer.from("x")] });
+    const logs = new RunLogs({ directory: one, logger: quiet, shared, keepDays: 30 });
+    expect(await logs.prune()).toBe(1);
+    expect([...shared.objects.keys()]).toEqual(["log-29990101-run-2-bbbbbbbb"]);
+  });
+});
