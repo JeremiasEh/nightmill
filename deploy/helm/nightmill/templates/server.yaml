@@ -8,6 +8,9 @@ kind: ServiceAccount
 metadata:
   name: {{ $fullname }}-runner
   labels: {{- include "nightmill.labels" . | nindent 4 }}
+  {{- with .Values.server.serviceAccountAnnotations }}
+  annotations: {{- toYaml . | nindent 4 }}
+  {{- end }}
 automountServiceAccountToken: false
 ---
 apiVersion: v1
@@ -101,6 +104,9 @@ spec:
             {{- if .Values.backup.enabled }}
             - { name: data, mountPath: /var/lib/nightmill/backups, subPath: backups, readOnly: true }
             {{- end }}
+            {{- if .Values.server.identityTokenAudience }}
+            - { name: identity, mountPath: /run/nightmill-identity, readOnly: true }
+            {{- end }}
             - { name: tmp, mountPath: /tmp }
         - name: runner
           image: {{ include "nightmill.image" (dict "root" . "name" "nightmill") }}
@@ -178,6 +184,16 @@ spec:
             sources:
               - serviceAccountToken: { path: token, expirationSeconds: 3600 }
               - configMap: { name: kube-root-ca.crt, items: [{ key: ca.crt, path: ca.crt }] }
+        {{- with .Values.server.identityTokenAudience }}
+        {{- if contains "kubernetes.default.svc" . }}
+        {{- fail "server.identityTokenAudience must not be the Kubernetes API's: the server gets no rights there" }}
+        {{- end }}
+        - name: identity
+          projected:
+            defaultMode: 0440
+            sources:
+              - serviceAccountToken: { path: token, audience: {{ . | quote }}, expirationSeconds: 3600 }
+        {{- end }}
         - name: runner-socket
           emptyDir: {}
         - name: tmp

@@ -18,6 +18,7 @@ Before any update, back up: `docker compose run --rm backup now` (see [Backups](
 
 - [Change failures](quality.md#change-failures) reported by people or an incident tool, with `POST /api/v1/tickets/:id/failure`.
 - The [readiness check](deployment.md#readiness-of-a-repository) of a project's repository, and tickets for what is missing: new projects come with a task `on: { readiness: true }`; give older ones such a task.
+- The key of the stored secrets can come from a [key service](deployment.md#keys-from-a-key-service) (AWS KMS, Azure Key Vault, Google Cloud KMS, Vault transit), and plugin secrets from [Vault](deployment.md#secrets-from-vault). Nothing changes unless you set `secretsKey` or `vault`.
 - Stricter [thresholds for autonomy](quality.md#earned-autonomy) for a group such as payments: `library.groups.<name>.autonomy`.
 
 ## From 0.7 to 0.8

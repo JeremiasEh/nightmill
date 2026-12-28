@@ -94,6 +94,7 @@ Whether a subscription may be used for automated runs depends on the provider's 
 | `user list`, `user password <email>`, `user remove <email>`, `user role <email> <role>` | Lists accounts, sets a new password, takes away access, changes the role                                                          |
 | `config show`, `config export [--all]`, `config apply <file>`, `config history`         | Shows, exports, stores and lists the [settings stored in nightmill](#settings-stored-in-nightmill)                                |
 | `secret list`, `secret set <name>`, `secret remove <name>`                              | Lists, sets (from standard input) and removes [secrets stored in nightmill](#secrets-stored-in-nightmill); values are never shown |
+| `secrets-key wrap`, `secrets-key check`                                                 | Wraps the key of the stored secrets with the [key service](#keys-from-a-key-service), or checks that it opens the wrapped one     |
 | `audit verify`, `audit export [--after <n>] [-f]`                                       | Checks the [audit log's hash chain](#tamper-evident-audit-log), and prints its entries as JSON lines                              |
 | `check`                                                                                 | Checks access, `factory.yaml` and tickets of every project                                                                        |
 | `validate <factory.yaml>`                                                               | Checks a local file                                                                                                               |
@@ -144,6 +145,8 @@ Whoever may use Docker on the host may use all of them.
 | `http.trustedProxies`                       | `0`                     | How many reverse proxies in front set `X-Forwarded-For`, so that nightmill sees people's own addresses, such as when it shows where a [command line's sign-in](api.md#personal-tokens) comes from; only for proxies that set it themselves |
 | `logs.maxMegabytesPerRun`                   | `20`                    | A longer run log loses its middle; the beginning and the last lines are kept                                                                                                                                                               |
 | `logs.keepDays`                             | `90`                    | Days until a run's log is deleted                                                                                                                                                                                                          |
+| `secretsKey.kms`                            | none                    | The key of stored secrets and backup copies from a [key service](#keys-from-a-key-service): `provider` (`aws`, `azure`, `gcp` or `vault`) and its `key`; only in the file                                                                  |
+| `vault`                                     | none                    | [HashiCorp Vault](#secrets-from-vault): `address`, `auth`, `namespace`, `caFile`, and `secrets` for plugin secrets; only in the file                                                                                                       |
 | `runner.maxConcurrentRuns`                  | `4`                     | Runs at once; not more than in `config/runner.json`                                                                                                                                                                                        |
 
 All but `logs` and `runner` are [stored in nightmill](#settings-stored-in-nightmill) and changed there: set here, they are stored once, at the next start. `settings.fromFile` (default `false`) makes what this file sets count instead ([configuration as code](#configuration-as-code)); `settings.locked` (default `false`) makes the file the only source.
@@ -418,7 +421,7 @@ notifications:
 
 Secrets of plugins, such as the GitHub App's key (`github_private_key`) the OpenID Connect client secret (`oidc_client_secret`) or the [SCIM](login.md#provisioning-with-scim) token (`scim_token`), can also be stored in nightmill instead of a file in `secrets/server/`. This is how nightmill's own setup will store them.
 
-- **Encrypted** with AES-256-GCM, under the key in `secrets/server/secrets_key`, which `setup.sh` makes and which is not in the database. Each value is bound to its name. Without the key, secrets cannot be stored, and stored ones cannot be read: keep it, and back it up apart from the database.
+- **Encrypted** with AES-256-GCM, under the key in `secrets/server/secrets_key`, which `setup.sh` makes and which is not in the database, or kept in a [key service](#keys-from-a-key-service). Each value is bound to its name. Without the key, secrets cannot be stored, and stored ones cannot be read: keep it, and back it up apart from the database.
 - **A file wins:** if `secrets/server/<name>` exists, the stored secret of that name is not used.
 - **Write-only:** neither the command line nor the [API](api.md) shows a value, only who set it when.
 - **Applied by a restart**, like settings.
@@ -428,6 +431,52 @@ Secrets of plugins, such as the GitHub App's key (`github_private_key`) the Open
 docker compose exec -T server nightmill secret set github_private_key < your-app.private-key.pem
 docker compose exec server nightmill secret list
 ```
+
+### Keys from a key service
+
+The key of the stored secrets can be kept in your key service instead of on disk: AWS KMS, Azure Key Vault, Google Cloud KMS or Vault's transit engine. Only the key service can then open `secrets_key.wrapped`, at each start of the server, and the plain `secrets_key` goes. Whoever takes the disk or a backup of `secrets/` has no use for it, and taking nightmill's access to the key stops access to the stored secrets and to the [copies of the backups](#copies-elsewhere).
+
+```yaml
+# nightmill.yaml
+secretsKey:
+  kms:
+    provider: aws # aws, azure, gcp or vault
+    key: arn:aws:kms:eu-central-1:123456789012:key/1234abcd-12ab-34cd-56ef-1234567890ab
+```
+
+| `provider` | `key`                                                        | nightmill needs                                                    | Signs in with                                                                                                                                                                                    |
+| ---------- | ------------------------------------------------------------ | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `aws`      | The key's or an alias's ARN; `endpoint` for a VPC endpoint   | `kms:Encrypt` and `kms:Decrypt` on the key                         | `AWS_ACCESS_KEY_ID` and the rest, the container's credentials (ECS, EKS Pod Identity), a web identity (EKS IRSA: `AWS_ROLE_ARN`, `AWS_WEB_IDENTITY_TOKEN_FILE`), or the instance's role (IMDSv2) |
+| `azure`    | `https://<vault>.vault.azure.net/keys/<name>/<version>`, RSA | Wrap and unwrap on the key, such as the role Key Vault Crypto User | Workload identity (`AZURE_FEDERATED_TOKEN_FILE`), `AZURE_CLIENT_SECRET` with `AZURE_TENANT_ID` and `AZURE_CLIENT_ID`, or the managed identity                                                    |
+| `gcp`      | `projects/<p>/locations/<l>/keyRings/<r>/cryptoKeys/<k>`     | `roles/cloudkms.cryptoKeyEncrypterDecrypter` on the key            | The metadata server (GKE Workload Identity, Compute Engine), or a service account's key in `GOOGLE_APPLICATION_CREDENTIALS`                                                                      |
+| `vault`    | The transit key's name; `mount` if it is not `transit`       | `update` on `transit/encrypt/<key>` and `transit/decrypt/<key>`    | As [`vault.auth`](#secrets-from-vault) says                                                                                                                                                      |
+
+AWS and Google bind the key to its purpose (`nightmill secrets_key`), so the wrapped key opens only for nightmill. To move to a key service:
+
+1. Set `secretsKey.kms` in `nightmill.yaml`, and give the server its identity: on Kubernetes, `server.serviceAccountAnnotations` for the cloud's workload identity; with Compose, the variables in `compose.override.yaml`.
+2. `docker compose exec -T server nightmill secrets-key wrap > secrets/server/secrets_key.wrapped`. It wraps the key, checks that the key service gives it back, and writes nothing otherwise.
+3. Restart the server; it logs `the key of the stored secrets came from the key service`, and asks to delete `secrets_key` while it is still there. `nightmill secrets-key check` says whether the key service opens the wrapped key.
+4. Back up `secrets_key` somewhere offline before you delete it, if you want a way back without the key service.
+
+Without the key service, the server does not start: it would not read the stored secrets. A [download of the secrets](#downloading-the-secrets) holds the wrapped key, which opens only with the key service.
+
+### Secrets from Vault
+
+Plugin secrets can also come from HashiCorp Vault (or OpenBao), from a KV version 2 engine: `<plugin>_<name>`, such as `github_private_key`, is the field `value` of the secret `<path>/<plugin>_<name>`. A file in `secrets/server/` wins over Vault, and Vault over a secret stored in nightmill. nightmill keeps what Vault gave for a minute.
+
+```yaml
+# nightmill.yaml
+vault:
+  address: https://vault.example.com
+  namespace: team-a # Vault Enterprise only
+  caFile: /run/secrets/vault_ca.pem # if Vault's certificate is not publicly trusted
+  auth: { method: kubernetes, role: nightmill, tokenFile: /run/nightmill-identity/token }
+  secrets: { mount: secret, path: nightmill } # vault kv put secret/nightmill/github_private_key value=@key.pem
+```
+
+- **`auth`:** `token` takes the token in the file `vault_token` in `secrets/server/`; `approle` the files `vault_role_id` and `vault_secret_id`; `kubernetes` a service account token for `role`. On Kubernetes, set `server.identityTokenAudience: vault`: the server then gets a token for that audience at `/run/nightmill-identity/token`, which the Kubernetes API does not accept, so the server gains no rights there. Give the Vault role the same audience.
+- **The policy** needs `read` on `<mount>/data/<path>/*`, and for a transit key, `update` on its `encrypt` and `decrypt`.
+- **Only over https**; `vault` is a setting of the file only, as `secretsKey` is.
 
 ## Runs at once
 

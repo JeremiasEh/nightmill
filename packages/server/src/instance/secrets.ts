@@ -3,6 +3,8 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Secret } from "@nightmill/sdk";
 import type pg from "pg";
+import type { InstanceConfig } from "./config.js";
+import { type KeyServiceContext, keyService, VaultClient, WRAPPED_KEY_FILE } from "./kms.js";
 
 /** `<plugin>_<name>`, as the file in the secrets directory would be named. */
 const NAME = /^[a-z0-9]+(_[a-z0-9]+)+$/;
@@ -60,10 +62,30 @@ const aad = (name: string) => Buffer.from(`nightmill secret ${name}`);
 export class SecretStore {
   readonly #pool: pg.Pool;
   readonly #key: Buffer | undefined;
+  readonly #vault: VaultClient | undefined;
+  /** What Vault gave, for a minute: plugins ask for their secrets often. */
+  readonly #fromVault = new Map<string, { value: string | undefined; until: number }>();
 
-  constructor(options: { pool: pg.Pool; key: Buffer | undefined }) {
+  constructor(options: {
+    pool: pg.Pool;
+    key: Buffer | undefined;
+    vault?: VaultClient | undefined;
+  }) {
     this.#pool = options.pool;
     this.#key = options.key;
+    this.#vault = options.vault;
+  }
+
+  /** A plugin secret from Vault (`vault.secrets`), if it has one. */
+  async fromVault(name: string): Promise<Secret | undefined> {
+    if (this.#vault === undefined) return undefined;
+    const cached = this.#fromVault.get(name);
+    let value = cached !== undefined && cached.until > Date.now() ? cached.value : undefined;
+    if (cached === undefined || cached.until <= Date.now()) {
+      value = await this.#vault.secret(name);
+      this.#fromVault.set(name, { value, until: Date.now() + 60_000 });
+    }
+    return value === undefined || value.trim() === "" ? undefined : new Secret(value.trim());
   }
 
   /** Without a key, secrets cannot be stored, only read from files. */
@@ -173,7 +195,7 @@ export class SecretStore {
 
 /**
  * Secrets for a plugin: the file `<directory>/<prefix>_<name>` if there is
- * one, otherwise the stored secret.
+ * one, else the secret in Vault, else the stored one.
  */
 export function pluginSecrets(directory: string, prefix: string, store: SecretStore | undefined) {
   return async (name: string): Promise<Secret> => {
@@ -190,8 +212,49 @@ export function pluginSecrets(directory: string, prefix: string, store: SecretSt
       if (text === "") throw new Error(`secret ${full} is empty`);
       return new Secret(text);
     }
+    const fromVault = await store?.fromVault(full);
+    if (fromVault !== undefined) return fromVault;
     const stored = await store?.get(full);
     if (stored !== undefined) return stored;
     throw new Error(`secret ${full} is not configured (expected ${file}, or set it in nightmill)`);
   };
+}
+
+/**
+ * The key of the stored secrets, as `nightmill.yaml` says: the file
+ * `secrets_key`, or `secrets_key.wrapped` opened by the key service. A plain
+ * file beside the wrapped one must be the same key; `warn` asks to delete it.
+ */
+export async function loadSecretsKey(
+  config: Pick<InstanceConfig, "secretsDirectory" | "secretsKey" | "vault">,
+  options: { warn?: (message: string) => void; context?: Partial<KeyServiceContext> } = {},
+): Promise<Buffer | undefined> {
+  const plain = await readSecretsKey(config.secretsDirectory);
+  if (config.secretsKey === undefined) return plain;
+  const file = join(config.secretsDirectory, WRAPPED_KEY_FILE);
+  let wrapped: string;
+  try {
+    wrapped = (await readFile(file, "utf8")).trim();
+  } catch {
+    throw new Error(
+      `secretsKey.kms is set, but ${file} is missing: make it with \`nightmill secrets-key wrap\``,
+    );
+  }
+  const service = keyService(config.secretsKey, {
+    secretsDirectory: config.secretsDirectory,
+    ...(config.vault && { vault: new VaultClient(config.vault, config.secretsDirectory) }),
+    ...options.context,
+  });
+  const key = await service.unwrap(wrapped);
+  if (key.length !== 32)
+    throw new Error(`${service.name} opened ${WRAPPED_KEY_FILE}, but it is no key of nightmill's`);
+  if (plain !== undefined) {
+    if (!plain.equals(key)) {
+      throw new Error(
+        `${SECRETS_KEY_FILE} and ${WRAPPED_KEY_FILE} are different keys: keep the right one`,
+      );
+    }
+    options.warn?.(`${SECRETS_KEY_FILE} is still there beside ${WRAPPED_KEY_FILE}: delete it`);
+  }
+  return key;
 }
