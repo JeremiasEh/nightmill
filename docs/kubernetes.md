@@ -161,7 +161,7 @@ database:
   `ReadWriteMany` storage or with the built-in PostgreSQL, which is a single pod.
 - **A server that fails:** its jobs go to the others after 90 seconds. Runs it
   had started are started again from their stage, as their runner was in the
-  failed pod. The old run's pod, and its way out, are removed within about 5
+  failed pod. The old run's pod, and its way out, are removed within about 3
   minutes after that; a server that starts leaves the other servers' runs
   alone.
 - **Updates** replace one pod at a time, and a PodDisruptionBudget keeps one

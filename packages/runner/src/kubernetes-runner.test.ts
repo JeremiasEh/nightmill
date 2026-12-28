@@ -49,7 +49,7 @@ describe("run pods that no runner follows", () => {
     pod("mine", "server-a", "Running"),
     pod("theirs", "server-b", "Running"),
     pod("theirs-ended", "server-b", "Failed"),
-    pod("theirs-new", "server-b", "Running", 2),
+    pod("theirs-new", "server-b", "Running", 1),
     pod("unlabelled", undefined, "Running"),
   ];
 

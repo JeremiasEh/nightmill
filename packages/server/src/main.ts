@@ -373,7 +373,7 @@ async function main(): Promise<void> {
       .finally(() => {
         sweeping = false;
       });
-  }, 5 * 60_000);
+  }, 60_000);
   sweep.unref();
   // The audit log goes on every few seconds, one round at a time.
   if (auditForwarder.any) {
