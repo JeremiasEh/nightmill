@@ -1,3 +1,5 @@
+import { EventEmitter } from "node:events";
+import { hostname } from "node:os";
 import type {
   Command,
   FactoryConfig,
@@ -56,6 +58,11 @@ export interface EngineOptions {
   /** Whose runs a free runner takes first. Default: all `normal`. */
   priorityFor?: (projectId: string) => Promise<"high" | "normal" | "low">;
   /**
+   * How long a worker may go without a sign of life before any server
+   * process gives its jobs to another one. Default 90 seconds.
+   */
+  leaseSeconds?: number;
+  /**
    * Work done every minute, such as importing tickets and reading reviews.
    * Never twice at the same time; a missed minute is not made up.
    */
@@ -80,6 +87,10 @@ export class Engine {
   readonly store: TicketStore;
   readonly #options: EngineOptions;
   #runner: Runner | undefined;
+  /** This process's workers, which it keeps alive. */
+  readonly #workers = new Set<string>();
+  #timers: NodeJS.Timeout[] = [];
+  readonly #instance = hostname();
 
   constructor(options: EngineOptions) {
     this.#options = options;
@@ -99,15 +110,31 @@ export class Engine {
   }
 
   /**
-   * Starts working off the queue. With `recover`, jobs that a crashed
-   * process had taken are released first, so they run again right away.
-   * Only with a single control plane: another live instance's jobs would
-   * be taken from it.
+   * Starts working off the queue, beside any other server processes. With
+   * `recover`, it keeps an eye on all of them: the jobs of a worker that
+   * stopped, or went quiet for longer than the lease, run again elsewhere.
    */
   async start(options: { recover: boolean }): Promise<void> {
     await this.migrate();
-    if (options.recover) await this.#recover();
+    const events = new EventEmitter();
+    events.on("worker:create", ({ worker }: { worker: { workerId: string } }) => {
+      this.#workers.add(worker.workerId);
+      void this.#heartbeat();
+    });
+    events.on("worker:release", ({ worker }: { worker: { workerId: string } }) => {
+      this.#workers.delete(worker.workerId);
+    });
+    if (options.recover) {
+      const lease = this.#leaseMs();
+      await this.reclaim();
+      this.#timers = [
+        setInterval(() => void this.#heartbeat(), Math.max(1000, lease / 6)),
+        setInterval(() => void this.reclaim(), Math.max(1000, lease / 3)),
+      ];
+      for (const timer of this.#timers) timer.unref();
+    }
     this.#runner = await run({
+      events: events as never,
       pgPool: this.#options.pool,
       taskList: this.#taskList(),
       concurrency: this.#options.concurrency ?? (this.#options.runSlots ?? 4) + 4,
@@ -135,34 +162,100 @@ export class Engine {
   }
 
   async stop(): Promise<void> {
+    for (const timer of this.#timers) clearInterval(timer);
+    this.#timers = [];
+    const workers = [...this.#workers];
     await this.#runner?.stop();
     this.#runner = undefined;
+    // Stopped on purpose: what they still held may go elsewhere at once.
+    if (workers.length > 0) {
+      await this.#options.pool
+        .query("update server_workers set heartbeat_at = '-infinity' where worker_id = any($1)", [
+          workers,
+        ])
+        .catch(() => undefined);
+    }
+    this.#workers.clear();
   }
 
-  async #recover(): Promise<void> {
-    const { pool } = this.#options;
-    const { rows } = await pool.query<{ id: string; attempts: number; locked_by: string }>(
-      "select id, attempts, locked_by from graphile_worker.jobs where locked_by is not null",
-    );
-    if (rows.length === 0) return;
-    const utils = await makeWorkerUtils({
-      pgPool: this.#options.pool,
-      logger: this.#graphileLogger(),
-    });
+  #leaseMs(): number {
+    return (this.#options.leaseSeconds ?? 90) * 1000;
+  }
+
+  async #heartbeat(): Promise<void> {
+    const workers = [...this.#workers];
+    if (workers.length === 0) return;
     try {
-      await utils.forceUnlockWorkers([...new Set(rows.map((row) => row.locked_by))]);
-      // The interrupted try does not count: otherwise a few restarts during one
-      // long run use up its tries, and the job never runs again.
-      for (const row of rows) {
-        await utils.rescheduleJobs([row.id], {
-          runAt: new Date(),
-          attempts: Math.max(0, row.attempts - 1),
-        });
-      }
-    } finally {
-      await utils.release();
+      await this.#options.pool.query(
+        `insert into server_workers (worker_id, instance)
+         select id, $2 from unnest($1::text[]) as id
+         on conflict (worker_id) do update set heartbeat_at = now()
+           where server_workers.heartbeat_at <> '-infinity'`,
+        [workers, this.#instance],
+      );
+    } catch (error) {
+      this.#options.logger.warn("cannot keep the workers alive", {
+        reason: error instanceof Error ? error.message : String(error),
+      });
     }
-    this.#options.logger.warn("released jobs of a stopped process", { jobs: rows.length });
+  }
+
+  /**
+   * Gives the jobs of workers that stopped, or went quiet for longer than the
+   * lease, to others. One process at a time; any of them may.
+   */
+  async reclaim(): Promise<number> {
+    const { pool } = this.#options;
+    const client = await pool.connect();
+    try {
+      const { rows: locked } = await client.query<{ ok: boolean }>(
+        "select pg_try_advisory_lock(hashtext('nightmill:reclaim')) as ok",
+      );
+      if (!locked[0]?.ok) return 0;
+      try {
+        // A worker without a row yet may just have started: then its job is young.
+        const { rows } = await client.query<{ id: string; attempts: number; locked_by: string }>(
+          `select j.id, j.attempts, j.locked_by from graphile_worker.jobs j
+           left join server_workers w on w.worker_id = j.locked_by
+           where j.locked_by is not null and not (j.locked_by = any($1))
+             and (w.heartbeat_at < now() - $2 * interval '1 millisecond'
+               or (w.worker_id is null and j.locked_at < now() - $2 * interval '1 millisecond'))`,
+          [[...this.#workers], this.#leaseMs()],
+        );
+        await client.query(
+          "delete from server_workers where heartbeat_at < now() - interval '1 day'",
+        );
+        if (rows.length === 0) return 0;
+        const utils = await makeWorkerUtils({ pgPool: pool, logger: this.#graphileLogger() });
+        try {
+          await utils.forceUnlockWorkers([...new Set(rows.map((row) => row.locked_by))]);
+          // The interrupted try does not count: otherwise a few restarts during one
+          // long run use up its tries, and the job never runs again.
+          for (const row of rows) {
+            await utils.rescheduleJobs([row.id], {
+              runAt: new Date(),
+              attempts: Math.max(0, row.attempts - 1),
+            });
+          }
+        } finally {
+          await utils.release();
+        }
+        this.#options.logger.warn("gave the jobs of a stopped worker to others", {
+          jobs: rows.length,
+          workers: [...new Set(rows.map((row) => row.locked_by))].length,
+        });
+        return rows.length;
+      } finally {
+        await client.query("select pg_advisory_unlock(hashtext('nightmill:reclaim'))");
+      }
+    } catch (error) {
+      this.#options.logger.error("cannot give jobs of stopped workers to others", {
+        reason: error instanceof Error ? error.message : String(error),
+      });
+      return 0;
+    } finally {
+      client.release();
+    }
   }
 
   #taskList(): TaskList {

@@ -6,7 +6,6 @@ import { runMigrations } from "@nightmill/db";
 import { DirectoryBundleStore } from "@nightmill/runner";
 import { RemoteRunner } from "@nightmill/runner/client";
 import type { Logger, Secret } from "@nightmill/sdk";
-import type { Pool } from "pg";
 import { Accounts } from "./api/accounts.js";
 import { AuditForwarder } from "./api/audit-forward.js";
 import { Oidc } from "./api/oidc.js";
@@ -34,6 +33,7 @@ import {
 import { COPY_SECRETS, copyKind, copyTarget, copyWhere } from "./instance/copy-targets.js";
 import { jsonLogger, openMirror, openPool, openRunLogs, readSecret } from "./instance/instance.js";
 import { VaultClient } from "./instance/kms.js";
+import { joinServers } from "./instance/presence.js";
 import { ProjectSetup } from "./instance/project-setup.js";
 import { ConfiguredProjects } from "./instance/projects.js";
 import { loadSecretsKey, pluginSecrets, SecretStore } from "./instance/secrets.js";
@@ -49,19 +49,6 @@ import { tracerFromEnv } from "./telemetry.js";
 
 const logger = jsonLogger();
 
-/** On start the engine takes over unfinished jobs, so there must be only one. */
-async function claimInstance(pool: Pool): Promise<void> {
-  const client = await pool.connect();
-  const { rows } = await client.query<{ claimed: boolean }>(
-    "select pg_try_advisory_lock(hashtext('nightmill:control-plane')) as claimed",
-  );
-  if (!rows[0]?.claimed) throw new Error("another nightmill server uses this database");
-  client.on("error", () => {
-    logger.error("lost the claim on the database; stopping");
-    process.exit(1);
-  });
-}
-
 async function main(): Promise<void> {
   const path = process.argv[2] ?? process.env.NIGHTMILL_CONFIG;
   if (path === undefined) {
@@ -70,7 +57,6 @@ async function main(): Promise<void> {
   const file = await readConfigFile(path);
   // The database may still be starting, as beside nightmill in a cluster.
   const pool = await openPool(parseInstanceConfig(withoutSettings(file), path), logger, 120);
-  await claimInstance(pool);
   await runMigrations(pool);
   const store = new SettingsStore({ pool, file, source: path });
   const adopted = await store.adopt();
@@ -128,7 +114,7 @@ async function main(): Promise<void> {
     throw new Error(`the runner does not offer ${isolation}, only ${runner.isolations.join(", ")}`);
   }
 
-  const mirror = openMirror(config);
+  const mirror = openMirror(config, pool);
   const projects = new ConfiguredProjects({ config, pool, mirror, logger, secrets });
   await projects.prepare();
   const logs = openRunLogs(config, logger);
@@ -172,6 +158,8 @@ async function main(): Promise<void> {
     everyMinute: () => factory.poll(engine.store),
     pollProject: (projectId) => factory.pollProject(engine.store, projectId),
   });
+  // Several servers may share the database, and then the directories too.
+  await joinServers(pool, config.gitDirectory);
   await engine.start({ recover: true });
 
   const roles = new RoleCatalog(config.roles);
@@ -200,7 +188,7 @@ async function main(): Promise<void> {
       const host = await projects.usedHost(name);
       if (host?.readWebhook === undefined) return false;
       const event = await host.readWebhook(delivery);
-      factory.hookReceived(host);
+      await factory.hookReceived(name);
       for (const project of await projects.list()) {
         const concerned = event.repos.some(
           (repo) =>

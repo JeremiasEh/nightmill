@@ -139,6 +139,40 @@ On clusters you run yourself (kubeadm, k3s, RKE2, Talos and others):
 
 To try all of it on one machine first, see below.
 
+## Several servers
+
+With `server.replicas` above 1, several server pods share the work, and one
+may fail without stopping the factory:
+
+```yaml
+server:
+  replicas: 2
+  storage:
+    accessMode: ReadWriteMany # EFS, Azure Files, Filestore, NFS...
+database:
+  builtin: false # a highly available PostgreSQL of your own
+  host: postgres.example.internal
+  existingSecret: nightmill-postgres
+```
+
+- **What they share:** the database, with the job queue, sessions, settings and
+  the command line's sign-ins in the browser, and a volume for the git mirrors,
+  bundles and run logs. The chart refuses replicas above 1 without
+  `ReadWriteMany` storage or with the built-in PostgreSQL, which is a single pod.
+- **A server that fails:** its jobs go to the others after 90 seconds. Runs it
+  had started are started again from their stage, as their runner was in the
+  failed pod; the old run's pod ends at its time limit.
+- **Updates** replace one pod at a time, and a PodDisruptionBudget keeps one
+  running while nodes are drained.
+- **Runs at once:** `runner.maxConcurrentRuns` is for all servers together.
+  Each pod's runner takes the runs its server starts.
+- **Code hosts and trackers** are looked at as often as with one server, and a
+  host that asks to wait is left alone by all of them.
+- **What stays single:** the egress proxy is one pod. When it restarts, runs
+  lose their connections for that time.
+
+Behind an Ingress, any pod answers any request; sessions need no sticky routing.
+
 ## Trying it on your machine
 
 `scripts/kind-cluster.sh` creates a local cluster with [kind](https://kind.sigs.k8s.io),

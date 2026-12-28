@@ -21,7 +21,7 @@ metadata:
   annotations:
     helm.sh/resource-policy: keep
 spec:
-  accessModes: [ReadWriteOnce]
+  accessModes: [{{ .Values.server.storage.accessMode }}]
   {{- with .Values.server.storage.storageClass }}
   storageClassName: {{ . }}
   {{- end }}
@@ -37,8 +37,19 @@ metadata:
     {{- include "nightmill.labels" . | nindent 4 }}
     app.kubernetes.io/component: server
 spec:
-  replicas: 1
+  {{- $replicas := int .Values.server.replicas }}
+  {{- if and (gt $replicas 1) (ne .Values.server.storage.accessMode "ReadWriteMany") }}
+  {{- fail "server.replicas above 1 needs server.storage.accessMode ReadWriteMany: the servers share the git mirrors, bundles and run logs" }}
+  {{- end }}
+  {{- if and (gt $replicas 1) .Values.database.builtin }}
+  {{- fail "server.replicas above 1 needs a PostgreSQL of your own (database.builtin false): the built-in one is a single pod" }}
+  {{- end }}
+  replicas: {{ $replicas }}
+  {{- if gt $replicas 1 }}
+  strategy: { type: RollingUpdate, rollingUpdate: { maxUnavailable: 1, maxSurge: 0 } }
+  {{- else }}
   strategy: { type: Recreate }
+  {{- end }}
   selector:
     matchLabels: {{- include "nightmill.selector" $component | nindent 6 }}
   template:
@@ -211,3 +222,15 @@ spec:
   selector: {{- include "nightmill.selector" $component | nindent 4 }}
   ports:
     - { name: http, port: {{ .Values.server.service.port }}, targetPort: http }
+{{- if gt (int .Values.server.replicas) 1 }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $fullname }}-server
+  labels: {{- include "nightmill.labels" . | nindent 4 }}
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels: {{- include "nightmill.selector" $component | nindent 6 }}
+{{- end }}

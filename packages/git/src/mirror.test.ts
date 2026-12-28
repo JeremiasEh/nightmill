@@ -79,6 +79,38 @@ describe.each(["sha1", "sha256"])("GitMirror, %s repository", (format) => {
     expect(await mirror.head(repo, "main")).toBe(main);
   });
 
+  it("syncs within the lock it is given, as other servers on the same directory take it", async () => {
+    const held: string[] = [];
+    let inside = 0;
+    let most = 0;
+    // Two servers on the same directory, with one lock between them.
+    let chain = Promise.resolve();
+    const lock = async <T>(lockDir: string, work: () => Promise<T>): Promise<T> => {
+      const turn = chain.then(async () => {
+        held.push(lockDir);
+        inside++;
+        most = Math.max(most, inside);
+        try {
+          return await work();
+        } finally {
+          inside--;
+        }
+      });
+      chain = turn.then(
+        () => undefined,
+        () => undefined,
+      );
+      return turn;
+    };
+    const root = path.join(dir, "shared");
+    const one = new GitMirror({ root, protocols: ["file"], lock });
+    const other = new GitMirror({ root, protocols: ["file"], lock });
+    await Promise.all([one.sync(repo, remote), other.sync(repo, remote)]);
+    expect(held).toEqual([one.directory(repo), one.directory(repo)]);
+    expect(most).toBe(1);
+    expect(await other.head(repo, "main")).toBe(main);
+  });
+
   it("lists commits with their parents and messages, and says what is an ancestor", async () => {
     const seed = path.join(dir, "seed");
     await writeFile(path.join(seed, "a.txt"), "a\n");

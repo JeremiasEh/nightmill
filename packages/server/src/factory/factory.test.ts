@@ -37,7 +37,7 @@ import type {
   TrackedTicket,
   Tracker,
 } from "@nightmill/sdk";
-import { Secret } from "@nightmill/sdk";
+import { RateLimitedError, Secret } from "@nightmill/sdk";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { Engine } from "../engine/engine.js";
 import { readLessons } from "../engine/lessons.js";
@@ -423,6 +423,9 @@ describe.skipIf(!databaseUrl)("Factory", () => {
     budget?: Budget,
     recordingStorage?: RecordingStorage,
   ) {
+    // A new server, as far as periodic work goes: no marks, no pauses.
+    await db.pool.query("delete from factory_marks");
+    await db.pool.query("delete from host_pauses");
     dir = await mkdtemp(path.join(tmpdir(), "nightmill-factory-"));
     const origin = path.join(dir, "origin.git");
     git(dir, "init", "--quiet", "--bare", "--initial-branch=main", origin);
@@ -574,7 +577,8 @@ describe.skipIf(!databaseUrl)("Factory", () => {
     };
     await t.poll();
     expect(reads).toBe(1);
-    t.factory.hookReceived(t.scm);
+    t.project.scmName = `hooked-${t.project.id}`;
+    await t.factory.hookReceived(t.project.scmName);
     await t.poll();
     await t.poll();
     expect(reads).toBe(1);
@@ -585,6 +589,40 @@ describe.skipIf(!databaseUrl)("Factory", () => {
     t.project.trackerHooked = false;
     await t.poll();
     expect(reads).toBe(3);
+  });
+
+  it("leaves a host alone on every server while it asks to wait, and looks less often after", async () => {
+    const t = await setUp(commitFile("feature.txt", "v1\n"));
+    t.project.trackerHost = `tracker:limited-${t.project.id}`;
+    let reads = 0;
+    let limited = true;
+    const list = t.tracker.listTickets.bind(t.tracker);
+    t.tracker.listTickets = async () => {
+      reads++;
+      if (limited) throw new RateLimitedError("wait", new Date(Date.now() + 120_000));
+      return list();
+    };
+    await t.poll();
+    expect(reads).toBe(1);
+    // Paused for every server: the pause is in the database.
+    const { rows } = await db.pool.query<{ until: Date }>(
+      "select until from host_pauses where host = $1",
+      [t.project.trackerHost],
+    );
+    expect(rows[0]?.until.getTime()).toBeGreaterThan(Date.now() + 60_000);
+    await t.poll();
+    expect(reads).toBe(1);
+    // Over: asked again, but not every minute for a while.
+    limited = false;
+    await db.pool.query(
+      "update host_pauses set until = now() - interval '1 second' where host = $1",
+      [t.project.trackerHost],
+    );
+    await db.pool.query("delete from factory_marks where key = $1", [`looked:${t.project.id}`]);
+    await t.poll();
+    expect(reads).toBe(2);
+    await t.poll();
+    expect(reads).toBe(2);
   });
 
   it("takes a ticket to a pull request, reworks it on review, and finishes when approved", async () => {
