@@ -1,7 +1,12 @@
 {{- $fullname := include "nightmill.fullname" . -}}
 {{- $component := dict "root" . "component" "egress" -}}
+{{- $replicas := int .Values.egress.replicas -}}
+{{- if and (gt $replicas 1) (ne .Values.egress.storage.accessMode "ReadWriteMany") }}
+{{- fail "egress.replicas above 1 needs egress.storage.accessMode ReadWriteMany: the replicas share the sealing key, the sealed credentials and the providers set up on the Setup page" }}
+{{- end }}
 # The egress proxy: the only way out of runs, and the only part with model
-# credentials. One replica: it keeps the registered runs in memory.
+# credentials. Each replica keeps the registered runs in memory; the runner
+# registers each run with every replica (the headless Service below).
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -10,7 +15,7 @@ metadata:
   annotations:
     helm.sh/resource-policy: keep
 spec:
-  accessModes: [ReadWriteOnce]
+  accessModes: [{{ .Values.egress.storage.accessMode }}]
   {{- with .Values.egress.storage.storageClass }}
   storageClassName: {{ . }}
   {{- end }}
@@ -26,8 +31,12 @@ metadata:
     {{- include "nightmill.labels" . | nindent 4 }}
     app.kubernetes.io/component: egress
 spec:
-  replicas: 1
+  replicas: {{ $replicas }}
+  {{- if gt $replicas 1 }}
+  strategy: { type: RollingUpdate, rollingUpdate: { maxUnavailable: 1, maxSurge: 0 } }
+  {{- else }}
   strategy: { type: Recreate }
+  {{- end }}
   selector:
     matchLabels: {{- include "nightmill.selector" $component | nindent 6 }}
   template:
@@ -57,8 +66,12 @@ spec:
               umask 077
               key=/var/lib/nightmill-egress/sealing_key
               [ -s "$key" ] && exit 0
-              nightmill-egress --new-sealing-key > "$key.new"
-              mv "$key.new" "$key"
+              # Replicas that start together: the first key in place wins, so
+              # that all of them open what browsers sealed.
+              new="$key.$HOSTNAME"
+              nightmill-egress --new-sealing-key > "$new"
+              ln "$new" "$key" 2>/dev/null || [ -s "$key" ] || mv -n "$new" "$key"
+              rm -f "$new"
           securityContext: {{- include "nightmill.containerSecurity" . | nindent 12 }}
           volumeMounts:
             - { name: state, mountPath: /var/lib/nightmill-egress }
@@ -110,6 +123,36 @@ metadata:
   labels: {{- include "nightmill.labels" . | nindent 4 }}
 spec:
   selector: {{- include "nightmill.selector" $component | nindent 4 }}
+  {{- if gt $replicas 1 }}
+  # A run's connections go to one replica, while it lives: its MCP sessions
+  # are known there. Another takes over if it fails.
+  sessionAffinity: ClientIP
+  sessionAffinityConfig: { clientIP: { timeoutSeconds: 86400 } }
+  {{- end }}
   ports:
     - { name: proxy, port: 3128, targetPort: proxy }
     - { name: admin, port: 3129, targetPort: admin }
+---
+# Every ready replica by name, for the runner: it registers each run with each.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fullname }}-egress-replicas
+  labels: {{- include "nightmill.labels" . | nindent 4 }}
+spec:
+  clusterIP: None
+  selector: {{- include "nightmill.selector" $component | nindent 4 }}
+  ports:
+    - { name: admin, port: 3129, targetPort: admin }
+{{- if gt $replicas 1 }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $fullname }}-egress
+  labels: {{- include "nightmill.labels" . | nindent 4 }}
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels: {{- include "nightmill.selector" $component | nindent 6 }}
+{{- end }}

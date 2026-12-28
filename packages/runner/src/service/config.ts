@@ -19,6 +19,11 @@ const ClusterEgress = z.strictObject({
   }),
   /** The proxy's name for run pods, such as its Service; resolved by the runner. */
   proxyHost: z.string().min(1),
+  /**
+   * A name for every replica of the proxy, such as a headless Service: each run
+   * is registered with each of them.
+   */
+  replicas: z.string().min(1).optional(),
   tokenFile: z.string().min(1).default("/run/secrets/egress_token"),
 });
 

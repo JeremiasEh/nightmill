@@ -58,6 +58,7 @@ async function main(): Promise<void> {
     let egress: ProxyPodEgress | undefined;
     if (config.egress !== undefined && "admin" in config.egress && egressToken) {
       egress = new ProxyPodEgress({ ...config.egress, token: egressToken }, logger);
+      egress.start();
       const models = await egress.verify();
       logger.info("egress proxy reachable", { admin: config.egress.admin, models });
     }

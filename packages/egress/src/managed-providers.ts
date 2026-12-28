@@ -153,27 +153,37 @@ const METADATA_NAMES =
 export class ManagedProviders {
   readonly #file: string;
   #providers: Record<string, ManagedProvider> = {};
+  /** The file as last read or written, to see whether another replica changed it. */
+  #text: string | undefined;
 
   constructor(stateDirectory: string) {
     this.#file = join(stateDirectory, "providers.json");
   }
 
-  /** Reads what was kept; a provider that no longer parses is left out, and said. */
-  async load(onDropped: (name: string, reason: string) => void): Promise<void> {
+  /**
+   * Reads what was kept; a provider that no longer parses is left out, and said.
+   * False if the file is as it was when last read or written.
+   */
+  async load(onDropped: (name: string, reason: string) => void): Promise<boolean> {
     let text: string;
     try {
       text = await readFile(this.#file, "utf8");
     } catch {
-      return;
+      return false;
     }
+    if (text === this.#text) return false;
     const kept = z.record(z.string(), z.unknown()).parse(JSON.parse(text));
+    const providers: Record<string, ManagedProvider> = {};
     for (const [name, value] of Object.entries(kept)) {
       try {
-        this.#providers[name] = checkManaged(name, value);
+        providers[name] = checkManaged(name, value);
       } catch (error) {
         onDropped(name, (error as Error).message);
       }
     }
+    this.#providers = providers;
+    this.#text = text;
+    return true;
   }
 
   all(): Readonly<Record<string, ManagedProvider>> {
@@ -192,8 +202,10 @@ export class ManagedProviders {
   async #save(providers: Record<string, ManagedProvider>): Promise<void> {
     await mkdir(join(this.#file, ".."), { recursive: true, mode: 0o700 });
     const temporary = `${this.#file}.${randomBytes(6).toString("hex")}`;
-    await writeFile(temporary, `${JSON.stringify(providers, null, 2)}\n`, { mode: 0o600 });
+    const text = `${JSON.stringify(providers, null, 2)}\n`;
+    await writeFile(temporary, text, { mode: 0o600 });
     await rename(temporary, this.#file);
     this.#providers = providers;
+    this.#text = text;
   }
 }
