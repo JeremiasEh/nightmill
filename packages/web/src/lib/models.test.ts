@@ -20,6 +20,14 @@ describe("the models known for a provider", () => {
     expect(knownModels("vertex", PRICED)).toContain("claude-opus-5-5");
   });
 
+  it("offers Gemini on Vertex AI with its publisher, as runs name it", () => {
+    const vertex = knownModels("vertex", [...PRICED, "gemini-helium", "gemini-2.5-pro"]);
+    expect(vertex).toEqual(
+      expect.arrayContaining(["google/gemini-helium", "google/gemini-2.5-pro"]),
+    );
+    expect(knownModels("anthropic", ["gemini-helium"])).not.toContain("google/gemini-helium");
+  });
+
   it("knows the kind of a provider set up in the proxy's file by its name", () => {
     const view = {
       credentials: {
