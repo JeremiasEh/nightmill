@@ -569,7 +569,7 @@ Claude Code reports what a run cost, but only at its end, and OpenCode not at al
 
 1. **Yours,** for the model: for prices of your own agreement, and for your own models.
 2. **Yours, for a pattern** such as `ollama/*`: all models that begin so; the longest pattern counts.
-3. **The list price,** by the model's name through any provider (`anthropic/claude-opus-5-5`, `bedrock/eu.anthropic.claude-opus-5-5-v1:0` and `vertex/claude-opus-5-5@…` are the same). nightmill has Anthropic's from [its pricing page](https://platform.claude.com/docs/en/about-claude/pricing) and OpenAI's of December 2026; a new release brings new ones. Compare them with your bills from time to time.
+3. **The list price,** by the model's name through any provider (`anthropic/claude-opus-5-5`, `bedrock/eu.anthropic.claude-opus-5-5-v1:0` and `vertex/claude-opus-5-5@…` are the same). nightmill has Anthropic's from [its pricing page](https://platform.claude.com/docs/en/about-claude/pricing), and OpenAI's and Google's Gemini on Vertex AI (`vertex/google/gemini-helium`) of December 2026; a new release brings new ones. Gemini's prices are those of prompts up to 200,000 tokens, and Vertex AI may charge more on a regional endpoint than on `global`. Compare them with your bills from time to time.
 4. **The default:** $10 in, $50 out per million tokens, as much as the most expensive models, so that budgets stop in time rather than too late. Costs at the default are estimates: Admin → Prices and Costs warn of them, `nightmill check` names those models, and the server logs a warning for each such run. `*/*` sets a default of your own.
 
 Administrators set prices on that page, or here; with `prices` here, only the file counts:

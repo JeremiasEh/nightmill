@@ -63,6 +63,19 @@ describe("priceOf", () => {
     expect(priceOf({}, "bedrock/eu.anthropic.claude-sonnet-5-5-v1:0").source).toBe("list");
   });
 
+  it("knows Gemini as Vertex AI names it, with its publisher", () => {
+    expect(listName("google/gemini-helium")).toBe("gemini-helium");
+    expect(listName("google/gemini-3.1-pro-preview")).toBe("gemini-3.1-pro");
+    expect(listName("gemini-2.5-flash-preview-09-2025")).toBe("gemini-2.5-flash");
+    expect(listName("gemini-2.5-flash-001")).toBe("gemini-2.5-flash");
+    expect(priceOf({}, "vertex/google/gemini-helium")).toMatchObject({
+      source: "list",
+      price: { input: 1.5, cacheRead: 0.075, output: 7.5 },
+    });
+    // Another publisher on Vertex AI has no list price here.
+    expect(priceOf({}, "vertex/meta/llama-4-maverick").source).toBe("default");
+  });
+
   it("keeps the default above nearly all list prices", () => {
     const below = Object.entries(LIST_PRICES).filter(
       ([, price]) => price.output <= DEFAULT_PRICE.output,
