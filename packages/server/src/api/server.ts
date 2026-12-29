@@ -65,6 +65,7 @@ import {
   BuiltinStages,
   COPY_KINDS,
   type CopyKind,
+  DEFAULT_AUTONOMY,
   DEFAULT_COSTS,
   EXCEPTION_RULE,
   exceptionActive,
@@ -444,6 +445,32 @@ function describeCosts(costs: z.infer<typeof CostRulesInput> | undefined): strin
       : unusual === null
         ? "no alert for unusual costs"
         : `alert at ${unusual} times the usual`,
+  ].join(", ");
+}
+/** Autonomy rules: a rate from 0 to 1, `null` for never at this level, left out for as the level above. */
+const AutonomyRulesInput = z.strictObject({
+  failureRate: z.number().gt(0).max(1).nullable().optional(),
+  reworkRate: z.number().gt(0).max(1).nullable().optional(),
+  window: z.int().min(4).max(200).nullable().optional(),
+});
+function autonomyToStore(input: z.infer<typeof AutonomyRulesInput>) {
+  return {
+    ...(input.failureRate !== undefined && { failureRate: input.failureRate }),
+    ...(input.reworkRate !== undefined && { reworkRate: input.reworkRate }),
+    ...(input.window != null && { window: input.window }),
+  };
+}
+function describeAutonomy(rules: ReturnType<typeof autonomyToStore>): string {
+  const rate = (value: number | null | undefined, what: string) =>
+    value === undefined
+      ? `${what} as the level above`
+      : value === null
+        ? `never for ${what}`
+        : `${Math.round(value * 100)}% ${what}`;
+  return [
+    rate(rules.failureRate, "failed"),
+    rate(rules.reworkRate, "sent back"),
+    rules.window === undefined ? "window as the level above" : `of the last ${rules.window}`,
   ].join(", ");
 }
 function describeRuns(runs: { max?: number; priority?: string }): string {
@@ -1576,6 +1603,7 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       models: part.models,
       runs: part.runs,
       costs: part.costs,
+      autonomy: part.autonomy,
     });
     app.get("/api/v1/library", async (request): Promise<LibraryView> => {
       const current = await library.load();
@@ -1609,6 +1637,7 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
           ),
         ),
         costDefaults: { ...DEFAULT_COSTS },
+        autonomyDefaults: { ...DEFAULT_AUTONOMY },
         projectModels: Object.fromEntries(
           current.config.projects.flatMap(({ slug, models }) =>
             models === undefined ? [] : [[slug, models]],
@@ -1640,7 +1669,16 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
     const changeLibrary = async <T>(
       request: FastifyRequest,
       group: string | undefined,
-      part: LibraryKind | "mcp" | "registries" | "minimum" | "models" | "runs" | "budget" | "costs",
+      part:
+        | LibraryKind
+        | "mcp"
+        | "registries"
+        | "minimum"
+        | "models"
+        | "runs"
+        | "budget"
+        | "costs"
+        | "autonomy",
       /** The part as stored now, or undefined. */
       read: (stored: unknown) => T,
       /** The part as it is to be, and what that is for the history. */
@@ -1857,6 +1895,16 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
           "costs",
           () => undefined,
           () => [costs, `costs: ${describeCosts(costs)}`],
+        );
+      });
+      app.put(`${prefix}/autonomy`, admin, async (request) => {
+        const rules = autonomyToStore(parse(AutonomyRulesInput, request.body));
+        return changeLibrary(
+          request,
+          groupOf(request),
+          "autonomy",
+          () => undefined,
+          () => [rules, `autonomy: ${describeAutonomy(rules)}`],
         );
       });
       app.put(`${prefix}/runs`, admin, async (request) => {
@@ -3749,6 +3797,11 @@ function libraryDocs(prefix: string, part: string): Record<string, RouteDoc> {
     [`PUT ${prefix}/costs`]: {
       summary: `Sets what a ticket may cost before a person has to let it go on, and when costs are unusual${part}`,
       body: CostRulesInput,
+      answer: "`{ version }`",
+    },
+    [`PUT ${prefix}/autonomy`]: {
+      summary: `Sets when nightmill tightens a project's autonomy by itself${part}`,
+      body: AutonomyRulesInput,
       answer: "`{ version }`",
     },
     [`PUT ${prefix}/runs`]: {
