@@ -5763,6 +5763,18 @@
                       }
                     ]
                   },
+                  "factory": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 200,
+                        "pattern": "^(?!\\/)(?!(.*\\/)?\\.\\.(\\/|$))\\S*$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "tracker": {
                     "type": "string",
                     "enum": ["git", "issues", "jira", "linear"]

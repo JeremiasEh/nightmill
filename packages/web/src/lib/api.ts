@@ -216,6 +216,14 @@ export const setLibraryRuns = (
   runs: { max: number | null; priority: RunRules["priority"] | null },
   group?: string,
 ) => request<{ version: number }>("PUT", `${libraryPath(group)}/runs`, { body: runs });
+/** A project's own limit of runs at once and priority; both `null` follow its groups and the library. */
+export const setProjectRuns = (
+  slug: string,
+  runs: { max: number | null; priority: RunRules["priority"] | null },
+) =>
+  request<{ version: number }>("PUT", `/projects/${encodeURIComponent(slug)}/runs`, {
+    body: runs,
+  });
 /** When nightmill tightens autonomy: a rate from 0 to 1, `null` never; left out as the level above. */
 export const setLibraryAutonomy = (
   rules: {
@@ -288,6 +296,8 @@ export type { ProjectSettingsView };
 /** What the web interface changes of a project; see `ProjectChange` on the server. */
 export interface ProjectChange {
   name?: string | null;
+  /** Where its pipeline is in the repository; `null`: `factory.yaml`. */
+  factory?: string | null;
   tracker?: "git" | "issues" | "jira" | "linear";
   /** The settings of `jira` or `linear`; left out, a project on that tracker keeps its own. */
   trackerWith?: Record<string, string>;

@@ -746,6 +746,7 @@ function ProjectForm({
     const monthUsd = usd("monthUsd");
     save.mutate({
       name: text("name") || null,
+      factory: text("factory") || null,
       ...(own
         ? {}
         : {
@@ -808,6 +809,18 @@ function ProjectForm({
           defaultValue={project.name ?? ""}
           placeholder={project.slug}
           maxLength={100}
+        />
+      </div>
+      <div className="space-y-1">
+        <label htmlFor={`${project.slug}-factory`} className="block">
+          Pipeline file in the repository
+        </label>
+        <Input
+          id={`${project.slug}-factory`}
+          name="factory"
+          defaultValue={project.factory === "factory.yaml" ? "" : project.factory}
+          placeholder="factory.yaml"
+          maxLength={200}
         />
       </div>
       <div className="space-y-1">

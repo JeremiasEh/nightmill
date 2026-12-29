@@ -8,7 +8,7 @@ import { GitMirror } from "@nightmill/git";
 import type { ChangeRequestInput, ScmHost } from "@nightmill/sdk";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { InstanceConfig } from "./config.js";
-import { type NewProject, ProjectSetup } from "./project-setup.js";
+import { type NewProject, ProjectChange, ProjectSetup } from "./project-setup.js";
 import { SettingsStore } from "./settings.js";
 
 const silent = { debug() {}, info() {}, warn() {}, error() {} };
@@ -396,6 +396,20 @@ describe.skipIf(!databaseUrl)("changing a project from the web interface", () =>
     await projects.update("shop", { tracker: "issues" }, author);
     expect(await stored()).toMatchObject({ tracker: { plugin: "github", with: { label: "bot" } } });
     expect((await settings.history())[0]?.comment).toBe("project shop changed");
+  });
+
+  it("sets where the pipeline is in the repository, and back to factory.yaml", async () => {
+    const { projects, settings } = await setup();
+    const stored = async () =>
+      ((await settings.latest())?.document.projects as unknown[] | undefined)?.[0];
+    await projects.update("shop", { factory: "ci/factory.yaml" }, author);
+    expect(await stored()).toMatchObject({ factory: "ci/factory.yaml" });
+    await projects.update("shop", { factory: null }, author);
+    expect(await stored()).not.toHaveProperty("factory");
+    for (const wrong of ["/etc/passwd", "../other/factory.yaml", "ci/../../x.yaml"]) {
+      expect(ProjectChange.safeParse({ factory: wrong }).success).toBe(false);
+    }
+    expect(ProjectChange.safeParse({ factory: "pipelines/..yaml" }).success).toBe(true);
   });
 
   it("moves a project to Jira or Linear, changes their settings, and shows them", async () => {

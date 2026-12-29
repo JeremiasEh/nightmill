@@ -68,6 +68,14 @@ export type NewProject = z.infer<typeof NewProject>;
 /** What can be changed of a project in the web interface: what nightmill keeps, not its `factory.yaml`. */
 export const ProjectChange = z.strictObject({
   name: z.string().trim().max(100).nullable().optional(),
+  /** Where its pipeline is in the repository; `null` or empty: `factory.yaml`. */
+  factory: z
+    .string()
+    .trim()
+    .max(200)
+    .regex(/^(?!\/)(?!(.*\/)?\.\.(\/|$))\S*$/, "a path in the repository, such as ci/factory.yaml")
+    .nullable()
+    .optional(),
   /**
    * `git`: files in the repository; `issues`: the issues of its GitHub or
    * GitLab repository; `jira` and `linear`: with `trackerWith`, or the
@@ -233,6 +241,11 @@ export class ProjectSetup {
     if (change.name !== undefined) {
       if (change.name === null || change.name === "") delete next.name;
       else next.name = change.name;
+    }
+    if (change.factory !== undefined) {
+      if (change.factory === null || change.factory === "" || change.factory === "factory.yaml") {
+        delete next.factory;
+      } else next.factory = change.factory;
     }
     if (change.tracker !== undefined) {
       const scm = configured.scm ?? Object.keys(config.scm)[0] ?? "";
