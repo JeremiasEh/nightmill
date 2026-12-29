@@ -58,6 +58,14 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
     keywords: "approvers role group gate reviewers who may approve decide factory.yaml",
   },
   {
+    title: "Risk",
+    page: "Settings",
+    to: "/settings",
+    hash: "risk",
+    keywords:
+      "risk rating auto approve merge by itself critical paths harmless labels changed lines assess agent rules squash rebase",
+  },
+  {
     title: "Setup",
     page: "Setup",
     to: "/setup",

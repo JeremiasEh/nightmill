@@ -5,6 +5,7 @@ import { EmergencyStop } from "../components/emergency-stop.js";
 import { Message } from "../components/message.js";
 import { APPROVERS, NamedLists, NETWORKS } from "../components/named-lists.js";
 import { Notifications } from "../components/notifications.js";
+import { RiskDefaults } from "../components/risk-defaults.js";
 import { RunLimits } from "../components/run-limits.js";
 import { Badge } from "../components/ui/badge.js";
 import { Button } from "../components/ui/button.js";
@@ -64,6 +65,7 @@ function Settings() {
         <>
           <NamedLists kind={NETWORKS} view={current.data} onStored={setStored} />
           <NamedLists kind={APPROVERS} view={current.data} onStored={setStored} />
+          <RiskDefaults key={current.data.version} view={current.data} onStored={setStored} />
         </>
       )}
       {current.data && (

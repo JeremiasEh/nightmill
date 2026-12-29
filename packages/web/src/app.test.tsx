@@ -2666,6 +2666,82 @@ describe("settings", () => {
     expect(sent.at(-1)?.comment).toBe("networks: removed pypi");
   });
 
+  it("sets the company's risk settings, keeping what only YAML sets", async () => {
+    let settings: Record<string, unknown> = {};
+    let stored: Record<string, unknown> = { login: { sessionHours: 8 } };
+    let version = 2;
+    answers["GET /settings"] = () => [200, { ...view, version, settings, stored }];
+    answers["GET /settings/versions"] = () => [200, { versions }];
+    const sent: { settings: Record<string, unknown>; comment: string }[] = [];
+    answers["PUT /settings"] = ({ body }) => {
+      const change = body as { settings: Record<string, unknown>; comment: string };
+      sent.push(change);
+      stored = change.settings;
+      settings = change.settings;
+      version += 1;
+      return [200, { version }];
+    };
+    open("/settings");
+    const user = userEvent.setup();
+    const risk = await screen.findByRole("region", { name: "Risk" });
+    expect(within(risk).queryByLabelText("Critical paths")).toBeNull();
+    await user.click(within(risk).getByLabelText(/Rate the changes of every project/));
+    await user.selectOptions(within(risk).getByLabelText("nightmill approves by itself"), "low");
+    await user.selectOptions(
+      within(risk).getByLabelText("Merges by itself after the last gate"),
+      "yes",
+    );
+    await user.type(within(risk).getByLabelText("Critical paths"), "src/payments/**\nsrc/auth/**");
+    await user.type(within(risk).getByLabelText("Ticket labels"), "security high");
+    await user.click(within(risk).getByRole("button", { name: "Store risk settings" }));
+    expect((await within(risk).findByRole("alert")).textContent).toContain("medium or high");
+    await user.clear(within(risk).getByLabelText("Ticket labels"));
+    await user.type(within(risk).getByLabelText("Ticket labels"), "security: high");
+    await user.click(within(risk).getByRole("button", { name: "Store risk settings" }));
+    await screen.findByText(/Stored as version 3/);
+    expect(sent.at(-1)).toEqual({
+      base: 2,
+      settings: {
+        login: { sessionHours: 8 },
+        risk: {
+          autoApprove: "low",
+          autoMerge: true,
+          critical: ["src/payments/**", "src/auth/**"],
+          labels: { security: "high" },
+        },
+      },
+      comment: "risk: the company's settings",
+    });
+  });
+
+  it("keeps the settings of a rating agent that only YAML has, and turns rating off", async () => {
+    const agent = { agent: "reviewer", prompt: "Rate it." };
+    const stored = { risk: { assess: agent, maxLines: 200 } };
+    answers["GET /settings"] = () => [200, { ...view, settings: stored, stored }];
+    answers["GET /settings/versions"] = () => [200, { versions }];
+    const sent: { settings: Record<string, unknown> }[] = [];
+    answers["PUT /settings"] = ({ body }) => {
+      sent.push(body as { settings: Record<string, unknown> });
+      return [200, { version: 3 }];
+    };
+    open("/settings");
+    const user = userEvent.setup();
+    const risk = await screen.findByRole("region", { name: "Risk" });
+    expect(within(risk).getByLabelText("Who rates the changes")).toHaveProperty(
+      "value",
+      "settings",
+    );
+    await user.clear(within(risk).getByLabelText("Changed lines before medium risk"));
+    await user.type(within(risk).getByLabelText("Changed lines before medium risk"), "400");
+    await user.click(within(risk).getByRole("button", { name: "Store risk settings" }));
+    await waitFor(() =>
+      expect(sent.at(-1)?.settings).toEqual({ risk: { assess: agent, maxLines: 400 } }),
+    );
+    await user.click(within(risk).getByLabelText(/Rate the changes of every project/));
+    await user.click(within(risk).getByRole("button", { name: "Store risk settings" }));
+    await waitFor(() => expect(sent.at(-1)?.settings).toEqual({}));
+  });
+
   it("changes nothing that nightmill.yaml locks", async () => {
     answers["GET /settings"] = () => [200, { ...view, locked: true }];
     answers["GET /settings/versions"] = () => [200, { versions }];
