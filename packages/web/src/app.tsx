@@ -54,6 +54,7 @@ import { PricesPage } from "./pages/prices.js";
 import { ProjectsPage } from "./pages/projects.js";
 import { QualityPage } from "./pages/quality.js";
 import { ReviewPage } from "./pages/review.js";
+import { SecretsPage } from "./pages/secrets.js";
 import { SettingsPage } from "./pages/settings.js";
 import { SetupStepsPage } from "./pages/setup-steps.js";
 import { TasksPage } from "./pages/tasks.js";
@@ -166,6 +167,11 @@ const library = createRoute({
 });
 const models = createRoute({ getParentRoute: () => root, path: "/models", component: ModelsPage });
 const prices = createRoute({ getParentRoute: () => root, path: "/prices", component: PricesPage });
+const secretsPage = createRoute({
+  getParentRoute: () => root,
+  path: "/secrets",
+  component: SecretsPage,
+});
 const settings = createRoute({
   getParentRoute: () => root,
   path: "/settings",
@@ -201,6 +207,7 @@ const routeTree = root.addChildren([
   library,
   models,
   prices,
+  secretsPage,
   setup,
   welcome,
   ticket,
@@ -354,6 +361,7 @@ const ADMIN_PAGES = [
   { to: "/models", label: "Models" },
   { to: "/people", label: "People" },
   { to: "/settings", label: "Settings" },
+  { to: "/secrets", label: "Secrets" },
   { to: "/library", label: "Library" },
   { to: "/prices", label: "Prices" },
   { to: "/audit", label: "Audit log" },

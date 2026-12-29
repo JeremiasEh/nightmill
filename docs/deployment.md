@@ -199,7 +199,7 @@ Where a repository has `write: true` (in the web interface: **may change it**), 
 
 ## Settings stored in nightmill
 
-nightmill keeps its settings in its database: `login`, `run`, `orchestrator`, `scm`, `agents`, `prices`, `networks`, `approvers`, `risk`, `projects`, `roles`, `backups`, `recordings`, `library` and `updates`. They are changed in the web interface, with `nightmill config` or through the API, and [backups](#backups) keep them. Only what the server needs before it reaches the database is in `nightmill.yaml`: `database`, the directories, `http`, `logs` and `runner`. So is `run.isolation`: how runs are isolated is part of the host's security. A new installation starts with one agent, `developer` (Claude Code, with OpenCode for other models), and the network profile `npm`.
+nightmill keeps its settings in its database: `login`, `run`, `orchestrator`, `scm`, `agents`, `prices`, `networks`, `approvers`, `risk`, `projects`, `roles`, `backups`, `recordings`, `library`, `updates` and `notifications`. They are changed in the web interface, with `nightmill config` or through the API, and [backups](#backups) keep them. Only what the server needs before it reaches the database is in `nightmill.yaml`: `database`, the directories, `http`, `logs` and `runner`. So is `run.isolation`: how runs are isolated is part of the host's security. A new installation starts with one agent, `developer` (Claude Code, with OpenCode for other models), and the network profile `npm`.
 
 - **What `nightmill.yaml` sets beyond that is stored once**, when the server starts, if nightmill never stored it, such as in an installation from before 0.6; the history names the file as the author. From then on nightmill reads only its own. If the file sets one differently later, the server logs a warning and Settings shows it: change it in nightmill and remove it from the file.
 - **Every change is a new version**, with who made it, when and why: `nightmill config history`, or Settings in the web interface, which also goes back to an earlier version. Nothing is overwritten.
@@ -403,6 +403,8 @@ tasks:
 
 nightmill tells a chat or another service when a ticket waits for a person: at a gate, with a question the agent asks, or blocked. So nobody has to watch the inbox. It also tells when a [budget](#budgets) reaches one of its alerts.
 
+Channels are added, changed and removed under Admin → Settings → Notifications, with their address, or in the settings as below. They are [stored in nightmill](#settings-stored-in-nightmill) like the other settings.
+
 ```yaml
 notifications:
   team: { kind: slack } # all projects, all reasons
@@ -417,13 +419,14 @@ notifications:
 - **Once per wait.** A ticket that goes on and waits again is told again. Tickets that wait for a [stop](#emergency-stop) or for the budget are not told: they go on by themselves. A message that does not get there is in the server log (without the address), and is not sent again.
 - **Budget alerts** (`events: [budget]`) go to the channels whose `projects` the budget concerns; those of all projects reach every channel for budgets. A webhook gets `event: budget.alert`, `scope` (a project, `group <name>` or `all projects`), `projects` (null: all), `period` (`day`, `month`), `percent`, `spentUsd`, `limitUsd`, `link` (the Costs page) and `text`. [Unusual costs](#costs-of-a-ticket) go to the same channels, as `event: cost.unusual` with `project`, `ticket` (`id`, `externalId`, `title`; null for the project's day), `costUsd`, `usualUsd`, `link` and `text`.
 - **Tightened autonomy** (`events: [autonomy]`): when nightmill takes away some of a project's [autonomy](quality.md#earned-autonomy) for its failures or rework. A webhook gets `event: project.autonomy_tightened`, `project`, `text` and `link` (the Projects page).
-- Admin → Settings lists the channels, with **Send a test message** for each.
+- Admin → Settings lists the channels, with **Send a test message** for each, and adds, changes and removes them; removing one also removes its stored address.
 
 ## Secrets stored in nightmill
 
 Secrets of plugins, such as the GitHub App's key (`github_private_key`) the OpenID Connect client secret (`oidc_client_secret`) or the [SCIM](login.md#provisioning-with-scim) token (`scim_token`), can also be stored in nightmill instead of a file in `secrets/server/`. This is how nightmill's own setup will store them.
 
 - **Encrypted** with AES-256-GCM, under the key in `secrets/server/secrets_key`, which `setup.sh` makes and which is not in the database, or kept in a [key service](#keys-from-a-key-service). Each value is bound to its name. Without the key, secrets cannot be stored, and stored ones cannot be read: keep it, and back it up apart from the database.
+- **Admin → Secrets** lists the secrets the configuration uses, such as a code host's token, a tracker's, a notification channel's address or the audit log's target, and says for each whether it is stored, set by a file, or missing. It sets, replaces and removes them, and stores others by name. With [Vault](#secrets-from-vault), a missing one may come from there.
 - **A file wins:** if `secrets/server/<name>` exists, the stored secret of that name is not used.
 - **Write-only:** neither the command line nor the [API](api.md) shows a value, only who set it when.
 - **Applied by a restart**, like settings.

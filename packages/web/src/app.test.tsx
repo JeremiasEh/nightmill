@@ -2438,6 +2438,113 @@ describe("settings", () => {
     ).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Send a test message" }));
     expect((await screen.findByText("Sent to team.")).textContent).toBeTruthy();
+
+    // A new one: its address goes into the secrets first, then the settings.
+    const calls: unknown[] = [];
+    answers["PUT /secrets/notifications_ops"] = ({ body }) => {
+      calls.push({ secret: body });
+      return [204, null];
+    };
+    answers["PUT /settings"] = ({ body }) => {
+      calls.push(body);
+      return [200, { version: 3 }];
+    };
+    await user.click(screen.getByRole("button", { name: "Add a channel" }));
+    await user.type(screen.getByLabelText("Name"), "ops");
+    await user.selectOptions(screen.getByLabelText("Where"), "webhook");
+    await user.type(screen.getByLabelText(/^Address/), "https://hooks.example.com/n");
+    await user.click(screen.getByLabelText("questions"));
+    await user.type(screen.getByLabelText(/Only these projects/), "shop, blog");
+    await user.click(screen.getByRole("button", { name: "Add channel" }));
+    await screen.findByText(/ops is stored/);
+    expect(calls).toEqual([
+      { secret: { value: "https://hooks.example.com/n" } },
+      {
+        base: 2,
+        settings: {
+          login: { sessionHours: 8 },
+          notifications: {
+            ops: {
+              kind: "webhook",
+              projects: ["shop", "blog"],
+              events: ["gate", "blocked", "budget", "autonomy"],
+            },
+          },
+        },
+        comment: "notifications: ops",
+      },
+    ]);
+  });
+
+  it("lists the secrets the configuration uses, and sets and removes them", async () => {
+    let secrets = {
+      available: true,
+      vault: false,
+      secrets: [
+        { name: "gitlab_token", updatedAt: AT, updatedBy: "jo@example.com", file: false },
+        { name: "old_token", updatedAt: AT, updatedBy: "jo@example.com", file: false },
+      ],
+      needed: [
+        {
+          name: "gitlab_token",
+          for: "GitLab: the access token",
+          optional: false,
+          stored: true,
+          file: false,
+        },
+        {
+          name: "github_private_key",
+          for: "GitHub: the app's private key",
+          optional: false,
+          stored: false,
+          file: true,
+        },
+        {
+          name: "notifications_team",
+          for: "Notifications to team: the address",
+          optional: false,
+          stored: false,
+          file: false,
+        },
+      ],
+    };
+    answers["GET /secrets"] = () => [200, secrets];
+    const calls: string[] = [];
+    answers["PUT /secrets/notifications_team"] = ({ body }) => {
+      calls.push(`set ${(body as { value: string }).value}`);
+      return [204, null];
+    };
+    answers["DELETE /secrets/old_token"] = () => {
+      calls.push("remove old_token");
+      secrets = { ...secrets, secrets: secrets.secrets.slice(0, 1) };
+      return [204, null];
+    };
+    open("/secrets");
+    const user = userEvent.setup();
+    const team = await screen.findByRole("listitem", { name: "notifications_team" });
+    expect(team.textContent).toContain("missing");
+    const key = screen.getByRole("listitem", { name: "github_private_key" });
+    expect(key.textContent).toContain("a file sets it");
+    // A file wins: nothing to set here.
+    expect(within(key).queryByRole("button")).toBeNull();
+    expect(screen.getByRole("listitem", { name: "gitlab_token" }).textContent).toContain(
+      "stored by jo@example.com",
+    );
+    await user.click(within(team).getByRole("button", { name: "Set" }));
+    await user.type(
+      within(team).getByLabelText("Value of notifications_team"),
+      "https://hooks.slack.com/x",
+    );
+    await user.click(within(team).getByRole("button", { name: "Store" }));
+    await screen.findByText(/notifications_team is stored/);
+    // Values are never shown, not even the one just typed.
+    expect(document.body.textContent).not.toContain("hooks.slack.com");
+
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const old = screen.getByRole("listitem", { name: "old_token" });
+    await user.click(within(old).getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(screen.queryByRole("listitem", { name: "old_token" })).toBeNull());
+    expect(calls).toEqual(["set https://hooks.slack.com/x", "remove old_token"]);
   });
 
   it("changes nothing that nightmill.yaml locks", async () => {

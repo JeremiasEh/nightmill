@@ -542,6 +542,20 @@ export const removeModelProvider = (name: string) =>
   request<void>("DELETE", `/setup/model/providers/${encodeURIComponent(name)}`);
 
 /** Sign-in through OpenID Connect: `oidc` as under `login.oidc` in nightmill.yaml. */
+/** The stored secrets, and those the configuration uses: never their values. */
+export interface SecretsView {
+  available: boolean;
+  /** Vault gives plugin secrets, too. */
+  vault: boolean;
+  secrets: { name: string; updatedAt: string; updatedBy: string | null; file: boolean }[];
+  needed: { name: string; for: string; optional: boolean; stored: boolean; file: boolean }[];
+}
+export const secretsQuery = queryOptions({
+  queryKey: ["secrets", "all"],
+  queryFn: ({ signal }) => request<SecretsView>("GET", "/secrets", { signal }),
+});
+export const removeSecret = (name: string) =>
+  request<void>("DELETE", `/secrets/${encodeURIComponent(name)}`);
 /** Whether a secret is there, stored in nightmill or as a file: never its value. */
 export const secretQuery = (name: string) =>
   queryOptions({

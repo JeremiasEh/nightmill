@@ -1246,6 +1246,7 @@ export const SETTINGS_KEYS = [
   "recordings",
   "library",
   "updates",
+  "notifications",
 ] as const;
 export type SettingsKey = (typeof SETTINGS_KEYS)[number];
 
