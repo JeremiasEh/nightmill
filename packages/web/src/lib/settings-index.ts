@@ -36,6 +36,14 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
     keywords: "token key password api key client secret webhook address credentials",
   },
   {
+    title: "Runs and rounds",
+    page: "Settings",
+    to: "/settings",
+    hash: "runs",
+    keywords:
+      "cpu memory processes pids time limit timeout attempts rework rounds conflicts tests questions updates releases check orchestrator",
+  },
+  {
     title: "Setup",
     page: "Setup",
     to: "/setup",

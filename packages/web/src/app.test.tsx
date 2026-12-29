@@ -2547,6 +2547,50 @@ describe("settings", () => {
     expect(calls).toEqual(["set https://hooks.slack.com/x", "remove old_token"]);
   });
 
+  it("sets the limits of runs, the rounds before a person steps in, and the update check", async () => {
+    answers["GET /settings"] = () => [
+      200,
+      {
+        ...view,
+        sources: { ...view.sources, orchestrator: "file" },
+        settings: { run: { isolation: "gvisor", cpus: 2 }, orchestrator: { maxAttempts: 5 } },
+        stored: { login: { sessionHours: 8 }, run: { memoryMb: 8192 } },
+      },
+    ];
+    answers["GET /settings/versions"] = () => [200, { versions }];
+    const sent: unknown[] = [];
+    answers["PUT /settings"] = ({ body }) => {
+      sent.push(body);
+      return [200, { version: 3 }];
+    };
+    open("/settings");
+    const user = userEvent.setup();
+    const runs = await screen.findByRole("region", { name: "Runs and rounds" });
+    expect(within(runs).getByLabelText("Memory per run, in MB")).toHaveProperty("value", "8192");
+    // What nightmill.yaml sets is shown, not changed here.
+    expect(within(runs).getByLabelText(/Runs per round/)).toHaveProperty("disabled", true);
+    expect(within(runs).getByLabelText(/Runs per round/)).toHaveProperty("placeholder", "5");
+    expect(runs.textContent).toContain("only nightmill.yaml sets it");
+    await user.type(within(runs).getByLabelText("CPUs per run"), "4");
+    await user.type(within(runs).getByLabelText(/Time limit of a run/), "90");
+    await user.click(within(runs).getByLabelText(/Look for new releases/));
+    await user.click(within(runs).getByRole("button", { name: "Store limits" }));
+    await screen.findByText(/Stored as version 3/);
+    expect(sent).toEqual([
+      {
+        base: 2,
+        settings: {
+          login: { sessionHours: 8 },
+          run: { cpus: 4, memoryMb: 8192, timeoutSeconds: 5400 },
+          updates: { check: false },
+        },
+        comment: "runs, rounds and updates",
+      },
+    ]);
+    // More than three hours is not offered.
+    expect(within(runs).getByLabelText(/Time limit of a run/)).toHaveProperty("max", "180");
+  });
+
   it("changes nothing that nightmill.yaml locks", async () => {
     answers["GET /settings"] = () => [200, { ...view, locked: true }];
     answers["GET /settings/versions"] = () => [200, { versions }];

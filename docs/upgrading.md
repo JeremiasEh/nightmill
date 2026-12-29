@@ -8,7 +8,7 @@ Before any update, back up: `docker compose run --rm backup now` (see [Backups](
 
 **What you have to do:** nothing beyond the update.
 
-**What you can now turn on:** Jira, Linear and GitLab issues as a project's tickets in the web interface, when you add a project or change one, with the tracker's token in the same form. Projects on GitLab or Bitbucket can be added on the Setup page without a GitHub App. **Admin → Secrets** lists the secrets the configuration uses and whether each is there, and sets them. Notification channels are added and changed under Admin → Settings.
+**What you can now turn on:** Jira, Linear and GitLab issues as a project's tickets in the web interface, when you add a project or change one, with the tracker's token in the same form. Projects on GitLab or Bitbucket can be added on the Setup page without a GitHub App. **Admin → Secrets** lists the secrets the configuration uses and whether each is there, and sets them. Notification channels are added and changed under Admin → Settings, and so are, under **Runs and rounds**, the limits of each run (CPUs, memory, processes, time), how often nightmill tries before a person steps in, and the update check.
 
 **What behaves differently:** `notifications` is now one of the [settings stored in nightmill](deployment.md#settings-stored-in-nightmill). Channels in `nightmill.yaml` are stored once at the first start, as other settings were; from then on, change them in nightmill (or keep them in the file with `settings.fromFile`).
 
