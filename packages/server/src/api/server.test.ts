@@ -3403,6 +3403,7 @@ describe.skipIf(!databaseUrl)("API", () => {
         models: { aliases: {}, allowed: [], fallbacks: {} },
         runs: {},
         costs: {},
+        autonomy: {},
         budget: null,
         groups: [],
         projects: [],
@@ -3410,6 +3411,7 @@ describe.skipIf(!databaseUrl)("API", () => {
         projectRuns: {},
         projectCosts: {},
         costDefaults: { ticketUsd: 50, unusual: 3 },
+        autonomyDefaults: { failureRate: 0.2, reworkRate: 0.5, window: 20 },
         limited: [],
         exceptions: [],
         builtinStages: expect.arrayContaining([
@@ -3455,6 +3457,7 @@ describe.skipIf(!databaseUrl)("API", () => {
         models: { aliases: {}, allowed: [], fallbacks: {} },
         runs: {},
         costs: {},
+        autonomy: {},
         budget: null,
         groups: [],
         projects: [],
@@ -3462,6 +3465,7 @@ describe.skipIf(!databaseUrl)("API", () => {
         projectRuns: {},
         projectCosts: {},
         costDefaults: { ticketUsd: 50, unusual: 3 },
+        autonomyDefaults: { failureRate: 0.2, reworkRate: 0.5, window: 20 },
         limited: [],
         exceptions: [],
         builtinStages: expect.any(Array),
@@ -3513,6 +3517,7 @@ describe.skipIf(!databaseUrl)("API", () => {
           models: { aliases: {}, allowed: [], fallbacks: {} },
           runs: {},
           costs: {},
+          autonomy: {},
           budget: null,
         },
       ]);
@@ -3795,6 +3800,40 @@ describe.skipIf(!databaseUrl)("API", () => {
           "project shop: costs: ticket limit as the level above, no alert for unusual costs",
           "project group web: costs: $20 a ticket, unusual costs as the level above",
           "costs: $100 a ticket, alert at 4 times the usual",
+        ],
+      );
+    });
+
+    it("sets when autonomy is tightened, for all projects and a group", async () => {
+      await start({ scm: { github: {} } });
+      const latest = await settingsStore.latest();
+      await settingsStore.write({
+        base: latest?.version ?? 0,
+        document: {
+          projects: [{ slug: "shop", repository: "github.com/acme/shop" }],
+          library: { groups: { web: { projects: ["shop"] } } },
+        },
+        author: { name: "t" },
+        comment: "project shop added",
+      });
+      const put = (path: string, body: unknown) => call("PUT", path, { body }, api);
+      const fresh = (await call("GET", "/library", {}, api)).json();
+      expect(fresh.autonomyDefaults).toEqual({ failureRate: 0.2, reworkRate: 0.5, window: 20 });
+      expect((await put("/library/autonomy", { failureRate: 0.1, window: 30 })).statusCode).toBe(
+        200,
+      );
+      expect((await put("/library/groups/web/autonomy", { reworkRate: null })).statusCode).toBe(
+        200,
+      );
+      const view = (await call("GET", "/library", {}, api)).json();
+      expect(view.autonomy).toEqual({ failureRate: 0.1, window: 30 });
+      expect(view.groups[0].autonomy).toEqual({ reworkRate: null });
+      expect((await put("/library/autonomy", { failureRate: 1.5 })).statusCode).toBe(400);
+      expect((await put("/library/autonomy", { window: 2 })).statusCode).toBe(400);
+      expect((await settingsStore.history()).map((version) => version.comment).slice(0, 2)).toEqual(
+        [
+          "project group web: autonomy: failed as the level above, never for sent back, window as the level above",
+          "autonomy: 10% failed, sent back as the level above, of the last 30",
         ],
       );
     });

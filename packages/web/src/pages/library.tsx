@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { createContext, type FormEvent, useContext, useState } from "react";
+import { AutonomySection } from "../components/autonomy-rules.js";
 import { CostRulesSection } from "../components/costs-rules.js";
 import { ComplianceSection, ExceptionsSection } from "../components/exceptions.js";
 import { Message } from "../components/message.js";
@@ -192,6 +193,24 @@ export function LibraryPage() {
             }
           />
           {scope === undefined && <ProjectCosts library={library.data} changeable={changeable} />}
+          <AutonomySection
+            key={JSON.stringify(content.autonomy)}
+            rules={content.autonomy ?? {}}
+            defaults={
+              group
+                ? {
+                    ...library.data.autonomyDefaults,
+                    ...Object.fromEntries(
+                      Object.entries(library.data.autonomy ?? {}).filter(
+                        ([, value]) => value !== undefined,
+                      ),
+                    ),
+                  }
+                : library.data.autonomyDefaults
+            }
+            group={group?.name}
+            changeable={changeable}
+          />
           <MinimumSection
             minimum={content.minimum}
             limited={group ? [] : library.data.limited}

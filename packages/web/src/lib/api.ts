@@ -224,6 +224,15 @@ export const setProjectRuns = (
   request<{ version: number }>("PUT", `/projects/${encodeURIComponent(slug)}/runs`, {
     body: runs,
   });
+/** When nightmill tightens autonomy: a rate from 0 to 1, `null` never; left out as the level above. */
+export const setLibraryAutonomy = (
+  rules: {
+    failureRate?: number | null | undefined;
+    reworkRate?: number | null | undefined;
+    window: number | null;
+  },
+  group?: string,
+) => request<{ version: number }>("PUT", `${libraryPath(group)}/autonomy`, { body: rules });
 export const setLibraryModels = (models: ModelRules, group?: string) =>
   request<{ version: number }>("PUT", `${libraryPath(group)}/models`, { body: models });
 /** A project's own models; empty ones make it follow the library again. */
