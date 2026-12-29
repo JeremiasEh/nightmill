@@ -3518,7 +3518,6 @@ describe.skipIf(!databaseUrl)("API", () => {
           runs: {},
           costs: {},
           autonomy: {},
-          autonomy: {},
           budget: null,
         },
       ]);
