@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { isProviderFailure, modelAllowed, modelWithin, nextModel } from "./model-limits.js";
+import {
+  isProviderFailure,
+  modelAllowed,
+  modelWithin,
+  nextModel,
+  withProviderHint,
+} from "./model-limits.js";
 import { parseFactoryYaml } from "./parse.js";
 
 const company = { default: "openai/gpt-a", fast: "openai/gpt-mini" };
@@ -107,5 +113,29 @@ describe("model failover", () => {
     expect(nextModel("anthropic/opus", "vertex/opus", fallbacks, any)).toBeUndefined();
     const noBedrock = (model: string) => !model.startsWith("bedrock/");
     expect(nextModel("anthropic/opus", "anthropic/opus", fallbacks, noBedrock)).toBe("vertex/opus");
+  });
+});
+
+describe("withProviderHint", () => {
+  // As Vertex AI answered on 2026-12-28, for a model only on global.
+  const notFound = (region: string, publisher: string, model: string) =>
+    `API error 404: Publisher model \`projects/523354833057/locations/${region}/publishers/${publisher}/models/${model}\` was not found or your project does not have access to it. Ensure you are using a valid model name.`;
+
+  it("says what to do when Vertex AI does not offer a model where it was asked", () => {
+    const reason = withProviderHint(notFound("europe-west1", "google", "gemini-helium"));
+    expect(reason).toContain(
+      "nightmill: Vertex AI does not let this project use google/gemini-helium in europe-west1.",
+    );
+    expect(reason).toContain("only on global");
+    expect(reason.startsWith("API error 404: Publisher model")).toBe(true);
+    const claude = withProviderHint(notFound("global", "anthropic", "claude-sonnet-4-6"));
+    expect(claude).toContain("anthropic/claude-sonnet-4-6 in global. Enable it");
+    expect(claude).not.toContain("only on global");
+  });
+
+  it("leaves every other reason as it is", () => {
+    for (const reason of ["API error 404: not found", "tests failed", ""]) {
+      expect(withProviderHint(reason)).toBe(reason);
+    }
   });
 });

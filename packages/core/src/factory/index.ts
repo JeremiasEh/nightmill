@@ -65,6 +65,7 @@ export {
   modelsOf,
   modelWithin,
   nextModel,
+  withProviderHint,
 } from "./model-limits.js";
 export {
   type FactoryError,

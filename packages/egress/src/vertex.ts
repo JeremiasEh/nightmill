@@ -18,10 +18,11 @@ export const VertexSettings = z
   .strictObject({
     /** The Google Cloud project whose models runs use. */
     project: z.string().regex(/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/, "a Google Cloud project id"),
-    /** Where the models run: `global`, or a region such as `europe-west1`. */
+    /** Where the models run: `global`, which serves the most, or a region such as `europe-west1`. */
     region: z
       .string()
-      .regex(/^(?:global|[a-z]+-[a-z]+\d+)$/, "global, or a region such as europe-west1"),
+      .regex(/^(?:global|[a-z]+-[a-z]+\d+)$/, "global, or a region such as europe-west1")
+      .default("global"),
     /**
      * `service-account`: the key file of a service account (secret
      * `service_account`), from which the proxy gets access tokens.
