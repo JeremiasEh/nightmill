@@ -29,6 +29,14 @@ export interface SettingEntry {
  */
 export const SETTINGS_INDEX: readonly SettingEntry[] = [
   {
+    title: "Runs and rounds",
+    page: "Settings",
+    to: "/settings",
+    hash: "runs",
+    keywords:
+      "cpu memory processes pids time limit timeout attempts rework rounds conflicts tests questions updates releases check orchestrator",
+  },
+  {
     title: "Setup",
     page: "Setup",
     to: "/setup",

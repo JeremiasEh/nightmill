@@ -4,6 +4,7 @@ import { type ChangeEvent, type FormEvent, useState } from "react";
 import { EmergencyStop } from "../components/emergency-stop.js";
 import { Message } from "../components/message.js";
 import { Notifications } from "../components/notifications.js";
+import { RunLimits } from "../components/run-limits.js";
 import { Badge } from "../components/ui/badge.js";
 import { Button } from "../components/ui/button.js";
 import { Card } from "../components/ui/card.js";
@@ -54,6 +55,9 @@ function Settings() {
         <p role="status" className="mb-4 text-sm">
           Stored as version {stored}. nightmill restarts to apply it, in a few seconds.
         </p>
+      )}
+      {current.data && (
+        <RunLimits key={current.data.version} view={current.data} onStored={setStored} />
       )}
       {current.data && (
         <div className="grid max-w-4xl gap-4 lg:grid-cols-2">
