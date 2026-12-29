@@ -14,6 +14,10 @@ const ANTHROPIC = "Anthropic's pricing page (platform.claude.com), 2026-12-21";
 /** OpenAI's own page refuses automated reads; LiteLLM's list follows it. */
 const OPENAI = "LiteLLM's price list, following OpenAI's, 2026-12-21: check it on openai.com";
 
+/** Google's page refuses automated reads too; LiteLLM's list follows it, for Vertex AI. */
+const GOOGLE =
+  "LiteLLM's price list, following Google's for Vertex AI, 2026-12-29: check it on cloud.google.com";
+
 /** Claude: input, 5-minute cache write, 1-hour cache write, cache hit, output. */
 const claude = (
   input: number,
@@ -29,6 +33,18 @@ const openai = (input: number, cacheRead: number | undefined, output: number): L
   output,
   ...(cacheRead === undefined ? {} : { cacheRead }),
   source: OPENAI,
+});
+
+/**
+ * Gemini: input, cached input, output; thinking counts as output. Its cache
+ * costs storage by the hour, not per token written. Prompts of more than
+ * 200,000 tokens cost more on the Pro models; runs rarely send such.
+ */
+const gemini = (input: number, cacheRead: number, output: number): ListPrice => ({
+  input,
+  output,
+  cacheRead,
+  source: GOOGLE,
 });
 
 export const LIST_PRICES: Readonly<Record<string, ListPrice>> = {
@@ -85,6 +101,24 @@ export const LIST_PRICES: Readonly<Record<string, ListPrice>> = {
   "o3-mini": openai(1.1, 0.55, 4.4),
   "o3-pro": openai(20, undefined, 80),
   "o4-mini": openai(1.1, 0.275, 4.4),
+
+  "gemini-helium": gemini(1.5, 0.075, 7.5),
+  "gemini-4-argon": gemini(4, 0.2, 20),
+  "gemini-4-carbon": gemini(4, 0.2, 20),
+  "gemini-4-neon": gemini(3, 0.15, 15),
+  "gemini-4-hydrogen": gemini(1.5, 0.075, 7.5),
+  "gemini-3.8-flash": gemini(0.75, 0.075, 3.75),
+  "gemini-3.7-flash": gemini(0.75, 0.075, 3.75),
+  "gemini-3.6-flash": gemini(0.75, 0.075, 3.75),
+  "gemini-3.5-flash": gemini(1.5, 0.15, 9),
+  "gemini-3.5-flash-lite": gemini(0.3, 0.03, 2.5),
+  "gemini-3.1-pro": gemini(2, 0.2, 12),
+  "gemini-3.1-flash-lite": gemini(0.25, 0.025, 1.5),
+  "gemini-3-pro": gemini(2, 0.2, 12),
+  "gemini-3-flash": gemini(0.5, 0.05, 3),
+  "gemini-2.5-pro": gemini(1.25, 0.125, 10),
+  "gemini-2.5-flash": gemini(0.3, 0.03, 2.5),
+  "gemini-2.5-flash-lite": gemini(0.1, 0.01, 0.4),
 };
 
 /**
@@ -103,10 +137,13 @@ export const DEFAULT_PRICE: ListPrice = {
 /**
  * The model's name as list prices know it: without a date, a version suffix,
  * or Bedrock's region and vendor, such as `eu.anthropic.claude-opus-5-5-v1:0`
- * or Vertex's `claude-opus-5-5@20261101`.
+ * or Vertex's `claude-opus-5-5@20261101`, `google/gemini-3.1-pro-preview` and
+ * `gemini-2.5-flash-001`.
  */
 export function listName(model: string): string {
   return model
+    .replace(/^google\//, "")
+    .replace(/^(gemini-.+?)-(?:preview(?:-\d{2}-\d{4})?|\d{3})$/, "$1")
     .replace(/^(?:us|eu|apac|jp|au|global)\./, "")
     .replace(/^(?:anthropic|openai)\./, "")
     .replace(/@\d+$/, "")

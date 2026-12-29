@@ -65,7 +65,8 @@ export function readyProviders(view: ModelAccessView | undefined): {
 /**
  * The models nightmill knows for a kind of provider, by the names it uses,
  * from the price list: Claude's through Anthropic, Bedrock and Vertex AI,
- * OpenAI's through OpenAI. Your own models only by what they list.
+ * OpenAI's through OpenAI, Gemini's through Vertex AI with its publisher.
+ * Your own models only by what they list.
  */
 export function knownModels(kind: ProviderKind, listed: readonly string[], region?: string) {
   const claude = [
@@ -77,7 +78,10 @@ export function knownModels(kind: ProviderKind, listed: readonly string[], regio
     case "openai":
       return listed.filter((model) => model.startsWith("gpt-"));
     case "vertex":
-      return claude.filter((model) => CURRENT_CLAUDE.test(model));
+      return [
+        ...claude.filter((model) => CURRENT_CLAUDE.test(model)),
+        ...listed.filter((model) => model.startsWith("gemini-")).map((model) => `google/${model}`),
+      ];
     case "bedrock": {
       // Bedrock's cross-region profiles start with where the region is.
       const area = region?.startsWith("eu")
