@@ -460,7 +460,7 @@ risk:
 - **High risk goes to the risk's `approvers`**, if there are any, so a label can also choose who decides.
 - **Whoever can take the label away** in the tracker can make the ticket ordinary again. For what must never pass without a human, also name its paths under `critical`.
 
-The same section in [`nightmill.yaml`](deployment.md#nightmillyaml) applies to all projects of the instance. A project's `factory.yaml` can set each setting differently, for example `autoApprove: none`. Only the `critical` paths and the `labels` of both add up; where both name a label, the higher risk counts. What a project must not loosen goes into the [minimum gates](deployment.md#minimum-gates).
+The same section in [`nightmill.yaml`](deployment.md#nightmillyaml), or under Admin → Settings → **Risk**, applies to all projects of the instance. A project's `factory.yaml` can set each setting differently, for example `autoApprove: none`. Only the `critical` paths and the `labels` of both add up; where both name a label, the higher risk counts. What a project must not loosen goes into the [minimum gates](deployment.md#minimum-gates).
 
 ### Rated by an agent
 

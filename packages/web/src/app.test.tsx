@@ -2596,6 +2596,157 @@ describe("settings", () => {
     expect(within(runs).getByLabelText(/Time limit of a run/)).toHaveProperty("max", "180");
   });
 
+  it("keeps network profiles and approver groups, with the default profile", async () => {
+    let settings: Record<string, unknown> = {
+      networks: { npm: ["registry.npmjs.org"] },
+      approvers: {},
+    };
+    let stored: Record<string, unknown> = { login: { sessionHours: 8 } };
+    let version = 2;
+    answers["GET /settings"] = () => [200, { ...view, version, settings, stored }];
+    answers["GET /settings/versions"] = () => [200, { versions }];
+    const sent: { settings: Record<string, unknown>; comment: string }[] = [];
+    answers["PUT /settings"] = ({ body }) => {
+      const change = body as { settings: Record<string, unknown>; comment: string };
+      sent.push(change);
+      stored = change.settings;
+      settings = { ...settings, ...change.settings };
+      version += 1;
+      return [200, { version }];
+    };
+    open("/settings");
+    const user = userEvent.setup();
+    const networks = await screen.findByRole("region", { name: "Network profiles" });
+    expect(networks.textContent).toContain("registry.npmjs.org");
+
+    await user.click(within(networks).getByRole("button", { name: "Add a network profile" }));
+    await user.type(within(networks).getByLabelText("Name"), "pypi");
+    await user.type(
+      within(networks).getByLabelText("Hosts, separated by commas"),
+      "https://pypi.org",
+    );
+    await user.click(within(networks).getByRole("button", { name: "Save" }));
+    expect((await within(networks).findByRole("alert")).textContent).toContain("without https://");
+    await user.clear(within(networks).getByLabelText("Hosts, separated by commas"));
+    await user.type(
+      within(networks).getByLabelText("Hosts, separated by commas"),
+      "pypi.org, files.pythonhosted.org",
+    );
+    await user.click(within(networks).getByRole("button", { name: "Save" }));
+    expect(await within(networks).findByText("pypi.org, files.pythonhosted.org")).toBeTruthy();
+    // The default profile is kept as it was, and the rest of what is stored too.
+    expect(sent.at(-1)).toEqual({
+      base: 2,
+      settings: {
+        login: { sessionHours: 8 },
+        networks: {
+          npm: ["registry.npmjs.org"],
+          pypi: ["pypi.org", "files.pythonhosted.org"],
+        },
+      },
+      comment: "networks: added pypi",
+    });
+
+    const approvers = screen.getByRole("region", { name: "Approver groups" });
+    await user.click(within(approvers).getByRole("button", { name: "Add an approver group" }));
+    await user.type(within(approvers).getByLabelText("As named in factory.yaml"), "ops");
+    await user.type(
+      within(approvers).getByLabelText(/E-mail addresses/),
+      "ada@example.com grace@example.com",
+    );
+    await user.click(within(approvers).getByRole("button", { name: "Save" }));
+    expect((await within(approvers).findByRole("alert")).textContent).toContain("role:");
+    await user.clear(within(approvers).getByLabelText("As named in factory.yaml"));
+    await user.type(within(approvers).getByLabelText("As named in factory.yaml"), "role:ops");
+    await user.click(within(approvers).getByRole("button", { name: "Save" }));
+    expect(await within(approvers).findByText("ada@example.com, grace@example.com")).toBeTruthy();
+    expect(sent.at(-1)?.settings.approvers).toEqual({
+      "role:ops": ["ada@example.com", "grace@example.com"],
+    });
+
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    await user.click(within(networks).getByRole("button", { name: "Change pypi" }));
+    await user.click(within(networks).getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(networks.textContent).not.toContain("pythonhosted"));
+    expect(sent.at(-1)?.comment).toBe("networks: removed pypi");
+  });
+
+  it("sets the company's risk settings, keeping what only YAML sets", async () => {
+    let settings: Record<string, unknown> = {};
+    let stored: Record<string, unknown> = { login: { sessionHours: 8 } };
+    let version = 2;
+    answers["GET /settings"] = () => [200, { ...view, version, settings, stored }];
+    answers["GET /settings/versions"] = () => [200, { versions }];
+    const sent: { settings: Record<string, unknown>; comment: string }[] = [];
+    answers["PUT /settings"] = ({ body }) => {
+      const change = body as { settings: Record<string, unknown>; comment: string };
+      sent.push(change);
+      stored = change.settings;
+      settings = change.settings;
+      version += 1;
+      return [200, { version }];
+    };
+    open("/settings");
+    const user = userEvent.setup();
+    const risk = await screen.findByRole("region", { name: "Risk" });
+    expect(within(risk).queryByLabelText("Critical paths")).toBeNull();
+    await user.click(within(risk).getByLabelText(/Rate the changes of every project/));
+    await user.selectOptions(within(risk).getByLabelText("nightmill approves by itself"), "low");
+    await user.selectOptions(
+      within(risk).getByLabelText("Merges by itself after the last gate"),
+      "yes",
+    );
+    await user.type(within(risk).getByLabelText("Critical paths"), "src/payments/**\nsrc/auth/**");
+    await user.type(within(risk).getByLabelText("Ticket labels"), "security high");
+    await user.click(within(risk).getByRole("button", { name: "Store risk settings" }));
+    expect((await within(risk).findByRole("alert")).textContent).toContain("medium or high");
+    await user.clear(within(risk).getByLabelText("Ticket labels"));
+    await user.type(within(risk).getByLabelText("Ticket labels"), "security: high");
+    await user.click(within(risk).getByRole("button", { name: "Store risk settings" }));
+    await screen.findByText(/Stored as version 3/);
+    expect(sent.at(-1)).toEqual({
+      base: 2,
+      settings: {
+        login: { sessionHours: 8 },
+        risk: {
+          autoApprove: "low",
+          autoMerge: true,
+          critical: ["src/payments/**", "src/auth/**"],
+          labels: { security: "high" },
+        },
+      },
+      comment: "risk: the company's settings",
+    });
+  });
+
+  it("keeps the settings of a rating agent that only YAML has, and turns rating off", async () => {
+    const agent = { agent: "reviewer", prompt: "Rate it." };
+    const stored = { risk: { assess: agent, maxLines: 200 } };
+    answers["GET /settings"] = () => [200, { ...view, settings: stored, stored }];
+    answers["GET /settings/versions"] = () => [200, { versions }];
+    const sent: { settings: Record<string, unknown> }[] = [];
+    answers["PUT /settings"] = ({ body }) => {
+      sent.push(body as { settings: Record<string, unknown> });
+      return [200, { version: 3 }];
+    };
+    open("/settings");
+    const user = userEvent.setup();
+    const risk = await screen.findByRole("region", { name: "Risk" });
+    expect(within(risk).getByLabelText("Who rates the changes")).toHaveProperty(
+      "value",
+      "settings",
+    );
+    await user.clear(within(risk).getByLabelText("Changed lines before medium risk"));
+    await user.type(within(risk).getByLabelText("Changed lines before medium risk"), "400");
+    await user.click(within(risk).getByRole("button", { name: "Store risk settings" }));
+    await waitFor(() =>
+      expect(sent.at(-1)?.settings).toEqual({ risk: { assess: agent, maxLines: 400 } }),
+    );
+    await user.click(within(risk).getByLabelText(/Rate the changes of every project/));
+    await user.click(within(risk).getByRole("button", { name: "Store risk settings" }));
+    await waitFor(() => expect(sent.at(-1)?.settings).toEqual({}));
+  });
+
   it("changes nothing that nightmill.yaml locks", async () => {
     answers["GET /settings"] = () => [200, { ...view, locked: true }];
     answers["GET /settings/versions"] = () => [200, { versions }];
