@@ -3118,6 +3118,7 @@ describe("audit log", () => {
         projectRuns: {},
         projectCosts: {},
         costDefaults: { ticketUsd: 50, unusual: 3 },
+        autonomyDefaults: { failureRate: 0.2, reworkRate: 0.5, window: 20 },
         exceptions,
         changeable: true,
       },
@@ -3204,6 +3205,7 @@ describe("audit log", () => {
         projectRuns: {},
         projectCosts,
         costDefaults: { ticketUsd: 50, unusual: 3 },
+        autonomyDefaults: { failureRate: 0.2, reworkRate: 0.5, window: 20 },
         changeable: true,
       },
     ];
@@ -3267,6 +3269,22 @@ describe("audit log", () => {
     await user.click(within(runsAtOnce).getByRole("button", { name: "Save" }));
     expect(await within(runsAtOnce).findByText("At most 2 at once")).toBeTruthy();
     expect(sent.at(-1)).toEqual({ max: 2, priority: null });
+
+    // When nightmill tightens a project's autonomy.
+    answers["PUT /library/autonomy"] = ({ body }) => {
+      sent.push(body);
+      return [200, { version: 5 }];
+    };
+    const autonomy = screen.getByRole("region", { name: "Autonomy" });
+    expect(autonomy.textContent).toContain("Failed after the merge: 20% (the default)");
+    await user.click(within(autonomy).getByRole("button", { name: "Change…" }));
+    await user.type(within(autonomy).getByLabelText(/percent failed after the merge/), "10");
+    await user.click(within(autonomy).getAllByLabelText("never for this")[1] as HTMLElement);
+    await user.type(within(autonomy).getByLabelText("Of how many merged tickets"), "30");
+    await user.click(within(autonomy).getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(sent.at(-1)).toEqual({ failureRate: 0.1, reworkRate: null, window: 30 }),
+    );
 
     // What all projects may spend together.
     answers["PUT /library/budget"] = ({ body }) => {

@@ -78,7 +78,7 @@ A project whose [`factory.yaml`](factory-yaml.md#risk) lets nightmill approve or
   - Tickets merged before a restore no longer count.
 - **More autonomy:** when a project's last 20 tickets went well, without failures and with little rework, the page suggests that its `factory.yaml` may let it approve more or merge by itself. nightmill never changes that by itself: **Propose changes…** makes the pull request.
 
-The thresholds are settings, for all projects, a [project group](deployment.md#project-groups) or one project, in `nightmill.yaml` or the [stored settings](deployment.md#settings-stored-in-nightmill):
+The thresholds are settings, for all projects, a [project group](deployment.md#project-groups) or one project. For all projects and each group they are set under Admin → Library → **Autonomy**; they are also in `nightmill.yaml` or the [stored settings](deployment.md#settings-stored-in-nightmill):
 
 ```yaml
 library:

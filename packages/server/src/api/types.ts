@@ -536,6 +536,19 @@ export interface LibraryContentView {
   runs: RunRulesView;
   /** The cost limit per ticket and the factor of unusual costs; see `CostRulesView`. */
   costs: CostRulesView;
+  /** When nightmill tightens a project's autonomy by itself; see `AutonomyRulesView`. */
+  autonomy: AutonomyRulesView;
+}
+
+/**
+ * Of a project's last `window` merged tickets: more than `failureRate` failed
+ * after the merge, or more than `reworkRate` were sent back at a gate, and
+ * nightmill tightens its autonomy. Left out: as the level above; `null`: never.
+ */
+export interface AutonomyRulesView {
+  failureRate?: number | null | undefined;
+  reworkRate?: number | null | undefined;
+  window?: number | undefined;
 }
 
 /**
@@ -599,6 +612,8 @@ export interface LibraryView extends LibraryContentView {
   projectCosts: Record<string, CostRulesView>;
   /** What applies where no level sets a cost rule. */
   costDefaults: { ticketUsd: number; unusual: number };
+  /** When autonomy is tightened where nothing sets it. */
+  autonomyDefaults: { failureRate: number; reworkRate: number; window: number };
   /** Projects with models of their own, by slug. */
   projectModels: Record<string, ModelRulesView>;
   /** What the minimum gates change, in the projects of the reader's organizations that they change. */
