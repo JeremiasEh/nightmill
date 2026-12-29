@@ -27,6 +27,7 @@ import {
   setLibraryMinimum,
   setLibraryRegistries,
   setLibraryRuns,
+  setProjectRuns,
 } from "../lib/api.js";
 import { ModelsSection } from "./models.js";
 
@@ -172,6 +173,7 @@ export function LibraryPage() {
           <McpSection servers={content.mcp} changeable={changeable} />
           <RegistriesSection registries={content.registries ?? []} changeable={changeable} />
           <RunsSection runs={content.runs} changeable={changeable} />
+          {scope === undefined && <ProjectRuns library={library.data} changeable={changeable} />}
           <BudgetSection budget={content.budget} changeable={changeable} />
           <CostRulesSection
             costs={content.costs}
@@ -247,6 +249,37 @@ function ProjectCosts({ library, changeable }: { library: LibraryView; changeabl
         project={slug}
         costs={library.projectCosts[slug] ?? {}}
         inherited={undefined}
+        changeable={changeable}
+      />
+    </div>
+  );
+}
+
+/** A project's own limit of runs at once and priority. */
+function ProjectRuns({ library, changeable }: { library: LibraryView; changeable: boolean }) {
+  const [slug, setSlug] = useState(library.projects[0]);
+  if (slug === undefined) return null;
+  return (
+    <div className="mb-8">
+      <label className="mb-2 flex items-center gap-2 text-sm">
+        Runs of the project
+        <select
+          value={slug}
+          onChange={({ target }) => setSlug(target.value)}
+          className="h-9 rounded-md border bg-background px-2 text-sm"
+        >
+          {library.projects.map((project) => (
+            <option key={project} value={project}>
+              {project}
+              {library.projectRuns[project] ? " (own limit)" : ""}
+            </option>
+          ))}
+        </select>
+      </label>
+      <RunsSection
+        key={slug}
+        project={slug}
+        runs={library.projectRuns[slug] ?? {}}
         changeable={changeable}
       />
     </div>
@@ -1096,12 +1129,22 @@ function BudgetSection({
 const PRIORITY_LABEL = { high: "High", normal: "Normal", low: "Low" } as const;
 
 /** How many runs at once, and whose runs a free runner takes first. */
-function RunsSection({ runs, changeable }: { runs: RunRules; changeable: boolean }) {
+function RunsSection({
+  runs,
+  changeable,
+  project,
+}: {
+  runs: RunRules;
+  changeable: boolean;
+  /** A project's own: before its groups' and the library's. */
+  project?: string;
+}) {
   const group = useContext(Scope);
   const client = useQueryClient();
   const [editing, setEditing] = useState(false);
   const save = useMutation({
-    mutationFn: (value: Parameters<typeof setLibraryRuns>[0]) => setLibraryRuns(value, group),
+    mutationFn: (value: Parameters<typeof setLibraryRuns>[0]) =>
+      project ? setProjectRuns(project, value) : setLibraryRuns(value, group),
     onSuccess: async () => {
       await client.invalidateQueries({ queryKey: ["library"] });
       setEditing(false);
@@ -1118,25 +1161,28 @@ function RunsSection({ runs, changeable }: { runs: RunRules; changeable: boolean
     });
   };
   const limit = group ? `all projects in ${group} together` : "each project";
+  const title = project ? `Runs at once in ${project}` : "Runs at once";
+  const titleId = project ? "project-runs-title" : "runs-title";
+  const prefix = project ? "project-runs-" : "runs-";
   return (
-    <section className="mb-8" aria-labelledby="runs-title">
-      <h2 id="runs-title" className="font-semibold text-lg">
-        Runs at once
+    <section className={project ? "mb-4" : "mb-8"} aria-labelledby={titleId}>
+      <h2 id={titleId} className={project ? "font-medium" : "font-semibold text-lg"}>
+        {title}
       </h2>
       <p className="mt-1 mb-3 max-w-2xl text-muted-foreground text-sm">
-        So that one project cannot keep all runners busy: how many runs {limit} may have at once,
-        and whose runs a free runner takes first. Runs beyond the limit wait, and start once one is
-        free. Among those of the same priority, projects with fewer runs at work go first.
+        {project
+          ? `The project's own limit and priority, before those of its groups and of all projects. Empty: as theirs.`
+          : `So that one project cannot keep all runners busy: how many runs ${limit} may have at once, and whose runs a free runner takes first. Runs beyond the limit wait, and start once one is free. Among those of the same priority, projects with fewer runs at work go first.`}
       </p>
       {editing ? (
         <Card className="p-4">
           <form onSubmit={submit} className="flex flex-wrap items-end gap-4">
             <div className="space-y-2">
-              <label htmlFor="runs-max" className="block text-sm">
+              <label htmlFor={`${prefix}max`} className="block text-sm">
                 At most at once
               </label>
               <Input
-                id="runs-max"
+                id={`${prefix}max`}
                 name="max"
                 type="number"
                 min={1}
@@ -1147,16 +1193,18 @@ function RunsSection({ runs, changeable }: { runs: RunRules; changeable: boolean
               />
             </div>
             <div className="space-y-2">
-              <label htmlFor="runs-priority" className="block text-sm">
+              <label htmlFor={`${prefix}priority`} className="block text-sm">
                 Priority
               </label>
               <select
-                id="runs-priority"
+                id={`${prefix}priority`}
                 name="priority"
                 defaultValue={runs.priority ?? ""}
                 className="h-9 rounded-md border bg-background px-2 text-sm"
               >
-                <option value="">{group ? "As for all projects" : "Normal"}</option>
+                <option value="">
+                  {project ? "As its groups'" : group ? "As for all projects" : "Normal"}
+                </option>
                 {Object.entries(PRIORITY_LABEL).map(([value, label]) => (
                   <option key={value} value={value}>
                     {label}

@@ -1817,6 +1817,10 @@ describe("people", () => {
 
     await user.click(within(shop).getByRole("button", { name: "Change" }));
     await user.type(within(shop).getByLabelText("Name (optional)"), "The shop");
+    await user.type(
+      within(shop).getByLabelText("Pipeline file in the repository"),
+      "ci/factory.yaml",
+    );
     await user.selectOptions(within(shop).getByLabelText("Tickets"), "git");
     await user.type(within(shop).getByLabelText("Most per day, in US dollars (optional)"), "5");
     await user.clear(within(shop).getByLabelText("Most per month, in US dollars (optional)"));
@@ -1839,6 +1843,7 @@ describe("people", () => {
     expect(sent).toEqual([
       {
         name: "The shop",
+        factory: "ci/factory.yaml",
         tracker: "git",
         budget: { dayUsd: 5 },
         roles: {
@@ -3116,6 +3121,18 @@ describe("audit log", () => {
     await user.click(within(runsAtOnce).getByRole("button", { name: "Save" }));
     expect(await within(runsAtOnce).findByText("At most 2 at once")).toBeTruthy();
     expect(sent.at(-1)).toEqual({ max: 2, priority: null });
+
+    // A project's own limit and priority, before its groups' and the library's.
+    answers["PUT /projects/blog/runs"] = ({ body }) => {
+      sent.push(body);
+      return [200, { version: 4 }];
+    };
+    await user.selectOptions(screen.getByLabelText("Runs of the project"), "blog");
+    const projectRuns = screen.getByRole("region", { name: "Runs at once in blog" });
+    await user.click(within(projectRuns).getByRole("button", { name: "Change…" }));
+    await user.selectOptions(within(projectRuns).getByLabelText("Priority"), "high");
+    await user.click(within(projectRuns).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(sent.at(-1)).toEqual({ max: null, priority: "high" }));
 
     // What all projects may spend together.
     answers["PUT /library/budget"] = ({ body }) => {

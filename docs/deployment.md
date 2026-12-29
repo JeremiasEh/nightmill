@@ -485,7 +485,7 @@ vault:
 
 ## Runs at once
 
-`runner.maxConcurrentRuns` is how many runs all projects have at once. So that one project with many tickets cannot keep all runners busy, limit how many runs a project or a project group may have, and say whose runs go first. Under Admin → Library → Runs at once, or here:
+`runner.maxConcurrentRuns` is how many runs all projects have at once. So that one project with many tickets cannot keep all runners busy, limit how many runs a project or a project group may have, and say whose runs go first. Under Admin → Library → Runs at once (for all projects, a group, or, under **Runs of the project**, one project), or here:
 
 ```yaml
 library:

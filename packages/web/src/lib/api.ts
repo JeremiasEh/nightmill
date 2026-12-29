@@ -216,6 +216,14 @@ export const setLibraryRuns = (
   runs: { max: number | null; priority: RunRules["priority"] | null },
   group?: string,
 ) => request<{ version: number }>("PUT", `${libraryPath(group)}/runs`, { body: runs });
+/** A project's own limit of runs at once and priority; both `null` follow its groups and the library. */
+export const setProjectRuns = (
+  slug: string,
+  runs: { max: number | null; priority: RunRules["priority"] | null },
+) =>
+  request<{ version: number }>("PUT", `/projects/${encodeURIComponent(slug)}/runs`, {
+    body: runs,
+  });
 export const setLibraryModels = (models: ModelRules, group?: string) =>
   request<{ version: number }>("PUT", `${libraryPath(group)}/models`, { body: models });
 /** A project's own models; empty ones make it follow the library again. */
@@ -279,6 +287,8 @@ export type { ProjectSettingsView };
 /** What the web interface changes of a project; see `ProjectChange` on the server. */
 export interface ProjectChange {
   name?: string | null;
+  /** Where its pipeline is in the repository; `null`: `factory.yaml`. */
+  factory?: string | null;
   tracker?: "git" | "issues" | "jira" | "linear";
   /** The settings of `jira` or `linear`; left out, a project on that tracker keeps its own. */
   trackerWith?: Record<string, string>;
