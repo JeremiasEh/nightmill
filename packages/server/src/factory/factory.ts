@@ -41,6 +41,7 @@ import {
   riskRules,
   type TicketEvent,
   type TicketState,
+  withProviderHint,
 } from "@nightmill/core";
 import type { RunInput } from "@nightmill/db";
 import type { GitMirror } from "@nightmill/git";
@@ -1794,7 +1795,7 @@ export class Factory {
       [
         runId,
         status,
-        outcome.ok ? null : outcome.reason,
+        outcome.ok ? null : withProviderHint(outcome.reason),
         outcome.ok && "sha" in outcome ? (outcome.sha ?? null) : null,
       ],
     );

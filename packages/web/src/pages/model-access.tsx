@@ -207,6 +207,7 @@ function ChosenProvider({
       ))}
       {canAdd && (
         <NewProvider
+          key={choice.id}
           choice={choice}
           taken={providers}
           again={choice.kind === "custom" && existing.length > 0}
@@ -438,7 +439,10 @@ function NewProvider({
   again: boolean;
 }) {
   const client = useQueryClient();
-  const [fields, setFields] = useState<Record<string, string>>({});
+  // Vertex AI: global serves the most models, often the newest only.
+  const [fields, setFields] = useState<Record<string, string>>(
+    choice.kind === "vertex" ? { region: "global" } : {},
+  );
   const [needsKey, setNeedsKey] = useState(false);
   const field = (key: string) => ({
     value: fields[key] ?? "",
@@ -485,7 +489,7 @@ function NewProvider({
           <Field
             id="vertex-region"
             label="Region"
-            hint="global, or a region such as europe-west1."
+            hint="global serves the most models, often the newest only there. A region such as europe-west1 keeps the data in it, may cost more, and offers fewer models. The key stays when you change it."
             {...field("region")}
           />
         </>

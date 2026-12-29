@@ -126,10 +126,11 @@ The `vertex` plugin reaches the models of Vertex AI: Claude, Google's Gemini and
 ```
 
 - `credential: service-account` is the key file of a service account, as Google gives it: the proxy gets an access token with it from Google and renews it before it expires. Give the account the role _Vertex AI User_, in this project only. `access-token` is a token that something else, such as a sidecar with workload identity, keeps fresh in `vertex_access_token`.
-- `region` is `global` or a region such as `europe-west1`; `upstream` follows from it, or is another endpoint of Vertex AI, ending in `/v1`.
+- `region` is `global` (the default) or a region such as `europe-west1`; `upstream` follows from it, or is another endpoint of Vertex AI, ending in `/v1`. `global` serves the most models, and many of the newest only there; Google picks where a request runs. A region keeps the data in it, offers fewer models, and may cost more. Choose one where your data must stay.
 - Whatever project and region a run puts in a path, the proxy puts its own in: a run cannot reach another project with the token. A run may only call models, with `POST`: Claude in Anthropic's API (`rawPredict`, `streamRawPredict`), and every model in Vertex AI's OpenAI-compatible API (`chat/completions`, under the provider's address or with a project and region). Anything else of the project is refused.
 - The model is named as Vertex names it: Claude as `vertex/claude-sonnet-5-5`, which Claude Code runs; others with their publisher, as `vertex/google/gemini-2.5-pro`, which [OpenCode](agent-opencode.md) runs. Tokens are counted for that name, also from streams.
-- Enable each model in the project's Model Garden first, and pick a `region` that offers it: many are only on `global`. Google's answer `404 … not found or your project does not have access to it` means one of the two.
+- Enable each model in the project's Model Garden first, and pick a `region` that offers it: many are only on `global`. Google's answer `404 … not found or your project does not have access to it` means one of the two; a run that fails with it says so, and what to do. A `429 RESOURCE_EXHAUSTED` is Google's capacity or the project's quota (IAM & Admin → Quotas), and a stage goes on with its [fallback model](deployment.md#models).
+- Set up in the web interface, its key is bound to the project, not to the address: changing the region keeps it, another project needs it entered again.
 - The proxy needs to reach `oauth2.googleapis.com` itself, for the tokens.
 
 A credential is a file in `secretsDirectory`, or one entered on nightmill's

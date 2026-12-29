@@ -2,7 +2,12 @@ import { randomBytes } from "node:crypto";
 import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Secret } from "@nightmill/sdk";
-import { type SealedSecret, SealedSecretError, type SealingKey } from "@nightmill/sdk/sealed";
+import {
+  type SealedSecret,
+  SealedSecretError,
+  type SealingKey,
+  sealSecret,
+} from "@nightmill/sdk/sealed";
 
 const NAME = /^[a-z0-9]+(_[a-z0-9]+)+$/;
 
@@ -75,7 +80,33 @@ export class SealedCredentials {
       throw error;
     }
     if (value === "") throw new CredentialError(`${name} is empty`, "invalid");
-    const blob = sealed as SealedSecret;
+    await this.#write(name, sealed as SealedSecret);
+  }
+
+  /**
+   * Seals the sealed credential `name` again, under `label` instead of `was`,
+   * if it opens under `was`. Nothing changes if it opens under `label`
+   * already, or under neither, or if it is a file.
+   */
+  async reseal(name: string, was: string, label: string): Promise<void> {
+    checkName(name);
+    if (this.#key === undefined || (await nonEmpty(join(this.#files, name)))) return;
+    const text = await readText(join(this.#directory, name));
+    if (text === undefined) return;
+    const sealed: unknown = JSON.parse(text);
+    if (
+      await this.#key.open(label, sealed).then(
+        () => true,
+        () => false,
+      )
+    )
+      return;
+    const value = await this.#key.open(was, sealed).catch(() => undefined);
+    if (value === undefined) return;
+    await this.#write(name, await sealSecret(this.#key.publicKey, label, value));
+  }
+
+  async #write(name: string, blob: SealedSecret): Promise<void> {
     await mkdir(this.#directory, { recursive: true, mode: 0o700 });
     // Written whole, then renamed: a request never reads half of it.
     const file = join(this.#directory, name);

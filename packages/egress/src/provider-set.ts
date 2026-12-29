@@ -3,6 +3,7 @@ import type { CredentialStatus } from "./admin/protocol.js";
 import type { Managed } from "./admin/server.js";
 import {
   bindingOf,
+  boundTo,
   checkManaged,
   customAddressAllowed,
   type ManagedProvider,
@@ -150,10 +151,13 @@ export class ProviderSet {
       );
     }
     const before = this.providers.get(name);
+    const full =
+      before?.credentialName === undefined ? undefined : `${name}_${before.credentialName}`;
+    const label = full === undefined ? undefined : this.#labels.get(full);
     const built = await this.#build(name, provider);
-    // Another address makes the old credential unreadable: gone, so that it shows as missing.
-    if (before?.credentialName !== undefined && before.upstream !== built.upstream) {
-      await this.#options.credentials.remove(`${name}_${before.credentialName}`);
+    // Bound to something else, the old credential is unreadable: gone, so that it shows as missing.
+    if (full !== undefined && label !== this.#labels.get(full)) {
+      await this.#options.credentials.remove(full);
     }
     await this.#options.managed.set(name, provider);
     this.providers.set(name, built);
@@ -201,7 +205,7 @@ export class ProviderSet {
     // Known once the plugin made it: what its credentials are sealed with.
     let upstream: string | undefined;
     const sealed = this.#options.credentials.secrets(name, (full) =>
-      bindingOf(full, upstream ?? ""),
+      bindingOf(full, boundTo(managed, upstream ?? "")),
     );
     const logger = this.#options.logger;
     const created = await this.#options.plugins.get("model", plugin).create(settings, {
@@ -214,10 +218,17 @@ export class ProviderSet {
         upstream === undefined ? Promise.reject(new Error(NOT_YET)) : sealed(secret),
     });
     upstream = created.upstream;
+    if (created.credentialName !== undefined && boundTo(managed, upstream) !== upstream) {
+      // Sealed under its address by a version before: sealed again, under what it is bound to now.
+      const full = `${name}_${created.credentialName}`;
+      await this.#options.credentials
+        .reseal(full, bindingOf(full, upstream), bindingOf(full, boundTo(managed, upstream)))
+        .catch((error: unknown) => logger.warn(withCause(error)));
+    }
     await created.credential().catch((error: unknown) => logger.warn(withCause(error)));
     if (created.credentialName !== undefined) {
       const full = `${name}_${created.credentialName}`;
-      this.#labels.set(full, bindingOf(full, upstream));
+      this.#labels.set(full, bindingOf(full, boundTo(managed, upstream)));
     }
     return {
       ...created,

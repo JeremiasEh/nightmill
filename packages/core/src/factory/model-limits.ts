@@ -125,6 +125,25 @@ export function isProviderFailure(reason: string): boolean {
 }
 
 /**
+ * The failure of a run with what to do about it, where nightmill knows more
+ * than the provider says: Vertex AI answers "not found" for a model it does
+ * not offer in the region, and for one the project has not enabled.
+ */
+export function withProviderHint(reason: string): string {
+  const vertex =
+    /Publisher model `?projects\/[^/\s]+\/locations\/([a-z0-9-]+)\/publishers\/([a-z0-9-]+)\/models\/([^`\s:]+)`? was not found or your project does not have access to it/.exec(
+      reason,
+    );
+  if (vertex === null) return reason;
+  const [, region, publisher, model] = vertex;
+  const where =
+    region === "global"
+      ? ""
+      : ` It may not be offered in ${region}: many models, the newest above all, are only on global. Change the provider's region under Setup → Models; its key stays.`;
+  return `${reason}\n\nnightmill: Vertex AI does not let this project use ${publisher}/${model} in ${region}. Enable it in the project's Model Garden, and give the service account the role Vertex AI User.${where}`;
+}
+
+/**
  * The model to go on with after `failed` failed for its provider: the next of
  * `primary`'s fallbacks after the one that failed, among those `usable` takes.
  */

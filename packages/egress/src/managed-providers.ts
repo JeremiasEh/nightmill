@@ -11,7 +11,8 @@ import { z } from "zod";
  * request; only `custom` names one. Every credential of such a provider is
  * sealed together with its address (see `bindingOf`), so a provider whose
  * address is changed afterwards has no credential: a server that is taken over
- * cannot redirect a key it never could read.
+ * cannot redirect a key it never could read. Vertex AI's are bound to the
+ * project instead (`boundTo`): its addresses are all Google's.
  */
 export const ManagedProviderSchema = z.discriminatedUnion("kind", [
   z.strictObject({
@@ -27,9 +28,11 @@ export const ManagedProviderSchema = z.discriminatedUnion("kind", [
   z.strictObject({
     kind: z.literal("vertex"),
     project: z.string().regex(/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/, "a Google Cloud project id"),
+    /** `global` serves the most models; a region keeps the data there. */
     region: z
       .string()
-      .regex(/^(?:global|[a-z]+-[a-z]+\d+)$/, "global, or a region such as europe-west1"),
+      .regex(/^(?:global|[a-z]+-[a-z]+\d+)$/, "global, or a region such as europe-west1")
+      .default("global"),
   }),
   z.strictObject({
     kind: z.literal("custom"),
@@ -117,6 +120,15 @@ export function pluginOf(provider: ManagedProvider): {
  */
 export function bindingOf(credential: string, upstream: string): string {
   return `${credential} for ${upstream}`;
+}
+
+/**
+ * What a provider's credentials are bound to: its address, or for Vertex AI
+ * its project, whose every address is Google's own. So a Vertex AI provider
+ * keeps its key in another region, and loses it for another project.
+ */
+export function boundTo(provider: ManagedProvider, upstream: string): string {
+  return provider.kind === "vertex" ? `Vertex AI project ${provider.project}` : upstream;
 }
 
 /**

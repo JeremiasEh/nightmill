@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Logger, PluginRegistry, Secret } from "@nightmill/sdk";
@@ -103,6 +103,51 @@ describe("model providers set up in the web interface", () => {
     expect(warnings).toEqual([]);
     const credential = await again.providers.get("ollama")?.credential();
     expect(credential?.type === "api-key" && credential.key.reveal()).toBe("k1");
+  });
+
+  it("keeps Vertex AI's key in another region, not in another project", async () => {
+    const set = await make();
+    await set.managed().set("vertex", { kind: "vertex", project: "shop-prod" });
+    expect(set.providers.get("vertex")?.upstream).toBe("https://aiplatform.googleapis.com/v1");
+    const status = (await set.status()).vertex;
+    expect(status?.seal).toBe("vertex_service_account for Vertex AI project shop-prod");
+    await set.setCredential(
+      "vertex_service_account",
+      await sealSecret(key.publicKey, status?.seal ?? "", "{}"),
+    );
+
+    await set
+      .managed()
+      .set("vertex", { kind: "vertex", project: "shop-prod", region: "europe-west1" });
+    expect(set.providers.get("vertex")?.upstream).toBe(
+      "https://europe-west1-aiplatform.googleapis.com/v1",
+    );
+    expect((await set.status()).vertex).toMatchObject({ source: "sealed" });
+    expect(await (await make()).status()).toMatchObject({ vertex: { source: "sealed" } });
+
+    await set.managed().set("vertex", { kind: "vertex", project: "shop-test", region: "global" });
+    expect((await set.status()).vertex).toMatchObject({ source: "missing" });
+  });
+
+  it("seals a Vertex AI key of an earlier version, bound to its address, again for its project", async () => {
+    await (await make()).managed().set("vertex", { kind: "vertex", project: "shop-prod" });
+    const state = join(directory, "state", "sealed");
+    mkdirSync(state, { recursive: true });
+    const old = await sealSecret(
+      key.publicKey,
+      "vertex_service_account for https://aiplatform.googleapis.com/v1",
+      "the key file",
+    );
+    writeFileSync(join(state, "vertex_service_account"), JSON.stringify(old));
+
+    await make();
+    const now = JSON.parse(readFileSync(join(state, "vertex_service_account"), "utf8"));
+    expect(await key.open("vertex_service_account for Vertex AI project shop-prod", now)).toBe(
+      "the key file",
+    );
+    await expect(
+      key.open("vertex_service_account for https://aiplatform.googleapis.com/v1", now),
+    ).rejects.toThrow();
   });
 
   it("gives known providers their addresses itself, and keeps them across restarts", async () => {

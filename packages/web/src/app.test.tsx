@@ -1219,6 +1219,26 @@ describe("login", () => {
     await expect(proxy.open("ollama_api_key", sealed)).rejects.toThrow();
   });
 
+  it("sets up Vertex AI on global unless a region is chosen", async () => {
+    const proxy = await SealingKey.fromPem((await newSealingKey()).privateKey);
+    const managed: Record<string, unknown> = {};
+    answers["GET /setup/model"] = () => [
+      200,
+      { sealingKey: proxy.publicKey, allowSubscription: false, managed, credentials: {} },
+    ];
+    answers["PUT /setup/model/providers/vertex"] = ({ body }) => {
+      managed.vertex = body;
+      return [204, undefined];
+    };
+    open("/setup");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: /Google Vertex AI/ }));
+    expect((screen.getByLabelText("Region") as HTMLInputElement).value).toBe("global");
+    await user.type(screen.getByLabelText("Google Cloud project"), "shop-prod");
+    await user.click(screen.getByRole("button", { name: "Add Google Vertex AI" }));
+    expect(managed.vertex).toEqual({ kind: "vertex", project: "shop-prod", region: "global" });
+  });
+
   it("shows the API as the instance describes it, and finds routes", async () => {
     const operation = (fields: Record<string, unknown>) => ({
       operationId: "x",
