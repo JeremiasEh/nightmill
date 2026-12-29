@@ -33,6 +33,7 @@ import {
 import { COPY_SECRETS, copyKind, copyTarget, copyWhere } from "./instance/copy-targets.js";
 import { jsonLogger, openMirror, openPool, openRunLogs, readSecret } from "./instance/instance.js";
 import { VaultClient } from "./instance/kms.js";
+import { neededSecrets } from "./instance/needed-secrets.js";
 import { joinServers } from "./instance/presence.js";
 import { ProjectSetup } from "./instance/project-setup.js";
 import { ConfiguredProjects } from "./instance/projects.js";
@@ -335,6 +336,8 @@ async function main(): Promise<void> {
     }),
     secrets: {
       store: secrets,
+      needed: () => neededSecrets(config),
+      vault: config.vault?.secrets !== undefined,
       isFile: (name) =>
         access(join(config.secretsDirectory, name)).then(
           () => true,

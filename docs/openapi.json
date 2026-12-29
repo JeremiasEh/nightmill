@@ -4220,8 +4220,8 @@
       "get": {
         "operationId": "getSecrets",
         "tags": ["Settings"],
-        "summary": "Secrets stored in nightmill, and who set them when; never the value",
-        "description": "Needs the role admin.\n\nAnswers `{ available, secrets }`.",
+        "summary": "Secrets stored in nightmill, and who set them when, and those the configuration uses; never the value",
+        "description": "Needs the role admin.\n\nAnswers `{ available, vault, secrets, needed }`.",
         "x-nightmill-role": "admin",
         "x-nightmill-token": false,
         "security": [
@@ -4231,7 +4231,7 @@
         ],
         "responses": {
           "200": {
-            "description": "`{ available, secrets }`",
+            "description": "`{ available, vault, secrets, needed }`",
             "content": {
               "application/json": {
                 "schema": {}

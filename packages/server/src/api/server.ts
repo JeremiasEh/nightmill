@@ -83,6 +83,7 @@ import {
   type StorageSettings,
 } from "../instance/copy-targets.js";
 import { FactoryChange } from "../instance/factory-edit.js";
+import type { NeededSecret } from "../instance/needed-secrets.js";
 import {
   NewProject,
   ProjectChange,
@@ -294,6 +295,10 @@ export interface ApiOptions {
         isFile: (name: string) => Promise<boolean>;
         /** A secret as plugins get it: the file, or else the stored one. */
         read?: (name: string) => Promise<Secret | undefined>;
+        /** The secrets the configuration uses, for the list in the web interface. */
+        needed?: () => NeededSecret[];
+        /** Whether Vault gives plugin secrets, too: then a missing one may be there. */
+        vault?: boolean;
       }
     | undefined;
   /** The built web interface; without it there is only the API. */
@@ -2756,17 +2761,29 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       throw new ApiError(error.code === "invalid" ? 400 : 409, error.message);
     };
     // Never the values: only which secrets there are, and who set them when.
-    app.get("/api/v1/secrets", { config: { role: "admin" } }, async () => ({
-      available: secrets.store.available,
-      secrets: await Promise.all(
-        (await secrets.store.list()).map(async ({ name, updatedAt, updatedBy }) => ({
-          name,
-          updatedAt: updatedAt.toISOString(),
-          updatedBy,
-          file: await secrets.isFile(name),
-        })),
-      ),
-    }));
+    app.get("/api/v1/secrets", { config: { role: "admin" } }, async () => {
+      const stored = await secrets.store.list();
+      return {
+        available: secrets.store.available,
+        vault: secrets.vault === true,
+        secrets: await Promise.all(
+          stored.map(async ({ name, updatedAt, updatedBy }) => ({
+            name,
+            updatedAt: updatedAt.toISOString(),
+            updatedBy,
+            file: await secrets.isFile(name),
+          })),
+        ),
+        // What the configuration uses, and whether it is there: never the value.
+        needed: await Promise.all(
+          (secrets.needed?.() ?? []).map(async (each) => ({
+            ...each,
+            stored: stored.some(({ name }) => name === each.name),
+            file: await secrets.isFile(each.name),
+          })),
+        ),
+      };
+    });
     // Whether one is there, stored or as a file, such as a tracker's token a form asks for.
     app.get("/api/v1/secrets/:name", { config: { role: "admin" } }, async (request) => {
       const { name } = parse(SecretName, request.params);
@@ -4100,8 +4117,9 @@ export const ROUTE_DOCS: Readonly<Record<string, RouteDoc>> = {
     answer: "`{ version }`",
   },
   "GET /api/v1/secrets": {
-    summary: "Secrets stored in nightmill, and who set them when; never the value",
-    answer: "`{ available, secrets }`",
+    summary:
+      "Secrets stored in nightmill, and who set them when, and those the configuration uses; never the value",
+    answer: "`{ available, vault, secrets, needed }`",
   },
   "GET /api/v1/secrets/:name": {
     summary: "Whether a secret is there, stored in nightmill or as a file; never the value",
