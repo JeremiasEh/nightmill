@@ -44,6 +44,28 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
       "cpu memory processes pids time limit timeout attempts rework rounds conflicts tests questions updates releases check orchestrator",
   },
   {
+    title: "Network profiles",
+    page: "Settings",
+    to: "/settings",
+    hash: "networks",
+    keywords: "egress hosts allowlist internet npm pypi registry proxy network domains",
+  },
+  {
+    title: "Approver groups",
+    page: "Settings",
+    to: "/settings",
+    hash: "approvers",
+    keywords: "approvers role group gate reviewers who may approve decide factory.yaml",
+  },
+  {
+    title: "Risk",
+    page: "Settings",
+    to: "/settings",
+    hash: "risk",
+    keywords:
+      "risk rating auto approve merge by itself critical paths harmless labels changed lines assess agent rules squash rebase",
+  },
+  {
     title: "Setup",
     page: "Setup",
     to: "/setup",
