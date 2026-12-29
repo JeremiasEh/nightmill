@@ -5,7 +5,7 @@ import { Message } from "../components/message.js";
 import { TicketStatus } from "../components/status.js";
 import { Card } from "../components/ui/card.js";
 import { projectsQuery, ticketsQuery } from "../lib/api.js";
-import { formatAge, formatCost } from "../lib/format.js";
+import { formatAge, formatCost, formatDateTime } from "../lib/format.js";
 import { useNow } from "../lib/use-now.js";
 
 const COLUMNS: { title: string; status: TicketView["status"][]; empty: string }[] = [
@@ -71,6 +71,16 @@ export function BoardPage() {
         )}
       </div>
       {error && <Message error>Cannot load everything: {error.message}</Message>}
+      {selected
+        .filter(({ problem, removed }) => problem && !removed)
+        .map(({ slug, name, problem }) => (
+          <Message key={slug} error>
+            nightmill cannot read the tickets of {name} since{" "}
+            {formatDateTime(problem?.since as string)}
+            {problem?.reason ? `: ${problem.reason}` : "; an administrator sees why."} New tickets
+            appear once it can again.
+          </Message>
+        ))}
       {active.data?.more && (
         <Message>Only the {ACTIVE_LIMIT} active tickets that changed last are shown.</Message>
       )}

@@ -3299,6 +3299,28 @@ describe("audit log", () => {
 });
 
 describe("board", () => {
+  it("says when nightmill cannot read a project's tickets, and why to an administrator", async () => {
+    answers["GET /projects"] = () => [
+      200,
+      {
+        projects: [
+          project({
+            problem: {
+              reason: "Jira: fetch failed: getaddrinfo ENOTFOUND acme.atlassian.net",
+              since: AT,
+            },
+          }),
+          project({ slug: "blog", name: "Blog" }),
+        ],
+      },
+    ];
+    answers["GET /tickets"] = () => [200, { tickets: [], more: false }];
+    open("/");
+    const alert = await screen.findByText(/cannot read the tickets of Shop/);
+    expect(alert.textContent).toContain("ENOTFOUND acme.atlassian.net");
+    expect(screen.queryByText(/cannot read the tickets of Blog/)).toBeNull();
+  });
+
   it("sorts tickets into columns by what they wait for", async () => {
     const tickets = [
       ticket(),

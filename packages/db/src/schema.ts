@@ -811,6 +811,19 @@ export const hostPauses = pgTable("host_pauses", {
   since: timestamp("since", { withTimezone: true }).notNull().defaultNow(),
 });
 
+/**
+ * Why nightmill cannot read a project's tickets, since when: set when its
+ * tracker fails, removed when it answers again. The web interface shows it.
+ */
+export const projectProblems = pgTable("project_problems", {
+  projectId: uuid("project_id")
+    .primaryKey()
+    .references(() => projects.id, { onDelete: "cascade" }),
+  reason: text("reason").notNull(),
+  since: timestamp("since", { withTimezone: true }).notNull().defaultNow(),
+  lastAt: timestamp("last_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 /** When the factory last did periodic work, such as looking at a project in full, on any server. */
 export const factoryMarks = pgTable("factory_marks", {
   key: text("key").primaryKey(),

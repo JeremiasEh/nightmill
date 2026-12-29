@@ -27,7 +27,7 @@ import {
   sessionQuery,
 } from "../lib/api.js";
 import { useDocs } from "../lib/docs.js";
-import { formatCost } from "../lib/format.js";
+import { formatCost, formatDateTime } from "../lib/format.js";
 import { ProjectsInFile } from "./new-project.js";
 import { GATE_KINDS, titleOf } from "./roles-editor.js";
 import {
@@ -201,6 +201,12 @@ function ProjectCard({
       {project.problem && (
         <p role="alert" className="mb-3 text-destructive">
           nightmill cannot read it: {project.problem}
+        </p>
+      )}
+      {activity?.problem && (
+        <p role="alert" className="mb-3 text-destructive">
+          nightmill cannot read its tickets since {formatDateTime(activity.problem.since)}:{" "}
+          {activity.problem.reason}
         </p>
       )}
       {saved && (

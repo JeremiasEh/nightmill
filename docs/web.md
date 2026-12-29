@@ -90,7 +90,7 @@ For administrators: who added, changed or removed an account, stored settings, s
 
 ## Board
 
-All tickets, or those of one project, in four columns:
+All tickets, or those of one project, in four columns. Above them, a project whose tickets nightmill cannot read says so, since when and, for administrators, why: such as a tracker that does not answer, a token it refuses, or an address the network does not reach. The Projects page says it, too.
 
 | Column            | Shows                                                                     |
 | ----------------- | ------------------------------------------------------------------------- |

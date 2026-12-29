@@ -592,6 +592,34 @@ describe.skipIf(!databaseUrl)("Factory", () => {
     expect(reads).toBe(3);
   });
 
+  it("keeps why it cannot read the tickets, with the cause of a failed request, until it can", async () => {
+    const t = await setUp(commitFile("feature.txt", "v1\n"));
+    t.project.trackerName = "jira";
+    let failing = true;
+    const list = t.tracker.listTickets.bind(t.tracker);
+    t.tracker.listTickets = async () => {
+      if (failing) {
+        throw new TypeError("fetch failed", {
+          cause: new Error("getaddrinfo ENOTFOUND jira.example.com"),
+        });
+      }
+      return list();
+    };
+    const problem = async () =>
+      (
+        await db.pool.query<{ reason: string }>(
+          "select reason from project_problems where project_id = $1",
+          [t.project.id],
+        )
+      ).rows[0]?.reason;
+    await t.poll();
+    expect(await problem()).toBe("Jira: fetch failed: getaddrinfo ENOTFOUND jira.example.com");
+    failing = false;
+    await db.pool.query("delete from factory_marks where key = $1", [`looked:${t.project.id}`]);
+    await t.poll();
+    expect(await problem()).toBeUndefined();
+  });
+
   it("leaves a host alone on every server while it asks to wait, and looks less often after", async () => {
     const t = await setUp(commitFile("feature.txt", "v1\n"));
     t.project.trackerHost = `tracker:limited-${t.project.id}`;

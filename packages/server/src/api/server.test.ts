@@ -1235,6 +1235,36 @@ describe.skipIf(!databaseUrl)("API", () => {
     });
   });
 
+  it("says when it cannot read a project's tickets, and why only to administrators", async () => {
+    const api = await createApi(options);
+    const { rows } = await db.pool.query<{ id: string }>(
+      "select id from projects where slug = 'shop'",
+    );
+    await db.pool.query(
+      "insert into project_problems (project_id, reason) values ($1, 'Jira: fetch failed')",
+      [rows[0]?.id],
+    );
+    const shop = async (headers?: Record<string, string>) =>
+      (await call("GET", "/projects", headers ? { headers } : {}, api))
+        .json()
+        .projects.find(({ slug }: { slug: string }) => slug === "shop");
+    expect((await shop()).problem).toEqual({
+      reason: "Jira: fetch failed",
+      since: expect.any(String),
+    });
+    const viewer = await login(
+      "problem@example.com",
+      await accounts.add("problem@example.com", "P", "viewer"),
+    );
+    expect((await shop({ cookie: viewer.cookie })).problem).toEqual({
+      reason: null,
+      since: expect.any(String),
+    });
+    await db.pool.query("delete from project_problems");
+    expect((await shop()).problem).toBeNull();
+    await api.close();
+  });
+
   it("keeps internal errors to itself", async () => {
     const broken = { ...options, pool: { query: () => Promise.reject(new Error("secret host")) } };
     const api = await createApi(broken as never);
