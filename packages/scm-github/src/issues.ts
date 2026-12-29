@@ -1,4 +1,11 @@
-import type { Logger, RepoRef, TicketProgress, TrackedTicket, Tracker } from "@nightmill/sdk";
+import {
+  type Logger,
+  progressLink,
+  type RepoRef,
+  type TicketProgress,
+  type TrackedTicket,
+  type Tracker,
+} from "@nightmill/sdk";
 import { GitHubApp, type GitHubAppOptions } from "./app.js";
 
 export interface GitHubIssuesOptions extends GitHubAppOptions {
@@ -150,9 +157,17 @@ export class GitHubIssuesTracker implements Tracker {
   }
 
   /** One comment that always says how things are, instead of a new one each time. */
-  async reportProgress(externalId: string, { status, stage, note }: TicketProgress): Promise<void> {
+  async reportProgress(
+    externalId: string,
+    { status, stage, note, link }: TicketProgress,
+  ): Promise<void> {
     const at = stage === undefined ? "" : ` (stage \`${stage}\`)`;
-    const body = [MARKER, STATUS[status](at), ...(note === undefined ? [] : ["", note])].join("\n");
+    const body = [
+      MARKER,
+      STATUS[status](at),
+      ...(note === undefined ? [] : ["", note]),
+      ...progressLink(link),
+    ].join("\n");
     const { repo } = this.#options;
     const { owner, name } = this.#app.repo(repo);
     const number = this.#number(externalId);

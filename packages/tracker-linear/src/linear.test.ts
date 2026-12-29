@@ -101,6 +101,7 @@ function fakeLinear(issues: FakeIssue[]) {
         return data({
           issue: issue && {
             id: `uuid-${issue.identifier}`,
+            state: { type: issue.state ?? "unstarted" },
             comments: { nodes: comments.get(`uuid-${issue.identifier}`) ?? [] },
           },
         });
@@ -108,11 +109,25 @@ function fakeLinear(issues: FakeIssue[]) {
       case "States":
         return data({
           workflowStates: {
-            nodes: variables.name === "Done" ? [{ id: "s-done", name: "Done" }] : [],
+            nodes:
+              variables.name === "Done"
+                ? [{ id: "s-done", name: "Done", position: 4 }]
+                : variables.name === "Doing"
+                  ? [{ id: "s-doing", name: "Doing", position: 2 }]
+                  : [],
+          },
+        });
+      case "Started":
+        return data({
+          workflowStates: {
+            nodes: [
+              { id: "s-review", name: "In Review", position: 3 },
+              { id: "s-progress", name: "In Progress", position: 2 },
+            ],
           },
         });
       case "Change": {
-        const input = variables.input as { issueId?: string; body?: string };
+        const input = variables.input as { issueId?: string; body?: string; stateId?: string };
         if (query.includes("commentCreate")) {
           const list = comments.get(input.issueId as string) ?? [];
           list.push({ id: `c${++ids}`, body: input.body as string, user: BOT });
@@ -126,6 +141,8 @@ function fakeLinear(issues: FakeIssue[]) {
           }
           return data({ commentUpdate: { success: true } });
         }
+        const changed = issues.find(({ identifier }) => `uuid-${identifier}` === variables.id);
+        if (changed) changed.state = input.stateId === "s-done" ? "completed" : "started";
         return data({ issueUpdate: { success: true } });
       }
       default:
@@ -147,7 +164,7 @@ const logger = {
 };
 const tracker = (
   issues: FakeIssue[],
-  options: Partial<{ doneState: string; token: string }> = {},
+  options: Partial<{ doneState: string; progressState: string | false; token: string }> = {},
 ) => {
   const api = fakeLinear(issues);
   return {
@@ -159,6 +176,7 @@ const tracker = (
       logger,
       fetch: api.fake,
       ...(options.doneState ? { doneState: options.doneState } : {}),
+      ...(options.progressState === undefined ? {} : { progressState: options.progressState }),
     }),
   };
 };
@@ -270,16 +288,51 @@ describe("Linear's issues as tickets", () => {
       "nightmill is done with this.\n\nMerged: https://example.com/pr/7",
     ]);
     const changes = calls.filter(({ operation }) => operation === "Change");
+    // The comment, into work once (the team's first started state), the comment again, done.
     expect(changes.map(({ variables }) => Object.keys(variables).sort().join(","))).toEqual([
       "input",
       "id,input",
       "id,input",
+      "id,input",
     ]);
+    expect(changes[1]?.variables).toEqual({ id: "uuid-ENG-1", input: { stateId: "s-progress" } });
     expect(changes.at(-1)?.variables).toEqual({ id: "uuid-ENG-1", input: { stateId: "s-done" } });
     expect(calls[0]?.authorization).toBe("Bearer oauth-token");
     await linear.comment("ENG-1", "A question.");
     expect(comments.get("uuid-ENG-1")).toHaveLength(2);
     expect(linear.closes("ENG-1")).toBe("Closes ENG-1");
+  });
+
+  it("moves an issue into the state named, or not at all, and links to nightmill", async () => {
+    const issue = (identifier: string, state = "backlog"): FakeIssue => ({
+      identifier,
+      title: identifier,
+      labels: ["nightmill"],
+      state,
+      history: [labelled(ALICE)],
+    });
+    const named = tracker([issue("ENG-2")], { progressState: "Doing" });
+    await named.tracker.reportProgress("ENG-2", {
+      status: "waiting",
+      stage: "story",
+      link: "https://nightmill.acme.test/tickets/t-2",
+    });
+    expect(named.calls.filter(({ operation }) => operation === "Change").at(-1)?.variables).toEqual(
+      {
+        id: "uuid-ENG-2",
+        input: { stateId: "s-doing" },
+      },
+    );
+    expect(named.comments.get("uuid-ENG-2")?.[0]?.body).toBe(
+      "nightmill is waiting for you (stage `story`).\n\n[Open in nightmill](https://nightmill.acme.test/tickets/t-2)",
+    );
+    const off = tracker([issue("ENG-3")], { progressState: false });
+    await off.tracker.reportProgress("ENG-3", { status: "running", stage: "story" });
+    expect(off.calls.filter(({ operation }) => operation === "Change")).toHaveLength(1);
+    // Already further on, such as in review: never moved back.
+    const later = tracker([issue("ENG-4", "started")]);
+    await later.tracker.reportProgress("ENG-4", { status: "running", stage: "story" });
+    expect(later.calls.some(({ operation }) => operation === "Started")).toBe(false);
   });
 
   it("checks its settings, and needs the key", async () => {

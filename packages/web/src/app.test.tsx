@@ -1911,6 +1911,7 @@ describe("people", () => {
     await within(other).findByText(/stored: empty keeps it/);
     expect(within(other).getByLabelText(/API token/)).toHaveProperty("required", false);
     await user.type(within(other).getByLabelText(/Label that makes/), "agent");
+    await user.type(within(other).getByLabelText(/Transition once nightmill starts/), "Doing");
     await user.click(within(other).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(sent).toHaveLength(2));
     expect(sent[1]).toMatchObject({
@@ -1920,7 +1921,17 @@ describe("people", () => {
         project: "BLOG",
         email: "bot@acme.com",
         label: "agent",
+        progressTransition: "Doing",
       },
+    });
+    // Or nightmill leaves the status in Jira alone.
+    await user.click(within(other).getByRole("button", { name: "Change" }));
+    await user.click(within(other).getByLabelText("Leave the status in Jira as it is"));
+    expect(within(other).queryByLabelText(/Transition once nightmill starts/)).toBeNull();
+    await user.click(within(other).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(sent).toHaveLength(3));
+    expect(sent[2]).toMatchObject({
+      trackerWith: { progressTransition: false, doneTransition: false },
     });
 
     // Removed: nightmill stops working on it, its history stays.

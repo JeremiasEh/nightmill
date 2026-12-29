@@ -1,5 +1,6 @@
 import {
   type Logger,
+  progressLink,
   RateLimitedError,
   rateLimitedUntil,
   type Secret,
@@ -21,8 +22,13 @@ export interface JiraOptions {
   /** For Jira Cloud: whose API token it is. */
   email?: string | undefined;
   token: Secret;
-  /** The transition that marks an issue done, such as `Done`, if nightmill should make it. */
-  doneTransition?: string | undefined;
+  /**
+   * The transition that marks an issue done, such as `Done`; left out, the
+   * only one to a done status; `false`: nightmill leaves the status alone.
+   */
+  doneTransition?: string | false | undefined;
+  /** The same for into work, such as `In Progress`, once nightmill starts. */
+  progressTransition?: string | false | undefined;
   logger: Logger;
   /** For tests. */
   fetch?: typeof fetch;
@@ -175,11 +181,16 @@ export class JiraTracker implements Tracker {
   }
 
   /** One comment that always says how things are, instead of a new one each time. */
-  async reportProgress(externalId: string, { status, stage, note }: TicketProgress): Promise<void> {
+  async reportProgress(
+    externalId: string,
+    { status, stage, note, link }: TicketProgress,
+  ): Promise<void> {
     const key = this.#key(externalId);
     const at = stage === undefined ? "" : ` (stage \`${stage}\`)`;
     const body = markdownToWiki(
-      [STATUS[status](at), ...(note === undefined ? [] : ["", note])].join("\n"),
+      [STATUS[status](at), ...(note === undefined ? [] : ["", note]), ...progressLink(link)].join(
+        "\n",
+      ),
     );
     const me = await this.#myself();
     const { comments } = await this.#request<{
@@ -201,7 +212,11 @@ export class JiraTracker implements Tracker {
     } else {
       await this.#request("PUT", `/rest/api/2/issue/${key}/comment/${own.id}`, { body });
     }
-    if (status === "done" && this.#options.doneTransition !== undefined) await this.#finish(key);
+    if (status === "running" || status === "waiting") {
+      await this.#move(key, "indeterminate", this.#options.progressTransition);
+    } else if (status === "done") {
+      await this.#move(key, "done", this.#options.doneTransition);
+    }
   }
 
   async comment(externalId: string, body: string): Promise<void> {
@@ -210,20 +225,46 @@ export class JiraTracker implements Tracker {
     });
   }
 
-  /** Moves the issue on with the transition named in the settings, if it offers one. */
-  async #finish(key: string): Promise<void> {
-    const wanted = (this.#options.doneTransition as string).toLowerCase();
-    const { transitions } = await this.#request<{ transitions: { id: string; name: string }[] }>(
-      "GET",
-      `/rest/api/2/issue/${key}/transitions`,
+  /**
+   * Moves the issue on: into work once nightmill starts, to done once it is.
+   * With the transition named in the settings, or else the only one the
+   * issue offers to a status of that category. Only forward: never out of
+   * done, and into work only from a status not yet started (To Do).
+   */
+  async #move(key: string, to: "indeterminate" | "done", named: string | false | undefined) {
+    if (named === false) return;
+    const { fields } = await this.#request<{
+      fields: { status?: { name?: string; statusCategory?: { key?: string } } };
+    }>("GET", `/rest/api/2/issue/${key}?fields=status`);
+    const now = fields.status?.statusCategory?.key;
+    if (now === "done" || (to === "indeterminate" && now !== "new")) return;
+    const { transitions } = await this.#request<{
+      transitions: { id: string; name: string; to?: { statusCategory?: { key?: string } } }[];
+    }>("GET", `/rest/api/2/issue/${key}/transitions`);
+    let found = transitions.filter((transition) =>
+      named === undefined
+        ? transition.to?.statusCategory?.key === to
+        : transition.name.toLowerCase() === named.toLowerCase(),
     );
-    const transition = transitions.find(({ name }) => name.toLowerCase() === wanted);
+    // Several ways into work, such as In Progress and In Review: the one about progress.
+    if (named === undefined && found.length > 1 && to === "indeterminate") {
+      const progress = found.filter(({ name }) => /progress/i.test(name));
+      if (progress.length === 1) found = progress;
+    }
+    const transition = found.length === 1 ? found[0] : undefined;
     if (transition === undefined) {
-      this.#options.logger.warn("the Jira issue offers no such transition", {
-        issue: key,
-        transition: this.#options.doneTransition,
-        offered: transitions.map(({ name }) => name),
-      });
+      const setting = to === "done" ? "doneTransition" : "progressTransition";
+      this.#options.logger.warn(
+        named === undefined
+          ? `the Jira issue offers no single transition to move it on; name one in \`${setting}\``
+          : "the Jira issue offers no such transition",
+        {
+          issue: key,
+          ...(named === undefined ? {} : { transition: named }),
+          from: fields.status?.name,
+          offered: transitions.map(({ name }) => name),
+        },
+      );
       return;
     }
     await this.#request("POST", `/rest/api/2/issue/${key}/transitions`, {

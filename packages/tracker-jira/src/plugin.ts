@@ -20,8 +20,14 @@ export const JiraSettings = z
       .default("nightmill"),
     /** For Jira Cloud: the email of the account whose API token it is. */
     email: z.email().optional(),
-    /** A transition that marks an issue done once nightmill is, such as `Done`. */
-    doneTransition: z.string().min(1).max(255).optional(),
+    /**
+     * The transition that marks an issue done once nightmill is, such as
+     * `Done`. Left out: the only transition to a done status, if there is
+     * one. `false`: nightmill leaves the status as it is.
+     */
+    doneTransition: z.union([z.string().min(1).max(255), z.literal(false)]).optional(),
+    /** The same for once nightmill starts working on it, such as `In Progress`. */
+    progressTransition: z.union([z.string().min(1).max(255), z.literal(false)]).optional(),
   })
   .refine(({ api, email }) => api !== "cloud" || email !== undefined, {
     message: "Jira Cloud needs `email`, of the account whose API token it is",

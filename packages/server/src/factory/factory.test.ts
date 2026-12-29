@@ -187,15 +187,15 @@ class FakeScm implements ScmHost {
 
 class FakeTracker implements Tracker {
   tickets: TrackedTicket[] = [];
-  progress: { externalId: string; status: string }[] = [];
+  progress: { externalId: string; status: string; link?: string | undefined }[] = [];
   async listTickets() {
     return this.tickets;
   }
   async getTicket(externalId: string) {
     return this.tickets.find((ticket) => ticket.externalId === externalId);
   }
-  async reportProgress(externalId: string, progress: { status: string }) {
-    this.progress.push({ externalId, status: progress.status });
+  async reportProgress(externalId: string, progress: { status: string; link?: string }) {
+    this.progress.push({ externalId, status: progress.status, link: progress.link });
   }
   comments: { externalId: string; body: string }[] = [];
   async comment(externalId: string, body: string) {
@@ -752,6 +752,10 @@ describe.skipIf(!databaseUrl)("Factory", () => {
     await until(
       async () => t.tracker.progress.at(-1)?.status,
       (status) => status === "done",
+    );
+    // The tracker leads to the ticket in nightmill.
+    expect(t.tracker.progress.at(-1)?.link).toMatch(
+      /^https:\/\/nightmill\.example\.com\/tickets\/[0-9a-f-]{36}$/,
     );
   });
 

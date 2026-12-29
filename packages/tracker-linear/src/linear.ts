@@ -1,5 +1,6 @@
 import {
   type Logger,
+  progressLink,
   RateLimitedError,
   rateLimitedUntil,
   type Secret,
@@ -15,6 +16,8 @@ export interface LinearOptions {
   label: string;
   /** The workflow state that marks an issue done, such as `Done`, if nightmill should set it. */
   doneState?: string | undefined;
+  /** The state once nightmill starts, such as `In Progress`; left out, the team's first started one; `false`: none. */
+  progressState?: string | false | undefined;
   /** A personal API key, or an OAuth access token. */
   token: Secret;
   logger: Logger;
@@ -200,20 +203,28 @@ export class LinearTracker implements Tracker {
   }
 
   /** One comment that always says how things are, instead of a new one each time. */
-  async reportProgress(externalId: string, { status, stage, note }: TicketProgress): Promise<void> {
+  async reportProgress(
+    externalId: string,
+    { status, stage, note, link }: TicketProgress,
+  ): Promise<void> {
     const identifier = this.#identifier(externalId);
     const at = stage === undefined ? "" : ` (stage \`${stage}\`)`;
-    const body = [STATUS[status](at), ...(note === undefined ? [] : ["", note])].join("\n");
+    const body = [
+      STATUS[status](at),
+      ...(note === undefined ? [] : ["", note]),
+      ...progressLink(link),
+    ].join("\n");
     const [me, { issue }] = await Promise.all([
       this.#viewer(),
       this.#query<{
         issue: {
           id: string;
+          state?: { type?: string } | null;
           comments: { nodes: { id: string; body: string; user?: User | null }[] };
         } | null;
       }>(
         `query Comments($id: String!) {
-          issue(id: $id) { id comments(first: 100) { nodes { id body user { id } } } }
+          issue(id: $id) { id state { type } comments(first: 100) { nodes { id body user { id } } } }
         }`,
         { id: identifier },
       ),
@@ -234,6 +245,9 @@ export class LinearTracker implements Tracker {
       await this.#mutate("commentUpdate", { id: own.id, input: { body } }, "CommentUpdateInput!");
     }
     if (status === "done" && this.#options.doneState !== undefined) await this.#finish(issue.id);
+    // Into work once nightmill starts, from a state not yet started; never back.
+    const notStarted = ["triage", "backlog", "unstarted"].includes(issue.state?.type ?? "");
+    if ((status === "running" || status === "waiting") && notStarted) await this.#start(issue.id);
   }
 
   async comment(externalId: string, body: string): Promise<void> {
@@ -246,6 +260,44 @@ export class LinearTracker implements Tracker {
       "commentCreate",
       { input: { issueId: issue.id, body } },
       "CommentCreateInput!",
+    );
+  }
+
+  /**
+   * Moves the issue into work: to the state named in `progressState`, or else
+   * the team's first state of the type `started`, such as In Progress.
+   */
+  async #start(issueId: string): Promise<void> {
+    const named = this.#options.progressState;
+    if (named === false) return;
+    const { workflowStates } = await this.#query<{
+      workflowStates: { nodes: { id: string; name: string; position: number }[] };
+    }>(
+      named === undefined
+        ? `query Started($team: String!) {
+            workflowStates(filter: { team: { key: { eq: $team } }, type: { eq: "started" } }) {
+              nodes { id name position }
+            }
+          }`
+        : `query States($team: String!, $name: String!) {
+            workflowStates(filter: { team: { key: { eq: $team } }, name: { eqIgnoreCase: $name } }) {
+              nodes { id name position }
+            }
+          }`,
+      { team: this.#options.team, ...(named === undefined ? {} : { name: named }) },
+    );
+    const state = [...workflowStates.nodes].sort((a, b) => a.position - b.position)[0];
+    if (state === undefined) {
+      this.#options.logger.warn("the Linear team has no state to move the issue into work", {
+        team: this.#options.team,
+        ...(named === undefined ? {} : { state: named }),
+      });
+      return;
+    }
+    await this.#mutate(
+      "issueUpdate",
+      { id: issueId, input: { stateId: state.id } },
+      "IssueUpdateInput!",
     );
   }
 

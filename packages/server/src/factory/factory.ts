@@ -397,9 +397,11 @@ export class Factory {
         await this.#notify(project, ticket, context);
       }
       if (ticket.task !== null || ticket.replay !== null) return;
+      const { publicUrl } = this.#options;
       await project.tracker.reportProgress(ticket.externalId, {
         status: command.status,
         ...(command.stage === undefined ? {} : { stage: command.stage }),
+        ...(publicUrl && { link: new URL(`/tickets/${context.ticketId}`, publicUrl).href }),
       });
       if (command.status === "done" && project.config.evidence?.comment) {
         await this.#postEvidence(project, context);
