@@ -2236,11 +2236,13 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
   });
 
   app.get("/api/v1/projects", async (request) => {
-    const projects = await readProjects(
-      pool,
-      accountOf(request).orgIds,
-      options.budgetOf,
-      options.isConfigured,
+    const admin = accountOf(request).role === "admin";
+    const projects = (
+      await readProjects(pool, accountOf(request).orgIds, options.budgetOf, options.isConfigured)
+    ).map((project) =>
+      admin || project.problem === null
+        ? project
+        : { ...project, problem: { ...project.problem, reason: null } },
     );
     const { autonomyOf } = options;
     if (autonomyOf === undefined) return { projects };

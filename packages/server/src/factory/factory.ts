@@ -299,8 +299,31 @@ function protectedNote(patterns: readonly string[] | undefined): string {
   ].join("\n");
 }
 
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+/** The tracker as people name it, for what the web interface shows. */
+function trackerTitle(plugin: string): string {
+  return (
+    {
+      git: "Ticket files",
+      github: "GitHub issues",
+      gitlab: "GitLab issues",
+      jira: "Jira",
+      linear: "Linear",
+    }[plugin] ?? plugin
+  );
+}
+
+/**
+ * What went wrong, as people read it. A request that never got an answer
+ * says why, such as `fetch failed: getaddrinfo ENOTFOUND jira.example.com`,
+ * not only that it failed.
+ */
+export function errorMessage(error: unknown): string {
+  if (!(error instanceof Error)) return String(error);
+  const cause = error.cause;
+  if (cause instanceof Error && cause.message !== "" && !error.message.includes(cause.message)) {
+    return `${error.message}: ${cause.message}`;
+  }
+  return error.message;
 }
 
 function describeEnd(end: { reason: string; exitCode?: number; message?: string }): string {
@@ -2751,6 +2774,7 @@ export class Factory {
           () => this.#importTickets(store, project),
           undefined,
           trackerOf(project),
+          (problem) => this.#trackerProblem(project, problem),
         ))
       )
         return;
@@ -2776,9 +2800,12 @@ export class Factory {
     work: () => Promise<void>,
     ticketId?: string,
     host?: string,
+    /** Told the problem, or `undefined` once the work went well. */
+    report?: (problem: string | undefined) => Promise<void>,
   ): Promise<boolean> {
     try {
       await work();
+      await report?.(undefined);
       return true;
     } catch (error) {
       // Within a part, such as one ticket's review: the part as a whole stops.
@@ -2794,11 +2821,33 @@ export class Factory {
       }
       this.#options.logger.error("polling a project failed", {
         projectId: project.id,
+        project: project.slug,
+        ...(host === undefined ? {} : { host }),
         ...(ticketId === undefined ? {} : { ticketId }),
         reason: errorMessage(error),
       });
+      await report?.(errorMessage(error));
       return true;
     }
+  }
+
+  /** Keeps why its tickets cannot be read, for the web interface; never stops the poll. */
+  async #trackerProblem(project: Project, problem: string | undefined): Promise<void> {
+    const { pool } = this.#options;
+    const query =
+      problem === undefined
+        ? pool.query("delete from project_problems where project_id = $1", [project.id])
+        : pool.query(
+            `insert into project_problems (project_id, reason) values ($1, $2)
+             on conflict (project_id) do update set reason = excluded.reason, last_at = now()`,
+            [project.id, `${trackerTitle(project.trackerName)}: ${problem.slice(0, 500)}`],
+          );
+    await query.catch((error) =>
+      this.#options.logger.warn("cannot keep the project's problem", {
+        project: project.slug,
+        reason: errorMessage(error),
+      }),
+    );
   }
 
   async #importTickets(store: TicketStore, project: Project): Promise<void> {

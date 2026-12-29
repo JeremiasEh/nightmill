@@ -81,6 +81,11 @@ export interface ProjectView {
   budgets: BudgetStatus[];
   /** Taken out of nightmill: its history stays. */
   removed: boolean;
+  /**
+   * Why nightmill cannot read its tickets, and since when; null while it can.
+   * The reason only for administrators: it may name hosts of the network.
+   */
+  problem?: { reason: string | null; since: string } | null;
   /** Whether it approves and merges by itself, or nightmill tightened that; null if unknown. */
   autonomy?: AutonomyView | null;
 }

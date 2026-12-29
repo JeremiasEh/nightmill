@@ -49,12 +49,17 @@ export async function readProjects(
        (select coalesce(sum(r.cost_microusd), 0)::float8 from runs r
         join tickets t on t.id = r.ticket_id where t.project_id = p.id) as "costMicroUsd",
        jsonb_build_object('day', ${spentIn("day", "p.id")}, 'month', ${spentIn("month", "p.id")})
-         as spent
+         as spent,
+       (select jsonb_build_object('reason', pp.reason, 'since', pp.since) from project_problems pp
+        where pp.project_id = p.id and pp.last_at > now() - interval '1 hour') as problem
      from projects p where p.org_id = any($1) order by p.slug`,
     [orgIds],
   );
-  return rows.map(({ spent, ...project }) => ({
+  return rows.map(({ spent, problem, ...project }) => ({
     ...project,
+    problem: problem
+      ? { reason: problem.reason, since: new Date(problem.since).toISOString() }
+      : null,
     budgets: budgetStatus(budgetOf(project.slug), spent),
     removed: !isConfigured(project.slug),
   }));
