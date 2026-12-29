@@ -2591,6 +2591,81 @@ describe("settings", () => {
     expect(within(runs).getByLabelText(/Time limit of a run/)).toHaveProperty("max", "180");
   });
 
+  it("keeps network profiles and approver groups, with the default profile", async () => {
+    let settings: Record<string, unknown> = {
+      networks: { npm: ["registry.npmjs.org"] },
+      approvers: {},
+    };
+    let stored: Record<string, unknown> = { login: { sessionHours: 8 } };
+    let version = 2;
+    answers["GET /settings"] = () => [200, { ...view, version, settings, stored }];
+    answers["GET /settings/versions"] = () => [200, { versions }];
+    const sent: { settings: Record<string, unknown>; comment: string }[] = [];
+    answers["PUT /settings"] = ({ body }) => {
+      const change = body as { settings: Record<string, unknown>; comment: string };
+      sent.push(change);
+      stored = change.settings;
+      settings = { ...settings, ...change.settings };
+      version += 1;
+      return [200, { version }];
+    };
+    open("/settings");
+    const user = userEvent.setup();
+    const networks = await screen.findByRole("region", { name: "Network profiles" });
+    expect(networks.textContent).toContain("registry.npmjs.org");
+
+    await user.click(within(networks).getByRole("button", { name: "Add a network profile" }));
+    await user.type(within(networks).getByLabelText("Name"), "pypi");
+    await user.type(
+      within(networks).getByLabelText("Hosts, separated by commas"),
+      "https://pypi.org",
+    );
+    await user.click(within(networks).getByRole("button", { name: "Save" }));
+    expect((await within(networks).findByRole("alert")).textContent).toContain("without https://");
+    await user.clear(within(networks).getByLabelText("Hosts, separated by commas"));
+    await user.type(
+      within(networks).getByLabelText("Hosts, separated by commas"),
+      "pypi.org, files.pythonhosted.org",
+    );
+    await user.click(within(networks).getByRole("button", { name: "Save" }));
+    expect(await within(networks).findByText("pypi.org, files.pythonhosted.org")).toBeTruthy();
+    // The default profile is kept as it was, and the rest of what is stored too.
+    expect(sent.at(-1)).toEqual({
+      base: 2,
+      settings: {
+        login: { sessionHours: 8 },
+        networks: {
+          npm: ["registry.npmjs.org"],
+          pypi: ["pypi.org", "files.pythonhosted.org"],
+        },
+      },
+      comment: "networks: added pypi",
+    });
+
+    const approvers = screen.getByRole("region", { name: "Approver groups" });
+    await user.click(within(approvers).getByRole("button", { name: "Add an approver group" }));
+    await user.type(within(approvers).getByLabelText("As named in factory.yaml"), "ops");
+    await user.type(
+      within(approvers).getByLabelText(/E-mail addresses/),
+      "ada@example.com grace@example.com",
+    );
+    await user.click(within(approvers).getByRole("button", { name: "Save" }));
+    expect((await within(approvers).findByRole("alert")).textContent).toContain("role:");
+    await user.clear(within(approvers).getByLabelText("As named in factory.yaml"));
+    await user.type(within(approvers).getByLabelText("As named in factory.yaml"), "role:ops");
+    await user.click(within(approvers).getByRole("button", { name: "Save" }));
+    expect(await within(approvers).findByText("ada@example.com, grace@example.com")).toBeTruthy();
+    expect(sent.at(-1)?.settings.approvers).toEqual({
+      "role:ops": ["ada@example.com", "grace@example.com"],
+    });
+
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    await user.click(within(networks).getByRole("button", { name: "Change pypi" }));
+    await user.click(within(networks).getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(networks.textContent).not.toContain("pythonhosted"));
+    expect(sent.at(-1)?.comment).toBe("networks: removed pypi");
+  });
+
   it("changes nothing that nightmill.yaml locks", async () => {
     answers["GET /settings"] = () => [200, { ...view, locked: true }];
     answers["GET /settings/versions"] = () => [200, { versions }];
