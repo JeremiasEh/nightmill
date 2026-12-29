@@ -105,6 +105,22 @@ describe("model providers set up in the web interface", () => {
     expect(credential?.type === "api-key" && credential.key.reveal()).toBe("k1");
   });
 
+  it("names the provider in what its plugin logs", async () => {
+    await (await make())
+      .managed()
+      .set("ollama", { kind: "custom", upstream: "http://ollama:11434/v1" });
+    const warnings: [string, unknown][] = [];
+    await make({
+      logger: { ...quiet, warn: (message, fields) => void warnings.push([message, fields]) },
+    });
+    expect(warnings).toEqual(
+      expect.arrayContaining([
+        [expect.stringMatching(/ollama_api_key is missing/), { provider: "ollama" }],
+        [expect.stringMatching(/anthropic_api_key is missing/), { provider: "anthropic" }],
+      ]),
+    );
+  });
+
   it("keeps Vertex AI's key in another region, not in another project", async () => {
     const set = await make();
     await set.managed().set("vertex", { kind: "vertex", project: "shop-prod" });

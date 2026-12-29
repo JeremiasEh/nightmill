@@ -32,6 +32,17 @@ export interface ProviderSetOptions {
  * and those set up in nightmill's web interface. `providers` is the map the
  * proxy reads for every request, so a change takes effect at once.
  */
+/** A plugin's logger: everything it says names its provider. */
+function providerLogger(logger: Logger, provider: string): Logger {
+  const add = (fields?: Record<string, unknown>) => ({ provider, ...fields });
+  return {
+    debug: (message, fields) => logger.debug(message, add(fields)),
+    info: (message, fields) => logger.info(message, add(fields)),
+    warn: (message, fields) => logger.warn(message, add(fields)),
+    error: (message, fields) => logger.error(message, add(fields)),
+  };
+}
+
 /** A credential read before the provider's address is known. */
 const NOT_YET = "the credential is read once the provider's address is known";
 
@@ -51,7 +62,7 @@ export class ProviderSet {
       // `plugin` lets several providers use one plugin, such as `ollama` and `vllm` with `openai`.
       const pluginName = typeof plugin === "string" ? plugin : name;
       const created = await this.#options.plugins.get("model", pluginName).create(settings, {
-        logger,
+        logger: providerLogger(logger, name),
         secret: this.#options.credentials.secrets(name),
       });
       this.providers.set(name, { ...created, provider: name });
@@ -207,7 +218,7 @@ export class ProviderSet {
     const sealed = this.#options.credentials.secrets(name, (full) =>
       bindingOf(full, boundTo(managed, upstream ?? "")),
     );
-    const logger = this.#options.logger;
+    const logger = providerLogger(this.#options.logger, name);
     const created = await this.#options.plugins.get("model", plugin).create(settings, {
       // A plugin's check of its credential at start: done below, once the address is known.
       logger: {

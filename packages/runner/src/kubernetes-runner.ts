@@ -21,12 +21,13 @@ import { homeArchive, runProblems } from "./checks.js";
 import { LABEL_INSTANCE, LABEL_RUN, LABEL_RUNNER } from "./containers.js";
 import { LineSplitter, type OutputStream } from "./docker/stream.js";
 import { packTar } from "./docker/tar.js";
-import { wantsEgress } from "./egress.js";
+import { type EgressRequest, wantsEgress } from "./egress.js";
 import type { ContainerState, KubernetesClient, Pod } from "./kubernetes/client.js";
 import { closedPodEgress, type PodEgress } from "./kubernetes/egress.js";
 import {
   ANNOTATION_BRANCH,
   ANNOTATION_EGRESS,
+  ANNOTATION_EGRESS_REQUEST,
   ANNOTATION_TIMEOUT,
   COLLECT_SCRIPT,
   networkCheckPod,
@@ -430,12 +431,12 @@ export class KubernetesRunner implements Runner {
           : Math.max(0, startedAt + timeoutSeconds * 1000 - Date.now()),
       since: new Date().toISOString(),
     };
+    const egress = notes[ANNOTATION_EGRESS] === "true";
+    if (egress) await this.#followEgress(runId, pod);
     const run = new ActiveRun();
     this.#active.set(runId, run);
     this.#logger.info("following the run pod of another runner", { runId });
-    void this.#resume(job, notes[ANNOTATION_EGRESS] === "true", run, name).finally(() =>
-      this.#active.delete(runId),
-    );
+    void this.#resume(job, egress, run, name).finally(() => this.#active.delete(runId));
     return {
       runId,
       events: () => run.events.read(),
@@ -444,6 +445,27 @@ export class KubernetesRunner implements Runner {
         run.cancelled.abort(new Error("cancelled"));
       },
     };
+  }
+
+  /** Keeps an adopted run registered with the egress proxy, also after the proxy restarts. */
+  async #followEgress(runId: string, pod: Pod): Promise<void> {
+    const note = pod.metadata.annotations?.[ANNOTATION_EGRESS_REQUEST];
+    if (note === undefined) {
+      // A pod of an older runner: still registered, unless the proxy restarted.
+      this.#logger.warn("the run pod does not say what it may reach: not registered again", {
+        runId,
+      });
+      return;
+    }
+    try {
+      const request = JSON.parse(note) as Omit<EgressRequest, "network" | "runId">;
+      await this.#egress.follow({ ...request, runId }, podAddress(pod));
+    } catch (error) {
+      this.#logger.warn("cannot keep the run registered with the egress proxy", {
+        runId,
+        error: describe(error),
+      });
+    }
   }
 
   async #resume(job: Job, egress: boolean, run: ActiveRun, name: string): Promise<void> {

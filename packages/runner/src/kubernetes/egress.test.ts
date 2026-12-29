@@ -83,6 +83,31 @@ describe("ProxyPodEgress with replicas", () => {
     expect(a.registry.size + b.registry.size).toBe(0);
   });
 
+  it("registers runs again with a single proxy that restarted, and runs it follows for another runner", async () => {
+    let proxy = await replica("127.0.0.1");
+    const port = proxy.port;
+    const egress = new ProxyPodEgress({
+      admin: { host: "127.0.0.1", port },
+      proxyHost: "localhost",
+      token,
+    });
+    await egress.register(request, "10.0.0.7");
+    // A run of a runner that is gone, already registered: still the one registration.
+    await egress.follow({ ...request, runId: "run-2" }, "10.0.0.8");
+    await egress.follow({ ...request, runId: "run-2" }, "10.0.0.8");
+    expect(proxy.registry.size).toBe(2);
+
+    await proxy.server.close();
+    servers.splice(servers.indexOf(proxy.server), 1);
+    proxy = await replica("127.0.0.1", port);
+    expect(proxy.registry.size).toBe(0);
+    await egress.sync();
+    expect(proxy.registry.byAddress("10.0.0.7")?.registration.runId).toBe("run-1");
+    expect(proxy.registry.byAddress("10.0.0.8")?.registration.runId).toBe("run-2");
+    await egress.close("run-2");
+    expect(proxy.registry.size).toBe(1);
+  });
+
   it("refuses a run that a replica refuses, and leaves it on none", async () => {
     const a = await replica("127.0.0.1");
     const b = await replica("127.0.0.2", a.port);

@@ -34,6 +34,7 @@ function setUp(pods: Pod[]) {
   const egress: PodEgress = {
     attachment: async () => ({ env: {}, hosts: {} }),
     register: async () => {},
+    follow: async () => {},
     close: async (runId) => {
       closed.push(runId);
       return [];
@@ -115,6 +116,9 @@ describe("following the run pod of a runner that is gone", () => {
     const egress: PodEgress = {
       attachment: async () => ({ env: {}, hosts: {} }),
       register: async () => {},
+      follow: async (request, address) => {
+        calls.push(`follow ${request.runId} ${address} ${request.hosts.join(",")}`);
+      },
       close: async (runId) => {
         calls.push(`egress ${runId}`);
         return [];
@@ -156,6 +160,24 @@ describe("following the run pod of a runner that is gone", () => {
       "egress run-9",
       expect.stringMatching(/^delete nightmill-run-/),
     ]);
+  });
+
+  it("keeps the run registered with the egress proxy, as its pod says", async () => {
+    const request = {
+      hosts: ["registry.npmjs.org"],
+      models: ["anthropic"],
+      mcp: [],
+      about: { project: "shop", stage: "implement", agent: "a", model: "m", task: "t" },
+    };
+    const pod = agentPod(
+      { running: { startedAt: minutesAgo(5) } },
+      { ...notes, "io.nightmill.egress-request": JSON.stringify(request) },
+    );
+    pod.status = { ...pod.status, podIP: "10.1.2.3" };
+    const { runner, calls } = cluster([pod, agentPod({ terminated: { exitCode: 0 } })]);
+    await events(await runner.adopt("run-9"));
+    expect(calls[0]).toBe("follow run-9 10.1.2.3 registry.npmjs.org");
+    expect(calls).toContain("egress run-9");
   });
 
   it("collects at once when the agent has ended", async () => {
