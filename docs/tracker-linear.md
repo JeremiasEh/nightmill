@@ -2,6 +2,8 @@
 
 With the `linear` tracker (package `@nightmill/tracker-linear`), an issue of a Linear team becomes a ticket when you give it a label.
 
+In the web interface, choose **Linear issues** where tickets come from, when you add a project (Admin → Setup → Add a project) or change one (Admin → Projects → Change): the form takes the team, the label, the state and the key. On the command line or as code:
+
 ```yaml
 # settings: nightmill config apply, or nightmill.yaml as code
 projects:
@@ -17,7 +19,7 @@ projects:
 
 1. Make a Linear account for nightmill, or use your own, that is a member of the team.
 2. Create a **personal API key** for it (Settings → Security & access → Personal API keys), with access to read and to create comments and, for `doneState`, to write issues; limit it to the team if you like.
-3. Store the key as the plugin secret `api_key`: the file `linear_api_key` in the [deployment](deployment.md), or under Admin → Settings → Secrets.
+3. Store the key as the plugin secret `api_key`: in the form, or the file `linear_api_key` in the [deployment](deployment.md). One key serves every project on Linear.
 4. Create the label in the team (or workspace), and set it on an issue. Within a minute, nightmill starts working.
 
 | Setting     | Default     | Meaning                                                                      |

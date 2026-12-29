@@ -4,6 +4,12 @@ How to update is in [Deployment](deployment.md#operating-it) (Docker Compose) an
 
 Before any update, back up: `docker compose run --rm backup now` (see [Backups](deployment.md#backups)). Updates skip no release: going from 0.1 to 0.3 means reading both sections below.
 
+## From 0.10 to 0.11 (not released yet)
+
+**What you have to do:** nothing beyond the update.
+
+**What you can now turn on:** Jira, Linear and GitLab issues as a project's tickets in the web interface, when you add a project or change one, with the tracker's token in the same form. Projects on GitLab or Bitbucket can be added on the Setup page without a GitHub App.
+
 ## From 0.9 to 0.10
 
 **What you have to do:** nothing beyond the update. The database changes at the first start, by itself.

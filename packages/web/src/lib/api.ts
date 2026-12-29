@@ -279,7 +279,9 @@ export type { ProjectSettingsView };
 /** What the web interface changes of a project; see `ProjectChange` on the server. */
 export interface ProjectChange {
   name?: string | null;
-  tracker?: "git" | "issues";
+  tracker?: "git" | "issues" | "jira" | "linear";
+  /** The settings of `jira` or `linear`; left out, a project on that tracker keeps its own. */
+  trackerWith?: Record<string, string>;
   budget?: { dayUsd?: number; monthUsd?: number } | null;
   roles?: Record<string, string[]>;
   /** All its other repositories, by a short name; empty takes them away. */
@@ -470,7 +472,9 @@ export interface NewProjectInput {
   repository: string;
   scm: string;
   slug: string;
-  tracker: "github" | "git";
+  /** `issues`: those of the repository on GitHub or GitLab. */
+  tracker: "issues" | "git" | "jira" | "linear";
+  trackerWith?: Record<string, string>;
   preset: "direct" | "story" | "architecture";
   autonomy: "none" | "low" | "medium";
   monthUsd?: number;
@@ -538,6 +542,19 @@ export const removeModelProvider = (name: string) =>
   request<void>("DELETE", `/setup/model/providers/${encodeURIComponent(name)}`);
 
 /** Sign-in through OpenID Connect: `oidc` as under `login.oidc` in nightmill.yaml. */
+/** Whether a secret is there, stored in nightmill or as a file: never its value. */
+export const secretQuery = (name: string) =>
+  queryOptions({
+    queryKey: ["secrets", name],
+    queryFn: ({ signal }) =>
+      request<{
+        name: string;
+        available: boolean;
+        stored: boolean;
+        file: boolean;
+        updatedAt: string | null;
+      }>("GET", `/secrets/${encodeURIComponent(name)}`, { signal }),
+  });
 /** Stores a secret of nightmill's, such as `gitlab_token`; it cannot be read back. */
 export const setSecret = (name: string, value: string) =>
   request<void>("PUT", `/secrets/${encodeURIComponent(name)}`, { body: { value } });

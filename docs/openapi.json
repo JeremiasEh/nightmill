@@ -3298,7 +3298,14 @@
                   },
                   "tracker": {
                     "type": "string",
-                    "enum": ["github", "git"]
+                    "enum": ["issues", "github", "gitlab", "git", "jira", "linear"]
+                  },
+                  "trackerWith": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {}
                   },
                   "preset": {
                     "type": "string",
@@ -4245,6 +4252,49 @@
       }
     },
     "/api/v1/secrets/{name}": {
+      "get": {
+        "operationId": "getSecretsName",
+        "tags": ["Settings"],
+        "summary": "Whether a secret is there, stored in nightmill or as a file; never the value",
+        "description": "Needs the role admin.\n\nAnswers `{ name, available, stored, file, updatedAt }`.",
+        "x-nightmill-role": "admin",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ name, available, stored, file, updatedAt }`",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
       "put": {
         "operationId": "putSecretsName",
         "tags": ["Settings"],
@@ -5537,7 +5587,14 @@
                   },
                   "tracker": {
                     "type": "string",
-                    "enum": ["git", "issues"]
+                    "enum": ["git", "issues", "jira", "linear"]
+                  },
+                  "trackerWith": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {}
                   },
                   "budget": {
                     "anyOf": [

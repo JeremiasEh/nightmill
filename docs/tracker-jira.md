@@ -2,6 +2,8 @@
 
 With the `jira` tracker (package `@nightmill/tracker-jira`), an issue of a Jira project becomes a ticket when you give it a label. It works with Jira Cloud and Jira Data Center.
 
+In the web interface, choose **Jira issues** where tickets come from, when you add a project (Admin → Setup → Add a project) or change one (Admin → Projects → Change): the form takes the settings below and the token. On the command line or as code:
+
 ```yaml
 # settings: nightmill config apply, or nightmill.yaml as code
 projects:
@@ -19,7 +21,7 @@ projects:
 
 1. Make an account for nightmill, or use your own, that may browse the project, comment, and, for `doneTransition`, transition issues.
 2. **Jira Cloud:** create an [API token](https://id.atlassian.com/manage-profile/security/api-tokens) for it. **Data Center:** set `api: data-center` and create a personal access token; `email` is not needed.
-3. Store the token as the plugin secret `api_token`: the file `jira_api_token` in the [deployment](deployment.md).
+3. Store the token as the plugin secret `api_token`: in the form, or the file `jira_api_token` in the [deployment](deployment.md). One token serves every project on Jira.
 4. Set the label on an issue. Within a minute, nightmill starts working.
 
 | Setting          | Default     | Meaning                                                                  |

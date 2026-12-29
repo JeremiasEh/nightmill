@@ -7,6 +7,17 @@ import { Input } from "../components/ui/input.js";
 import { addProject, type NewProjectInput, repositoriesQuery } from "../lib/api.js";
 import { useDocs } from "../lib/docs.js";
 import { cn } from "../lib/utils.js";
+import {
+  isOwnTracker,
+  OWN_TRACKERS,
+  storeTrackerToken,
+  TrackerFields,
+  type TrackerValues,
+  trackerSettings,
+} from "./tracker-fields.js";
+
+/** The code hosts whose repositories have issues: the host's name is that of its issues' plugin. */
+const ISSUES: Record<string, string> = { github: "GitHub issues", gitlab: "GitLab issues" };
 
 const PRESETS: { value: NewProjectInput["preset"]; title: string; text: string }[] = [
   {
@@ -74,16 +85,24 @@ export function NewProjectForm({
   const [repository, setRepository] = useState("");
   const [slug, setSlug] = useState("");
   const [search, setSearch] = useState("");
-  const [tracker, setTracker] = useState<NewProjectInput["tracker"]>(defaults.tracker ?? "github");
+  const [picked, setTracker] = useState<NewProjectInput["tracker"]>(defaults.tracker ?? "issues");
+  const [trackerValues, setTrackerValues] = useState<Record<string, TrackerValues>>({});
   const [preset, setPreset] = useState<NewProjectInput["preset"]>(defaults.preset ?? "direct");
   const [autonomy, setAutonomy] = useState<NewProjectInput["autonomy"]>(
     defaults.autonomy ?? "none",
   );
   const add = useMutation({
-    mutationFn: addProject,
+    mutationFn: async (input: NewProjectInput) => {
+      // The token first: adding the project restarts nightmill, which then reads both.
+      if (isOwnTracker(input.tracker)) {
+        await storeTrackerToken(input.tracker, trackerValues[input.tracker]?.token ?? "");
+      }
+      return addProject(input);
+    },
     onSuccess: (added) => {
       onAdded?.({ slug: added.slug, tracker });
       return Promise.all([
+        client.invalidateQueries({ queryKey: ["secrets"] }),
         client.invalidateQueries({ queryKey: ["setup"] }),
         client.invalidateQueries({ queryKey: ["projects"] }),
       ]);
@@ -99,6 +118,9 @@ export function NewProjectForm({
       words.every((word) => each.repository.toLowerCase().includes(word)),
   );
   const chosen = free.find((each) => each.repository === repository);
+  // Issues only where the repository has them.
+  const issues = chosen === undefined ? undefined : ISSUES[chosen.scm];
+  const tracker = picked === "issues" && chosen !== undefined && !issues ? "git" : picked;
 
   if (add.isSuccess) {
     const { slug: added, pullRequest } = add.data;
@@ -140,6 +162,9 @@ export function NewProjectForm({
       scm: chosen.scm,
       slug,
       tracker,
+      ...(isOwnTracker(tracker) && {
+        trackerWith: trackerSettings(tracker, trackerValues[tracker]?.settings ?? {}),
+      }),
       preset,
       autonomy,
       ...(budget > 0 ? { monthUsd: budget } : {}),
@@ -220,13 +245,15 @@ export function NewProjectForm({
           </div>
 
           <Choices legend="Tickets">
-            <Choice
-              name="tracker"
-              checked={tracker === "github"}
-              onChange={() => setTracker("github")}
-              title="GitHub issues"
-              text="Issues of this repository with the label nightmill, set by someone with write access."
-            />
+            {(issues || chosen === undefined) && (
+              <Choice
+                name="tracker"
+                checked={tracker === "issues"}
+                onChange={() => setTracker("issues")}
+                title={issues ?? "Issues of the repository"}
+                text="Issues of this repository with the label nightmill, set by someone with write access."
+              />
+            )}
             <Choice
               name="tracker"
               checked={tracker === "git"}
@@ -234,6 +261,28 @@ export function NewProjectForm({
               title="Files in the repository"
               text="Markdown files under .nightmill/tickets/ on the default branch."
             />
+            <Choice
+              name="tracker"
+              checked={tracker === "jira"}
+              onChange={() => setTracker("jira")}
+              title={OWN_TRACKERS.jira.title}
+              text="Issues of a Jira Cloud or Data Center project with a label, set by a person."
+            />
+            <Choice
+              name="tracker"
+              checked={tracker === "linear"}
+              onChange={() => setTracker("linear")}
+              title={OWN_TRACKERS.linear.title}
+              text="Issues of a Linear team with a label, set by a person."
+            />
+            {isOwnTracker(tracker) && (
+              <TrackerFields
+                plugin={tracker}
+                id="new-tracker"
+                values={trackerValues[tracker] ?? { settings: {}, token: "" }}
+                onChange={(values) => setTrackerValues((all) => ({ ...all, [tracker]: values }))}
+              />
+            )}
           </Choices>
 
           <Choices legend="How nightmill works">

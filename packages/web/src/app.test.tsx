@@ -1001,10 +1001,77 @@ describe("login", () => {
         repository: "github.com/acme/My_Shop",
         scm: "github",
         slug: "my-shop",
-        tracker: "github",
+        tracker: "issues",
         preset: "story",
         autonomy: "low",
         monthUsd: 50,
+      },
+    ]);
+  });
+
+  it("adds a project with Jira as its tracker, storing the token first", async () => {
+    answers["GET /settings"] = () => [
+      200,
+      {
+        version: 1,
+        locked: false,
+        fromFile: false,
+        ignored: [],
+        sources: { scm: "store", projects: "default" },
+        settings: { scm: { bitbucket: { workspace: "acme" } }, projects: [] },
+        stored: {},
+      },
+    ];
+    answers["GET /setup/repositories"] = () => [
+      200,
+      {
+        repositories: [
+          { scm: "bitbucket", repository: "bitbucket.org/acme/shop", private: true, project: null },
+        ],
+      },
+    ];
+    answers["GET /secrets/jira_api_token"] = () => [
+      200,
+      { name: "jira_api_token", available: true, stored: false, file: false, updatedAt: null },
+    ];
+    const calls: string[] = [];
+    const sent: unknown[] = [];
+    answers["PUT /secrets/jira_api_token"] = ({ body }) => {
+      calls.push(`secret ${(body as { value: string }).value}`);
+      return [204, null];
+    };
+    answers["POST /projects"] = ({ body }) => {
+      calls.push("project");
+      sent.push(body);
+      return [200, { slug: "shop", pullRequest: null }];
+    };
+    open("/setup");
+    const user = userEvent.setup();
+    const select = await screen.findByLabelText("Repository");
+    await vi.waitFor(() =>
+      expect(screen.getByRole("option", { name: "acme/shop (private)" })).toBeTruthy(),
+    );
+    await user.selectOptions(select, "bitbucket.org/acme/shop");
+    // Bitbucket has no issues nightmill reads: files in the repository unless another is chosen.
+    expect(screen.queryByLabelText(/issues of the repository/i)).toBeNull();
+    expect(screen.getByLabelText(/Files in the repository/)).toHaveProperty("checked", true);
+    await user.click(screen.getByLabelText(/Jira issues/));
+    await user.type(screen.getByLabelText(/Address of the site/), "https://acme.atlassian.net");
+    await user.type(screen.getByLabelText(/Project key/), "SHOP");
+    await user.type(screen.getByLabelText(/Email of the account/), "bot@acme.com");
+    await waitFor(() =>
+      expect(screen.getByLabelText(/^API token/)).toHaveProperty("required", true),
+    );
+    await user.type(screen.getByLabelText(/^API token/), "atlassian-token-123");
+    await user.click(screen.getByRole("button", { name: "Add project" }));
+    await screen.findByText(/has a factory.yaml already/);
+    expect(calls).toEqual(["secret atlassian-token-123", "project"]);
+    expect(sent).toMatchObject([
+      {
+        repository: "bitbucket.org/acme/shop",
+        scm: "bitbucket",
+        tracker: "jira",
+        trackerWith: { url: "https://acme.atlassian.net", project: "SHOP", email: "bot@acme.com" },
       },
     ]);
   });
@@ -1648,7 +1715,7 @@ describe("people", () => {
       url: "https://github.com/acme/shop",
       scm: "github",
       repositories: [],
-      tracker: { plugin: "github", settings: false, issues: "github" },
+      tracker: { plugin: "github", settings: false, issues: "github", with: null },
       factory: "factory.yaml",
       budget: { monthUsd: 50 },
       roles: { developer: ["group:shop"] },
@@ -1695,7 +1762,12 @@ describe("people", () => {
           scm: null,
         },
       ],
-      tracker: { plugin: "jira", settings: true, issues: "github" },
+      tracker: {
+        plugin: "jira",
+        settings: true,
+        issues: "github",
+        with: { url: "https://acme.atlassian.net", project: "BLOG", email: "bot@acme.com" },
+      },
       budget: null,
       roles: {},
       pipeline: null,
@@ -1819,10 +1891,32 @@ describe("people", () => {
       },
     ]);
 
-    // A tracker with settings of its own stays as it is.
+    // Jira's settings are changed here, with its token kept when none is typed in.
+    answers["GET /secrets/jira_api_token"] = () => [
+      200,
+      { name: "jira_api_token", available: true, stored: true, file: false, updatedAt: null },
+    ];
+    answers["PUT /setup/projects/blog"] = ({ body }) => {
+      sent.push(body);
+      return [200, { restart: true }];
+    };
     await user.click(within(other).getByRole("button", { name: "Change" }));
-    expect(within(other).queryByLabelText("Tickets")).toBeNull();
-    expect(other.textContent).toContain("change it under Settings");
+    expect(within(other).getByLabelText("Tickets")).toHaveProperty("value", "jira");
+    expect(within(other).getByLabelText(/Project key/)).toHaveProperty("value", "BLOG");
+    await within(other).findByText(/stored: empty keeps it/);
+    expect(within(other).getByLabelText(/API token/)).toHaveProperty("required", false);
+    await user.type(within(other).getByLabelText(/Label that makes/), "agent");
+    await user.click(within(other).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent[1]).toMatchObject({
+      tracker: "jira",
+      trackerWith: {
+        url: "https://acme.atlassian.net",
+        project: "BLOG",
+        email: "bot@acme.com",
+        label: "agent",
+      },
+    });
 
     // Removed: nightmill stops working on it, its history stays.
     answers["DELETE /setup/projects/shop"] = () => [
@@ -1838,9 +1932,8 @@ describe("people", () => {
     await user.click(within(shop).getByRole("button", { name: "Remove" }));
     expect(confirm.mock.calls[0]?.[0]).toMatch(/tickets, runs and costs stay/);
     expect((await within(shop).findByRole("alert")).textContent).toContain("working on 1 ticket");
-    await user.click(within(other).getByRole("button", { name: "Cancel" }));
     await user.click(within(other).getByRole("button", { name: "Remove" }));
-    expect((await within(other).findByRole("status")).textContent).toMatch(/Removed.*restarts/);
+    expect(await within(other).findByText(/Removed.*restarts/)).toBeTruthy();
     expect(removed).toBe(true);
   });
 
@@ -1858,7 +1951,7 @@ describe("people", () => {
             url: "https://github.com/acme/shop",
             scm: "github",
             repositories: [],
-            tracker: { plugin: "github", settings: false, issues: "github" },
+            tracker: { plugin: "github", settings: false, issues: "github", with: null },
             factory: "factory.yaml",
             budget: null,
             roles: {},
@@ -1969,7 +2062,7 @@ describe("people", () => {
             url: "https://github.com/acme/shop",
             scm: "github",
             repositories: [],
-            tracker: { plugin: "github", settings: false, issues: "github" },
+            tracker: { plugin: "github", settings: false, issues: "github", with: null },
             factory: "factory.yaml",
             budget: null,
             roles: {},

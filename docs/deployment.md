@@ -350,7 +350,7 @@ projects:
 
 ## Adding projects in the web interface
 
-An administrator can add a project through the [API](api.md) (and soon the web interface) instead of `nightmill.yaml`: pick a repository the GitHub App is installed on, where tickets come from, how to work and how much to let through without a human. nightmill then:
+An administrator can add a project in the web interface (Admin → Setup → Add a project) or through the [API](api.md) instead of `nightmill.yaml`: pick a repository nightmill reaches on GitHub, GitLab or Bitbucket, where tickets come from, how to work and how much to let through without a human. Tickets come from the repository's issues on GitHub or GitLab, from [files in the repository](tracker-git.md), or from [Jira](tracker-jira.md) or [Linear](tracker-linear.md), with their settings and token in the same form. nightmill then:
 
 1. proposes `factory.yaml` (and the prompts in `.nightmill/` and the model's `architecture/spec.c4` that the preset uses) as a pull request on a branch `nightmill/setup-<project>`, unless the repository has a `factory.yaml` already;
 2. adds the project to the [stored settings](#settings-stored-in-nightmill), which restarts the server.

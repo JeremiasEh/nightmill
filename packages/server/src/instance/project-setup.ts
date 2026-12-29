@@ -7,6 +7,8 @@ import {
 } from "@nightmill/core";
 import type { GitMirror } from "@nightmill/git";
 import type { Logger, RepoRef, ScmHost } from "@nightmill/sdk";
+import { JiraSettings } from "@nightmill/tracker-jira";
+import { LinearSettings } from "@nightmill/tracker-linear";
 import { z } from "zod";
 import type { ProjectSettingsView, ProjectsSettingsView } from "../api/types.js";
 import {
@@ -49,8 +51,14 @@ export const NewProject = z.strictObject({
     .regex(/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/, "use lowercase letters, digits and dashes")
     .max(40),
   name: z.string().trim().max(100).optional(),
-  /** `github`: the repository's issues with the label `nightmill`; `git`: files in the repository. */
-  tracker: z.enum(["github", "git"]),
+  /**
+   * `issues`: the issues of the repository's GitHub or GitLab project (`github`
+   * and `gitlab` say the same); `git`: files in the repository; `jira` and
+   * `linear`: with `trackerWith`.
+   */
+  tracker: z.enum(["issues", "github", "gitlab", "git", "jira", "linear"]),
+  /** The settings of `jira` or `linear`; their token is a secret of its own. */
+  trackerWith: z.record(z.string(), z.unknown()).optional(),
   preset: z.enum(Object.keys(PRESETS) as [Preset, ...Preset[]]),
   autonomy: z.enum(Object.keys(AUTONOMY) as [Autonomy, ...Autonomy[]]),
   monthUsd: z.number().positive().max(1_000_000).optional(),
@@ -60,8 +68,13 @@ export type NewProject = z.infer<typeof NewProject>;
 /** What can be changed of a project in the web interface: what nightmill keeps, not its `factory.yaml`. */
 export const ProjectChange = z.strictObject({
   name: z.string().trim().max(100).nullable().optional(),
-  /** `git`: files in the repository; `issues`: the issues of its GitHub or GitLab repository. */
-  tracker: z.enum(["git", "issues"]).optional(),
+  /**
+   * `git`: files in the repository; `issues`: the issues of its GitHub or
+   * GitLab repository; `jira` and `linear`: with `trackerWith`, or the
+   * settings it has if it is on that tracker already.
+   */
+  tracker: z.enum(["git", "issues", "jira", "linear"]).optional(),
+  trackerWith: z.record(z.string(), z.unknown()).optional(),
   budget: z
     .strictObject({
       dayUsd: z.number().positive().max(1_000_000).optional(),
@@ -78,6 +91,53 @@ export type ProjectChange = z.infer<typeof ProjectChange>;
 
 /** The trackers of issues that come with the code hosts: the host's name is the plugin's. */
 const ISSUES = new Set(["github", "gitlab"]);
+
+/** The trackers with settings of their own that the web interface sets, and their secret. */
+const OWN_TRACKERS = {
+  jira: { schema: JiraSettings, secret: "jira_api_token" },
+  linear: { schema: LinearSettings, secret: "linear_api_key" },
+} as const;
+type OwnTracker = keyof typeof OWN_TRACKERS;
+
+/**
+ * The `tracker` entry of a project for what the web interface chose: none for
+ * files in the repository, the default. Settings are checked as the plugin
+ * will check them, and stored as given, without the defaults filled in.
+ */
+function trackerEntry(
+  choice: "issues" | "git" | OwnTracker,
+  given: Record<string, unknown> | undefined,
+  scm: string,
+): { plugin: string; with?: Record<string, unknown> } | undefined {
+  if (choice === "git") return undefined;
+  if (choice === "issues") {
+    if (!ISSUES.has(scm)) {
+      throw new ProjectSetupError("only repositories on GitHub or GitLab have issues", "invalid");
+    }
+    return { plugin: scm };
+  }
+  const settings = Object.fromEntries(
+    Object.entries(given ?? {}).filter(([, value]) => value !== "" && value !== null),
+  );
+  const parsed = OWN_TRACKERS[choice].schema.safeParse(settings);
+  if (!parsed.success) {
+    throw new ProjectSetupError(
+      parsed.error.issues
+        .map((issue) => (issue.path.length > 0 ? `${issue.path.join(".")}: ` : "") + issue.message)
+        .join("; "),
+      "invalid",
+    );
+  }
+  return { plugin: choice, with: settings };
+}
+
+/** What the web interface shows of a tracker's settings: those of `jira` and `linear`, which hold no secret. */
+function shownSettings(plugin: string, settings: Record<string, unknown>) {
+  if (!(plugin in OWN_TRACKERS)) return null;
+  return Object.fromEntries(
+    Object.entries(settings).filter(([, value]) => typeof value === "string"),
+  ) as Record<string, string>;
+}
 
 /** The models the files start with where the company has none; a project can change them. */
 const MODEL = "anthropic/claude-opus-5-5";
@@ -130,6 +190,7 @@ export class ProjectSetup {
             plugin: project.tracker.plugin,
             settings: Object.keys(project.tracker.with).length > 0,
             issues: ISSUES.has(scm) ? scm : null,
+            with: shownSettings(project.tracker.plugin, project.tracker.with),
           },
           factory: project.factory,
           budget: project.budget ?? null,
@@ -175,18 +236,17 @@ export class ProjectSetup {
     }
     if (change.tracker !== undefined) {
       const scm = configured.scm ?? Object.keys(config.scm)[0] ?? "";
-      if (change.tracker === "issues") {
-        if (!ISSUES.has(scm)) {
-          throw new ProjectSetupError(
-            "only repositories on GitHub or GitLab have issues",
-            "invalid",
-          );
-        }
-        // Settings of the same tracker stay, such as a label of its own.
-        if (configured.tracker.plugin !== scm) next.tracker = { plugin: scm };
-      } else if (configured.tracker.plugin !== "git") {
-        delete next.tracker;
+      // As stored, which may be newer than what this server started with.
+      const now = (next.tracker as { plugin?: unknown } | undefined)?.plugin ?? "git";
+      const same = now === (change.tracker === "issues" ? scm : change.tracker);
+      // Settings of the same tracker stay unless new ones are given, such as a label of its own.
+      if (!same || change.trackerWith !== undefined) {
+        const entry = trackerEntry(change.tracker, change.trackerWith, scm);
+        if (entry === undefined) delete next.tracker;
+        else next.tracker = entry;
       }
+    } else if (change.trackerWith !== undefined) {
+      throw new ProjectSetupError("say which tracker the settings are for", "invalid");
     }
     if (change.budget !== undefined) {
       const { dayUsd, monthUsd } = change.budget ?? {};
@@ -410,6 +470,14 @@ export class ProjectSetup {
     if (input.tracker === "github" && input.scm !== "github") {
       throw new ProjectSetupError("GitHub issues need a repository on GitHub", "invalid");
     }
+    if (input.tracker === "gitlab" && input.scm !== "gitlab") {
+      throw new ProjectSetupError("GitLab issues need a repository on GitLab", "invalid");
+    }
+    const tracker = trackerEntry(
+      input.tracker === "github" || input.tracker === "gitlab" ? "issues" : input.tracker,
+      input.trackerWith,
+      input.scm,
+    );
     // The one that does the work; usually there is only one.
     const agent = "developer" in config.agents ? "developer" : Object.keys(config.agents)[0];
     if (agent === undefined) {
@@ -459,9 +527,7 @@ export class ProjectSetup {
             `This repository was added to nightmill as **${input.slug}**: ${PRESETS[input.preset]}; ${AUTONOMY[input.autonomy].toLowerCase()}.`,
             "",
             "`factory.yaml` says how nightmill works here. Change it in this pull request if you like; nightmill starts once it is merged.",
-            input.tracker === "github"
-              ? "Tickets are issues of this repository with the label `nightmill`, set by someone with write access. Create the label if it does not exist yet."
-              : "Tickets are Markdown files under `.nightmill/tickets/`.",
+            ticketsText(tracker),
           ].join("\n"),
         });
         pullRequest = created.url;
@@ -476,7 +542,7 @@ export class ProjectSetup {
       ...(input.name ? { name: input.name } : {}),
       repository: input.repository,
       ...(Object.keys(config.scm).length > 1 ? { scm: input.scm } : {}),
-      ...(input.tracker === "github" ? { tracker: { plugin: "github" } } : {}),
+      ...(tracker === undefined ? {} : { tracker }),
       ...(input.monthUsd === undefined ? {} : { budget: { monthUsd: input.monthUsd } }),
     });
     await settings.write({
@@ -487,6 +553,21 @@ export class ProjectSetup {
     });
     logger.info("project added", { project: input.slug, pullRequest });
     return { slug: input.slug, pullRequest };
+  }
+}
+
+/** Where its tickets come from, for the pull request that adds a project. */
+function ticketsText(tracker: { plugin: string; with?: Record<string, unknown> } | undefined) {
+  const label = `\`${String(tracker?.with?.label ?? "nightmill")}\``;
+  switch (tracker?.plugin) {
+    case undefined:
+      return "Tickets are Markdown files under `.nightmill/tickets/`.";
+    case "jira":
+      return `Tickets are issues of the Jira project ${String(tracker.with?.project)} with the label ${label}, set by a person.`;
+    case "linear":
+      return `Tickets are issues of the Linear team ${String(tracker.with?.team)} with the label ${label}, set by a person.`;
+    default:
+      return "Tickets are issues of this repository with the label `nightmill`, set by someone with write access. Create the label if it does not exist yet.";
   }
 }
 

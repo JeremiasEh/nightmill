@@ -30,6 +30,14 @@ import { useDocs } from "../lib/docs.js";
 import { formatCost } from "../lib/format.js";
 import { ProjectsInFile } from "./new-project.js";
 import { GATE_KINDS, titleOf } from "./roles-editor.js";
+import {
+  isOwnTracker,
+  OWN_TRACKERS,
+  storeTrackerToken,
+  TrackerFields,
+  type TrackerValues,
+  trackerSettings,
+} from "./tracker-fields.js";
 
 const GATES: Record<string, string> = {
   auto: "goes on by itself",
@@ -41,8 +49,8 @@ const TRACKERS: Record<string, string> = {
   git: "Markdown files in the repository",
   github: "GitHub issues with the label nightmill",
   gitlab: "GitLab issues with the label nightmill",
-  jira: "Jira",
-  linear: "Linear issues with the label nightmill",
+  jira: "Jira issues",
+  linear: "Linear issues",
 };
 
 /** Where a file of the repository is shown, on GitHub, GitLab or Bitbucket. */
@@ -685,8 +693,15 @@ function ProjectForm({
   const docs = useDocs();
   const client = useQueryClient();
   const save = useMutation({
-    mutationFn: (change: ProjectChange) => changeProject(project.slug, change),
+    mutationFn: async (change: ProjectChange) => {
+      // The token first: the change restarts nightmill, which then reads both.
+      if (change.tracker !== undefined && isOwnTracker(change.tracker)) {
+        await storeTrackerToken(change.tracker, trackerValues[change.tracker]?.token ?? "");
+      }
+      return changeProject(project.slug, change);
+    },
     onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ["secrets"] });
       onDone(true);
       return client.invalidateQueries({ queryKey: projectSettingsQuery.queryKey });
     },
@@ -694,8 +709,17 @@ function ProjectForm({
   // Roles that give something here: the company's and the built-in ones but admin, which stays nightmill's.
   const offered = (roles ?? []).filter(({ name }) => name !== "admin" || name in project.roles);
   const names = [...new Set([...offered.map(({ name }) => name), ...Object.keys(project.roles)])];
+  const current = project.tracker.plugin;
+  // Another tracker with settings the form does not know, such as a plugin's: changed under Settings.
   const own =
-    project.tracker.settings || !["git", project.tracker.issues].includes(project.tracker.plugin);
+    !isOwnTracker(current) &&
+    (project.tracker.settings || !["git", project.tracker.issues].includes(current));
+  const [tracker, setTracker] = useState<"git" | "issues" | "jira" | "linear">(
+    isOwnTracker(current) ? current : current === "git" ? "git" : "issues",
+  );
+  const [trackerValues, setTrackerValues] = useState<Record<string, TrackerValues>>(() =>
+    isOwnTracker(current) ? { [current]: { settings: project.tracker.with ?? {}, token: "" } } : {},
+  );
   const [others, setOthers] = useState(() =>
     project.repositories.map(({ name, repository, scm, write, hidden }) => ({
       name,
@@ -716,7 +740,14 @@ function ProjectForm({
     const monthUsd = usd("monthUsd");
     save.mutate({
       name: text("name") || null,
-      ...(own ? {} : { tracker: text("tracker") as "git" | "issues" }),
+      ...(own
+        ? {}
+        : {
+            tracker,
+            ...(isOwnTracker(tracker) && {
+              trackerWith: trackerSettings(tracker, trackerValues[tracker]?.settings ?? {}),
+            }),
+          }),
       budget:
         dayUsd === undefined && monthUsd === undefined
           ? null
@@ -786,16 +817,29 @@ function ProjectForm({
           <select
             id={`${project.slug}-tracker`}
             name="tracker"
-            defaultValue={project.tracker.plugin === "git" ? "git" : "issues"}
+            value={tracker}
+            onChange={(event) => setTracker(event.target.value as typeof tracker)}
             className="w-full rounded-md border bg-card px-2 py-2"
           >
             <option value="git">{TRACKERS.git}</option>
             {project.tracker.issues && (
               <option value="issues">{TRACKERS[project.tracker.issues]}</option>
             )}
+            <option value="jira">{OWN_TRACKERS.jira.title}</option>
+            <option value="linear">{OWN_TRACKERS.linear.title}</option>
           </select>
         )}
       </div>
+      {!own && isOwnTracker(tracker) && (
+        <div className="sm:col-span-2">
+          <TrackerFields
+            plugin={tracker}
+            id={`${project.slug}-tracker`}
+            values={trackerValues[tracker] ?? { settings: {}, token: "" }}
+            onChange={(values) => setTrackerValues((all) => ({ ...all, [tracker]: values }))}
+          />
+        </div>
+      )}
       <div className="space-y-1">
         <label htmlFor={`${project.slug}-day`} className="block">
           Most per day, in US dollars (optional)

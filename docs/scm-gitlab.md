@@ -40,7 +40,7 @@ On GitHub, nightmill's tokens cannot change workflows. GitLab has no such settin
 
 ## Issues as tickets
 
-With the `gitlab` tracker, an open issue with a label is a ticket; it uses the same token.
+With the `gitlab` tracker, an open issue with a label is a ticket; it uses the same token. In the web interface, choose **GitLab issues** where tickets come from, when you add a project or change one.
 
 ```yaml
 projects:

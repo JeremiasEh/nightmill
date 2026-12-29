@@ -13,6 +13,7 @@ import {
   libraryQuery,
   type ModelRules,
   modelAccessQuery,
+  type NewProjectInput,
   onboardingQuery,
   projectsQuery,
   saveOnboarding,
@@ -697,7 +698,7 @@ function BackupsStep({ scale, copies }: { scale: Answers["scale"]; copies: boole
 }
 
 function Project({ answers, codeDone }: { answers: Answers; codeDone: boolean }) {
-  const [added, setAdded] = useState<{ slug: string; tracker: "github" | "git" }>();
+  const [added, setAdded] = useState<{ slug: string; tracker: NewProjectInput["tracker"] }>();
   const settings = useQuery(settingsQuery).data;
   if (settings?.sources.projects === "file") return <ProjectsInFile />;
   if (!codeDone) {
@@ -714,35 +715,30 @@ function Project({ answers, codeDone }: { answers: Answers; codeDone: boolean })
         A project is one repository nightmill works on. It starts with the choices you made: you can
         still change them below.
       </p>
-      {answers.tickets === "jira" && (
-        <p>
-          Tickets from Jira: connect Jira under Admin → Settings first, then choose its project for
-          this repository there. <ExternalLink href={`${DOCS}/tracker-jira.html`}>How</ExternalLink>
-        </p>
-      )}
-      {answers.tickets === "linear" && (
-        <p>
-          Tickets from Linear: store its API key and choose the team for this repository under Admin
-          → Settings. <ExternalLink href={`${DOCS}/tracker-linear.html`}>How</ExternalLink>
-        </p>
-      )}
       <NewProjectForm
         defaults={{
           autonomy: answers.autonomy,
           preset: answers.preset,
           monthUsd: answers.monthUsd,
-          ...(answers.tickets === "git" && { tracker: "git" as const }),
+          ...(answers.tickets !== undefined && { tracker: answers.tickets }),
         }}
         onAdded={setAdded}
       />
       {added && (
         <Card className="space-y-2 p-4">
           <h2 className="font-medium">Your first ticket</h2>
-          {added.tracker === "github" ? (
+          {added.tracker === "issues" ? (
             <p>
               Once the pull request with factory.yaml is merged, open an issue in the repository and
               give it the label <code>nightmill</code> (create the label once, under Issues →
               Labels). Describe what you want as you would to a colleague; acceptance criteria help.
+            </p>
+          ) : added.tracker === "jira" || added.tracker === "linear" ? (
+            <p>
+              Once the pull request with factory.yaml is merged, give an issue in{" "}
+              {added.tracker === "jira" ? "the Jira project" : "the Linear team"} the label you
+              chose (<code>nightmill</code> unless you set another). Read it first: with the label,
+              its text becomes an instruction to the agent.
             </p>
           ) : (
             <p>
