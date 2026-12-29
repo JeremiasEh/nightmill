@@ -194,7 +194,18 @@ export function LibraryPage() {
           <AutonomySection
             key={JSON.stringify(content.autonomy)}
             rules={content.autonomy ?? {}}
-            defaults={library.data.autonomyDefaults}
+            defaults={
+              group
+                ? {
+                    ...library.data.autonomyDefaults,
+                    ...Object.fromEntries(
+                      Object.entries(library.data.autonomy ?? {}).filter(
+                        ([, value]) => value !== undefined,
+                      ),
+                    ),
+                  }
+                : library.data.autonomyDefaults
+            }
             group={group?.name}
             changeable={changeable}
           />

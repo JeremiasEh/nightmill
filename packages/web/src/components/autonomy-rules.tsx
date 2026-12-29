@@ -27,7 +27,8 @@ export function AutonomySection({
   changeable,
 }: {
   rules: AutonomyRulesView;
-  defaults: { failureRate: number; reworkRate: number; window: number };
+  /** What counts where this level sets nothing: the library's for a group, else the defaults. */
+  defaults: { failureRate: number | null; reworkRate: number | null; window: number };
   group?: string | undefined;
   changeable: boolean;
 }) {
@@ -105,7 +106,9 @@ export function AutonomySection({
                     inputMode="numeric"
                     value={values[key] === "off" ? "" : values[key]}
                     disabled={values[key] === "off"}
-                    placeholder={String(Math.round(defaults[key] * 100))}
+                    placeholder={
+                      defaults[key] === null ? "" : String(Math.round((defaults[key] ?? 0) * 100))
+                    }
                     onChange={(event) =>
                       setValues((all) => ({ ...all, [key]: event.target.value }))
                     }
