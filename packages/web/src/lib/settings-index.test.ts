@@ -22,8 +22,13 @@ describe("the settings index", () => {
       // biome-ignore lint/suspicious/noTemplateCurlyInString: it is the code looked for.
       code.includes("id={`${kind}-title`}") &&
       code.includes(`kind="${hash.replace(/-title$/, "")}"`);
+    // Lists of names on the Settings page take their id from their kind: `id: "networks"`.
+    const named = (hash: string) =>
+      code.includes("id={kind.id}") && code.includes(`id: "${hash}",`);
     const missing = SETTINGS_INDEX.flatMap(({ hash }) =>
-      hash === undefined || code.includes(`id="${hash}"`) || library(hash) ? [] : [hash],
+      hash === undefined || code.includes(`id="${hash}"`) || library(hash) || named(hash)
+        ? []
+        : [hash],
     );
     expect(missing).toEqual([]);
   });
