@@ -1,0 +1,25 @@
+{
+  "name": "@nightmill/agent-gemini-cli",
+  "version": "0.0.0",
+  "description": "Agent runtime for Gemini CLI, run headless in the sandbox, with Google's models on Vertex AI.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "private": true,
+  "exports": {
+    ".": {
+      "source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@nightmill/sdk": "workspace:*",
+    "zod": "^4.6.7"
+  },
+  "scripts": {
+    "build": "tsc --build"
+  }
+}

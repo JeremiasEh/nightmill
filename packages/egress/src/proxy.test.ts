@@ -344,6 +344,7 @@ describe("EgressProxy", () => {
         {
           "x-api-key": "nightmill-proxy-managed",
           authorization: "Bearer stolen",
+          "x-goog-api-key": "nightmill-proxy-managed",
           cookie: "session=1",
           connection: "keep-alive, x-private",
           "x-private": "1",
@@ -360,6 +361,7 @@ describe("EgressProxy", () => {
       expect(forwarded?.body).toBe('{"model":"m"}');
       expect(forwarded?.headers["x-api-key"]).toBe(REAL_KEY);
       expect(forwarded?.headers.authorization).toBeUndefined();
+      expect(forwarded?.headers["x-goog-api-key"]).toBeUndefined();
       expect(forwarded?.headers.cookie).toBeUndefined();
       expect(forwarded?.headers["x-private"]).toBeUndefined();
       expect(forwarded?.headers["anthropic-version"]).toBe("2023-06-01");

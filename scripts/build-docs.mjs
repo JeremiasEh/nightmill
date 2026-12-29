@@ -40,6 +40,7 @@ const SECTIONS = [
     [
       "agent-claude-code",
       "agent-codex",
+      "agent-gemini-cli",
       "agent-opencode",
       "scm-github",
       "scm-gitlab",

@@ -17,6 +17,10 @@ images:
   # (ghcr.io/jeremiaseh/nightmill-agent-codex); for agents that run with
   # Codex.
   agentCodex: ""
+  # images/agent-gemini-cli, as a release publishes it
+  # (ghcr.io/jeremiaseh/nightmill-agent-gemini-cli); for agents that run with
+  # Gemini CLI.
+  agentGeminiCli: ""
 # Secrets for private registries. For runs, create them in the runs namespace too.
 imagePullSecrets: []
 

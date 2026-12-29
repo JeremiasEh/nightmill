@@ -1484,15 +1484,15 @@ describe("people", () => {
       200,
       {
         agents,
-        plugins: ["claude-code", "opencode", "codex"],
-        missingImages: ["codex"],
+        plugins: ["claude-code", "opencode", "codex", "gemini-cli"],
+        missingImages: ["codex", "gemini-cli"],
         changeable: true,
         source: "store",
       },
     ];
     answers["GET /setup/model"] = () => [200, MODEL_ACCESS];
     const sent: unknown[] = [];
-    for (const name of ["developer", "reviewer", "codex"]) {
+    for (const name of ["developer", "reviewer", "codex", "gemini"]) {
       answers[`PUT /agents/${name}`] = ({ body }) => {
         sent.push({ name, body });
         return [200, { version: 3, restart: true }];
@@ -1554,6 +1554,15 @@ describe("people", () => {
     expect(screen.queryByLabelText("Stops a run at (USD)")).toBeNull();
     await user.click(screen.getByRole("button", { name: "Add" }));
     await screen.findByText(/codex added/);
+    // Gemini CLI: Google's models on Vertex AI, which is not set up here.
+    await user.click(screen.getByRole("button", { name: /Add an agent/ }));
+    await user.click(screen.getByRole("button", { name: /^Gemini CLI/ }));
+    expect(screen.getByLabelText<HTMLInputElement>("Name").value).toBe("gemini");
+    expect(screen.getByText(/no image for Gemini CLI yet/)).toBeTruthy();
+    expect(screen.getByText(/vertex\/google\/gemini-2.5-pro/)).toBeTruthy();
+    expect(screen.getByText(/Vertex AI is not set up under Model access yet/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Add" }));
+    await screen.findByText(/gemini added/);
     expect(sent).toEqual([
       {
         name: "developer",
@@ -1565,6 +1574,7 @@ describe("people", () => {
         body: { plugin: "claude-code", credential: "api-key", maxBudgetUsd: 2, otherModels: true },
       },
       { name: "codex", body: { plugin: "codex" } },
+      { name: "gemini", body: { plugin: "gemini-cli" } },
     ]);
 
     vi.spyOn(window, "confirm").mockReturnValue(true);

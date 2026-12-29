@@ -53,7 +53,7 @@ These are not vulnerabilities in nightmill:
 - What an administrator configures on purpose, such as an allowlist that opens the network, a
   network profile, an MCP server, or auto-merge for risky projects. Report it anyway if the
   documentation makes it look safer than it is.
-- Weaknesses of a model or an agent (Claude Code, Codex, OpenCode) that stay inside the sandbox
+- Weaknesses of a model or an agent (Claude Code, Codex, Gemini CLI, OpenCode) that stay inside the sandbox
   and the gates; tell their makers. What nightmill should then still catch is in scope.
 - Missing hardening without a way to exploit it, reports from automated scanners alone, and
   denial of service by an administrator.

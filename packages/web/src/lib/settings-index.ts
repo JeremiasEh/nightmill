@@ -118,14 +118,14 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
     page: "Agents",
     to: "/agents",
     keywords:
-      "coding agents agent harness claude code opencode codex signs in subscription api key other models limit per run budget",
+      "coding agents agent harness claude code opencode codex gemini cli signs in subscription api key other models limit per run budget",
   },
   {
     title: "Add an agent",
     page: "Agents",
     to: "/agents",
     hash: "add-agent",
-    keywords: "new agent harness claude code opencode codex",
+    keywords: "new agent harness claude code opencode codex gemini cli",
   },
   {
     title: "People",

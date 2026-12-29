@@ -1,0 +1,54 @@
+{
+  "security": {
+    "auth": {
+      "selectedType": "vertex-ai",
+      "enforcedType": "vertex-ai"
+    },
+    "blockGitExtensions": true
+  },
+  "general": {
+    "enableAutoUpdate": false,
+    "enableAutoUpdateNotification": false,
+    "checkpointing": {
+      "enabled": false
+    },
+    "plan": {
+      "enabled": false
+    }
+  },
+  "privacy": {
+    "usageStatisticsEnabled": false
+  },
+  "telemetry": {
+    "enabled": false
+  },
+  "ide": {
+    "enabled": false
+  },
+  "tools": {
+    "exclude": ["google_web_search", "web_fetch", "invoke_agent"],
+    "discoveryCommand": "",
+    "callCommand": "",
+    "shell": {
+      "enableInteractiveShell": false
+    }
+  },
+  "mcp": {
+    "serverCommand": ""
+  },
+  "hooksConfig": {
+    "enabled": false
+  },
+  "experimental": {
+    "enableAgents": false,
+    "extensionManagement": false,
+    "extensionConfig": false,
+    "autoMemory": false
+  },
+  "context": {
+    "fileName": ["AGENTS.md", "GEMINI.md"]
+  },
+  "advanced": {
+    "ignoreLocalEnv": true
+  }
+}

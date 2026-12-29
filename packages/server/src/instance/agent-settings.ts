@@ -1,11 +1,12 @@
 import { ClaudeCodeSettings } from "@nightmill/agent-claude-code";
 import { CodexSettings } from "@nightmill/agent-codex";
+import { GeminiCliSettings } from "@nightmill/agent-gemini-cli";
 import { OpenCodeSettings } from "@nightmill/agent-opencode";
 import { z } from "zod";
 import type { InstanceConfig } from "./config.js";
 
 /** The agent runtimes nightmill brings. */
-export const AGENT_PLUGINS = ["claude-code", "opencode", "codex"] as const;
+export const AGENT_PLUGINS = ["claude-code", "opencode", "codex", "gemini-cli"] as const;
 export type AgentPlugin = (typeof AGENT_PLUGINS)[number];
 
 /**
@@ -17,6 +18,7 @@ export const AGENT_VERSIONS: Record<AgentPlugin, string> = {
   "claude-code": "2.1.341",
   opencode: "1.19.6",
   codex: "0.180.0",
+  "gemini-cli": "0.74.1",
 };
 
 /** The environment variables with the ids of the agent images the deployment builds. */
@@ -24,6 +26,7 @@ export const AGENT_IMAGES: Record<AgentPlugin, string> = {
   "claude-code": "NIGHTMILL_CLAUDE_CODE_IMAGE",
   opencode: "NIGHTMILL_OPENCODE_IMAGE",
   codex: "NIGHTMILL_CODEX_IMAGE",
+  "gemini-cli": "NIGHTMILL_GEMINI_CLI_IMAGE",
 };
 
 /** The runtimes whose image the deployment does not have (yet). */
@@ -72,11 +75,13 @@ const TITLES: Record<AgentPlugin, string> = {
   "claude-code": "Claude Code",
   opencode: "OpenCode",
   codex: "Codex",
+  "gemini-cli": "Gemini CLI",
 };
 const SCHEMAS = {
   "claude-code": ClaudeCodeSettings,
   opencode: OpenCodeSettings,
   codex: CodexSettings,
+  "gemini-cli": GeminiCliSettings,
 };
 const SHOWN = new Set(["credential", "maxBudgetUsd"]);
 /** What all runtimes take, and so stays when an agent changes its runtime. */

@@ -98,6 +98,17 @@ jobs:
           provenance: mode=max
           tags: ${{ env.IMAGES }}/nightmill-agent-codex:${{ env.VERSION }}
           labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+      # Gemini CLI is Apache-2.0-licensed as well; its licence and third-party notices are in it.
+      - id: gemini-cli
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: images/agent-gemini-cli
+          platforms: linux/amd64,linux/arm64
+          push: true
+          sbom: true
+          provenance: mode=max
+          tags: ${{ env.IMAGES }}/nightmill-agent-gemini-cli:${{ env.VERSION }}
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
       - name: Pack the release
         run: |
           scripts/package-release.sh "$VERSION" nightmill.tar.gz \
@@ -105,7 +116,8 @@ jobs:
             "$IMAGES/nightmill-git-helper@${{ steps.helper.outputs.digest }}" \
             "$IMAGES/nightmill-image-builder@${{ steps.builder.outputs.digest }}" \
             "$IMAGES/nightmill-agent-opencode@${{ steps.opencode.outputs.digest }}" \
-            "$IMAGES/nightmill-agent-codex@${{ steps.codex.outputs.digest }}"
+            "$IMAGES/nightmill-agent-codex@${{ steps.codex.outputs.digest }}" \
+            "$IMAGES/nightmill-agent-gemini-cli@${{ steps.gemini-cli.outputs.digest }}"
       - name: Write the installer
         run: scripts/package-installer.sh "$VERSION" nightmill.tar.gz install.sh
       - name: Install gVisor

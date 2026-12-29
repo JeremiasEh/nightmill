@@ -114,7 +114,7 @@
                 "properties": {
                   "plugin": {
                     "type": "string",
-                    "enum": ["claude-code", "opencode", "codex"]
+                    "enum": ["claude-code", "opencode", "codex", "gemini-cli"]
                   },
                   "credential": {
                     "type": "string",

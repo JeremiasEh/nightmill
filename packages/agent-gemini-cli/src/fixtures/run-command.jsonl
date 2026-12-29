@@ -1,0 +1,6 @@
+{"type":"init","timestamp":"2026-12-29T09:19:14.499Z","session_id":"74ec28a0-ce79-4e79-b77a-b5444eb9e8fa","model":"gemini-helium"}
+{"type":"message","timestamp":"2026-12-29T09:19:14.501Z","role":"user","content":"Write hi.txt."}
+{"type":"tool_use","timestamp":"2026-12-29T09:19:14.622Z","tool_name":"run_shell_command","tool_id":"run_shell_command__run_shell_command_1798535954560_0","parameters":{"command":"echo hi > hi.txt"}}
+{"type":"tool_result","timestamp":"2026-12-29T09:19:14.749Z","tool_id":"run_shell_command__run_shell_command_1798535954560_0","status":"success","output":""}
+{"type":"message","timestamp":"2026-12-29T09:19:14.769Z","role":"assistant","content":"Wrote hi.txt.","delta":true}
+{"type":"result","timestamp":"2026-12-29T09:19:14.772Z","status":"success","stats":{"total_tokens":220,"input_tokens":200,"output_tokens":20,"cached":0,"input":200,"duration_ms":274,"tool_calls":1,"models":{"gemini-helium":{"total_tokens":220,"input_tokens":200,"output_tokens":20,"cached":0,"input":200}}}}

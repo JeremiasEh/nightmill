@@ -127,6 +127,7 @@ services:
       NIGHTMILL_CLAUDE_CODE_IMAGE: ${NIGHTMILL_CLAUDE_CODE_IMAGE}
       NIGHTMILL_OPENCODE_IMAGE: ${NIGHTMILL_OPENCODE_IMAGE:-}
       NIGHTMILL_CODEX_IMAGE: ${NIGHTMILL_CODEX_IMAGE:-}
+      NIGHTMILL_GEMINI_CLI_IMAGE: ${NIGHTMILL_GEMINI_CLI_IMAGE:-}
     volumes:
       - ./config/nightmill.yaml:/etc/nightmill/nightmill.yaml:ro
       - ./secrets/server:/run/secrets:ro

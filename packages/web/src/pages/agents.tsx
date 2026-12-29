@@ -43,6 +43,12 @@ const HARNESSES: Record<
     initials: "AI",
     name: "codex",
   },
+  "gemini-cli": {
+    label: "Gemini CLI",
+    models: "Google's Gemini models on Vertex AI.",
+    brand: "google",
+    name: "gemini",
+  },
 };
 
 const harnessOf = (plugin: string) => HARNESSES[plugin as Harness];
@@ -86,6 +92,15 @@ function otherProviders(view: ModelAccessView): string[] {
         ? !CLAUDE_KINDS.has(name) && name !== "claude"
         : !CLAUDE_KINDS.has(kind);
     })
+    .sort();
+}
+
+/** The providers on Vertex AI, whose Google models Gemini CLI runs. */
+function vertexProviders(view: ModelAccessView): string[] {
+  const names = new Set([...Object.keys(view.credentials), ...Object.keys(view.managed ?? {})]);
+  return [...names]
+    .filter((name) => (view.managed?.[name]?.kind ?? name) === "vertex")
+    .filter((name) => view.credentials[name]?.source !== "missing")
     .sort();
 }
 
@@ -345,6 +360,7 @@ function AgentForm({
   const [named, setNamed] = useState(agent !== undefined);
   const available = access === undefined ? undefined : claudeAccess(access);
   const others = access === undefined ? [] : otherProviders(access);
+  const vertex = access === undefined ? undefined : vertexProviders(access);
   const [credential, setCredential] = useState<Credential | undefined>(
     agent?.credential ?? undefined,
   );
@@ -534,10 +550,21 @@ function AgentForm({
           </details>
         </>
       ) : (
-        <p className="text-muted-foreground">
-          {HARNESSES[plugin].label} needs nothing more: the egress proxy holds the credentials of
-          the providers set up under Model access, and the project's budget counts.
-        </p>
+        <>
+          <p className="text-muted-foreground">
+            {HARNESSES[plugin].label} needs nothing more: the egress proxy holds the credentials of
+            the providers set up under Model access, and the project's budget counts.
+          </p>
+          {plugin === "gemini-cli" && (
+            <p className="text-muted-foreground">
+              It runs Google's models on Vertex AI, named in <code>factory.yaml</code> as{" "}
+              <code>{vertex?.[0] ?? "vertex"}/google/gemini-2.5-pro</code>.
+              {vertex !== undefined &&
+                vertex.length === 0 &&
+                " Vertex AI is not set up under Model access yet."}
+            </p>
+          )}
+        </>
       )}
       {missingImages.includes(plugin) && agent?.plugin !== plugin && (
         <p className="text-muted-foreground">
