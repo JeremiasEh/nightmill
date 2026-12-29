@@ -90,6 +90,8 @@ export class Engine {
   /** This process's workers, which it keeps alive. */
   readonly #workers = new Set<string>();
   #timers: NodeJS.Timeout[] = [];
+  /** The heartbeat being written, which `stop` waits for. */
+  #beating: Promise<void> | undefined;
   readonly #instance = hostname();
 
   constructor(options: EngineOptions) {
@@ -119,7 +121,7 @@ export class Engine {
     const events = new EventEmitter();
     events.on("worker:create", ({ worker }: { worker: { workerId: string } }) => {
       this.#workers.add(worker.workerId);
-      void this.#heartbeat();
+      void this.#beat();
     });
     events.on("worker:release", ({ worker }: { worker: { workerId: string } }) => {
       this.#workers.delete(worker.workerId);
@@ -128,7 +130,7 @@ export class Engine {
       const lease = this.#leaseMs();
       await this.reclaim();
       this.#timers = [
-        setInterval(() => void this.#heartbeat(), Math.max(1000, lease / 6)),
+        setInterval(() => void this.#beat(), Math.max(1000, lease / 6)),
         setInterval(() => void this.reclaim(), Math.max(1000, lease / 3)),
       ];
       for (const timer of this.#timers) timer.unref();
@@ -164,9 +166,12 @@ export class Engine {
   async stop(): Promise<void> {
     for (const timer of this.#timers) clearInterval(timer);
     this.#timers = [];
+    // Listed first: stopping releases them.
     const workers = [...this.#workers];
     await this.#runner?.stop();
     this.#runner = undefined;
+    // A heartbeat still being written could make a worker's row after it is marked below.
+    await this.#beating;
     // Stopped on purpose: what they still held may go elsewhere at once.
     if (workers.length > 0) {
       await this.#options.pool
@@ -180,6 +185,12 @@ export class Engine {
 
   #leaseMs(): number {
     return (this.#options.leaseSeconds ?? 90) * 1000;
+  }
+
+  #beat(): Promise<void> {
+    const beating = (this.#beating ?? Promise.resolve()).then(() => this.#heartbeat());
+    this.#beating = beating;
+    return beating;
   }
 
   async #heartbeat(): Promise<void> {
