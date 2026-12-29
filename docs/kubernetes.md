@@ -210,7 +210,7 @@ database:
   host that asks to wait is left alone by all of them.
 - **The egress proxy:** one pod by default. When it restarts, runs lose their
   connections for that time, and the runner registers them with it again once
-  it is back. With `egress.replicas` above 1, runs keep their way out when one
+  it is back, also those it follows for a server that failed. With `egress.replicas` above 1, runs keep their way out when one
   pod fails:
 
   ```yaml

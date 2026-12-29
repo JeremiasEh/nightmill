@@ -41,6 +41,28 @@ describe("run pods", () => {
     expect(pod.metadata.annotations["io.nightmill.run"]).toBe(spec.runId);
   });
 
+  it("notes what a run may reach through the egress, for a runner that follows it", () => {
+    expect(pod.metadata.annotations["io.nightmill.egress-request"]).toBeUndefined();
+    const reaching = runPod(
+      { ...spec, egress: ["registry.npmjs.org"], models: ["anthropic"] },
+      settings,
+      egress,
+    );
+    expect(JSON.parse(reaching.metadata.annotations["io.nightmill.egress-request"] ?? "")).toEqual({
+      hosts: ["registry.npmjs.org"],
+      models: ["anthropic"],
+      mcp: [],
+      about: spec.about,
+    });
+    // Too much for Kubernetes: left out, and the run still starts.
+    const huge = runPod(
+      { ...spec, egress: Array.from({ length: 5000 }, (_, i) => `host-${i}.example.com`) },
+      settings,
+      egress,
+    );
+    expect(huge.metadata.annotations["io.nightmill.egress-request"]).toBeUndefined();
+  });
+
   it("isolates the pod: runtime class, no token, no service links, no name service", () => {
     expect(pod.spec).toMatchObject({
       runtimeClassName: "gvisor",

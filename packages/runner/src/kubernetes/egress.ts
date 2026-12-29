@@ -26,6 +26,11 @@ export interface PodEgress {
   /** What a run that needs a way out gets in its pod. */
   attachment(): Promise<EgressAttachment>;
   register(request: Omit<EgressRequest, "network">, address: string): Promise<void>;
+  /**
+   * Keeps a run of another runner registered, one this runner follows now:
+   * registered again wherever the proxy lacks it, as after a restart.
+   */
+  follow(request: Omit<EgressRequest, "network">, address: string): Promise<void>;
   /** Closes the run's way out and says what models it used; fine if it has none. */
   close(runId: string): Promise<ModelUsage[]>;
 }
@@ -35,6 +40,9 @@ export const closedPodEgress: PodEgress = {
     throw new Error("the run asks for egress, but this runner has no egress proxy configured");
   },
   async register() {
+    throw new Error("the run asks for egress, but this runner has no egress proxy configured");
+  },
+  async follow() {
     throw new Error("the run asks for egress, but this runner has no egress proxy configured");
   },
   close: async () => [],
@@ -85,9 +93,9 @@ export class ProxyPodEgress implements PodEgress {
     this.modelAccess = adminModelAccess(this.#admin);
   }
 
-  /** Looks for replicas that lack a run, until `stop`. Only with `replicas`. */
+  /** Looks for replicas, or the one proxy, that lack a run, such as after a restart; until `stop`. */
   start(): void {
-    if (this.#settings.replicas === undefined || this.#timer !== undefined) return;
+    if (this.#timer !== undefined) return;
     this.#timer = setInterval(() => void this.sync(), this.#settings.syncMs ?? 10_000);
     this.#timer.unref();
   }
@@ -168,18 +176,13 @@ export class ProxyPodEgress implements PodEgress {
     return { env: proxyEnv(), hosts: { [EGRESS_HOSTNAME]: address } };
   }
 
+  async follow(request: Omit<EgressRequest, "network">, address: string): Promise<void> {
+    this.#active.set(request.runId, registrationOf(request, address));
+    await this.sync();
+  }
+
   async register(request: Omit<EgressRequest, "network">, address: string): Promise<void> {
-    const registration: RunRegistration = {
-      address,
-      hosts: [...request.hosts],
-      models: [...request.models],
-      mcp: [...request.mcp],
-      ...(request.registries?.length && { registries: [...request.registries] }),
-      ...(request.allowedModels && {
-        allowedModels: request.allowedModels.map((list) => [...list]),
-      }),
-      about: request.about,
-    };
+    const registration = registrationOf(request, address);
     if (this.#settings.replicas === undefined) {
       await this.#admin.register(request.runId, registration);
       this.#active.set(request.runId, registration);
@@ -246,6 +249,20 @@ export class ProxyPodEgress implements PodEgress {
 }
 
 /** Registers the run; false if the replica has it already (or, stale, its address). */
+function registrationOf(request: Omit<EgressRequest, "network">, address: string): RunRegistration {
+  return {
+    address,
+    hosts: [...request.hosts],
+    models: [...request.models],
+    mcp: [...request.mcp],
+    ...(request.registries?.length && { registries: [...request.registries] }),
+    ...(request.allowedModels && {
+      allowedModels: request.allowedModels.map((list) => [...list]),
+    }),
+    about: request.about,
+  };
+}
+
 async function registered(
   replica: EgressAdminClient,
   runId: string,

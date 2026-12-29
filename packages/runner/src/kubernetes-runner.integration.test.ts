@@ -59,6 +59,9 @@ class RecordingEgress implements PodEgress {
   async register(request: { runId: string; hosts: readonly string[] }, address: string) {
     this.registered.push({ runId: request.runId, address, hosts: request.hosts });
   }
+  async follow(request: { runId: string; hosts: readonly string[] }, address: string) {
+    await this.register(request, address);
+  }
   async close(runId: string) {
     this.closed.push(runId);
     return [];

@@ -28,6 +28,23 @@ import { takeInput } from "../take-input.js";
 export const ANNOTATION_BRANCH = "io.nightmill.branch";
 export const ANNOTATION_TIMEOUT = "io.nightmill.timeout-seconds";
 export const ANNOTATION_EGRESS = "io.nightmill.egress";
+/** What the run may reach through the egress proxy, for a runner that follows it to register it again. */
+export const ANNOTATION_EGRESS_REQUEST = "io.nightmill.egress-request";
+/** Larger, the request is left out: Kubernetes takes 256 KiB of annotations in all. */
+const MAX_EGRESS_REQUEST = 64 * 1024;
+
+/** The run's egress request, as `ANNOTATION_EGRESS_REQUEST` keeps it; undefined if too large. */
+export function egressRequestNote(spec: RunSpec): string | undefined {
+  const note = JSON.stringify({
+    hosts: spec.egress,
+    models: spec.models,
+    mcp: spec.mcp,
+    ...(spec.registries?.length && { registries: spec.registries }),
+    ...(spec.allowedModels && { allowedModels: spec.allowedModels }),
+    about: spec.about,
+  });
+  return note.length > MAX_EGRESS_REQUEST ? undefined : note;
+}
 
 /**
  * Paths in the helper containers. The workspace and the home directory are
@@ -164,6 +181,9 @@ export function runPod(spec: RunSpec, settings: PodSettings, egress: EgressAttac
         [ANNOTATION_BRANCH]: spec.workspace.branch,
         [ANNOTATION_TIMEOUT]: String(spec.limits.timeoutSeconds),
         [ANNOTATION_EGRESS]: String(wantsEgress(spec)),
+        ...(wantsEgress(spec) && egressRequestNote(spec) !== undefined
+          ? { [ANNOTATION_EGRESS_REQUEST]: egressRequestNote(spec) as string }
+          : {}),
       },
     },
     spec: {
