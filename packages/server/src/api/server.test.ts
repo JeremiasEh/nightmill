@@ -1369,7 +1369,14 @@ describe.skipIf(!databaseUrl)("API", () => {
       store = new SecretStore({ pool: db.pool, key: randomBytes(32) });
       api = await createApi({
         ...options,
-        secrets: { store, isFile: async (name) => files.has(name) },
+        secrets: {
+          store,
+          isFile: async (name) => files.has(name),
+          needed: () => [
+            { name: "oidc_client_secret", for: "Sign-in", optional: false },
+            { name: "notifications_team", for: "Notifications to team", optional: false },
+          ],
+        },
       });
     });
 
@@ -1393,6 +1400,24 @@ describe.skipIf(!databaseUrl)("API", () => {
       expect(listed.body).not.toContain("very secret");
       expect(listed.json()).toEqual({
         available: true,
+        vault: false,
+        // What the configuration uses, and whether it is there.
+        needed: [
+          {
+            name: "oidc_client_secret",
+            for: "Sign-in",
+            optional: false,
+            stored: true,
+            file: false,
+          },
+          {
+            name: "notifications_team",
+            for: "Notifications to team",
+            optional: false,
+            stored: false,
+            file: false,
+          },
+        ],
         secrets: [
           {
             name: "github_private_key",

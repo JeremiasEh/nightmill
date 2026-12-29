@@ -8,6 +8,7 @@ export type SettingPage =
   | "/library"
   | "/models"
   | "/prices"
+  | "/secrets"
   | "/audit"
   | "/account";
 
@@ -28,6 +29,12 @@ export interface SettingEntry {
  * section on its page; a test checks that the page has it.
  */
 export const SETTINGS_INDEX: readonly SettingEntry[] = [
+  {
+    title: "Secrets",
+    page: "Secrets",
+    to: "/secrets",
+    keywords: "token key password api key client secret webhook address credentials",
+  },
   {
     title: "Runs and rounds",
     page: "Settings",
