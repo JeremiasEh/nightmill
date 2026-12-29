@@ -145,7 +145,7 @@ function Steps() {
           {settings.data?.sources.projects === "file" ? (
             <ProjectsInFile />
           ) : (
-            github?.appId !== undefined && <NewProjectForm />
+            (github?.appId !== undefined || gitlab !== undefined) && <NewProjectForm />
           )}
         </Step>
         {backups && (

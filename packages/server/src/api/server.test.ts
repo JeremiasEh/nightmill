@@ -1408,6 +1408,24 @@ describe.skipIf(!databaseUrl)("API", () => {
           },
         ],
       });
+      // One by name, such as a tracker's token a form asks for; a file counts too.
+      expect((await call("GET", "/secrets/oidc_client_secret", {}, api)).json()).toEqual({
+        name: "oidc_client_secret",
+        available: true,
+        stored: true,
+        file: false,
+        updatedAt: expect.any(String),
+      });
+      files.add("jira_api_token");
+      expect((await call("GET", "/secrets/jira_api_token", {}, api)).json()).toEqual({
+        name: "jira_api_token",
+        available: true,
+        stored: false,
+        file: true,
+        updatedAt: null,
+      });
+      files.delete("jira_api_token");
+      expect((await call("GET", "/secrets/Bad-Name", {}, api)).statusCode).toBe(400);
       expect((await call("DELETE", "/secrets/oidc_client_secret", {}, api)).statusCode).toBe(204);
       expect((await call("DELETE", "/secrets/oidc_client_secret", {}, api)).statusCode).toBe(404);
     });
@@ -1930,7 +1948,7 @@ describe.skipIf(!databaseUrl)("API", () => {
         change: body,
         author: expect.objectContaining({ name: "Jo@example.com" }),
       });
-      const wrong = { tracker: "jira" };
+      const wrong = { tracker: "redmine" };
       expect((await call("PUT", "/setup/projects/shop", { body: wrong }, api)).statusCode).toBe(
         400,
       );

@@ -216,6 +216,63 @@ describe.skipIf(!databaseUrl)("adding a project from the web interface", () => {
     expect((await settings.latest())?.document).toMatchObject({ projects: [{ slug: "blog" }] });
   });
 
+  it("takes Jira or Linear as the tracker, with their settings checked as the plugin does", async () => {
+    const { setup: projects, settings } = setup();
+    const jira = {
+      url: "https://acme.atlassian.net",
+      project: "SHOP",
+      email: "bot@acme.com",
+      doneTransition: "",
+    };
+    await expect(
+      projects.create({ ...shop, tracker: "jira", trackerWith: { ...jira, email: "" } }, author),
+    ).rejects.toThrow(/email: Jira Cloud needs `email`/);
+    await expect(
+      projects.create(
+        { ...shop, tracker: "jira", trackerWith: { ...jira, url: "http://jira" } },
+        author,
+      ),
+    ).rejects.toThrow(/^url: /);
+    await expect(
+      projects.create({ ...shop, tracker: "github", trackerWith: undefined }, author),
+    ).rejects.toThrow(/GitHub issues need/);
+    await expect(projects.create({ ...shop, tracker: "issues" }, author)).rejects.toThrow(
+      /only repositories on GitHub or GitLab/,
+    );
+    await projects.create({ ...shop, tracker: "jira", trackerWith: jira }, author);
+    // Stored as given: empty fields left out, no defaults filled in.
+    expect((await settings.latest())?.document).toMatchObject({
+      projects: [
+        {
+          slug: "shop",
+          tracker: {
+            plugin: "jira",
+            with: { url: "https://acme.atlassian.net", project: "SHOP", email: "bot@acme.com" },
+          },
+        },
+      ],
+    });
+    expect(opened[0]?.body).toContain("issues of the Jira project SHOP with the label `nightmill`");
+
+    const { setup: other } = setup();
+    await other.create(
+      {
+        ...shop,
+        repository: "github.com/acme/blog",
+        slug: "blog",
+        tracker: "linear",
+        trackerWith: { team: "ENG", label: "agent" },
+      },
+      author,
+    );
+    expect((await settings.latest())?.document).toMatchObject({
+      projects: [
+        { slug: "shop" },
+        { slug: "blog", tracker: { plugin: "linear", with: { team: "ENG", label: "agent" } } },
+      ],
+    });
+  });
+
   it("refuses taken names and repositories, unknown repositories, and projects set in the file", async () => {
     const existing = { projects: [{ slug: "shop", repository: "github.com/acme/shop" }] };
     const { setup: projects } = setup(existing);
@@ -309,7 +366,7 @@ describe.skipIf(!databaseUrl)("changing a project from the web interface", () =>
           url: "https://github.com/acme/shop",
           scm: "github",
           repositories: [],
-          tracker: { plugin: "github", settings: true, issues: "github" },
+          tracker: { plugin: "github", settings: true, issues: "github", with: null },
           factory: "factory.yaml",
           budget: { monthUsd: 50, alerts: [80, 100] },
           roles: {},
@@ -339,6 +396,48 @@ describe.skipIf(!databaseUrl)("changing a project from the web interface", () =>
     await projects.update("shop", { tracker: "issues" }, author);
     expect(await stored()).toMatchObject({ tracker: { plugin: "github", with: { label: "bot" } } });
     expect((await settings.history())[0]?.comment).toBe("project shop changed");
+  });
+
+  it("moves a project to Jira or Linear, changes their settings, and shows them", async () => {
+    const { projects, settings } = await setup();
+    const stored = async () =>
+      ((await settings.latest())?.document.projects as unknown[] | undefined)?.[0];
+    await expect(projects.update("shop", { tracker: "jira" }, author)).rejects.toThrow(
+      /url: .*project: /,
+    );
+    await expect(projects.update("shop", { trackerWith: { team: "ENG" } }, author)).rejects.toThrow(
+      "say which tracker the settings are for",
+    );
+    const jira = { url: "https://jira.acme.com", api: "data-center", project: "SHOP" };
+    await projects.update("shop", { tracker: "jira", trackerWith: jira }, author);
+    expect(await stored()).toMatchObject({ tracker: { plugin: "jira", with: jira } });
+    // Its settings stay when only something else changes, or the same tracker is chosen.
+    await projects.update("shop", { tracker: "jira", name: "Shop" }, author);
+    expect(await stored()).toMatchObject({ tracker: { plugin: "jira", with: jira } });
+    await projects.update(
+      "shop",
+      { tracker: "jira", trackerWith: { ...jira, label: "agent" } },
+      author,
+    );
+    expect(await stored()).toMatchObject({
+      tracker: { plugin: "jira", with: { ...jira, label: "agent" } },
+    });
+    await projects.update("shop", { tracker: "linear", trackerWith: { team: "ENG" } }, author);
+    expect(await stored()).toMatchObject({ tracker: { plugin: "linear", with: { team: "ENG" } } });
+    await projects.update("shop", { tracker: "git" }, author);
+    expect(await stored()).not.toHaveProperty("tracker");
+
+    // The web interface gets the settings of Jira and Linear, to change them.
+    const { projects: shown } = await setup({
+      ...raw,
+      projects: [{ ...shop, tracker: { plugin: "jira", with: jira } }],
+    });
+    expect((await shown.overview()).projects[0]?.tracker).toEqual({
+      plugin: "jira",
+      settings: true,
+      issues: "github",
+      with: jira,
+    });
   });
 
   it("sets the other repositories its agents read, checked like the file", async () => {

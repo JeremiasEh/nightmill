@@ -2767,6 +2767,20 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
         })),
       ),
     }));
+    // Whether one is there, stored or as a file, such as a tracker's token a form asks for.
+    app.get("/api/v1/secrets/:name", { config: { role: "admin" } }, async (request) => {
+      const { name } = parse(SecretName, request.params);
+      if (!/^[a-z0-9_]+$/.test(name)) throw new ApiError(400, "invalid secret name");
+      const stored = (await secrets.store.list()).find((each) => each.name === name);
+      return {
+        name,
+        /** Whether nightmill can store secrets: it has their key. */
+        available: secrets.store.available,
+        stored: stored !== undefined,
+        file: await secrets.isFile(name),
+        updatedAt: stored?.updatedAt.toISOString() ?? null,
+      };
+    });
     app.put("/api/v1/secrets/:name", { config: { role: "admin" } }, async (request, reply) => {
       const { name } = parse(SecretName, request.params);
       const { value } = parse(SecretValue, request.body);
@@ -4088,6 +4102,10 @@ export const ROUTE_DOCS: Readonly<Record<string, RouteDoc>> = {
   "GET /api/v1/secrets": {
     summary: "Secrets stored in nightmill, and who set them when; never the value",
     answer: "`{ available, secrets }`",
+  },
+  "GET /api/v1/secrets/:name": {
+    summary: "Whether a secret is there, stored in nightmill or as a file; never the value",
+    answer: "`{ name, available, stored, file, updatedAt }`",
   },
   "PUT /api/v1/secrets/:name": {
     summary: "Stores a secret; the server restarts to use it",

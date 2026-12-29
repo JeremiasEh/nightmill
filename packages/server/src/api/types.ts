@@ -113,6 +113,8 @@ export interface ProjectSettingsView {
     settings: boolean;
     /** The plugin for the issues of its repository, if its host has them. */
     issues: string | null;
+    /** The settings of `jira` and `linear`, which the web interface changes; null for others. */
+    with: Record<string, string> | null;
   };
   /** Path of its `factory.yaml`. */
   factory: string;
