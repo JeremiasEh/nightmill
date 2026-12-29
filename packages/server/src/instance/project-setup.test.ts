@@ -441,16 +441,20 @@ describe.skipIf(!databaseUrl)("changing a project from the web interface", () =>
     await projects.update("shop", { tracker: "git" }, author);
     expect(await stored()).not.toHaveProperty("tracker");
 
-    // The web interface gets the settings of Jira and Linear, to change them.
+    // The web interface gets the settings of Jira and Linear, to change them;
+    // a status nightmill leaves alone (`false`) as the text the form sends back.
+    const kept = { ...jira, progressTransition: false, doneTransition: false };
+    await projects.update("shop", { tracker: "jira", trackerWith: kept }, author);
+    expect(await stored()).toMatchObject({ tracker: { plugin: "jira", with: kept } });
     const { projects: shown } = await setup({
       ...raw,
-      projects: [{ ...shop, tracker: { plugin: "jira", with: jira } }],
+      projects: [{ ...shop, tracker: { plugin: "jira", with: kept } }],
     });
     expect((await shown.overview()).projects[0]?.tracker).toEqual({
       plugin: "jira",
       settings: true,
       issues: "github",
-      with: jira,
+      with: { ...jira, progressTransition: "false", doneTransition: "false" },
     });
   });
 

@@ -27,10 +27,26 @@ export const OWN_TRACKERS: Record<
 export const isOwnTracker = (plugin: string): plugin is OwnTracker => plugin in OWN_TRACKERS;
 
 /** The settings to send: without the email of Jira Cloud once it is Data Center. */
-export function trackerSettings(plugin: OwnTracker, settings: Record<string, string>) {
+export function trackerSettings(
+  plugin: OwnTracker,
+  settings: Record<string, string>,
+): Record<string, unknown> {
   const { email, ...rest } = settings;
-  return plugin === "jira" && settings.api === "data-center" ? rest : settings;
+  const kept = plugin === "jira" && settings.api === "data-center" ? rest : settings;
+  // `false`: nightmill leaves the status in the tracker as it is.
+  return Object.fromEntries(
+    Object.entries(kept).map(([key, value]) => [
+      key,
+      STATUS_FIELDS[plugin].includes(key) && value === "false" ? false : value,
+    ]),
+  );
 }
+
+/** The settings that move an issue on in the tracker; each can be `false`. */
+const STATUS_FIELDS: Record<OwnTracker, string[]> = {
+  jira: ["progressTransition", "doneTransition"],
+  linear: ["progressState"],
+};
 
 /** A tracker's settings and the token typed in, which goes into nightmill's secrets. */
 export interface TrackerValues {
@@ -105,6 +121,27 @@ export function TrackerFields({
       )}
     </div>
   );
+  const kept = STATUS_FIELDS[plugin].every((name) => settings[name] === "false");
+  const keepStatus = (
+    <label className="flex items-center gap-2">
+      <input
+        type="checkbox"
+        checked={kept}
+        onChange={(event) =>
+          onChange({
+            ...values,
+            settings: {
+              ...settings,
+              ...Object.fromEntries(
+                STATUS_FIELDS[plugin].map((name) => [name, event.target.checked ? "false" : ""]),
+              ),
+            },
+          })
+        }
+      />
+      Leave the status in {plugin === "jira" ? "Jira" : "Linear"} as it is
+    </label>
+  );
   const { secret, tokenName, doc } = OWN_TRACKERS[plugin];
   const cloud = (settings.api ?? "cloud") === "cloud";
 
@@ -145,18 +182,31 @@ export function TrackerFields({
               type: "email",
             })}
           {field("label", "Label that makes an issue a ticket", { placeholder: "nightmill" })}
-          {field("doneTransition", "Transition once nightmill is done", {
-            placeholder: "Done",
-            hint: "By name, as the issue offers it, such as Done.",
-          })}
+          {keepStatus}
+          {!kept &&
+            field("progressTransition", "Transition once nightmill starts", {
+              placeholder: "In Progress",
+              hint: "By name. Empty: the only one into work; only from a status not yet started.",
+            })}
+          {!kept &&
+            field("doneTransition", "Transition once nightmill is done", {
+              placeholder: "Done",
+              hint: "By name, as the issue offers it. Empty: the only one to a done status.",
+            })}
         </>
       ) : (
         <>
           {field("team", "Team key", { required: true, placeholder: "ENG" })}
           {field("label", "Label that makes an issue a ticket", { placeholder: "nightmill" })}
+          {keepStatus}
+          {!kept &&
+            field("progressState", "State once nightmill starts", {
+              placeholder: "In Progress",
+              hint: "A workflow state of the team, by name. Empty: its first started state.",
+            })}
           {field("doneState", "State once nightmill is done", {
             placeholder: "Done",
-            hint: "A workflow state of the team, by name.",
+            hint: "A workflow state of the team, by name. Empty: Linear closes it when the pull request is merged.",
           })}
         </>
       )}

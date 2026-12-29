@@ -300,7 +300,7 @@ export interface ProjectChange {
   factory?: string | null;
   tracker?: "git" | "issues" | "jira" | "linear";
   /** The settings of `jira` or `linear`; left out, a project on that tracker keeps its own. */
-  trackerWith?: Record<string, string>;
+  trackerWith?: Record<string, unknown>;
   budget?: { dayUsd?: number; monthUsd?: number } | null;
   roles?: Record<string, string[]>;
   /** All its other repositories, by a short name; empty takes them away. */
@@ -493,7 +493,7 @@ export interface NewProjectInput {
   slug: string;
   /** `issues`: those of the repository on GitHub or GitLab. */
   tracker: "issues" | "git" | "jira" | "linear";
-  trackerWith?: Record<string, string>;
+  trackerWith?: Record<string, unknown>;
   preset: "direct" | "story" | "architecture";
   autonomy: "none" | "low" | "medium";
   monthUsd?: number;

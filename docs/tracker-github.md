@@ -22,7 +22,7 @@ A project has one tracker: its tickets come from issues, from [files in the repo
 
 - The ticket is called `issue-42`, and its branch `nightmill/issue-42`.
 - The agent gets the issue's title and text. It does not get the comments; add what matters to the text.
-- nightmill keeps **one comment** on the issue up to date: working on it, waiting for you, done.
+- nightmill keeps **one comment** on the issue up to date: working on it, waiting for you, done, with a link to the ticket in nightmill (from `http.publicUrl`). GitHub's issues have no status between open and closed; the pull request's `Closes #42` closes the issue when it is merged.
 - The pull request says `Closes #42`, so merging it into the default branch closes the issue.
 - Removing the label or closing the issue keeps the next run from starting, but stops no run that is going on. For that, cancel the ticket in nightmill.
 - An issue is worked on once. If you reopen it, open a new one for what is left, or request changes in the pull request while it is open.

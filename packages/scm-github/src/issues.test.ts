@@ -205,11 +205,13 @@ describe("GitHubIssuesTracker", () => {
     ]);
     expect(tokens).toContainEqual({ issues: "write" });
     comments.push({ id: 2, body: `${marker}\nold`, performed_via_github_app: { id: 5 } });
-    await one.reportProgress("issue-1", { status: "done" });
+    await one.reportProgress("issue-1", { status: "done", link: "https://nm.test/tickets/t-1" });
     expect(sent[1]).toMatchObject({
       method: "PATCH",
       path: "/repos/acme/shop/issues/comments/2",
-      body: { body: `${marker}\nnightmill is done with this.` },
+      body: {
+        body: `${marker}\nnightmill is done with this.\n\n[Open in nightmill](https://nm.test/tickets/t-1)`,
+      },
     });
     expect(one.closes("issue-1")).toBe("Closes #1");
   });

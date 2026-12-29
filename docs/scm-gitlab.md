@@ -51,7 +51,7 @@ projects:
       with: { label: nightmill } # the default
 ```
 
-It works like [GitHub's issues](tracker-github.md): the ticket is called `issue-42`, the agent gets the title and description without HTML comments, nightmill keeps one comment up to date, and the merge request says `Closes #42`.
+It works like [GitHub's issues](tracker-github.md): the ticket is called `issue-42`, the agent gets the title and description without HTML comments, nightmill keeps one comment up to date with a link to the ticket in nightmill, and the merge request says `Closes #42`.
 
 An issue's text tells an agent what to do, and on a public project anyone can write one. So nightmill takes an issue only if **someone with at least the role Developer set the label** (an issue opened with the label counts as labelled by whoever opened it), and only while **nobody else has changed the title or description since**. If someone has, set the label again once you have read the new text. If an issue is not taken, the server's log says why.
 

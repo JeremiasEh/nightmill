@@ -1,4 +1,11 @@
-import type { Logger, RepoRef, TicketProgress, TrackedTicket, Tracker } from "@nightmill/sdk";
+import {
+  type Logger,
+  progressLink,
+  type RepoRef,
+  type TicketProgress,
+  type TrackedTicket,
+  type Tracker,
+} from "@nightmill/sdk";
 import { GitLabApi, type GitLabApiOptions, GitLabError } from "./api.js";
 
 export interface GitLabIssuesOptions extends GitLabApiOptions {
@@ -107,9 +114,17 @@ export class GitLabIssuesTracker implements Tracker {
   }
 
   /** One comment that always says how things are, instead of a new one each time. */
-  async reportProgress(externalId: string, { status, stage, note }: TicketProgress): Promise<void> {
+  async reportProgress(
+    externalId: string,
+    { status, stage, note, link }: TicketProgress,
+  ): Promise<void> {
     const at = stage === undefined ? "" : ` (stage \`${stage}\`)`;
-    const body = [MARKER, STATUS[status](at), ...(note === undefined ? [] : ["", note])].join("\n");
+    const body = [
+      MARKER,
+      STATUS[status](at),
+      ...(note === undefined ? [] : ["", note]),
+      ...progressLink(link),
+    ].join("\n");
     const me = await this.#api.me();
     const notes = await this.#api.list<{ id: number; body: string; system: boolean; author: User }>(
       `${this.#path(externalId)}/notes?sort=asc&order_by=created_at`,

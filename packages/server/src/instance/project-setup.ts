@@ -139,11 +139,17 @@ function trackerEntry(
   return { plugin: choice, with: settings };
 }
 
-/** What the web interface shows of a tracker's settings: those of `jira` and `linear`, which hold no secret. */
+/**
+ * What the web interface shows of a tracker's settings: those of `jira` and
+ * `linear`, which hold no secret. `false`, such as for a status nightmill
+ * leaves alone, as the text `false`, which the form sends back as `false`.
+ */
 function shownSettings(plugin: string, settings: Record<string, unknown>) {
   if (!(plugin in OWN_TRACKERS)) return null;
   return Object.fromEntries(
-    Object.entries(settings).filter(([, value]) => typeof value === "string"),
+    Object.entries(settings).flatMap(([key, value]) =>
+      typeof value === "string" ? [[key, value]] : value === false ? [[key, "false"]] : [],
+    ),
   ) as Record<string, string>;
 }
 

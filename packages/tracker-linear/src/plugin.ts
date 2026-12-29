@@ -9,6 +9,12 @@ export const LinearSettings = z.strictObject({
   label: z.string().min(1).max(80).default("nightmill"),
   /** A workflow state that marks an issue done once nightmill is, such as `Done`. */
   doneState: z.string().min(1).max(80).optional(),
+  /**
+   * The workflow state once nightmill starts working on an issue, such as
+   * `In Progress`. Left out: the team's first state of the type `started`.
+   * `false`: nightmill leaves the state as it is.
+   */
+  progressState: z.union([z.string().min(1).max(80), z.literal(false)]).optional(),
 });
 
 /**

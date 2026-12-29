@@ -22,6 +22,13 @@ export interface TicketProgress {
   stage?: string;
   /** Short note for humans, such as a link to the change request. */
   note?: string;
+  /** The ticket's page in nightmill, when nightmill knows its own address (`http.publicUrl`). */
+  link?: string;
+}
+
+/** The line that leads from the tracker to the ticket in nightmill, in Markdown. */
+export function progressLink(link: string | undefined): string[] {
+  return link === undefined ? [] : ["", `[Open in nightmill](${link})`];
 }
 
 export interface Tracker {

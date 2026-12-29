@@ -541,10 +541,17 @@ describe("GitLab issues as tickets", () => {
     });
     await t.tracker.reportProgress("issue-1", { status: "running", stage: "build" });
     await t.tracker.reportProgress("issue-1", { status: "running", stage: "build" });
-    await t.tracker.reportProgress("issue-1", { status: "done", note: "Merged !7." });
+    await t.tracker.reportProgress("issue-1", {
+      status: "done",
+      note: "Merged !7.",
+      link: "https://nm.test/tickets/t-1",
+    });
     expect(notes.map(({ id, body }) => [id, body])).toEqual([
       [50, "<!-- nightmill:progress -->\nfake"],
-      [51, "<!-- nightmill:progress -->\nnightmill is done with this.\n\nMerged !7."],
+      [
+        51,
+        "<!-- nightmill:progress -->\nnightmill is done with this.\n\nMerged !7.\n\n[Open in nightmill](https://nm.test/tickets/t-1)",
+      ],
     ]);
     expect(t.requests.filter(({ method }) => method !== "GET").map(({ method }) => method)).toEqual(
       ["POST", "PUT"],

@@ -16,6 +16,10 @@ interface FakeIssue {
   labels: string[];
   creator: typeof ALICE;
   done?: boolean;
+  /** The category of its status: `new` (To Do), `indeterminate` (in work), `done`. */
+  category?: "new" | "indeterminate" | "done" | undefined;
+  /** The transitions it offers, by name, and the category each leads to. */
+  transitions?: [string, "new" | "indeterminate" | "done"][];
   histories: { author: object; created: string; items: object[] }[];
   updated?: string;
 }
@@ -90,7 +94,10 @@ function fakeJira(issues: FakeIssue[], api: "cloud" | "data-center" = "cloud") {
           updated: issue.updated ?? "u1",
           created: "2026-11-30T10:00:00.000+0000",
           creator: issue.creator,
-          status: { statusCategory: { key: issue.done ? "done" : "indeterminate" } },
+          status: {
+            name: issue.category ?? "In Progress",
+            statusCategory: { key: issue.done ? "done" : (issue.category ?? "indeterminate") },
+          },
         },
         // Cloud gives only the latest histories with the issue.
         changelog: {
@@ -120,16 +127,21 @@ function fakeJira(issues: FakeIssue[], api: "cloud" | "data-center" = "cloud") {
       if (comment) comment.body = body.body;
       return json({});
     }
-    if (rest === "/transitions" && method === "GET") {
-      return json({
-        transitions: [
-          { id: "11", name: "In Review" },
-          { id: "31", name: "Done" },
-        ],
-      });
-    }
+    const offered = (
+      issue.transitions ?? [
+        ["In Review", "indeterminate"],
+        ["Done", "done"],
+      ]
+    ).map(([name, category], index) => ({
+      id: String(index * 10 + 11),
+      name,
+      to: { statusCategory: { key: category } },
+    }));
+    if (rest === "/transitions" && method === "GET") return json({ transitions: offered });
     if (rest === "/transitions" && method === "POST") {
-      issue.done = true;
+      const chosen = offered.find(({ id }) => id === body.transition.id);
+      issue.category = chosen?.to.statusCategory.key as FakeIssue["category"];
+      issue.done = issue.category === "done";
       return new Response(null, { status: 204 });
     }
     return json({ errorMessages: ["unexpected"] }, 400);
@@ -316,7 +328,63 @@ describe("the Jira tracker", () => {
     expect(t.comments.get("SHOP-1")?.at(-1)?.body).toBe("A question: *which* format?");
     await t.tracker.reportProgress("SHOP-1", { status: "done" });
     expect(issues[0]?.done).toBe(true);
-    expect(t.requests.at(-1)).toMatchObject({ method: "POST", body: { transition: { id: "31" } } });
+    expect(t.requests.at(-1)).toMatchObject({ method: "POST", body: { transition: { id: "21" } } });
+  });
+
+  it("moves an issue into work and to done, with the only transition or the one named", async () => {
+    const transitions: FakeIssue["transitions"] = [
+      ["In Review", "indeterminate"],
+      ["In Progress", "indeterminate"],
+      ["Done", "done"],
+      ["Won't do", "done"],
+    ];
+    const issues = [issue("SHOP-1", { category: "new", transitions })];
+    const t = tracker(issues, { doneTransition: "Done" });
+    const moves = () =>
+      t.requests.filter(({ path, method }) => method === "POST" && path.endsWith("/transitions"));
+    await t.tracker.reportProgress("SHOP-1", {
+      status: "running",
+      stage: "story",
+      link: "https://nightmill.acme.test/tickets/t-1",
+    });
+    // Of two ways into work, the one about progress.
+    expect(moves().map(({ body }) => body)).toEqual([{ transition: { id: "21" } }]);
+    expect(issues[0]?.category).toBe("indeterminate");
+    expect(t.comments.get("SHOP-1")?.[0]?.body).toBe(
+      "nightmill is working on this (stage {{story}}).\n\n[Open in nightmill|https://nightmill.acme.test/tickets/t-1]",
+    );
+    // Already in work: not moved again, not back, also not while it waits.
+    await t.tracker.reportProgress("SHOP-1", { status: "waiting", stage: "review" });
+    expect(moves()).toHaveLength(1);
+    await t.tracker.reportProgress("SHOP-1", { status: "done" });
+    expect(moves().at(-1)?.body).toEqual({ transition: { id: "31" } });
+    expect(issues[0]?.done).toBe(true);
+    await t.tracker.reportProgress("SHOP-1", { status: "running", stage: "story" });
+    expect(moves()).toHaveLength(2);
+
+    // Without a name, done only where there is one way to it; else it says so.
+    const unclear = [issue("SHOP-2", { category: "new", transitions })];
+    const u = tracker(unclear, { progressTransition: false });
+    await u.tracker.reportProgress("SHOP-2", { status: "running", stage: "story" });
+    await u.tracker.reportProgress("SHOP-2", { status: "done" });
+    expect(
+      u.requests.some(({ path, method }) => method === "POST" && path.endsWith("/transitions")),
+    ).toBe(false);
+    expect(JSON.stringify(u.warnings)).toContain("doneTransition");
+    const simple = [
+      issue("SHOP-3", {
+        category: "new",
+        transitions: [
+          ["In Arbeit", "indeterminate"],
+          ["Fertig", "done"],
+        ],
+      }),
+    ];
+    const s = tracker(simple);
+    await s.tracker.reportProgress("SHOP-3", { status: "running", stage: "story" });
+    expect(simple[0]?.category).toBe("indeterminate");
+    await s.tracker.reportProgress("SHOP-3", { status: "done" });
+    expect(simple[0]?.done).toBe(true);
   });
 
   it("speaks to Data Center with a personal access token, and pages by position", async () => {
