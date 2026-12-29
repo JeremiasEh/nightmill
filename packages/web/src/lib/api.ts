@@ -260,7 +260,7 @@ export const agentsQuery = queryOptions({
 export type { AgentView };
 /** What the web interface sets of an agent; see `AgentChange` on the server. */
 export interface AgentChange {
-  plugin: "claude-code" | "opencode" | "codex";
+  plugin: "claude-code" | "opencode" | "codex" | "gemini-cli";
   credential?: "api-key" | "oauth";
   maxBudgetUsd?: number | null;
   otherModels?: boolean;

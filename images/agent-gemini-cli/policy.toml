@@ -1,0 +1,15 @@
+# nightmill's rules for Gemini CLI in a run's sandbox, at the admin tier, above
+# those of the user and of the repository, also in YOLO mode.
+
+# Google's web search and fetch reach the web from Google's side, past the
+# egress proxy and its list of what a run may reach.
+[[rule]]
+toolName = ["google_web_search", "web_fetch"]
+decision = "deny"
+priority = 999
+
+# Subagents run on models of their own, which a project may not allow.
+[[rule]]
+toolName = "invoke_agent"
+decision = "deny"
+priority = 999

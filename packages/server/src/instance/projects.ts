@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { claudeCodePlugin } from "@nightmill/agent-claude-code";
 import { codexPlugin } from "@nightmill/agent-codex";
+import { geminiCliPlugin } from "@nightmill/agent-gemini-cli";
 import { openCodePlugin } from "@nightmill/agent-opencode";
 import {
   agentsOf,
@@ -64,6 +65,7 @@ const SCM_TRACKERS = new Set(["github", "gitlab"]);
 const KUBERNETES_IMAGE: Record<string, string> = {
   opencode: "agentOpenCode",
   codex: "agentCodex",
+  "gemini-cli": "agentGeminiCli",
 };
 
 export function builtinPlugins(): PluginRegistry {
@@ -71,6 +73,7 @@ export function builtinPlugins(): PluginRegistry {
   plugins.register(claudeCodePlugin);
   plugins.register(openCodePlugin);
   plugins.register(codexPlugin);
+  plugins.register(geminiCliPlugin);
   plugins.register(githubPlugin);
   plugins.register(gitTrackerPlugin);
   plugins.register(githubIssuesPlugin);

@@ -7,7 +7,7 @@ and, eventually, to production. Humans step in exactly where you decide: per pro
 **Website and docs: [nightmill.io](https://nightmill.io)**
 
 > **Status: early, but it works.** nightmill turns tickets into reviewed pull requests on GitHub,
-> GitLab or Bitbucket, with Claude Code, Codex or OpenCode as the agent, runs the tests, checks the acceptance
+> GitLab or Bitbucket, with Claude Code, Codex, Gemini CLI or OpenCode as the agent, runs the tests, checks the acceptance
 > criteria and works on its own repository. Configuration may still change between versions.
 
 ## Try it
@@ -46,6 +46,7 @@ installer yet; [Deployment](docs/deployment.md) has the same steps by hand.
 | `packages/agent-claude-code` | Agent runtime for Claude Code                              |
 | `packages/agent-opencode`    | Agent runtime for OpenCode, for models of any provider     |
 | `packages/agent-codex`       | Agent runtime for Codex CLI, for Responses API models      |
+| `packages/agent-gemini-cli`  | Agent runtime for Gemini CLI, for Gemini on Vertex AI      |
 | `packages/tracker-git`       | Git tracker: tickets as Markdown in the repository         |
 | `packages/tracker-jira`      | Jira tracker: issues with a label, Cloud and Data Center   |
 | `packages/tracker-linear`    | Linear tracker: issues of a team with a label              |
@@ -99,6 +100,7 @@ Also on the website, easier to read: [nightmill.io/docs](https://nightmill.io/do
 - [Claude Code](docs/agent-claude-code.md) — how nightmill runs Claude Code in a sandbox
 - [OpenCode](docs/agent-opencode.md) — models of other providers, such as a local one
 - [Codex](docs/agent-codex.md) — OpenAI's Codex CLI, for OpenAI's models and others with the Responses API
+- [Gemini CLI](docs/agent-gemini-cli.md) — Google's Gemini CLI, for Gemini models on Vertex AI
 - [Git tracker](docs/tracker-git.md) — tickets as Markdown files in the repository
 - [GitHub Issues](docs/tracker-github.md) — issues with a label as tickets, and whose count
 - [Jira](docs/tracker-jira.md) — Jira issues with a label as tickets, Cloud and Data Center

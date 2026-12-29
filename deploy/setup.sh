@@ -109,6 +109,19 @@ if uses_plugin codex; then
   fi
   docker tag "$codex" nightmill/agent-codex:local
 fi
+# Gemini CLI's likewise, from the package Google publishes on npm.
+gemini_cli=
+if uses_plugin gemini-cli; then
+  if [ -n "${NIGHTMILL_GEMINI_CLI_RELEASE_IMAGE:-}" ]; then
+    echo "fetching Gemini CLI's image"
+    docker pull --quiet "$NIGHTMILL_GEMINI_CLI_RELEASE_IMAGE" >/dev/null
+    gemini_cli=$(docker image inspect --format '{{.Id}}' "$NIGHTMILL_GEMINI_CLI_RELEASE_IMAGE")
+  else
+    echo "building Gemini CLI's image"
+    gemini_cli=$(docker build --quiet ../images/agent-gemini-cli)
+  fi
+  docker tag "$gemini_cli" nightmill/agent-gemini-cli:local
+fi
 
 # Model credentials entered in the web interface are sealed for this key, which
 # only the egress proxy has: the server passes them on but cannot read them.
@@ -140,6 +153,7 @@ NIGHTMILL_BUILDER_IMAGE=$builder
 NIGHTMILL_CLAUDE_CODE_IMAGE=$agent
 NIGHTMILL_OPENCODE_IMAGE=$opencode
 NIGHTMILL_CODEX_IMAGE=$codex
+NIGHTMILL_GEMINI_CLI_IMAGE=$gemini_cli
 NIGHTMILL_PORT=${port:-7080}
 NIGHTMILL_BACKUP_SCRIPT=$backup_script
 ENV

@@ -101,7 +101,7 @@ describe("the company's agents", () => {
   it("names the runtimes whose image the deployment has not built", () => {
     expect(
       missingImages({ NIGHTMILL_CLAUDE_CODE_IMAGE: "sha256:1", NIGHTMILL_OPENCODE_IMAGE: "" }),
-    ).toEqual(["opencode", "codex"]);
+    ).toEqual(["opencode", "codex", "gemini-cli"]);
   });
 
   it("removes an agent nobody uses", () => {
@@ -133,6 +133,7 @@ describe("the agents' versions", () => {
       "claude-code": await pinned("agent-claude-code", "CLAUDE_CODE_VERSION"),
       opencode: await pinned("agent-opencode", "OPENCODE_VERSION"),
       codex: await pinned("agent-codex", "CODEX_VERSION"),
+      "gemini-cli": await pinned("agent-gemini-cli", "GEMINI_CLI_VERSION"),
     }).toEqual(AGENT_VERSIONS);
   });
 });

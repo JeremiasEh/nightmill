@@ -140,7 +140,7 @@ describe("the vertex model plugin", () => {
   it.each([
     [
       "another publisher",
-      "/projects/p/locations/l/publishers/google/models/gemini:streamGenerateContent",
+      "/projects/p/locations/l/publishers/meta/models/llama:streamGenerateContent",
       "POST",
     ],
     [
@@ -218,6 +218,80 @@ describe("the vertex model plugin", () => {
       inputTokens: 10,
       outputTokens: 5,
     });
+  });
+
+  it("sends Gemini's own API to the project's models, in the client's API version", async () => {
+    const at = (version: string) =>
+      `https://europe-west1-aiplatform.googleapis.com/${version}/projects/shop-prod/locations/europe-west1/publishers/google/models`;
+    for (const [asked, sent] of [
+      // Gemini CLI with a key of the express mode: no project, region or key of the proxy's.
+      [
+        "/v1beta1/publishers/google/models/gemini-helium:streamGenerateContent?alt=sse&key=placeholder",
+        `${at("v1beta1")}/gemini-helium:streamGenerateContent?alt=sse`,
+      ],
+      [
+        "/v1/projects/other/locations/global/publishers/google/models/gemini-2.5-pro:generateContent",
+        `${at("v1")}/gemini-2.5-pro:generateContent`,
+      ],
+      [
+        "/publishers/google/models/gemini-2.5-flash:countTokens",
+        `${at("v1")}/gemini-2.5-flash:countTokens`,
+      ],
+    ] as const) {
+      const prepared = await provider.prepare?.(request(asked), credential);
+      expect(prepared?.url.href).toBe(sent);
+    }
+    for (const path of [
+      "/v2/publishers/google/models/gemini:generateContent",
+      "/v1beta1/publishers/google/models/gemini:predict",
+      "/v1beta1/publishers/google/models/gemini:streamGenerateContent/x",
+      "/v1beta1/publishers/google/models",
+    ]) {
+      expect(() => provider.prepare?.(request(path), credential)).toThrow(RefusedRequest);
+    }
+  });
+
+  it("names and counts a Gemini call as factory.yaml names the model", () => {
+    const body = Buffer.from("{}");
+    expect(
+      provider.modelOf?.({
+        method: "POST",
+        path: "/v1beta1/publishers/google/models/gemini-helium:streamGenerateContent",
+        body,
+      }),
+    ).toBe("google/gemini-helium");
+    const meter = provider.meter?.("text/event-stream", {
+      path: "/v1beta1/projects/shop-prod/locations/europe-west1/publishers/google/models/gemini-helium:streamGenerateContent",
+    });
+    for (const part of [
+      '{"candidates":[],"usageMetadata":{"promptTokenCount":120,"candidatesTokenCount":2}}',
+      '{"candidates":[],"usageMetadata":{"promptTokenCount":120,"cachedContentTokenCount":100,"candidatesTokenCount":9,"thoughtsTokenCount":30,"totalTokenCount":159}}',
+    ]) {
+      meter?.write(Buffer.from(`data: ${part}\r\n\r\n`));
+    }
+    expect(meter?.usage()).toEqual({
+      model: "google/gemini-helium",
+      inputTokens: 20,
+      outputTokens: 39,
+      cacheReadTokens: 100,
+      cacheWriteTokens: 0,
+      cacheWriteLongTokens: 0,
+    });
+    // Not streamed: an object, or an array of the parts.
+    for (const answer of [
+      '{"usageMetadata":{"promptTokenCount":7,"candidatesTokenCount":3}}',
+      '[{"usageMetadata":{"promptTokenCount":7,"candidatesTokenCount":1}},{"usageMetadata":{"promptTokenCount":7,"candidatesTokenCount":3}}]',
+    ]) {
+      const whole = provider.meter?.("application/json", {
+        path: "/v1/projects/p/locations/l/publishers/google/models/gemini-2.5-pro:generateContent",
+      });
+      whole?.write(Buffer.from(answer));
+      expect(whole?.usage()).toMatchObject({
+        model: "google/gemini-2.5-pro",
+        inputTokens: 7,
+        outputTokens: 3,
+      });
+    }
   });
 
   it("knows Vertex AI's endpoint of the region", () => {

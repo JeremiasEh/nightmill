@@ -11,6 +11,7 @@ import {
 } from "@nightmill/sdk";
 import { z } from "zod";
 import { AnthropicMeter } from "./anthropic-meter.js";
+import { GeminiMeter } from "./gemini-meter.js";
 import { GoogleTokens } from "./google-token.js";
 import { OpenAiMeter } from "./openai-meter.js";
 
@@ -58,6 +59,13 @@ const CALL =
  * or with a project and region, which the proxy replaces.
  */
 const CHAT = /^\/(?:projects\/[^/]+\/locations\/[^/]+\/endpoints\/openapi\/)?chat\/completions$/;
+/**
+ * Google's models in Gemini's own API, as Gemini CLI and Google's SDKs ask:
+ * with an API version of their own or none, with a project and region or
+ * none (a key of Vertex AI's express mode); the proxy puts in its own.
+ */
+const GEMINI =
+  /^\/(?:(v1|v1beta1)\/)?(?:projects\/[^/]+\/locations\/[^/]+\/)?publishers\/google\/models\/([^/:]+):(generateContent|streamGenerateContent|countTokens)$/;
 
 /** Anthropic's meter, but the model named as in the path, as `factory.yaml` names it. */
 class VertexMeter implements UsageMeter {
@@ -78,10 +86,11 @@ class VertexMeter implements UsageMeter {
 }
 
 /**
- * Models on Google Cloud's Vertex AI: Claude in Anthropic's API, every other
- * one in the OpenAI-compatible API. The proxy adds an access token and puts
- * its own project and region into each path: a run cannot reach another
- * project with it, nor other services of this one.
+ * Models on Google Cloud's Vertex AI: Claude in Anthropic's API, Google's in
+ * Gemini's own API too, every other one in the OpenAI-compatible API. The
+ * proxy adds an access token and puts its own project and region into each
+ * path: a run cannot reach another project with it, nor other services of
+ * this one.
  */
 export function vertexProvider(options: {
   provider: string;
@@ -107,31 +116,50 @@ export function vertexProvider(options: {
         ? request.url.pathname.slice(base.length)
         : undefined;
       const call = path === undefined ? null : CALL.exec(path);
-      const where = `${base}/projects/${options.project}/locations/${options.region}`;
+      const gemini = path === undefined ? null : GEMINI.exec(path);
+      const where = (version = base) =>
+        `${version}/projects/${options.project}/locations/${options.region}`;
       const url = new URL(request.url);
       if (request.method === "POST" && call !== null) {
-        url.pathname = `${where}/publishers/anthropic/models/${call[1]}:${call[2]}`;
+        url.pathname = `${where()}/publishers/anthropic/models/${call[1]}:${call[2]}`;
+      } else if (request.method === "POST" && gemini !== null) {
+        // The API version the client speaks, which has the fields it sends.
+        const version =
+          gemini[1] !== undefined && base.endsWith("/v1")
+            ? `${base.slice(0, -3)}/${gemini[1]}`
+            : base;
+        url.pathname = `${where(version)}/publishers/google/models/${gemini[2]}:${gemini[3]}`;
+        // The key a client sends there is the proxy's placeholder: the access token stands for it.
+        url.searchParams.delete("key");
       } else if (request.method === "POST" && path !== undefined && CHAT.test(path)) {
-        url.pathname = `${where}/endpoints/openapi/chat/completions`;
+        url.pathname = `${where()}/endpoints/openapi/chat/completions`;
       } else {
         throw new RefusedRequest(
-          "a run may only call models on Vertex AI: Anthropic's API (rawPredict) or chat/completions",
+          "a run may only call models on Vertex AI: Anthropic's API (rawPredict), Gemini's (generateContent) or chat/completions",
         );
       }
       return { ...request, url };
     },
     modelOf({ path, body }) {
-      return isAnthropic(path) ? modelInPath(path) : modelInBody(body);
+      if (isAnthropic(path)) return modelInPath(path);
+      if (isGemini(path)) return googleModel(path);
+      return modelInBody(body);
     },
     meter(contentType, { path }) {
-      return isAnthropic(path)
-        ? new VertexMeter(contentType, modelInPath(path) ?? "")
-        : new OpenAiMeter(contentType);
+      if (isAnthropic(path)) return new VertexMeter(contentType, modelInPath(path) ?? "");
+      if (isGemini(path)) return new GeminiMeter(contentType, googleModel(path) ?? "");
+      return new OpenAiMeter(contentType);
     },
   };
 }
 
 const isAnthropic = (path: string) => path.includes("/publishers/anthropic/models/");
+const isGemini = (path: string) => path.includes("/publishers/google/models/");
+/** As `factory.yaml` and the OpenAI-compatible API name it: `google/gemini-2.5-pro`. */
+const googleModel = (path: string) => {
+  const model = modelInPath(path);
+  return model === undefined ? undefined : `google/${model}`;
+};
 
 /** The model of a path such as `.../models/claude-opus-5-5:rawPredict`. */
 function modelInPath(path: string): string | undefined {

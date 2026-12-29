@@ -1,0 +1,3 @@
+{"type":"init","timestamp":"2026-12-29T09:20:23.092Z","session_id":"d8aaf51f-b5b6-4e58-868e-f99a531dbb8e","model":"gemini-helium"}
+{"type":"message","timestamp":"2026-12-29T09:20:23.095Z","role":"user","content":"Write hi.txt."}
+{"type":"result","timestamp":"2026-12-29T09:20:23.211Z","status":"error","error":{"type":"Error","message":"[API Error: wrong key]"},"stats":{"total_tokens":0,"input_tokens":0,"output_tokens":0,"cached":0,"input":0,"duration_ms":0,"tool_calls":0,"models":{"gemini-helium":{"total_tokens":0,"input_tokens":0,"output_tokens":0,"cached":0,"input":0}}}}

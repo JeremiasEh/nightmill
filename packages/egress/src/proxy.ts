@@ -89,7 +89,7 @@ const HOP_BY_HOP = new Set([
   "host",
 ]);
 /** Whatever a run sends here is replaced by the provider's credential. */
-const CREDENTIAL_HEADERS = new Set(["authorization", "x-api-key", "cookie"]);
+const CREDENTIAL_HEADERS = new Set(["authorization", "x-api-key", "x-goog-api-key", "cookie"]);
 
 const MCP_PATH = /^\/mcp\/([^/?#]+)$/;
 const MAX_MCP_REQUEST = 4 * 1024 * 1024;

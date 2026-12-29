@@ -17,6 +17,9 @@
       "path": "../agent-codex"
     },
     {
+      "path": "../agent-gemini-cli"
+    },
+    {
       "path": "../scm-bitbucket"
     },
     {
