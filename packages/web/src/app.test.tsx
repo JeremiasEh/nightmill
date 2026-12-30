@@ -3359,11 +3359,13 @@ describe("audit log", () => {
       exceptions = [{ ...(body as object), active: true }];
       return [200, { version: 2 }];
     };
-    open("/library");
+    // Its own tab, kept in the address.
+    open("/library?part=compliance");
     const user = userEvent.setup();
-    expect(await screen.findByText("No project is let off a rule.")).toBeTruthy();
     expect(await screen.findByText("does not meet them")).toBeTruthy();
     expect(screen.getByText("factory.yaml: no stage")).toBeTruthy();
+    await user.click(screen.getByRole("link", { name: "Guardrails" }));
+    expect(await screen.findByText("No project is let off a rule.")).toBeTruthy();
     await user.type(screen.getByLabelText("Rule"), "stage:security-review");
     await user.type(screen.getByLabelText("Reason"), "No scanner for Elixir");
     await user.type(screen.getByLabelText("Owner"), "ops@example.com");
@@ -3379,6 +3381,18 @@ describe("audit log", () => {
         expires: "2027-01-31",
       },
     ]);
+
+    // The search opens the tab that has the section.
+    await user.keyboard("{Control>}k{/Control}");
+    await user.type(within(screen.getByRole("dialog")).getByRole("combobox"), "budget for all");
+    await user.keyboard("{Enter}");
+    expect(await screen.findByRole("region", { name: "Budget" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Spending" }).getAttribute("aria-current")).toBe(
+      "page",
+    );
+    // Only one tab is open, though Guidance's address is part of every other's.
+    expect(screen.getByRole("link", { name: "Guidance" }).getAttribute("aria-current")).toBeNull();
+    await vi.waitFor(() => expect(document.activeElement?.id).toBe("budget-title"));
   });
 
   it("keeps the organization's principles in the library", async () => {
@@ -3437,6 +3451,7 @@ describe("audit log", () => {
     const user = userEvent.setup();
     const sidebar = await screen.findByRole("navigation", { name: "Main" });
     await user.click(within(sidebar).getByRole("link", { name: "Policies" }));
+    const tab = (name: string) => user.click(screen.getByRole("link", { name }));
     expect(await screen.findByText("required: every project")).toBeTruthy();
     expect(screen.getByText("Never log secrets.")).toBeTruthy();
 
@@ -3476,6 +3491,7 @@ describe("audit log", () => {
       runs = { max: (body as { max: number }).max };
       return [200, { version: 4 }];
     };
+    await tab("Spending");
     const runsAtOnce = await screen.findByRole("region", { name: "Runs at once" });
     expect(within(runsAtOnce).getByText("No limit")).toBeTruthy();
     await user.click(within(runsAtOnce).getByRole("button", { name: "Change…" }));
@@ -3501,6 +3517,7 @@ describe("audit log", () => {
       sent.push(body);
       return [200, { version: 5 }];
     };
+    await tab("Guardrails");
     const autonomy = screen.getByRole("region", { name: "Autonomy" });
     expect(autonomy.textContent).toContain("Failed after the merge: 20% (the default)");
     await user.click(within(autonomy).getByRole("button", { name: "Change…" }));
@@ -3519,6 +3536,7 @@ describe("audit log", () => {
       budget = Object.fromEntries(Object.entries(body as object).filter(([, v]) => v !== null));
       return [200, { version: 5 }];
     };
+    await tab("Spending");
     const spending = screen.getByRole("region", { name: "Budget" });
     expect(within(spending).getByText("No budget")).toBeTruthy();
     await user.click(within(spending).getByRole("button", { name: "Change…" }));
@@ -3574,6 +3592,7 @@ describe("audit log", () => {
       mcp = (body as { servers: string[] }).servers;
       return [200, { version: 4 }];
     };
+    await tab("Tools and models");
     const servers = screen.getByRole("region", { name: "MCP servers" });
     await user.click(within(servers).getByRole("button", { name: "Change…" }));
     await user.type(screen.getByLabelText(/Names, as in/), "docs, sentry");
@@ -3594,6 +3613,7 @@ describe("audit log", () => {
     expect(await within(packages).findByText("npm-internal")).toBeTruthy();
     expect(sent.at(-1)).toEqual({ registries: ["npm-internal"] });
 
+    await tab("Guardrails");
     answers["PUT /library/minimum"] = ({ body, url }) => {
       if (url.searchParams.get("preview") === "true") {
         return [
@@ -3677,6 +3697,10 @@ describe("audit log", () => {
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByText("Project group regulated")).toBeTruthy();
     expect(sent.at(-1)).toEqual({ description: "Payments", projects: ["shop"] });
+    expect(screen.getByRole("button", { name: "regulated", pressed: true })).toBeTruthy();
+    // A group has no compliance of its own; the scope stays when the tab changes.
+    expect(screen.queryByRole("link", { name: "Compliance" })).toBeNull();
+    await tab("Guidance");
     expect(screen.getByRole("button", { name: "regulated", pressed: true })).toBeTruthy();
 
     answers["PUT /library/groups/regulated/principles/pci"] = ({ body }) => {

@@ -42,7 +42,7 @@ import { CliLoginPage } from "./pages/cli-login.js";
 import { CostsPage } from "./pages/costs.js";
 import { DeliveryPage } from "./pages/delivery.js";
 import { HomePage } from "./pages/home.js";
-import { LibraryPage } from "./pages/library.js";
+import { LibraryPage, POLICY_PARTS, type PolicyPart } from "./pages/library.js";
 import { LoginPage } from "./pages/login.js";
 import { ModelsPage } from "./pages/models.js";
 import { PeoplePage } from "./pages/people.js";
@@ -176,6 +176,11 @@ const audit = createRoute({ getParentRoute: () => root, path: "/audit", componen
 const library = createRoute({
   getParentRoute: () => root,
   path: "/library",
+  validateSearch: (search: Record<string, unknown>): { part?: PolicyPart; scope?: string } => {
+    const part = POLICY_PARTS.find(({ id }) => id === search.part)?.id;
+    const scope = text(search.scope);
+    return { ...(part && { part }), ...(scope !== undefined && { scope }) };
+  },
   component: LibraryPage,
 });
 const models = createRoute({ getParentRoute: () => root, path: "/models", component: ModelsPage });

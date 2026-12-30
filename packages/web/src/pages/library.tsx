@@ -1,10 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { getRouteApi, Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { createContext, type FormEvent, useContext, useState } from "react";
 import { AutonomySection } from "../components/autonomy-rules.js";
 import { CostRulesSection } from "../components/costs-rules.js";
 import { ComplianceSection, ExceptionsSection } from "../components/exceptions.js";
 import { Message } from "../components/message.js";
+import { PageHeader } from "../components/page-header.js";
 import { Badge } from "../components/ui/badge.js";
 import { Button } from "../components/ui/button.js";
 import { Card } from "../components/ui/card.js";
@@ -30,6 +31,7 @@ import {
   setLibraryRuns,
   setProjectRuns,
 } from "../lib/api.js";
+import { cn } from "../lib/utils.js";
 import { ModelsSection } from "./models.js";
 
 interface Entry {
@@ -92,10 +94,50 @@ const KINDS: Record<
 const Scope = createContext<string | undefined>(undefined);
 
 /** What the organization gives all of its projects, and those of each project group. */
+/** The parts of the policies, one tab each; Compliance only for all projects. */
+export const POLICY_PARTS = [
+  { id: "guidance", label: "Guidance" },
+  { id: "tools", label: "Tools and models" },
+  { id: "spending", label: "Spending" },
+  { id: "guardrails", label: "Guardrails" },
+  { id: "compliance", label: "Compliance" },
+] as const;
+export type PolicyPart = (typeof POLICY_PARTS)[number]["id"];
+
+/** Which tab has a section, so that a link to it, such as from the search, opens that tab. */
+export const PART_OF: Record<string, PolicyPart> = {
+  "principles-title": "guidance",
+  "skills-title": "guidance",
+  "models-title": "tools",
+  "mcp-title": "tools",
+  "registries-title": "tools",
+  "budget-title": "spending",
+  "costs-all-title": "spending",
+  "runs-title": "spending",
+  "project-runs-title": "spending",
+  "autonomy-title": "guardrails",
+  "minimum-title": "guardrails",
+  "exceptions-title": "guardrails",
+  "compliance-title": "compliance",
+};
+
+const route = getRouteApi("/library");
+
+/** The address of a tab for a scope: the defaults (Guidance, all projects) left out. */
+const policySearch = (part: PolicyPart, scope: string | undefined) => ({
+  ...(part !== "guidance" && { part }),
+  ...(scope !== undefined && { scope }),
+});
+
 export function LibraryPage() {
   const { data: session } = useQuery(sessionQuery);
   const library = useQuery(libraryQuery);
-  const [scope, setScope] = useState<string | "new">();
+  const search = route.useSearch();
+  const hash = useRouterState({ select: (state) => state.location.hash });
+  const navigate = useNavigate({ from: "/library" });
+  const scope: string | "new" | undefined = search.scope;
+  const setScope = (value: string | undefined) =>
+    void navigate({ search: (was) => policySearch(was.part ?? "guidance", value) });
   const admin = session?.role === "admin";
   const changeable = admin && library.data?.changeable === true;
   const group =
@@ -103,24 +145,53 @@ export function LibraryPage() {
       ? undefined
       : library.data?.groups.find(({ name }) => name === scope);
   const content = group ?? library.data;
+  const parts = POLICY_PARTS.filter(({ id }) => id !== "compliance" || group === undefined);
+  const wanted = PART_OF[hash] ?? search.part ?? "guidance";
+  const part = parts.some(({ id }) => id === wanted) ? wanted : "guidance";
 
   return (
     <>
-      <title>Policies · nightmill</title>
-      <h1 className="font-semibold text-2xl tracking-tight">Policies</h1>
-      <p className="mt-1 mb-4 max-w-2xl text-muted-foreground text-sm">
-        What your organization gives the agents of its projects: all of them, and those of each
-        project group, such as the ones that handle payments. A <strong>required</strong> entry goes
-        to every project it is for; a project takes the others by name, or all of them with{" "}
-        <code>extends: org://defaults</code> in its <code>factory.yaml</code>. Every change is a new
-        version of the settings, and nightmill restarts to apply it.
-      </p>
-      {library.isError && <Message error>Cannot load the library: {library.error.message}</Message>}
+      <PageHeader
+        title="Policies"
+        description="The rules and the help your organization gives the agents of its projects: for all projects, or for a project group such as those that handle payments."
+        docs="web.md#policies"
+      />
+      <nav aria-label="Parts of the policies" className="-mt-1 mb-5 border-b">
+        <ul className="-mb-px flex gap-5 overflow-x-auto whitespace-nowrap text-sm">
+          {parts.map(({ id, label }) => (
+            <li key={id}>
+              <Link
+                to="/library"
+                search={policySearch(id, scope)}
+                // Which tab is open, the page says: Guidance's address is part of every other's.
+                activeOptions={{ exact: true, includeSearch: true, includeHash: true }}
+                activeProps={{}}
+                aria-current={id === part ? "page" : undefined}
+                className={cn(
+                  "inline-block border-transparent border-b-2 pb-2.5 text-muted-foreground hover:text-foreground",
+                  "aria-[current=page]:border-primary aria-[current=page]:font-medium aria-[current=page]:text-foreground",
+                )}
+              >
+                {label}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </nav>
+      {library.isError && (
+        <Message error>Cannot load the policies: {library.error.message}</Message>
+      )}
       {library.data && !library.data.changeable && admin && (
-        <Message>nightmill.yaml sets the library, or locks the settings: change it there.</Message>
+        <Message>
+          nightmill.yaml sets the policies, or locks the settings: change them there.
+        </Message>
       )}
       {library.data && (
-        <nav aria-label="Parts of the library" className="mb-6 flex flex-wrap gap-2">
+        <fieldset className="mb-6 flex flex-wrap items-center gap-2">
+          <legend className="sr-only">Applies to</legend>
+          <span aria-hidden="true" className="mr-1 text-muted-foreground text-sm">
+            Applies to
+          </span>
           <ScopeButton current={scope} value={undefined} onSelect={setScope}>
             All projects
           </ScopeButton>
@@ -134,7 +205,7 @@ export function LibraryPage() {
               New project group…
             </ScopeButton>
           )}
-        </nav>
+        </fieldset>
       )}
       {library.data && scope === "new" && (
         <GroupForm
@@ -153,80 +224,107 @@ export function LibraryPage() {
               onRemoved={() => setScope(undefined)}
             />
           )}
-          {group ? (
-            <ModelsSection
-              group={group.name}
-              models={content.models}
-              inherited={library.data.models}
-              changeable={changeable}
-            />
-          ) : (
-            <p className="mb-8 max-w-2xl text-muted-foreground text-sm">
-              The models projects may use, and their default models, are set under{" "}
-              <Link to="/models" className="underline">
-                Models
-              </Link>
-              ; a project group can narrow them here.
-            </p>
-          )}
-          <Section kind="principles" entries={content.principles} changeable={changeable} />
-          <Section kind="skills" entries={content.skills} changeable={changeable} />
-          <McpSection servers={content.mcp} changeable={changeable} />
-          <RegistriesSection registries={content.registries ?? []} changeable={changeable} />
-          <RunsSection runs={content.runs} changeable={changeable} />
-          {scope === undefined && <ProjectRuns library={library.data} changeable={changeable} />}
-          <BudgetSection budget={content.budget} changeable={changeable} />
-          <CostRulesSection
-            costs={content.costs}
-            group={group?.name}
-            changeable={changeable}
-            inherited={
-              group
-                ? {
-                    ticketUsd: inheritedRule(library.data, "ticketUsd"),
-                    unusual: inheritedRule(library.data, "unusual"),
-                  }
-                : {
-                    ticketUsd: { value: library.data.costDefaults.ticketUsd, from: "the default" },
-                    unusual: { value: library.data.costDefaults.unusual, from: "the default" },
-                  }
-            }
-          />
-          {scope === undefined && <ProjectCosts library={library.data} changeable={changeable} />}
-          <AutonomySection
-            key={JSON.stringify(content.autonomy)}
-            rules={content.autonomy ?? {}}
-            defaults={
-              group
-                ? {
-                    ...library.data.autonomyDefaults,
-                    ...Object.fromEntries(
-                      Object.entries(library.data.autonomy ?? {}).filter(
-                        ([, value]) => value !== undefined,
-                      ),
-                    ),
-                  }
-                : library.data.autonomyDefaults
-            }
-            group={group?.name}
-            changeable={changeable}
-          />
-          <MinimumSection
-            minimum={content.minimum}
-            limited={group ? [] : library.data.limited}
-            builtinStages={library.data.builtinStages}
-            changeable={changeable}
-          />
-          {scope === undefined && (
+          {part === "guidance" && (
             <>
-              <ExceptionsSection
-                exceptions={library.data.exceptions ?? []}
-                projects={library.data.projects}
-                changeable={changeable}
-              />
-              <ComplianceSection />
+              <p className="mb-6 max-w-3xl text-muted-foreground text-sm">
+                A <strong>required</strong> entry goes to every project it is for; a project takes
+                the others by name, or all of them with <code>extends: org://defaults</code> in its{" "}
+                <code>factory.yaml</code>. Every change is a new version of the settings, and
+                nightmill restarts to apply it.
+              </p>
+              <Section kind="principles" entries={content.principles} changeable={changeable} />
+              <Section kind="skills" entries={content.skills} changeable={changeable} />
             </>
           )}
+          {part === "tools" && (
+            <>
+              {group ? (
+                <ModelsSection
+                  group={group.name}
+                  models={content.models}
+                  inherited={library.data.models}
+                  changeable={changeable}
+                />
+              ) : (
+                <p className="mb-8 max-w-2xl text-muted-foreground text-sm">
+                  The models projects may use, and their default models, are set under{" "}
+                  <Link to="/models" className="underline">
+                    Models
+                  </Link>
+                  ; a project group can narrow them here.
+                </p>
+              )}
+              <McpSection servers={content.mcp} changeable={changeable} />
+              <RegistriesSection registries={content.registries ?? []} changeable={changeable} />
+            </>
+          )}
+          {part === "spending" && (
+            <>
+              <BudgetSection budget={content.budget} changeable={changeable} />
+              <CostRulesSection
+                costs={content.costs}
+                group={group?.name}
+                changeable={changeable}
+                inherited={
+                  group
+                    ? {
+                        ticketUsd: inheritedRule(library.data, "ticketUsd"),
+                        unusual: inheritedRule(library.data, "unusual"),
+                      }
+                    : {
+                        ticketUsd: {
+                          value: library.data.costDefaults.ticketUsd,
+                          from: "the default",
+                        },
+                        unusual: { value: library.data.costDefaults.unusual, from: "the default" },
+                      }
+                }
+              />
+              {scope === undefined && (
+                <ProjectCosts library={library.data} changeable={changeable} />
+              )}
+              <RunsSection runs={content.runs} changeable={changeable} />
+              {scope === undefined && (
+                <ProjectRuns library={library.data} changeable={changeable} />
+              )}
+            </>
+          )}
+          {part === "guardrails" && (
+            <>
+              <AutonomySection
+                key={JSON.stringify(content.autonomy)}
+                rules={content.autonomy ?? {}}
+                defaults={
+                  group
+                    ? {
+                        ...library.data.autonomyDefaults,
+                        ...Object.fromEntries(
+                          Object.entries(library.data.autonomy ?? {}).filter(
+                            ([, value]) => value !== undefined,
+                          ),
+                        ),
+                      }
+                    : library.data.autonomyDefaults
+                }
+                group={group?.name}
+                changeable={changeable}
+              />
+              <MinimumSection
+                minimum={content.minimum}
+                limited={group ? [] : library.data.limited}
+                builtinStages={library.data.builtinStages}
+                changeable={changeable}
+              />
+              {scope === undefined && (
+                <ExceptionsSection
+                  exceptions={library.data.exceptions ?? []}
+                  projects={library.data.projects}
+                  changeable={changeable}
+                />
+              )}
+            </>
+          )}
+          {part === "compliance" && <ComplianceSection />}
         </Scope.Provider>
       )}
     </>
@@ -685,10 +783,11 @@ function MinimumSection({
                 className="mt-1"
               />
               <span>
-                Stages choose only their agent. A <code>factory.yaml</code> picks an agent of Admin
-                → Agents for each stage, but names no <code>model</code> and no <code>models</code>{" "}
-                of its own: the agent's model counts, and the company's <code>default</code> for an
-                agent without one. Projects can still add MCP servers and skills they may use.
+                Stages choose only their agent. A <code>factory.yaml</code> picks one of the agents
+                under Agents for each stage, but names no <code>model</code> and no{" "}
+                <code>models</code> of its own: the agent's model counts, and the company's{" "}
+                <code>default</code> for an agent without one. Projects can still add MCP servers
+                and skills they may use.
               </span>
             </label>
             <fieldset className="space-y-2">

@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { PART_OF } from "../pages/library.js";
 import { SETTINGS_INDEX, searchSettings } from "./settings-index.js";
 
 /** The source of every page and component, where the sections' ids are. */
@@ -25,12 +26,32 @@ describe("the settings index", () => {
     // Lists of names on the Settings page take their id from their kind: `id: "networks"`.
     const named = (hash: string) =>
       code.includes("id={kind.id}") && code.includes(`id: "${hash}",`);
+    // Ids made in the code, such as `const titleId = project ? … : "runs-title"`, and the
+    // costs of all projects: `costs-${project ?? group ?? "all"}` with `-title`.
+    const made = (hash: string) =>
+      code.includes(`: "${hash}"`) ||
+      (hash === "costs-all-title" &&
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: it is the code looked for.
+        code.includes('`costs-${project ?? group ?? "all"}`') &&
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: it is the code looked for.
+        code.includes("id={`${id}-title`}"));
     const missing = SETTINGS_INDEX.flatMap(({ hash }) =>
-      hash === undefined || code.includes(`id="${hash}"`) || library(hash) || named(hash)
+      hash === undefined ||
+      code.includes(`id="${hash}"`) ||
+      library(hash) ||
+      named(hash) ||
+      made(hash)
         ? []
         : [hash],
     );
     expect(missing).toEqual([]);
+  });
+
+  it("opens the tab of the policies that has the section", () => {
+    const untabbed = SETTINGS_INDEX.filter(
+      ({ to, hash }) => to === "/library" && (hash === undefined || PART_OF[hash] === undefined),
+    ).map(({ title }) => title);
+    expect(untabbed).toEqual([]);
   });
 
   it("has each place once", () => {
