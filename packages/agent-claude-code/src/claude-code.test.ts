@@ -241,6 +241,15 @@ describe("buildPrompt", () => {
     expect(prompt).not.toContain("## Review feedback");
   });
 
+  it("starts with the agent's own instructions, then the stage's", () => {
+    const prompt = buildPrompt({ ...task, instructions: "You review for security.\n" });
+    expect(
+      prompt.startsWith(
+        "You review for security.\n\n## This task\n\nImplement ticket T-1: add a health endpoint.\n\n## Principles",
+      ),
+    ).toBe(true);
+  });
+
   it("names the project's other repositories and how to read them", () => {
     const prompt = buildPrompt({
       ...task,

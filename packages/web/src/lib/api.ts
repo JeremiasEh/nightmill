@@ -285,6 +285,12 @@ export interface AgentChange {
   model?: string | null;
   /** How many of its runs go on at once, in all projects; null: no limit of its own. */
   maxRuns?: number | null;
+  /** What it is for and how it works, before each stage's prompt; null: none. */
+  instructions?: string | null;
+  /** MCP servers of the company's library it always has; left out: as they are. */
+  mcp?: string[];
+  /** Skills of the company's library it always has; left out: as they are. */
+  skills?: string[];
 }
 export const changeAgent = (name: string, change: AgentChange) =>
   request<{ version: number; restart: true }>("PUT", `/agents/${encodeURIComponent(name)}`, {

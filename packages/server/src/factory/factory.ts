@@ -1115,12 +1115,14 @@ export class Factory {
       }
       const [provider] = stage.model.split("/") as [string];
       models.push(provider);
+      const profile = project.agentProfiles?.[stage.agent];
       invocation = project.agent(stage.agent, stage.model).invocation({
         runId: run.id,
         stage: stage.name,
         model: stage.model,
         modelEndpoint: modelEndpoint(provider),
         prompt,
+        ...(profile?.instructions !== undefined && { instructions: profile.instructions }),
         ...((about || stage.verifies) && { readOnly: true as const }),
         principles: resolvePrinciples(
           project.config.principles,
@@ -1129,9 +1131,17 @@ export class Factory {
             : [],
         ),
         organizationPrinciples: project.organizationPrinciples,
-        organizationSkills: project.organizationSkills,
+        organizationSkills: [
+          ...project.organizationSkills,
+          ...(profile?.skills ?? []).filter(
+            (skill) => !project.organizationSkills.some(({ name }) => name === skill.name),
+          ),
+        ],
         feedback,
-        mcpServers: stage.mcp.map((server) => ({ name: server, url: mcpEndpoint(server) })),
+        mcpServers: mcpOf(stage, project, about !== undefined).map((server) => ({
+          name: server,
+          url: mcpEndpoint(server),
+        })),
         workspace: WORKSPACE,
         ...(related.length > 0 && {
           repositories: related.map(({ name, repo, tag, write, base }) => ({
@@ -1183,7 +1193,7 @@ export class Factory {
         ...new Set([...resolveHosts(stage.network, project.networks), ...invocation.egress]),
       ],
       models,
-      mcp: stage.kind === "agent" ? stage.mcp : [],
+      mcp: stage.kind === "agent" ? mcpOf(stage, project, about !== undefined) : [],
       ...(registries.length > 0 && { registries }),
       // The egress proxy holds the run to the models the project may use.
       ...((project.modelLimits?.length ?? 0) > 0 && {
@@ -3192,6 +3202,19 @@ function checkOutRelated(related: readonly { name: string; tag: string }[]): str
 }
 
 /** The agent of a stage's runs, if an agent does it. */
+/**
+ * The stage's MCP servers, and those its agent always has; reviews and risk
+ * ratings only look at the change, and get none of the agent's.
+ */
+function mcpOf(
+  stage: { agent: string; mcp: readonly string[] },
+  project: Project,
+  looks: boolean,
+): string[] {
+  const own = looks ? [] : (project.agentProfiles?.[stage.agent]?.mcp ?? []);
+  return [...new Set([...stage.mcp, ...own])];
+}
+
 function agentOf(stage: { kind: string; agent?: string }): string | undefined {
   return stage.kind === "agent" ? stage.agent : undefined;
 }

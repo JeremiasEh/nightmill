@@ -70,6 +70,8 @@ Further fields:
 | `description` | all               | Free text.                                                                    |
 | `with`        | all               | Settings for the plugin that runs the stage, passed through unchanged.        |
 
+An `agent` is one of the company's, as Admin → Agents defines it: its model, its instructions, which it reads before the stage's `prompt`, and the MCP servers and skills it always has; a stage's `mcp` and the project's skills add to them. Where the company [fixes its agents](deployment.md#minimum-gates), a stage names no `model` of its own: choose the agent that fits.
+
 ## Tests
 
 A test stage runs the project's test suites in its [sandbox](project-images.md), at the ticket's branch, without a model:

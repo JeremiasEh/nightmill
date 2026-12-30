@@ -64,6 +64,46 @@ describe("the organization's minimum gates", () => {
   });
 });
 
+describe("the organization's fixed agents", () => {
+  it("refuse a model of a stage's, a task's or a review's own, and let agents choose", () => {
+    const result = parseFactoryYaml(
+      `${PIPELINE}  notes:
+    on: { schedule: "0 3 * * *" }
+    agent: developer
+    model: fast
+    prompt: repo://n.md
+`.replace(
+        "implementation: { agent: developer, prompt: repo://u.md, gate: auto }",
+        "implementation: { agent: developer, model: anthropic/claude-haiku-5-5, prompt: repo://u.md, gate: auto, agentReview: { agent: reviewer, model: fast } }",
+      ),
+      { minimum: { fixedAgents: true } },
+    );
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.errors.map(({ path, line }) => [path, line])).toEqual([
+      ["stages.implementation.model", 6],
+      ["stages.implementation.agentReview.model", 6],
+      ["tasks.notes.model", 14],
+    ]);
+    expect(result.errors[0]?.message).toContain("sets the model through the agent");
+    // The risk rating too.
+    const rated = parseFactoryYaml(
+      PIPELINE.replace(
+        "risk: { autoApprove: medium, autoMerge: true }",
+        "risk: { autoApprove: medium, autoMerge: true, assess: { agent: developer, model: fast } }",
+      ),
+      { minimum: { fixedAgents: true } },
+    );
+    expect(rated.ok ? [] : rated.errors.map(({ path }) => path)).toEqual(["risk.assess.model"]);
+    // Without a model of their own, the agent's counts.
+    const config = parse(PIPELINE, {
+      minimum: { fixedAgents: true },
+      agentModels: { developer: "anthropic/claude-haiku-5-5" },
+    });
+    expect(config.stages[0]).toMatchObject({ model: "anthropic/claude-haiku-5-5" });
+  });
+});
+
 describe("the organization's required checks", () => {
   const CODE = `
 version: 1

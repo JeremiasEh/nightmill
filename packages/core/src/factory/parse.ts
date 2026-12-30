@@ -52,10 +52,17 @@ export function parseFactoryYaml(text: string, defaults?: FactoryDefaults): Fact
     };
   }
 
-  const input = withAgentModels(
-    withCompanyModels(doc.toJS() ?? {}, defaults?.models),
-    defaults?.agentModels,
-  );
+  const raw: unknown = doc.toJS() ?? {};
+  if (defaults?.minimum?.fixedAgents) {
+    const fixed = ownModels(raw).map((path) => ({
+      path: path.join("."),
+      message:
+        "your organization sets the model through the agent: leave `model` out, or choose another agent",
+      ...at(locate(doc.contents, path, "key")),
+    }));
+    if (fixed.length > 0) return { ok: false, errors: fixed };
+  }
+  const input = withAgentModels(withCompanyModels(raw, defaults?.models), defaults?.agentModels);
   const result = FactoryInput.safeParse(input);
   if (result.success) {
     const config = normalizeFactory(result.data, defaults);
@@ -111,6 +118,33 @@ function withAgentModels(input: unknown, models: Readonly<Record<string, string>
     ...(input.stages !== undefined && { stages: each(input.stages) }),
     ...(input.tasks !== undefined && { tasks: each(input.tasks) }),
   };
+}
+
+/** Where stages, tasks, their agent reviews and the risk rating name a model of their own. */
+function ownModels(input: unknown): PathKey[][] {
+  if (!isObject(input)) return [];
+  const risk = input.risk;
+  const rater =
+    isObject(risk) && isObject(risk.assess) && risk.assess.model !== undefined
+      ? [["risk", "assess", "model"]]
+      : [];
+  return [
+    ...rater,
+    ...(["stages", "tasks"] as const).flatMap((section) => {
+      const stages = input[section];
+      if (!isObject(stages)) return [];
+      return Object.entries(stages).flatMap(([name, stage]): PathKey[][] => {
+        if (!isObject(stage)) return [];
+        const review = stage.agentReview;
+        return [
+          ...(stage.model !== undefined ? [[section, name, "model"]] : []),
+          ...(isObject(review) && review.model !== undefined
+            ? [[section, name, "agentReview", "model"]]
+            : []),
+        ];
+      });
+    }),
+  ];
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {

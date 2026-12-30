@@ -526,6 +526,8 @@ export interface LibraryContentView {
     >;
     /** The only network profiles projects may use; left out: any. */
     networks?: string[] | undefined;
+    /** Stages choose only their agent: the agent's model counts, not one of the stage's own. */
+    fixedAgents: boolean;
   };
   /** Model aliases its projects get, and which models they may use (empty: any). */
   models: ModelRulesView;
@@ -700,6 +702,12 @@ export interface AgentView {
   model: string | null;
   /** How many of its runs go on at once, in all projects together, or null for no limit. */
   maxRuns: number | null;
+  /** What it is for and how it works, in Markdown, before each stage's prompt; null for none. */
+  instructions: string | null;
+  /** MCP servers of the library it always has, beside the stage's. */
+  mcp: string[];
+  /** Skills of the library it always has, beside the project's. */
+  skills: string[];
   settings: string[];
   projects: string[];
 }

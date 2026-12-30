@@ -461,6 +461,12 @@ const LIBRARY = {
         .default({}),
       /** The only network profiles projects may use; left out: any. */
       networks: z.array(Name).optional(),
+      /**
+       * `true`: a stage chooses only its agent. The agent's model counts, not
+       * a `model` of the stage's own, so the company decides which model each
+       * agent runs. A project can still add MCP servers and skills it may use.
+       */
+      fixedAgents: z.boolean().default(false),
     })
     .prefault({}),
 };
@@ -717,6 +723,15 @@ export const InstanceConfig = z
           model: z.union([ModelId, Name]).optional(),
           /** How many of its runs go on at once, in all projects together; more wait. */
           maxRuns: z.int().min(1).max(100).optional(),
+          /**
+           * What the agent is for and how it works, in Markdown: the first thing
+           * it reads in each run, before the stage's prompt, which only adds to it.
+           */
+          instructions: z.string().trim().min(1).max(20_000).optional(),
+          /** MCP servers it always has, of those under `library.mcp`. */
+          mcp: z.array(Name).default([]),
+          /** Skills it always has, of those under `library.skills`. */
+          skills: z.array(Name).default([]),
         }),
       )
       // As a new installation starts: Claude Code, and OpenCode for other models.
@@ -725,6 +740,8 @@ export const InstanceConfig = z
           plugin: "claude-code",
           with: { credential: "api-key", maxBudgetUsd: 5 },
           otherModels: { plugin: "opencode", with: {} },
+          mcp: [],
+          skills: [],
         },
       }),
     /** US dollars per million tokens, by `<provider>/<model>`. For runs that end early. */
@@ -888,6 +905,26 @@ export const InstanceConfig = z
           `there is no model alias \`${agent.model}\` under \`library.models.aliases\`: use one, or \`<provider>/<model>\``,
         );
       }
+    }
+    // What an agent always has comes from the company's library: an agent
+    // runs in every project, a group's servers and skills are for its projects.
+    for (const [name, agent] of Object.entries(config.agents)) {
+      agent.mcp.forEach((server, index) => {
+        if (!config.library.mcp.includes(server)) {
+          issue(
+            ["agents", name, "mcp", index],
+            `there is no MCP server \`${server}\` under \`library.mcp\``,
+          );
+        }
+      });
+      agent.skills.forEach((skill, index) => {
+        if (!Object.hasOwn(config.library.skills, skill)) {
+          issue(
+            ["agents", name, "skills", index],
+            `there is no skill \`${skill}\` under \`library.skills\``,
+          );
+        }
+      });
     }
     // Who gets a role names one that exists, or nobody would get it.
     const roleNames = new Set([
@@ -1072,6 +1109,7 @@ function mergedLibrary(
       // Of two with the same name, the one of the group later by name.
       suites: Object.assign({}, ...parts.map((part) => part.minimum.suites)),
       ...strictestNetworks(parts.map((part) => part.minimum.networks)),
+      fixedAgents: parts.some((part) => part.minimum.fixedAgents),
     },
   };
 }

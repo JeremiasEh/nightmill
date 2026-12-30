@@ -606,6 +606,7 @@ function MinimumSection({
       gate: data.get("review") === "on" ? "review" : "auto",
       autoApprove: String(data.get("autoApprove")) as LibraryView["minimum"]["autoApprove"],
       autoMerge: data.get("autoMerge") === "on",
+      fixedAgents: data.get("fixedAgents") === "on",
       stages: builtinStages
         .map(({ name }) => name)
         .filter((name) => data.get(`stage-${name}`) === "on"),
@@ -675,6 +676,20 @@ function MinimumSection({
                 className="mt-1"
               />
               <span>Projects may merge by themselves what passed their last gate.</span>
+            </label>
+            <label className="flex items-start gap-2 text-sm">
+              <input
+                type="checkbox"
+                name="fixedAgents"
+                defaultChecked={minimum.fixedAgents}
+                className="mt-1"
+              />
+              <span>
+                Stages choose only their agent. A <code>factory.yaml</code> picks an agent of Admin
+                → Agents for each stage, but names no <code>model</code> of its own: the agent's
+                model counts, and the project's <code>default</code> for an agent without one.
+                Projects can still add MCP servers and skills they may use.
+              </span>
             </label>
             <fieldset className="space-y-2">
               <legend className="text-sm">Built-in stages every pipeline has</legend>

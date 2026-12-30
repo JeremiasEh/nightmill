@@ -1699,6 +1699,17 @@ principles: ["repo://docs/*.md"]
     Object.assign(t.project, {
       modelLimits: [["anthropic/*", "test/*"], ["test/*"]],
       registries: ["npm", "maven-central"],
+      // What the company's agent always has.
+      agentProfiles: {
+        developer: {
+          instructions: "You build web shops.",
+          mcp: ["docs"],
+          skills: [
+            { name: "notes", description: "Release notes", text: "Write them." },
+            { name: "shop", description: "The shop's API", text: "Use it." },
+          ],
+        },
+      },
     });
     t.tracker.tickets.push({ externalId: "R-1", title: "Resolve", body: "", labels: [] });
     await t.poll();
@@ -1713,7 +1724,13 @@ principles: ["repo://docs/*.md"]
     ]);
     expect(t.agent.tasks[0]?.organizationSkills).toEqual([
       { name: "notes", description: "Release notes", text: "Write them." },
+      { name: "shop", description: "The shop's API", text: "Use it." },
     ]);
+    expect(t.agent.tasks[0]?.instructions).toBe("You build web shops.");
+    expect(t.agent.tasks[0]?.mcpServers).toEqual([
+      { name: "docs", url: "http://nightmill-egress:3128/mcp/docs" },
+    ]);
+    expect(t.runner.specs[0]?.mcp).toEqual(["docs"]);
     expect(t.runner.specs[0]?.egress).toEqual(["registry.npmjs.org"]);
     expect(t.runner.specs[0]?.allowedModels).toEqual([["anthropic/*", "test/*"], ["test/*"]]);
     // A run that may use the network also reads the project's private registries.

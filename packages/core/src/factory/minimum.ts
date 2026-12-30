@@ -28,6 +28,11 @@ export interface Minimum {
   suites?: Readonly<Record<string, RequiredSuite>>;
   /** The only network profiles projects' stages, suites and sandboxes may use; undefined: any. */
   networks?: readonly string[];
+  /**
+   * `true`: a stage chooses only its agent, and names no model of its own:
+   * the company's agent says which model runs.
+   */
+  fixedAgents?: true;
 }
 
 export interface RequiredSuite {

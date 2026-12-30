@@ -61,6 +61,28 @@ export const AgentChange = z.strictObject({
     .optional(),
   /** How many of its runs go on at once, in all projects together; null for no limit. */
   maxRuns: z.int().min(1).max(100).nullable().optional(),
+  /** What it is for and how it works, in Markdown, before each stage's prompt; null for none. */
+  instructions: z.string().trim().max(20_000).nullable().optional(),
+  /** MCP servers of `library.mcp` it always has; left out: as they are. */
+  mcp: z
+    .array(
+      z
+        .string()
+        .regex(/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/)
+        .max(64),
+    )
+    .max(50)
+    .optional(),
+  /** Skills of `library.skills` it always has; left out: as they are. */
+  skills: z
+    .array(
+      z
+        .string()
+        .regex(/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/)
+        .max(64),
+    )
+    .max(50)
+    .optional(),
 });
 export type AgentChange = z.infer<typeof AgentChange>;
 
@@ -75,6 +97,12 @@ export interface AgentView {
   model: string | null;
   /** How many of its runs go on at once, or null for no limit of its own. */
   maxRuns: number | null;
+  /** What it is for and how it works, before each stage's prompt; null for none. */
+  instructions: string | null;
+  /** MCP servers it always has. */
+  mcp: string[];
+  /** Skills it always has. */
+  skills: string[];
   /** Its other settings, by name only: they are changed in the settings. */
   settings: string[];
   /** The projects whose factory.yaml names it. */
@@ -132,6 +160,9 @@ export function agentsView(
       otherModels: agent.otherModels?.plugin ?? null,
       model: agent.model ?? null,
       maxRuns: agent.maxRuns ?? null,
+      instructions: agent.instructions ?? null,
+      mcp: agent.mcp,
+      skills: agent.skills,
       settings: Object.keys(settings).filter((key) => !SHOWN.has(key)),
       projects: used
         .filter((project) => project.agents.includes(name))
@@ -188,12 +219,17 @@ export function changeAgent(stored: unknown, name: string, change: AgentChange):
   }
   if (other !== undefined) agent.otherModels = other;
   // Kept as they were unless the change says otherwise; null takes them away.
-  const keep = (key: "model" | "maxRuns") => {
+  const keep = (key: "model" | "maxRuns" | "instructions") => {
     const value = change[key] === undefined ? before[key] : change[key];
     if (value !== null && value !== undefined && value !== "") agent[key] = value;
   };
   keep("model");
   keep("maxRuns");
+  keep("instructions");
+  for (const key of ["mcp", "skills"] as const) {
+    const list = change[key] ?? (Array.isArray(before[key]) ? before[key] : []);
+    if (list.length > 0) agent[key] = [...new Set(list)];
+  }
   agents[name] = agent;
   return agents;
 }

@@ -23,7 +23,11 @@ function quote(text: string): string {
  * the repository.
  */
 export function buildPrompt(task: AgentTask, organizationPrinciples: string[] = []): string {
-  const parts = [task.prompt.trim()];
+  const own = task.instructions?.trim();
+  const parts =
+    own === undefined || own === ""
+      ? [task.prompt.trim()]
+      : [own, `## This task\n\n${task.prompt.trim()}`];
 
   if (task.principles.length > 0 || organizationPrinciples.length > 0) {
     parts.push(
