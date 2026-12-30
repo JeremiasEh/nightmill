@@ -3,6 +3,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { Api, ApiError } from "./api.js";
 import {
+  answer,
   autonomy,
   type Context,
   cancel,
@@ -51,6 +52,8 @@ export const HELP = `nightmill: follow nightmill's tickets and runs, and decide 
 
   nightmill approve <ticket> [-m comment]
   nightmill request-changes <ticket> -m "what to change"
+  nightmill answer <ticket> <answer>... answer what the agent asks, one per question;
+                                      "" leaves one to the agent
   nightmill take <ticket>             work on its branch by hand; nightmill waits
   nightmill give-back <ticket> [-m "what you did"]
                                       the agent goes on from your commits
@@ -235,6 +238,9 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv = process.env)
       return 0;
     case "request-changes":
       await decide(context, need(), "rejected", values.message ?? "");
+      return 0;
+    case "answer":
+      await answer(context, need(), positionals.slice(2));
       return 0;
     case "take":
       await take(context, need());

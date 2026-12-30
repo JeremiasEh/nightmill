@@ -93,6 +93,9 @@ export async function show(context: Context, reference: string): Promise<void> {
   out(`${colorOf(ticket, paint)(where(ticket))}, since ${age(ticket.since, context.now())} ago`);
   if (ticket.reason) out(`Why: ${ticket.reason}`);
   if (ticket.summary) out(`The agent says: ${shorten(ticket.summary, 400)}`);
+  if (ticket.phase === "question" && ticket.questions) {
+    out(questionsText(ticket));
+  }
   if (ticket.change) out(`Pull request: ${ticket.change.url}`);
   if (ticket.risk) out(`Risk: ${ticket.risk.level}`);
   out(`Cost: ${dollars(ticket.costMicroUsd)}`);
@@ -249,6 +252,47 @@ export async function decide(
   context.out(
     `${decision === "approved" ? "Approved" : "Sent back"}: ${after.externalId} is now ${where(after)}.`,
   );
+}
+
+/** What the agent asks, numbered, with how to answer. */
+function questionsText(ticket: TicketView): string {
+  const lines = (ticket.questions ?? []).map(({ question, options, assumption }, index) => {
+    const parts = [`  ${index + 1}. ${question}`];
+    if (options.length > 0) parts.push(`     suggested: ${options.join(" | ")}`);
+    if (assumption !== undefined) parts.push(`     left empty, it takes: ${assumption}`);
+    return parts.join("\n");
+  });
+  const blanks = (ticket.questions ?? []).map(() => '"…"').join(" ");
+  return [
+    "The agent asks:",
+    ...lines,
+    `Answer with: nightmill answer ${ticket.externalId} ${blanks}  ("" leaves one to the agent)`,
+  ].join("\n");
+}
+
+/** Answers what the agent asks, one answer per question in their order, as the web page does. */
+export async function answer(
+  context: Context,
+  reference: string,
+  answers: readonly string[],
+): Promise<void> {
+  const ticket = await findTicket(context.api, reference);
+  const questions = ticket.questions ?? [];
+  if (ticket.phase !== "question" || ticket.stage === null || questions.length === 0) {
+    throw new UsageError(`the agent of ${ticket.externalId} asks nothing: it is ${where(ticket)}`);
+  }
+  if (answers.length !== questions.length) {
+    throw new UsageError(
+      `${questions.length === 1 ? "1 question" : `${questions.length} questions`}: give one answer each\n${questionsText(ticket)}`,
+    );
+  }
+  const after = await context.api.post<TicketView>(`/tickets/${ticket.id}/answers`, {
+    stage: ticket.stage,
+    attempt: ticket.attempt,
+    answers,
+  });
+  if (context.json) return context.out(JSON.stringify(after, null, 2));
+  context.out(`Answered: ${after.externalId} is now ${where(after)}.`);
 }
 
 /** Takes the ticket over: nightmill waits, and says how to get at its branch. */

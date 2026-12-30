@@ -24,6 +24,8 @@ export interface TicketView {
   change: { url: string; sha: string; branch?: string } | null;
   risk: { level: string } | null;
   summary: string | null;
+  /** In `question`: what the agent asks before it works. */
+  questions?: { question: string; options: string[]; assumption?: string }[] | null;
   since: string;
   costMicroUsd: number;
 }
