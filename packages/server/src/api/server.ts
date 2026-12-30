@@ -123,6 +123,7 @@ import { type Pages, servePages } from "./pages.js";
 import {
   type AgentOf,
   csvField,
+  decodeTicketCursor,
   type ProjectTask,
   readCostRows,
   readCosts,
@@ -743,6 +744,19 @@ const TicketQuery = z.strictObject({
     .transform((value) => (value === "all" ? [...TICKET_STATUSES] : value.split(",")))
     .pipe(z.array(z.enum(TICKET_STATUSES))),
   limit: z.coerce.number().int().min(1).max(500).default(200),
+  /** `next` of the page before. */
+  after: z
+    .string()
+    .max(200)
+    .transform((text, context) => {
+      const cursor = decodeTicketCursor(text);
+      if (cursor === undefined) {
+        context.addIssue({ code: "custom", message: "is no `next` this API gave" });
+        return z.NEVER;
+      }
+      return cursor;
+    })
+    .optional(),
 });
 const CostQuery = z.strictObject({ period: z.enum([...BUDGET_PERIODS, "all"]).default("month") });
 const Day = z.iso.date();
@@ -4240,7 +4254,8 @@ export const ROUTE_DOCS: Readonly<Record<string, RouteDoc>> = {
     description:
       "Waiting tickets have `may`: whether the account may decide their gate or answer their agent now.",
     query: TicketQuery,
-    answer: "`{ tickets: TicketView[], more: boolean }`: `more` when `limit` left some out",
+    answer:
+      "`{ tickets: TicketView[], more: boolean, next: string | null }`: `more` when `limit` left some out; then `next` as `after` gives the next page",
   },
   "GET /api/v1/tickets/:id": {
     summary: "A ticket with its pull request, runs, history and pipeline",

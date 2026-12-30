@@ -139,6 +139,7 @@ describe.skipIf(!databaseUrl)("the API reference", () => {
       "query project",
       "query status",
       "query limit",
+      "query after",
     ]);
     expect(byKey["GET /api/v1/health"]?.security).toEqual([]);
     expect(byKey["POST /api/v1/hooks/{scm}"]?.requestBody?.content).toHaveProperty("*/*");

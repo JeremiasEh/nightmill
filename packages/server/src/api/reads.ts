@@ -215,18 +215,61 @@ const TICKETS = `
     where e.ticket_id = t.id and e.payload ? 'state' order by e.id desc limit 1
   ) s on true`;
 
+/** Where a page of tickets ended: the last one's latest change, to the millisecond, and its id. */
+export interface TicketCursor {
+  at: string;
+  id: string;
+}
+
+/** A cursor as the API hands it out: opaque, so that what it holds may change. */
+export function encodeTicketCursor({ at, id }: TicketCursor): string {
+  return Buffer.from(`${at}|${id}`).toString("base64url");
+}
+
+/** The cursor `text` holds; undefined if it is not one this API gave. */
+export function decodeTicketCursor(text: string): TicketCursor | undefined {
+  const [at, id, ...rest] = Buffer.from(text, "base64url").toString("utf8").split("|");
+  if (at === undefined || id === undefined || rest.length > 0) return undefined;
+  if (Number.isNaN(Date.parse(at)) || !/^[0-9a-f-]{36}$/i.test(id)) return undefined;
+  return { at, id };
+}
+
+/**
+ * Tickets, latest change first, a page at a time: `after` continues where
+ * an earlier page ended. Ordered by the millisecond, as JSON carries it, so
+ * the cursor of a page's last ticket finds exactly those after it.
+ */
 export async function readTickets(
   pool: Pool,
   orgIds: string[],
-  filter: { project?: string | undefined; status: readonly TicketStatus[]; limit: number },
+  filter: {
+    project?: string | undefined;
+    status: readonly TicketStatus[];
+    limit: number;
+    after?: TicketCursor | undefined;
+  },
 ) {
   const { rows } = await pool.query(
     `${TICKETS}
      where t.org_id = any($1) and t.replay is null and t.status::text = any($2) and ($3::text is null or p.slug = $3)
-     order by t.updated_at desc, t.id limit $4`,
-    [orgIds, filter.status, filter.project ?? null, filter.limit + 1],
+       and ($5::timestamptz is null
+            or (date_trunc('milliseconds', t.updated_at), t.id) < ($5::timestamptz, $6::uuid))
+     order by date_trunc('milliseconds', t.updated_at) desc, t.id desc limit $4`,
+    [
+      orgIds,
+      filter.status,
+      filter.project ?? null,
+      filter.limit + 1,
+      filter.after?.at ?? null,
+      filter.after?.id ?? null,
+    ],
   );
-  return { tickets: rows.slice(0, filter.limit), more: rows.length > filter.limit };
+  const tickets = rows.slice(0, filter.limit);
+  const more = rows.length > filter.limit;
+  const last = tickets.at(-1);
+  const next =
+    more && last ? encodeTicketCursor({ at: last.updatedAt.toISOString(), id: last.id }) : null;
+  return { tickets, more, next };
 }
 
 export async function readTicket(pool: Pool, orgIds: string[], id: string) {
