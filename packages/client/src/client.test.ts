@@ -27,7 +27,7 @@ import {
   UsageError,
 } from "./commands.js";
 import { loadConfig, normalizeUrl, saveConfig, target } from "./config.js";
-import { painter } from "./format.js";
+import { json, painter, printable } from "./format.js";
 import { signIn } from "./login.js";
 
 type Answer = [number, unknown];
@@ -119,6 +119,26 @@ function context(fetcher: typeof fetch) {
   };
   return { context: value, lines };
 }
+
+describe("text from tickets and agents in a terminal", () => {
+  it("keeps what drives the terminal or hides text out, and the colors of nightmill in", () => {
+    const paint = painter({ isTTY: true }, {});
+    const evil =
+      "Fix\r\u001b]52;c;cm0gLXJm\u0007 it\u001b[8m hidden\u001b[2J\u009b31m \u202eevil\u2066\ttab\nnext";
+    expect(printable(`${paint.red("risky")} ${evil}`)).toBe(
+      "\u001b[31mrisky\u001b[0m Fix]52;c;cm0gLXJm it[8m hidden[2J31m evil\ttab\nnext",
+    );
+  });
+
+  it("writes JSON that reads the same, with nothing in it a terminal acts on", () => {
+    const value = { title: "a\u009b31m\u202eb\u2028c\u001b[2J", n: 1 };
+    const text = json(value);
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: that is what must be missing
+    expect(text).not.toMatch(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u2028\u202e]/);
+    expect(JSON.parse(text)).toEqual(value);
+    expect(printable(text)).toBe(text);
+  });
+});
 
 describe("the command line", () => {
   let dir: string;
