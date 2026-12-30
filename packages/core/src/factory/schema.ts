@@ -521,7 +521,7 @@ const RiskAssessment = z
   .object({
     agent: Name.optional().meta({ description: "Default: the stage's agent." }),
     model: ModelRef.optional().meta({
-      description: "Default: the stage's model. A small one is often enough.",
+      description: "Default: the agent's model, else the stage's. A small one is often enough.",
     }),
     prompt: z
       .string()

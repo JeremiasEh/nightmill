@@ -57,7 +57,9 @@ export function parseFactoryYaml(text: string, defaults?: FactoryDefaults): Fact
     const fixed = ownModels(raw).map((path) => ({
       path: path.join("."),
       message:
-        "your organization sets the model through the agent: leave `model` out, or choose another agent",
+        path[0] === "models"
+          ? "your organization sets the models: its agents' and its aliases, under Admin → Library → Models; leave `models` out"
+          : "your organization sets the model through the agent: leave `model` out, or choose another agent",
       ...at(locate(doc.contents, path, "key")),
     }));
     if (fixed.length > 0) return { ok: false, errors: fixed };
@@ -120,15 +122,21 @@ function withAgentModels(input: unknown, models: Readonly<Record<string, string>
   };
 }
 
-/** Where stages, tasks, their agent reviews and the risk rating name a model of their own. */
+/**
+ * Where stages, tasks, their agent reviews and the risk rating name a model of
+ * their own, and the project's own aliases, which would change what `default`
+ * or an agent's alias means.
+ */
 function ownModels(input: unknown): PathKey[][] {
   if (!isObject(input)) return [];
+  const aliases = input.models !== undefined ? [["models"]] : [];
   const risk = input.risk;
   const rater =
     isObject(risk) && isObject(risk.assess) && risk.assess.model !== undefined
       ? [["risk", "assess", "model"]]
       : [];
   return [
+    ...aliases,
     ...rater,
     ...(["stages", "tasks"] as const).flatMap((section) => {
       const stages = input[section];

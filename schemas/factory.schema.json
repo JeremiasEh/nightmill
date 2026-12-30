@@ -83,7 +83,7 @@
                   "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
                 },
                 "model": {
-                  "description": "Default: the stage's model. A small one is often enough.",
+                  "description": "Default: the agent's model, else the stage's. A small one is often enough.",
                   "anyOf": [
                     {
                       "type": "string",
