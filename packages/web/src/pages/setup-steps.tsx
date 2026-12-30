@@ -9,7 +9,7 @@ import { Card } from "../components/ui/card.js";
 import { Input } from "../components/ui/input.js";
 import { UpdateNotice } from "../components/update-notice.js";
 import {
-  libraryQuery,
+  policiesQuery,
   projectsQuery,
   sessionQuery,
   settingsQuery,
@@ -68,7 +68,7 @@ function Steps() {
   const github = scm?.github;
   const gitlab = scm?.gitlab ?? scm?.bitbucket;
   const modelDone = useModelAccessDone();
-  const models = useQuery(libraryQuery).data?.models;
+  const models = useQuery(policiesQuery).data?.models;
   const modelsChosen = models?.aliases.default !== undefined;
   const backups = useBackups();
   const oidc = (settings.data?.settings.login as { oidc?: Record<string, unknown> } | undefined)

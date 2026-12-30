@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { PART_OF } from "../pages/library.js";
+import { PART_OF } from "../pages/policies.js";
 import { SETTINGS_INDEX, searchSettings } from "./settings-index.js";
 
 /** The source of every page and component, where the sections' ids are. */
@@ -18,8 +18,8 @@ function sources(): string {
 describe("the settings index", () => {
   it("leads only to sections the pages have", () => {
     const code = sources();
-    // The library's sections are named after their kind: `id={`${kind}-title`}`.
-    const library = (hash: string) =>
+    // The policies' sections are named after their kind: `id={`${kind}-title`}`.
+    const policies = (hash: string) =>
       // biome-ignore lint/suspicious/noTemplateCurlyInString: it is the code looked for.
       code.includes("id={`${kind}-title`}") &&
       code.includes(`kind="${hash.replace(/-title$/, "")}"`);
@@ -38,7 +38,7 @@ describe("the settings index", () => {
     const missing = SETTINGS_INDEX.flatMap(({ hash }) =>
       hash === undefined ||
       code.includes(`id="${hash}"`) ||
-      library(hash) ||
+      policies(hash) ||
       named(hash) ||
       made(hash)
         ? []
@@ -49,7 +49,7 @@ describe("the settings index", () => {
 
   it("opens the tab of the policies that has the section", () => {
     const untabbed = SETTINGS_INDEX.filter(
-      ({ to, hash }) => to === "/library" && (hash === undefined || PART_OF[hash] === undefined),
+      ({ to, hash }) => to === "/policies" && (hash === undefined || PART_OF[hash] === undefined),
     ).map(({ title }) => title);
     expect(untabbed).toEqual([]);
   });

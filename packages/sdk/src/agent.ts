@@ -15,13 +15,13 @@ export interface SandboxFile {
   content: string;
 }
 
-/** A principle of the organization's library. */
+/** A principle of the organization's policies. */
 export interface OrganizationPrinciple {
   name: string;
   text: string;
 }
 
-/** A skill of the organization's library. */
+/** A skill of the organization's policies. */
 export interface OrganizationSkill {
   name: string;
   /** When to use it. */

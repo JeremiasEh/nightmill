@@ -13,9 +13,9 @@ export interface Offer {
   approvers: Readonly<Record<string, readonly string[]>>;
   /** MCP servers this project may use. */
   mcp: readonly string[];
-  /** The principles of the organization's library, by name. */
+  /** The principles of the organization's policies, by name. */
   principles: readonly string[];
-  /** The skills of the organization's library, by name. */
+  /** The skills of the organization's policies, by name. */
   skills: readonly string[];
   /** Why the agent cannot run the model, if it cannot. */
   cannotRun?: (agent: string, model: string) => string | undefined;
@@ -23,11 +23,11 @@ export interface Offer {
   elsewhere?: { principle: Record<string, string>; skill: Record<string, string> };
 }
 
-/** The library's principles, as `library.principles` in nightmill.yaml. */
-export type Library = Readonly<Record<string, { text: string; required: boolean }>>;
+/** The policies' principles, as `policies.principles` in nightmill.yaml. */
+export type Policies = Readonly<Record<string, { text: string; required: boolean }>>;
 
 const ORG = "org://";
-/** All of the library; organizations and teams with libraries of their own come later. */
+/** All of the policies; organizations and teams with policies of their own come later. */
 export const DEFAULTS = "org://defaults";
 
 const REPO = "repo://";
@@ -86,10 +86,10 @@ export function resolvePrinciples(
 }
 
 /**
- * What a project gets of a part of the library, by name: the required ones,
+ * What a project gets of a part of the policies, by name: the required ones,
  * then all if it extends `org://defaults`, or else those it names.
  */
-export function fromLibrary(
+export function fromPolicies(
   extendsDefaults: boolean,
   references: readonly string[],
   entries: Readonly<Record<string, { required: boolean }>>,
@@ -105,12 +105,12 @@ export function fromLibrary(
   return [...new Set([...required, ...chosen])];
 }
 
-/** The library's principles a project gets, by name. */
+/** The policies' principles a project gets, by name. */
 export function organizationPrinciples(
   config: Pick<FactoryConfig, "extends" | "principles">,
-  library: Library,
+  policies: Policies,
 ): string[] {
-  return fromLibrary(config.extends === DEFAULTS, config.principles, library);
+  return fromPolicies(config.extends === DEFAULTS, config.principles, policies);
 }
 
 /**
@@ -121,7 +121,7 @@ export function checkOffer(config: FactoryConfig, offer: Offer): string[] {
   const missing = (kind: "principle" | "skill", reference: string) => {
     const group = offer.elsewhere?.[kind][reference.slice(ORG.length)];
     return group === undefined
-      ? `the organization's library has no ${kind} ${reference}`
+      ? `the organization's policies have no ${kind} ${reference}`
       : `${reference} is for the project group ${group}, which this project is not in`;
   };
   const problems: string[] = [];
@@ -145,7 +145,7 @@ export function checkOffer(config: FactoryConfig, offer: Offer): string[] {
     }
   };
   if (config.extends !== undefined && config.extends !== DEFAULTS) {
-    problems.push(`extends: there is only ${DEFAULTS}, the organization's library`);
+    problems.push(`extends: there is only ${DEFAULTS}, the organization's policies`);
   }
   for (const principle of config.principles) {
     if (!principle.startsWith(ORG)) {

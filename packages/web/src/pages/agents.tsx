@@ -13,9 +13,9 @@ import {
   type AgentView,
   agentsQuery,
   changeAgent,
-  libraryQuery,
   type ModelAccessView,
   modelAccessQuery,
+  policiesQuery,
   removeAgent,
   sessionQuery,
 } from "../lib/api.js";
@@ -383,7 +383,7 @@ function AgentForm({
 }) {
   const client = useQueryClient();
   const access = useQuery(modelAccessQuery).data;
-  const library = useQuery(libraryQuery).data;
+  const policies = useQuery(policiesQuery).data;
   const [plugin, setPlugin] = useState<Harness>(
     (agent?.plugin as Harness | undefined) ?? "claude-code",
   );
@@ -438,12 +438,12 @@ function AgentForm({
       model: text("model") || null,
       maxRuns: text("maxRuns") === "" ? null : Number(text("maxRuns")),
       instructions: text("instructions") || null,
-      // Only what the page could show: before the library is there, they stay.
-      ...(library !== undefined && {
-        mcp: chosen("mcp", library.mcp),
+      // Only what the page could show: before the policies are there, they stay.
+      ...(policies !== undefined && {
+        mcp: chosen("mcp", policies.mcp),
         skills: chosen(
           "skill",
-          library.skills.map(({ name }) => name),
+          policies.skills.map(({ name }) => name),
         ),
       }),
     };
@@ -638,24 +638,24 @@ function AgentForm({
             </p>
           </div>
         </div>
-        {library !== undefined && (
+        {policies !== undefined && (
           <>
-            <LibraryChoice
+            <PoliciesChoice
               legend="MCP servers it always has"
               kind="mcp"
-              names={library.mcp}
+              names={policies.mcp}
               chosen={agent?.mcp ?? []}
-              none="The library has no MCP servers for all projects yet."
+              none="The policies have no MCP servers for all projects yet."
             />
-            <LibraryChoice
+            <PoliciesChoice
               legend="Skills it always has"
               kind="skill"
-              names={library.skills.map(({ name }) => name)}
+              names={policies.skills.map(({ name }) => name)}
               chosen={agent?.skills ?? []}
-              none="The library has no skills for all projects yet."
+              none="The policies have no skills for all projects yet."
             />
             <p className="text-muted-foreground text-xs">
-              From the company's library, beside what a project's stages add. A project group's are
+              From the company's policies, beside what a project's stages add. A project group's are
               only for its projects.
             </p>
           </>
@@ -727,7 +727,7 @@ function AgentForm({
   );
 }
 
-function LibraryChoice({
+function PoliciesChoice({
   legend,
   kind,
   names,

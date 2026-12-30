@@ -81,7 +81,7 @@ A project whose [`factory.yaml`](factory-yaml.md#risk) lets nightmill approve or
 The thresholds are settings, for all projects, a [project group](deployment.md#project-groups) or one project. For all projects and each group they are set under Policies → **Autonomy**; they are also in `nightmill.yaml` or the [stored settings](deployment.md#settings-stored-in-nightmill):
 
 ```yaml
-library:
+policies:
   autonomy: { failureRate: 0.2, reworkRate: 0.5, window: 20 } # the defaults, also without this
   groups:
     payments:
@@ -95,7 +95,7 @@ projects:
 
 - **`failureRate` and `reworkRate`:** shares from 0 to 1; above them, the project is tightened. `null` turns one off.
 - **`window`:** how many of the last merged tickets count, from 4 to 200.
-- **Levels:** a project's own setting comes first, then the strictest of its groups' (the lowest rate, the shortest window; a group's `null` counts only if no other group sets one), then the library's, then the default.
+- **Levels:** a project's own setting comes first, then the strictest of its groups' (the lowest rate, the shortest window; a group's `null` counts only if no other group sets one), then the policies', then the default.
 - **The [minimum gates](deployment.md#minimum-gates) still apply:** tightening only ever makes the rules stricter.
 
 `nightmill autonomy` lists every project's autonomy, and `GET /api/v1/projects` gives it as `autonomy`.

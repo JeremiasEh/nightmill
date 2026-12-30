@@ -1089,7 +1089,7 @@ describe.skipIf(!databaseUrl)("API", () => {
       await accounts.remove("note@example.com");
     });
 
-    it("shows each project of the reader's organizations against the library's rules", async () => {
+    it("shows each project of the reader's organizations against the policies' rules", async () => {
       const api = await createApi({
         ...options,
         compliance: async () => [
@@ -3395,7 +3395,7 @@ describe.skipIf(!databaseUrl)("API", () => {
     });
   });
 
-  describe("library", () => {
+  describe("policies", () => {
     let api: FastifyInstance;
     let settingsStore: SettingsStore;
 
@@ -3416,11 +3416,11 @@ describe.skipIf(!databaseUrl)("API", () => {
     });
 
     const put = (name: string, body: object) =>
-      call("PUT", `/library/principles/${name}`, { body }, api);
+      call("PUT", `/policies/principles/${name}`, { body }, api);
 
     it("keeps principles as settings, with their history", async () => {
       await start();
-      expect((await call("GET", "/library", {}, api)).json()).toEqual({
+      expect((await call("GET", "/policies", {}, api)).json()).toEqual({
         principles: [],
         skills: [],
         mcp: [],
@@ -3461,12 +3461,12 @@ describe.skipIf(!databaseUrl)("API", () => {
       expect(
         (await put("style", { text: "Short, named functions.", required: false })).statusCode,
       ).toBe(200);
-      expect((await call("GET", "/library", {}, api)).json().principles).toEqual([
+      expect((await call("GET", "/policies", {}, api)).json().principles).toEqual([
         { name: "security", text: "Never log secrets.", required: true },
         { name: "style", text: "Short, named functions.", required: false },
       ]);
-      expect((await call("DELETE", "/library/principles/style", {}, api)).statusCode).toBe(200);
-      expect((await call("DELETE", "/library/principles/style", {}, api)).statusCode).toBe(404);
+      expect((await call("DELETE", "/policies/principles/style", {}, api)).statusCode).toBe(200);
+      expect((await call("DELETE", "/policies/principles/style", {}, api)).statusCode).toBe(404);
       const history = (await settingsStore.history()).map((version) => version.comment);
       expect(history).toEqual([
         "principle style removed",
@@ -3476,12 +3476,12 @@ describe.skipIf(!databaseUrl)("API", () => {
       ]);
     });
 
-    it("refuses what is not a principle, and a library that nightmill.yaml sets", async () => {
+    it("refuses what is not a principle, and a policy that nightmill.yaml sets", async () => {
       await start();
       expect((await put("Security", { text: "x", required: false })).statusCode).toBe(400);
       expect((await put("security", { text: "  ", required: false })).statusCode).toBe(400);
-      await start({ library: { principles: { security: { text: "x" } } } });
-      expect((await call("GET", "/library", {}, api)).json()).toEqual({
+      await start({ policies: { principles: { security: { text: "x" } } } });
+      expect((await call("GET", "/policies", {}, api)).json()).toEqual({
         principles: [{ name: "security", text: "x", required: false }],
         skills: [],
         mcp: [],
@@ -3514,7 +3514,7 @@ describe.skipIf(!databaseUrl)("API", () => {
       expect((await put("style", { text: "x", required: false })).statusCode).toBe(409);
     });
 
-    it("keeps project groups, with their own part of the library", async () => {
+    it("keeps project groups, with their own part of the policies", async () => {
       await start({
         scm: { github: {} },
         projects: [
@@ -3522,26 +3522,27 @@ describe.skipIf(!databaseUrl)("API", () => {
           { slug: "blog", repository: "github.com/acme/blog" },
         ],
       });
-      const group = (body: object) => call("PUT", "/library/groups/regulated", { body }, api);
+      const group = (body: object) => call("PUT", "/policies/groups/regulated", { body }, api);
       expect(
-        (await call("PUT", "/library/groups/regulated/mcp", { body: { servers: [] } }, api))
+        (await call("PUT", "/policies/groups/regulated/mcp", { body: { servers: [] } }, api))
           .statusCode,
       ).toBe(404);
       expect((await group({ description: "Payments", projects: ["shop"] })).statusCode).toBe(200);
       expect((await group({ projects: ["ghost"] })).statusCode).toBe(400);
       const pci = { text: "Card numbers stay in the payment service.", required: true };
       expect(
-        (await call("PUT", "/library/groups/regulated/principles/pci", { body: pci }, api))
+        (await call("PUT", "/policies/groups/regulated/principles/pci", { body: pci }, api))
           .statusCode,
       ).toBe(200);
       const minimum = { gate: "review", autoApprove: "none", autoMerge: false };
       expect(
-        (await call("PUT", "/library/groups/regulated/minimum", { body: minimum }, api)).statusCode,
+        (await call("PUT", "/policies/groups/regulated/minimum", { body: minimum }, api))
+          .statusCode,
       ).toBe(200);
-      // Names are unique in the whole library.
+      // Names are unique in all the policies.
       expect((await put("pci", { text: "x", required: false })).statusCode).toBe(400);
 
-      const view = (await call("GET", "/library", {}, api)).json();
+      const view = (await call("GET", "/policies", {}, api)).json();
       expect(view.projects).toEqual(["blog", "shop"]);
       expect(view.principles).toEqual([]);
       expect(view.groups).toEqual([
@@ -3561,8 +3562,8 @@ describe.skipIf(!databaseUrl)("API", () => {
           budget: null,
         },
       ]);
-      expect((await call("DELETE", "/library/groups/regulated", {}, api)).statusCode).toBe(200);
-      expect((await call("DELETE", "/library/groups/regulated", {}, api)).statusCode).toBe(404);
+      expect((await call("DELETE", "/policies/groups/regulated", {}, api)).statusCode).toBe(200);
+      expect((await call("DELETE", "/policies/groups/regulated", {}, api)).statusCode).toBe(404);
       expect((await settingsStore.history()).map((version) => version.comment)).toEqual([
         "project group regulated removed",
         "project group regulated: minimum gates: auto gates count as review, approve up to none risk by itself, no merging by itself",
@@ -3576,9 +3577,9 @@ describe.skipIf(!databaseUrl)("API", () => {
       const minimum = { gate: "review", autoApprove: "low", autoMerge: false };
       const stages = ["security-review", "docs-review"];
       expect(
-        (await call("PUT", "/library/minimum", { body: { ...minimum, stages } }, api)).statusCode,
+        (await call("PUT", "/policies/minimum", { body: { ...minimum, stages } }, api)).statusCode,
       ).toBe(200);
-      expect((await call("GET", "/library", {}, api)).json().minimum).toEqual({
+      expect((await call("GET", "/policies", {}, api)).json().minimum).toEqual({
         ...minimum,
         stages,
         suites: {},
@@ -3590,41 +3591,43 @@ describe.skipIf(!databaseUrl)("API", () => {
       // Required checks and the network profiles projects may use; left out, they stay.
       const suites = { secrets: { command: "gitleaks detect", network: [] } };
       const checked = { ...minimum, suites, networks: ["npm"] };
-      expect((await call("PUT", "/library/minimum", { body: checked }, api)).statusCode).toBe(200);
+      expect((await call("PUT", "/policies/minimum", { body: checked }, api)).statusCode).toBe(200);
       expect((await settingsStore.history())[0]?.comment).toBe(
         "minimum gates: auto gates count as review, approve up to low risk by itself, no merging by itself, required checks secrets, only the network profiles npm",
       );
-      expect((await call("PUT", "/library/minimum", { body: minimum }, api)).statusCode).toBe(200);
-      expect((await call("GET", "/library", {}, api)).json().minimum).toMatchObject({
+      expect((await call("PUT", "/policies/minimum", { body: minimum }, api)).statusCode).toBe(200);
+      expect((await call("GET", "/policies", {}, api)).json().minimum).toMatchObject({
         suites,
         networks: ["npm"],
       });
       const any = { ...minimum, suites: {}, networks: null };
-      expect((await call("PUT", "/library/minimum", { body: any }, api)).statusCode).toBe(200);
-      const after = (await call("GET", "/library", {}, api)).json().minimum;
+      expect((await call("PUT", "/policies/minimum", { body: any }, api)).statusCode).toBe(200);
+      const after = (await call("GET", "/policies", {}, api)).json().minimum;
       expect(after.suites).toEqual({});
       expect(after.networks).toBeUndefined();
       // Without `stages`, they stay as they are.
-      expect((await call("PUT", "/library/minimum", { body: minimum }, api)).statusCode).toBe(200);
-      expect((await call("GET", "/library", {}, api)).json().minimum.stages).toEqual(stages);
+      expect((await call("PUT", "/policies/minimum", { body: minimum }, api)).statusCode).toBe(200);
+      expect((await call("GET", "/policies", {}, api)).json().minimum.stages).toEqual(stages);
       const loose = { ...minimum, autoApprove: "high" };
-      expect((await call("PUT", "/library/minimum", { body: loose }, api)).statusCode).toBe(400);
+      expect((await call("PUT", "/policies/minimum", { body: loose }, api)).statusCode).toBe(400);
       const unknown = { ...minimum, stages: ["ghost-review"] };
-      expect((await call("PUT", "/library/minimum", { body: unknown }, api)).statusCode).toBe(400);
+      expect((await call("PUT", "/policies/minimum", { body: unknown }, api)).statusCode).toBe(400);
       // Stages choose only their agent; left out, it stays.
       const fixed = { ...minimum, fixedAgents: true };
-      expect((await call("PUT", "/library/minimum", { body: fixed }, api)).statusCode).toBe(200);
+      expect((await call("PUT", "/policies/minimum", { body: fixed }, api)).statusCode).toBe(200);
       expect((await settingsStore.history())[0]?.comment).toBe(
         "minimum gates: auto gates count as review, approve up to low risk by itself, no merging by itself, stages choose only their agent",
       );
-      expect((await call("PUT", "/library/minimum", { body: minimum }, api)).statusCode).toBe(200);
-      expect((await call("GET", "/library", {}, api)).json().minimum.fixedAgents).toBe(true);
+      expect((await call("PUT", "/policies/minimum", { body: minimum }, api)).statusCode).toBe(200);
+      expect((await call("GET", "/policies", {}, api)).json().minimum.fixedAgents).toBe(true);
       const loosened = { ...minimum, fixedAgents: false };
-      expect((await call("PUT", "/library/minimum", { body: loosened }, api)).statusCode).toBe(200);
-      expect((await call("GET", "/library", {}, api)).json().minimum.fixedAgents).toBe(false);
+      expect((await call("PUT", "/policies/minimum", { body: loosened }, api)).statusCode).toBe(
+        200,
+      );
+      expect((await call("GET", "/policies", {}, api)).json().minimum.fixedAgents).toBe(false);
     });
 
-    it("previews what a change of the library would do, without storing it", async () => {
+    it("previews what a change of the policies would do, without storing it", async () => {
       await start({
         scm: { github: {} },
         projects: [
@@ -3637,8 +3640,8 @@ describe.skipIf(!databaseUrl)("API", () => {
         ...options,
         settings: settingsStore,
         compliance: async (config) => {
-          asked.push(config?.library.minimum.gate);
-          const strict = config?.library.minimum.gate === "review";
+          asked.push(config?.policies.minimum.gate);
+          const strict = config?.policies.minimum.gate === "review";
           return [
             {
               orgId: ids.org,
@@ -3664,7 +3667,7 @@ describe.skipIf(!databaseUrl)("API", () => {
         const minimum = { gate: "review", autoApprove: "none", autoMerge: false };
         const answer = await call(
           "PUT",
-          "/library/minimum?preview=true",
+          "/policies/minimum?preview=true",
           { body: minimum },
           preview,
         );
@@ -3682,7 +3685,7 @@ describe.skipIf(!databaseUrl)("API", () => {
         expect(await settingsStore.history()).toEqual([]);
         const bad = { ...minimum, stages: ["ghost-review"] };
         expect(
-          (await call("PUT", "/library/minimum?preview=true", { body: bad }, preview)).statusCode,
+          (await call("PUT", "/policies/minimum?preview=true", { body: bad }, preview)).statusCode,
         ).toBe(400);
       } finally {
         await preview.close();
@@ -3703,7 +3706,7 @@ describe.skipIf(!databaseUrl)("API", () => {
         owner: "ops@example.com",
         expires: day(30),
       };
-      const put = (body: object) => call("PUT", "/library/exceptions", { body }, api);
+      const put = (body: object) => call("PUT", "/policies/exceptions", { body }, api);
       expect((await put(exception)).statusCode).toBe(200);
       expect((await put({ ...exception, expires: day(60) })).statusCode).toBe(200);
       expect((await put({ ...exception, expires: day(-2) })).json().error).toBe(
@@ -3714,10 +3717,10 @@ describe.skipIf(!databaseUrl)("API", () => {
       );
       expect((await put({ ...exception, rule: "everything" })).statusCode).toBe(400);
       expect((await put({ ...exception, project: "ghost" })).statusCode).toBe(400);
-      expect((await call("GET", "/library", {}, api)).json().exceptions).toEqual([
+      expect((await call("GET", "/policies", {}, api)).json().exceptions).toEqual([
         { ...exception, expires: day(60), active: true },
       ]);
-      const end = "/library/exceptions?project=shop&rule=stage%3Asecurity-review";
+      const end = "/policies/exceptions?project=shop&rule=stage%3Asecurity-review";
       expect((await call("DELETE", end, {}, api)).statusCode).toBe(200);
       expect((await call("DELETE", end, {}, api)).statusCode).toBe(404);
       expect((await settingsStore.history()).map((version) => version.comment)).toEqual([
@@ -3733,27 +3736,28 @@ describe.skipIf(!databaseUrl)("API", () => {
         projects: [{ slug: "shop", repository: "github.com/acme/shop" }],
       });
       const company = { aliases: { default: "openai/gpt-a" }, allowed: ["openai/*"] };
-      expect((await call("PUT", "/library/models", { body: company }, api)).statusCode).toBe(200);
-      expect((await call("GET", "/library", {}, api)).json().models).toEqual({
+      expect((await call("PUT", "/policies/models", { body: company }, api)).statusCode).toBe(200);
+      expect((await call("GET", "/policies", {}, api)).json().models).toEqual({
         ...company,
         fallbacks: {},
       });
       // Fallbacks: a change that leaves them out keeps them.
       const fallbacks = { "openai/gpt-a": ["azure/gpt-a"] };
       expect(
-        (await call("PUT", "/library/models", { body: { ...company, fallbacks } }, api)).statusCode,
+        (await call("PUT", "/policies/models", { body: { ...company, fallbacks } }, api))
+          .statusCode,
       ).toBe(200);
-      expect((await call("PUT", "/library/models", { body: company }, api)).statusCode).toBe(200);
-      expect((await call("GET", "/library", {}, api)).json().models.fallbacks).toEqual(fallbacks);
+      expect((await call("PUT", "/policies/models", { body: company }, api)).statusCode).toBe(200);
+      expect((await call("GET", "/policies", {}, api)).json().models.fallbacks).toEqual(fallbacks);
       expect((await settingsStore.history())[0]?.comment).toBe(
         "models: default openai/gpt-a; allowed openai/*; fallbacks openai/gpt-a then azure/gpt-a",
       );
       const loose = { ...company, fallbacks: { "openai/gpt-a": ["gpt-b"] } };
-      expect((await call("PUT", "/library/models", { body: loose }, api)).statusCode).toBe(400);
+      expect((await call("PUT", "/policies/models", { body: loose }, api)).statusCode).toBe(400);
       const bad = { aliases: { default: "gpt-a" }, allowed: [] };
-      expect((await call("PUT", "/library/models", { body: bad }, api)).statusCode).toBe(400);
+      expect((await call("PUT", "/policies/models", { body: bad }, api)).statusCode).toBe(400);
       expect(
-        (await call("PUT", "/library/models", { body: { allowed: ["openai/gpt-*-mini"] } }, api))
+        (await call("PUT", "/policies/models", { body: { allowed: ["openai/gpt-*-mini"] } }, api))
           .statusCode,
       ).toBe(400);
 
@@ -3769,17 +3773,17 @@ describe.skipIf(!databaseUrl)("API", () => {
         comment: "project shop added",
       });
       expect((await call("PUT", "/projects/shop/models", { body: own }, api)).statusCode).toBe(200);
-      expect((await call("GET", "/library", {}, api)).json().projectModels).toEqual({
+      expect((await call("GET", "/policies", {}, api)).json().projectModels).toEqual({
         shop: { ...own, fallbacks: {} },
       });
       expect((await call("PUT", "/projects/ghost/models", { body: own }, api)).statusCode).toBe(
         404,
       );
       expect((await call("PUT", "/projects/shop/models", { body: {} }, api)).statusCode).toBe(200);
-      expect((await call("GET", "/library", {}, api)).json().projectModels).toEqual({});
+      expect((await call("GET", "/policies", {}, api)).json().projectModels).toEqual({});
       expect((await settingsStore.history()).map((version) => version.comment).slice(0, 2)).toEqual(
         [
-          "project shop: models as the library's",
+          "project shop: models as the policies'",
           "project shop: models default ollama/qwen3; allowed ollama/*",
         ],
       );
@@ -3792,23 +3796,24 @@ describe.skipIf(!databaseUrl)("API", () => {
         base: latest?.version ?? 0,
         document: {
           projects: [{ slug: "shop", repository: "github.com/acme/shop" }],
-          library: { groups: { web: { projects: ["shop"] } } },
+          policies: { groups: { web: { projects: ["shop"] } } },
         },
         author: { name: "t" },
         comment: "project shop added",
       });
       const put = (path: string, body: unknown) => call("PUT", path, { body }, api);
-      expect((await put("/library/budget", { monthUsd: 500 })).statusCode).toBe(200);
+      expect((await put("/policies/budget", { monthUsd: 500 })).statusCode).toBe(200);
       expect(
-        (await put("/library/groups/web/budget", { dayUsd: 10, alerts: [100, 50, 50] })).statusCode,
+        (await put("/policies/groups/web/budget", { dayUsd: 10, alerts: [100, 50, 50] }))
+          .statusCode,
       ).toBe(200);
-      const view = (await call("GET", "/library", {}, api)).json();
+      const view = (await call("GET", "/policies", {}, api)).json();
       expect(view.budget).toEqual({ monthUsd: 500, alerts: [80, 100] });
       expect(view.groups[0].budget).toEqual({ dayUsd: 10, alerts: [50, 100] });
-      expect((await put("/library/budget", { monthUsd: -1 })).statusCode).toBe(400);
-      expect((await put("/library/budget", { monthUsd: 5, alerts: [0] })).statusCode).toBe(400);
-      expect((await put("/library/budget", { monthUsd: null })).statusCode).toBe(200);
-      expect((await call("GET", "/library", {}, api)).json().budget).toBeNull();
+      expect((await put("/policies/budget", { monthUsd: -1 })).statusCode).toBe(400);
+      expect((await put("/policies/budget", { monthUsd: 5, alerts: [0] })).statusCode).toBe(400);
+      expect((await put("/policies/budget", { monthUsd: null })).statusCode).toBe(200);
+      expect((await call("GET", "/policies", {}, api)).json().budget).toBeNull();
       expect((await settingsStore.history()).map((version) => version.comment).slice(0, 3)).toEqual(
         [
           "budget: none",
@@ -3825,27 +3830,27 @@ describe.skipIf(!databaseUrl)("API", () => {
         base: latest?.version ?? 0,
         document: {
           projects: [{ slug: "shop", repository: "github.com/acme/shop" }],
-          library: { groups: { web: { projects: ["shop"] } } },
+          policies: { groups: { web: { projects: ["shop"] } } },
         },
         author: { name: "t" },
         comment: "project shop added",
       });
       const put = (path: string, body: unknown) => call("PUT", path, { body }, api);
-      const fresh = (await call("GET", "/library", {}, api)).json();
+      const fresh = (await call("GET", "/policies", {}, api)).json();
       expect(fresh.costs).toEqual({});
       expect(fresh.costDefaults).toEqual({ ticketUsd: 50, unusual: 3 });
-      expect((await put("/library/costs", { ticketUsd: 100, unusual: 4 })).statusCode).toBe(200);
-      expect((await put("/library/groups/web/costs", { ticketUsd: 20 })).statusCode).toBe(200);
+      expect((await put("/policies/costs", { ticketUsd: 100, unusual: 4 })).statusCode).toBe(200);
+      expect((await put("/policies/groups/web/costs", { ticketUsd: 20 })).statusCode).toBe(200);
       expect((await put("/projects/shop/costs", { unusual: null })).statusCode).toBe(200);
-      const view = (await call("GET", "/library", {}, api)).json();
+      const view = (await call("GET", "/policies", {}, api)).json();
       expect(view.costs).toEqual({ ticketUsd: 100, unusual: 4 });
       expect(view.groups[0].costs).toEqual({ ticketUsd: 20 });
       expect(view.projectCosts).toEqual({ shop: { unusual: null } });
-      expect((await put("/library/costs", { ticketUsd: 0 })).statusCode).toBe(400);
-      expect((await put("/library/costs", { unusual: 1.2 })).statusCode).toBe(400);
+      expect((await put("/policies/costs", { ticketUsd: 0 })).statusCode).toBe(400);
+      expect((await put("/policies/costs", { unusual: 1.2 })).statusCode).toBe(400);
       expect((await put("/projects/ghost/costs", { ticketUsd: 5 })).statusCode).toBe(404);
       expect((await put("/projects/shop/costs", {})).statusCode).toBe(200);
-      expect((await call("GET", "/library", {}, api)).json().projectCosts).toEqual({});
+      expect((await call("GET", "/policies", {}, api)).json().projectCosts).toEqual({});
       expect((await settingsStore.history()).map((version) => version.comment).slice(0, 4)).toEqual(
         [
           "project shop: costs: ticket limit as the level above, unusual costs as the level above",
@@ -3863,25 +3868,25 @@ describe.skipIf(!databaseUrl)("API", () => {
         base: latest?.version ?? 0,
         document: {
           projects: [{ slug: "shop", repository: "github.com/acme/shop" }],
-          library: { groups: { web: { projects: ["shop"] } } },
+          policies: { groups: { web: { projects: ["shop"] } } },
         },
         author: { name: "t" },
         comment: "project shop added",
       });
       const put = (path: string, body: unknown) => call("PUT", path, { body }, api);
-      const fresh = (await call("GET", "/library", {}, api)).json();
+      const fresh = (await call("GET", "/policies", {}, api)).json();
       expect(fresh.autonomyDefaults).toEqual({ failureRate: 0.2, reworkRate: 0.5, window: 20 });
-      expect((await put("/library/autonomy", { failureRate: 0.1, window: 30 })).statusCode).toBe(
+      expect((await put("/policies/autonomy", { failureRate: 0.1, window: 30 })).statusCode).toBe(
         200,
       );
-      expect((await put("/library/groups/web/autonomy", { reworkRate: null })).statusCode).toBe(
+      expect((await put("/policies/groups/web/autonomy", { reworkRate: null })).statusCode).toBe(
         200,
       );
-      const view = (await call("GET", "/library", {}, api)).json();
+      const view = (await call("GET", "/policies", {}, api)).json();
       expect(view.autonomy).toEqual({ failureRate: 0.1, window: 30 });
       expect(view.groups[0].autonomy).toEqual({ reworkRate: null });
-      expect((await put("/library/autonomy", { failureRate: 1.5 })).statusCode).toBe(400);
-      expect((await put("/library/autonomy", { window: 2 })).statusCode).toBe(400);
+      expect((await put("/policies/autonomy", { failureRate: 1.5 })).statusCode).toBe(400);
+      expect((await put("/policies/autonomy", { window: 2 })).statusCode).toBe(400);
       expect((await settingsStore.history()).map((version) => version.comment).slice(0, 2)).toEqual(
         [
           "project group web: autonomy: failed as the level above, never for sent back, window as the level above",
@@ -3897,30 +3902,30 @@ describe.skipIf(!databaseUrl)("API", () => {
         base: latest?.version ?? 0,
         document: {
           projects: [{ slug: "shop", repository: "github.com/acme/shop" }],
-          library: { groups: { web: { projects: ["shop"] } } },
+          policies: { groups: { web: { projects: ["shop"] } } },
         },
         author: { name: "t" },
         comment: "project shop added",
       });
       const put = (path: string, body: unknown) => call("PUT", path, { body }, api);
-      expect((await put("/library/runs", { max: 2 })).statusCode).toBe(200);
-      expect((await put("/library/groups/web/runs", { max: 3, priority: "high" })).statusCode).toBe(
-        200,
-      );
+      expect((await put("/policies/runs", { max: 2 })).statusCode).toBe(200);
+      expect(
+        (await put("/policies/groups/web/runs", { max: 3, priority: "high" })).statusCode,
+      ).toBe(200);
       expect((await put("/projects/shop/runs", { priority: "low" })).statusCode).toBe(200);
-      const view = (await call("GET", "/library", {}, api)).json();
+      const view = (await call("GET", "/policies", {}, api)).json();
       expect(view.runs).toEqual({ max: 2 });
       expect(view.groups[0].runs).toEqual({ max: 3, priority: "high" });
       expect(view.projectRuns).toEqual({ shop: { priority: "low" } });
-      expect((await put("/library/runs", { max: 0 })).statusCode).toBe(400);
-      expect((await put("/library/runs", { priority: "urgent" })).statusCode).toBe(400);
+      expect((await put("/policies/runs", { max: 0 })).statusCode).toBe(400);
+      expect((await put("/policies/runs", { priority: "urgent" })).statusCode).toBe(400);
       expect((await put("/projects/ghost/runs", { max: 1 })).statusCode).toBe(404);
-      // Nothing of its own: as its groups and the library say.
+      // Nothing of its own: as its groups and the policies say.
       expect((await put("/projects/shop/runs", { priority: null })).statusCode).toBe(200);
-      expect((await call("GET", "/library", {}, api)).json().projectRuns).toEqual({});
+      expect((await call("GET", "/policies", {}, api)).json().projectRuns).toEqual({});
       expect((await settingsStore.history()).map((version) => version.comment).slice(0, 4)).toEqual(
         [
-          "project shop: runs as its groups' and the library's",
+          "project shop: runs as its groups' and the policies'",
           "project shop: runs no limit of runs at once, priority low",
           "project group web: runs: at most 3 at once, priority high",
           "runs: at most 2 at once, priority as the level above",
@@ -4038,9 +4043,9 @@ describe.skipIf(!databaseUrl)("API", () => {
 
     it("names the MCP servers every project may use", async () => {
       await start();
-      const put = (servers: unknown) => call("PUT", "/library/mcp", { body: { servers } }, api);
+      const put = (servers: unknown) => call("PUT", "/policies/mcp", { body: { servers } }, api);
       expect((await put(["issues", "docs", "issues"])).statusCode).toBe(200);
-      expect((await call("GET", "/library", {}, api)).json().mcp).toEqual(["docs", "issues"]);
+      expect((await call("GET", "/policies", {}, api)).json().mcp).toEqual(["docs", "issues"]);
       expect((await put(["docs", "../x"])).statusCode).toBe(400);
       expect((await put(["docs", "sentry"])).statusCode).toBe(200);
       expect((await settingsStore.history()).map((version) => version.comment)).toEqual([
@@ -4051,10 +4056,10 @@ describe.skipIf(!databaseUrl)("API", () => {
 
     it("names the package registries runs may read, for all projects and a group", async () => {
       await start();
-      const put = (registries: unknown, path = "/library/registries") =>
+      const put = (registries: unknown, path = "/policies/registries") =>
         call("PUT", path, { body: { registries } }, api);
       expect((await put(["npm", "pypi", "npm"])).statusCode).toBe(200);
-      expect((await call("GET", "/library", {}, api)).json().registries).toEqual(["npm", "pypi"]);
+      expect((await call("GET", "/policies", {}, api)).json().registries).toEqual(["npm", "pypi"]);
       expect((await put(["Npm"])).statusCode).toBe(400);
       expect((await put("npm")).statusCode).toBe(400);
       expect((await settingsStore.history()).map((version) => version.comment)).toEqual([
@@ -4068,7 +4073,7 @@ describe.skipIf(!databaseUrl)("API", () => {
         (
           await call(
             "PUT",
-            "/library/registries",
+            "/policies/registries",
             { body: { registries: [] }, headers: { cookie: reviewer.cookie } },
             api,
           )
@@ -4085,19 +4090,21 @@ describe.skipIf(!databaseUrl)("API", () => {
         required: false,
       };
       expect(
-        (await call("PUT", "/library/skills/release-notes", { body: skill }, api)).statusCode,
+        (await call("PUT", "/policies/skills/release-notes", { body: skill }, api)).statusCode,
       ).toBe(200);
-      expect((await call("GET", "/library", {}, api)).json().skills).toEqual([
+      expect((await call("GET", "/policies", {}, api)).json().skills).toEqual([
         { name: "release-notes", ...skill },
       ]);
       const missing = { text: "x", required: false };
-      expect((await call("PUT", "/library/skills/other", { body: missing }, api)).statusCode).toBe(
+      expect((await call("PUT", "/policies/skills/other", { body: missing }, api)).statusCode).toBe(
         400,
       );
-      expect((await call("PUT", "/library/tools/other", { body: skill }, api)).statusCode).toBe(
+      expect((await call("PUT", "/policies/tools/other", { body: skill }, api)).statusCode).toBe(
         400,
       );
-      expect((await call("DELETE", "/library/skills/release-notes", {}, api)).statusCode).toBe(200);
+      expect((await call("DELETE", "/policies/skills/release-notes", {}, api)).statusCode).toBe(
+        200,
+      );
       expect((await settingsStore.history()).map((version) => version.comment)).toEqual([
         "skill release-notes removed",
         "skill release-notes added",
@@ -4108,9 +4115,9 @@ describe.skipIf(!databaseUrl)("API", () => {
       await start();
       const as = await login("r@example.com", await accounts.add("r@example.com", "R", "viewer"));
       const headers = { cookie: as.cookie };
-      expect((await call("GET", "/library", { headers }, api)).statusCode).toBe(200);
+      expect((await call("GET", "/policies", { headers }, api)).statusCode).toBe(200);
       const body = { text: "x", required: false };
-      expect((await call("PUT", "/library/principles/x", { body, headers }, api)).statusCode).toBe(
+      expect((await call("PUT", "/policies/principles/x", { body, headers }, api)).statusCode).toBe(
         403,
       );
       await accounts.remove("r@example.com");

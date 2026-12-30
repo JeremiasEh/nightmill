@@ -25,14 +25,14 @@ const STORED = {
   },
 };
 // What the agents' servers and skills come from.
-const LIBRARY = {
+const POLICIES = {
   mcp: ["docs", "issues"],
   skills: { notes: { description: "Release notes", text: "Write them." } },
 };
 
 describe("the company's agents", () => {
   it("shows each agent with its limits and the projects that use it", () => {
-    const config = InstanceConfig.parse({ agents: STORED, library: LIBRARY });
+    const config = InstanceConfig.parse({ agents: STORED, policies: POLICIES });
     expect(
       agentsView(config, [
         { slug: "shop", agents: ["developer"] },
@@ -142,14 +142,14 @@ describe("the company's agents", () => {
       path: ["agents", "developer", "model"],
       message: expect.stringContaining("no model alias `fast`"),
     });
-    const library = { models: { aliases: { fast: "anthropic/claude-haiku-5-5" } } };
-    expect(InstanceConfig.safeParse({ agents, library }).success).toBe(true);
+    const policies = { models: { aliases: { fast: "anthropic/claude-haiku-5-5" } } };
+    expect(InstanceConfig.safeParse({ agents, policies }).success).toBe(true);
     expect(
       InstanceConfig.safeParse({ agents: { developer: { plugin: "x", maxRuns: 0 } } }).success,
     ).toBe(false);
   });
 
-  it("gives an agent only servers and skills of the company's library", () => {
+  it("gives an agent only servers and skills of the company's policies", () => {
     const agents = { developer: { plugin: "claude-code", mcp: ["crm"], skills: ["shop"] } };
     const groups = {
       web: {
@@ -159,17 +159,17 @@ describe("the company's agents", () => {
       },
     };
     expect(
-      InstanceConfig.safeParse({ agents, library: { groups } }).error?.issues.map(
+      InstanceConfig.safeParse({ agents, policies: { groups } }).error?.issues.map(
         ({ path, message }) => [path.join("."), message],
       ),
     ).toEqual([
-      ["agents.developer.mcp.0", "there is no MCP server `crm` under `library.mcp`"],
-      ["agents.developer.skills.0", "there is no skill `shop` under `library.skills`"],
+      ["agents.developer.mcp.0", "there is no MCP server `crm` under `policies.mcp`"],
+      ["agents.developer.skills.0", "there is no skill `shop` under `policies.skills`"],
     ]);
     expect(
       InstanceConfig.safeParse({
         agents,
-        library: { mcp: ["crm"], skills: { shop: { description: "Shop", text: "Use it." } } },
+        policies: { mcp: ["crm"], skills: { shop: { description: "Shop", text: "Use it." } } },
       }).success,
     ).toBe(true);
   });

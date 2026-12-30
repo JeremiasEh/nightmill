@@ -40,7 +40,7 @@
       "name": "Settings"
     },
     {
-      "name": "Library"
+      "name": "Policies"
     },
     {
       "name": "Other"
@@ -635,7 +635,7 @@
       "get": {
         "operationId": "getCompliance",
         "tags": ["Other"],
-        "summary": "Each project against the library's rules: whether it meets them, what they change, its exceptions",
+        "summary": "Each project against the policies' rules: whether it meets them, what they change, its exceptions",
         "description": "Needs the role viewer; an API token reaches it too.\n\nAnswers `{ projects: ComplianceView[] }`.",
         "x-nightmill-role": "viewer",
         "x-nightmill-token": true,
@@ -980,1882 +980,6 @@
         "responses": {
           "202": {
             "description": "`{ tickets: TicketView[] }`, those it started",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "4XX": {
-            "description": "Refused: `{ error }` says why.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/library": {
-      "get": {
-        "operationId": "getLibrary",
-        "tags": ["Library"],
-        "summary": "The organization's library",
-        "description": "Needs the role viewer.\n\nAnswers LibraryView.",
-        "x-nightmill-role": "viewer",
-        "x-nightmill-token": false,
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "LibraryView",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "4XX": {
-            "description": "Refused: `{ error }` says why.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/library/{kind}/{name}": {
-      "put": {
-        "operationId": "putLibraryKindName",
-        "tags": ["Library"],
-        "summary": "Adds or changes a principle or skill",
-        "description": "`kind` is `principles` or `skills`; a skill also has a `description`.\n\nNeeds the role admin.\n\nAnswers `{ version }`.",
-        "x-nightmill-role": "admin",
-        "x-nightmill-token": false,
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "kind",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "name",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "anyOf": [
-                  {
-                    "type": "object",
-                    "properties": {
-                      "text": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 100000
-                      },
-                      "required": {
-                        "type": "boolean"
-                      },
-                      "description": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 1024
-                      }
-                    },
-                    "required": ["text", "required", "description"],
-                    "additionalProperties": false
-                  },
-                  {
-                    "type": "object",
-                    "properties": {
-                      "text": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 100000
-                      },
-                      "required": {
-                        "type": "boolean"
-                      }
-                    },
-                    "required": ["text", "required"],
-                    "additionalProperties": false
-                  }
-                ]
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "`{ version }`",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "4XX": {
-            "description": "Refused: `{ error }` says why.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      },
-      "delete": {
-        "operationId": "deleteLibraryKindName",
-        "tags": ["Library"],
-        "summary": "Removes a principle or skill",
-        "description": "Needs the role admin.\n\nAnswers `{ version }`.",
-        "x-nightmill-role": "admin",
-        "x-nightmill-token": false,
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "kind",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "name",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "`{ version }`",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "4XX": {
-            "description": "Refused: `{ error }` says why.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/library/autonomy": {
-      "put": {
-        "operationId": "putLibraryAutonomy",
-        "tags": ["Library"],
-        "summary": "Sets when nightmill tightens a project's autonomy by itself",
-        "description": "Needs the role admin.\n\nAnswers `{ version }`.",
-        "x-nightmill-role": "admin",
-        "x-nightmill-token": false,
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "failureRate": {
-                    "anyOf": [
-                      {
-                        "type": "number",
-                        "exclusiveMinimum": 0,
-                        "maximum": 1
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "reworkRate": {
-                    "anyOf": [
-                      {
-                        "type": "number",
-                        "exclusiveMinimum": 0,
-                        "maximum": 1
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "window": {
-                    "anyOf": [
-                      {
-                        "type": "integer",
-                        "minimum": 4,
-                        "maximum": 200
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  }
-                },
-                "additionalProperties": false
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "`{ version }`",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "4XX": {
-            "description": "Refused: `{ error }` says why.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/library/budget": {
-      "put": {
-        "operationId": "putLibraryBudget",
-        "tags": ["Library"],
-        "summary": "Sets what may be spent on models, per UTC day and month, and when to alert",
-        "description": "Needs the role admin.\n\nAnswers `{ version }`.",
-        "x-nightmill-role": "admin",
-        "x-nightmill-token": false,
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "dayUsd": {
-                    "anyOf": [
-                      {
-                        "type": "number",
-                        "exclusiveMinimum": 0,
-                        "maximum": 10000000
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "monthUsd": {
-                    "anyOf": [
-                      {
-                        "type": "number",
-                        "exclusiveMinimum": 0,
-                        "maximum": 10000000
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "alerts": {
-                    "maxItems": 5,
-                    "type": "array",
-                    "items": {
-                      "type": "integer",
-                      "minimum": 1,
-                      "maximum": 100
-                    }
-                  }
-                },
-                "additionalProperties": false
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "`{ version }`",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "4XX": {
-            "description": "Refused: `{ error }` says why.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/library/costs": {
-      "put": {
-        "operationId": "putLibraryCosts",
-        "tags": ["Library"],
-        "summary": "Sets what a ticket may cost before a person has to let it go on, and when costs are unusual",
-        "description": "Needs the role admin.\n\nAnswers `{ version }`.",
-        "x-nightmill-role": "admin",
-        "x-nightmill-token": false,
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "ticketUsd": {
-                    "anyOf": [
-                      {
-                        "type": "number",
-                        "exclusiveMinimum": 0,
-                        "maximum": 100000
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "unusual": {
-                    "anyOf": [
-                      {
-                        "type": "number",
-                        "minimum": 1.5,
-                        "maximum": 100
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  }
-                },
-                "additionalProperties": false
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "`{ version }`",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "4XX": {
-            "description": "Refused: `{ error }` says why.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/library/exceptions": {
-      "put": {
-        "operationId": "putLibraryExceptions",
-        "tags": ["Library"],
-        "summary": "Lets a project off one of the library's rules until a day, with a reason and an owner (admin)",
-        "description": "Needs the role admin.\n\nAnswers `{ version }`: the settings version it made.",
-        "x-nightmill-role": "admin",
-        "x-nightmill-token": false,
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "`{ version }`: the settings version it made",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "4XX": {
-            "description": "Refused: `{ error }` says why.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      },
-      "delete": {
-        "operationId": "deleteLibraryExceptions",
-        "tags": ["Library"],
-        "summary": "Ends an exception now (admin): `?project=…&rule=…`",
-        "description": "Needs the role admin.\n\nAnswers `{ version }`.",
-        "x-nightmill-role": "admin",
-        "x-nightmill-token": false,
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "`{ version }`",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "4XX": {
-            "description": "Refused: `{ error }` says why.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/library/groups/{group}": {
-      "put": {
-        "operationId": "putLibraryGroupsGroup",
-        "tags": ["Library"],
-        "summary": "Adds or changes a project group",
-        "description": "Needs the role admin.\n\nAnswers `{ version }`.",
-        "x-nightmill-role": "admin",
-        "x-nightmill-token": false,
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "group",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "description": {
-                    "type": "string",
-                    "maxLength": 500
-                  },
-                  "projects": {
-                    "maxItems": 1000,
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    }
-                  }
-                },
-                "required": ["projects"],
-                "additionalProperties": false
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "`{ version }`",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "4XX": {
-            "description": "Refused: `{ error }` says why.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      },
-      "delete": {
-        "operationId": "deleteLibraryGroupsGroup",
-        "tags": ["Library"],
-        "summary": "Removes a project group, with all of its part",
-        "description": "Needs the role admin.\n\nAnswers `{ version }`.",
-        "x-nightmill-role": "admin",
-        "x-nightmill-token": false,
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "group",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "`{ version }`",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "4XX": {
-            "description": "Refused: `{ error }` says why.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/library/groups/{group}/{kind}/{name}": {
-      "put": {
-        "operationId": "putLibraryGroupsGroupKindName",
-        "tags": ["Library"],
-        "summary": "Adds or changes a principle or skill for a project group",
-        "description": "`kind` is `principles` or `skills`; a skill also has a `description`.\n\nNeeds the role admin.\n\nAnswers `{ version }`.",
-        "x-nightmill-role": "admin",
-        "x-nightmill-token": false,
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "group",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "kind",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "name",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "anyOf": [
-                  {
-                    "type": "object",
-                    "properties": {
-                      "text": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 100000
-                      },
-                      "required": {
-                        "type": "boolean"
-                      },
-                      "description": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 1024
-                      }
-                    },
-                    "required": ["text", "required", "description"],
-                    "additionalProperties": false
-                  },
-                  {
-                    "type": "object",
-                    "properties": {
-                      "text": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 100000
-                      },
-                      "required": {
-                        "type": "boolean"
-                      }
-                    },
-                    "required": ["text", "required"],
-                    "additionalProperties": false
-                  }
-                ]
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "`{ version }`",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "4XX": {
-            "description": "Refused: `{ error }` says why.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      },
-      "delete": {
-        "operationId": "deleteLibraryGroupsGroupKindName",
-        "tags": ["Library"],
-        "summary": "Removes a principle or skill for a project group",
-        "description": "Needs the role admin.\n\nAnswers `{ version }`.",
-        "x-nightmill-role": "admin",
-        "x-nightmill-token": false,
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "group",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "kind",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "name",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "`{ version }`",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "4XX": {
-            "description": "Refused: `{ error }` says why.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/library/groups/{group}/autonomy": {
-      "put": {
-        "operationId": "putLibraryGroupsGroupAutonomy",
-        "tags": ["Library"],
-        "summary": "Sets when nightmill tightens a project's autonomy by itself for a project group",
-        "description": "Needs the role admin.\n\nAnswers `{ version }`.",
-        "x-nightmill-role": "admin",
-        "x-nightmill-token": false,
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "group",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "failureRate": {
-                    "anyOf": [
-                      {
-                        "type": "number",
-                        "exclusiveMinimum": 0,
-                        "maximum": 1
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "reworkRate": {
-                    "anyOf": [
-                      {
-                        "type": "number",
-                        "exclusiveMinimum": 0,
-                        "maximum": 1
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "window": {
-                    "anyOf": [
-                      {
-                        "type": "integer",
-                        "minimum": 4,
-                        "maximum": 200
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  }
-                },
-                "additionalProperties": false
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "`{ version }`",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "4XX": {
-            "description": "Refused: `{ error }` says why.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/library/groups/{group}/budget": {
-      "put": {
-        "operationId": "putLibraryGroupsGroupBudget",
-        "tags": ["Library"],
-        "summary": "Sets what may be spent on models, per UTC day and month, and when to alert for a project group",
-        "description": "Needs the role admin.\n\nAnswers `{ version }`.",
-        "x-nightmill-role": "admin",
-        "x-nightmill-token": false,
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "group",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "dayUsd": {
-                    "anyOf": [
-                      {
-                        "type": "number",
-                        "exclusiveMinimum": 0,
-                        "maximum": 10000000
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "monthUsd": {
-                    "anyOf": [
-                      {
-                        "type": "number",
-                        "exclusiveMinimum": 0,
-                        "maximum": 10000000
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "alerts": {
-                    "maxItems": 5,
-                    "type": "array",
-                    "items": {
-                      "type": "integer",
-                      "minimum": 1,
-                      "maximum": 100
-                    }
-                  }
-                },
-                "additionalProperties": false
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "`{ version }`",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "4XX": {
-            "description": "Refused: `{ error }` says why.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/library/groups/{group}/costs": {
-      "put": {
-        "operationId": "putLibraryGroupsGroupCosts",
-        "tags": ["Library"],
-        "summary": "Sets what a ticket may cost before a person has to let it go on, and when costs are unusual for a project group",
-        "description": "Needs the role admin.\n\nAnswers `{ version }`.",
-        "x-nightmill-role": "admin",
-        "x-nightmill-token": false,
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "group",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "ticketUsd": {
-                    "anyOf": [
-                      {
-                        "type": "number",
-                        "exclusiveMinimum": 0,
-                        "maximum": 100000
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "unusual": {
-                    "anyOf": [
-                      {
-                        "type": "number",
-                        "minimum": 1.5,
-                        "maximum": 100
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  }
-                },
-                "additionalProperties": false
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "`{ version }`",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "4XX": {
-            "description": "Refused: `{ error }` says why.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/library/groups/{group}/mcp": {
-      "put": {
-        "operationId": "putLibraryGroupsGroupMcp",
-        "tags": ["Library"],
-        "summary": "Sets the MCP servers projects may name for a project group",
-        "description": "Needs the role admin.\n\nAnswers `{ version }`.",
-        "x-nightmill-role": "admin",
-        "x-nightmill-token": false,
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "group",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "servers": {
-                    "maxItems": 100,
-                    "type": "array",
-                    "items": {
-                      "type": "string",
-                      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
-                    }
-                  }
-                },
-                "required": ["servers"],
-                "additionalProperties": false
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "`{ version }`",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "4XX": {
-            "description": "Refused: `{ error }` says why.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/library/groups/{group}/minimum": {
-      "put": {
-        "operationId": "putLibraryGroupsGroupMinimum",
-        "tags": ["Library"],
-        "summary": "Sets the minimum gates for a project group",
-        "description": "Needs the role admin.\n\nAnswers `{ version }`.",
-        "x-nightmill-role": "admin",
-        "x-nightmill-token": false,
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "group",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "fixedAgents": {
-                    "type": "boolean"
-                  },
-                  "gate": {
-                    "type": "string",
-                    "enum": ["auto", "review"]
-                  },
-                  "autoApprove": {
-                    "type": "string",
-                    "enum": ["none", "low", "medium"]
-                  },
-                  "autoMerge": {
-                    "type": "boolean"
-                  },
-                  "stages": {
-                    "maxItems": 5,
-                    "type": "array",
-                    "items": {
-                      "type": "string",
-                      "enum": [
-                        "security-review",
-                        "migration-review",
-                        "api-compatibility",
-                        "accessibility-review",
-                        "docs-review"
-                      ]
-                    }
-                  },
-                  "suites": {
-                    "type": "object",
-                    "propertyNames": {
-                      "type": "string",
-                      "maxLength": 64,
-                      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
-                    },
-                    "additionalProperties": {
-                      "type": "object",
-                      "properties": {
-                        "description": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 500
-                        },
-                        "command": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 10000
-                        },
-                        "network": {
-                          "default": [],
-                          "maxItems": 20,
-                          "type": "array",
-                          "items": {
-                            "type": "string",
-                            "maxLength": 64
-                          }
-                        }
-                      },
-                      "required": ["command"],
-                      "additionalProperties": false
-                    }
-                  },
-                  "networks": {
-                    "anyOf": [
-                      {
-                        "maxItems": 50,
-                        "type": "array",
-                        "items": {
-                          "type": "string",
-                          "maxLength": 64
-                        }
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  }
-                },
-                "required": ["gate", "autoApprove", "autoMerge"],
-                "additionalProperties": false
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "`{ version }`",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "4XX": {
-            "description": "Refused: `{ error }` says why.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/library/groups/{group}/models": {
-      "put": {
-        "operationId": "putLibraryGroupsGroupModels",
-        "tags": ["Library"],
-        "summary": "Sets which models may be used, and how much they may cost for a project group",
-        "description": "Needs the role admin.\n\nAnswers `{ version }`.",
-        "x-nightmill-role": "admin",
-        "x-nightmill-token": false,
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "group",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "aliases": {
-                    "default": {},
-                    "type": "object",
-                    "propertyNames": {
-                      "type": "string",
-                      "maxLength": 64
-                    },
-                    "additionalProperties": {
-                      "type": "string",
-                      "maxLength": 200
-                    }
-                  },
-                  "allowed": {
-                    "default": [],
-                    "maxItems": 100,
-                    "type": "array",
-                    "items": {
-                      "type": "string",
-                      "maxLength": 200
-                    }
-                  },
-                  "fallbacks": {
-                    "type": "object",
-                    "propertyNames": {
-                      "type": "string",
-                      "maxLength": 200
-                    },
-                    "additionalProperties": {
-                      "maxItems": 5,
-                      "type": "array",
-                      "items": {
-                        "type": "string",
-                        "maxLength": 200
-                      }
-                    }
-                  }
-                },
-                "additionalProperties": false
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "`{ version }`",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "4XX": {
-            "description": "Refused: `{ error }` says why.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/library/groups/{group}/registries": {
-      "put": {
-        "operationId": "putLibraryGroupsGroupRegistries",
-        "tags": ["Library"],
-        "summary": "Sets the private package registries runs may read for a project group",
-        "description": "By name, as the egress proxy's `registries` defines them, with their addresses and credentials. Runs of stages that may use the network read them through the proxy, read-only.\n\nNeeds the role admin.\n\nAnswers `{ version }`.",
-        "x-nightmill-role": "admin",
-        "x-nightmill-token": false,
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "group",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "registries": {
-                    "maxItems": 50,
-                    "type": "array",
-                    "items": {
-                      "type": "string",
-                      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
-                    }
-                  }
-                },
-                "required": ["registries"],
-                "additionalProperties": false
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "`{ version }`",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "4XX": {
-            "description": "Refused: `{ error }` says why.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/library/groups/{group}/runs": {
-      "put": {
-        "operationId": "putLibraryGroupsGroupRuns",
-        "tags": ["Library"],
-        "summary": "Sets how many runs may go on at once, and their priority for a project group",
-        "description": "Needs the role admin.\n\nAnswers `{ version }`.",
-        "x-nightmill-role": "admin",
-        "x-nightmill-token": false,
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "group",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "max": {
-                    "anyOf": [
-                      {
-                        "type": "integer",
-                        "exclusiveMinimum": 0,
-                        "maximum": 1000
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "priority": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "enum": ["high", "normal", "low"]
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  }
-                },
-                "additionalProperties": false
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "`{ version }`",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "4XX": {
-            "description": "Refused: `{ error }` says why.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/library/mcp": {
-      "put": {
-        "operationId": "putLibraryMcp",
-        "tags": ["Library"],
-        "summary": "Sets the MCP servers projects may name",
-        "description": "Needs the role admin.\n\nAnswers `{ version }`.",
-        "x-nightmill-role": "admin",
-        "x-nightmill-token": false,
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "servers": {
-                    "maxItems": 100,
-                    "type": "array",
-                    "items": {
-                      "type": "string",
-                      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
-                    }
-                  }
-                },
-                "required": ["servers"],
-                "additionalProperties": false
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "`{ version }`",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "4XX": {
-            "description": "Refused: `{ error }` says why.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/library/minimum": {
-      "put": {
-        "operationId": "putLibraryMinimum",
-        "tags": ["Library"],
-        "summary": "Sets the minimum gates",
-        "description": "Needs the role admin.\n\nAnswers `{ version }`.",
-        "x-nightmill-role": "admin",
-        "x-nightmill-token": false,
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "fixedAgents": {
-                    "type": "boolean"
-                  },
-                  "gate": {
-                    "type": "string",
-                    "enum": ["auto", "review"]
-                  },
-                  "autoApprove": {
-                    "type": "string",
-                    "enum": ["none", "low", "medium"]
-                  },
-                  "autoMerge": {
-                    "type": "boolean"
-                  },
-                  "stages": {
-                    "maxItems": 5,
-                    "type": "array",
-                    "items": {
-                      "type": "string",
-                      "enum": [
-                        "security-review",
-                        "migration-review",
-                        "api-compatibility",
-                        "accessibility-review",
-                        "docs-review"
-                      ]
-                    }
-                  },
-                  "suites": {
-                    "type": "object",
-                    "propertyNames": {
-                      "type": "string",
-                      "maxLength": 64,
-                      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
-                    },
-                    "additionalProperties": {
-                      "type": "object",
-                      "properties": {
-                        "description": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 500
-                        },
-                        "command": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 10000
-                        },
-                        "network": {
-                          "default": [],
-                          "maxItems": 20,
-                          "type": "array",
-                          "items": {
-                            "type": "string",
-                            "maxLength": 64
-                          }
-                        }
-                      },
-                      "required": ["command"],
-                      "additionalProperties": false
-                    }
-                  },
-                  "networks": {
-                    "anyOf": [
-                      {
-                        "maxItems": 50,
-                        "type": "array",
-                        "items": {
-                          "type": "string",
-                          "maxLength": 64
-                        }
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  }
-                },
-                "required": ["gate", "autoApprove", "autoMerge"],
-                "additionalProperties": false
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "`{ version }`",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "4XX": {
-            "description": "Refused: `{ error }` says why.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/library/models": {
-      "put": {
-        "operationId": "putLibraryModels",
-        "tags": ["Library"],
-        "summary": "Sets which models may be used, and how much they may cost",
-        "description": "Needs the role admin.\n\nAnswers `{ version }`.",
-        "x-nightmill-role": "admin",
-        "x-nightmill-token": false,
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "aliases": {
-                    "default": {},
-                    "type": "object",
-                    "propertyNames": {
-                      "type": "string",
-                      "maxLength": 64
-                    },
-                    "additionalProperties": {
-                      "type": "string",
-                      "maxLength": 200
-                    }
-                  },
-                  "allowed": {
-                    "default": [],
-                    "maxItems": 100,
-                    "type": "array",
-                    "items": {
-                      "type": "string",
-                      "maxLength": 200
-                    }
-                  },
-                  "fallbacks": {
-                    "type": "object",
-                    "propertyNames": {
-                      "type": "string",
-                      "maxLength": 200
-                    },
-                    "additionalProperties": {
-                      "maxItems": 5,
-                      "type": "array",
-                      "items": {
-                        "type": "string",
-                        "maxLength": 200
-                      }
-                    }
-                  }
-                },
-                "additionalProperties": false
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "`{ version }`",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "4XX": {
-            "description": "Refused: `{ error }` says why.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/library/registries": {
-      "put": {
-        "operationId": "putLibraryRegistries",
-        "tags": ["Library"],
-        "summary": "Sets the private package registries runs may read",
-        "description": "By name, as the egress proxy's `registries` defines them, with their addresses and credentials. Runs of stages that may use the network read them through the proxy, read-only.\n\nNeeds the role admin.\n\nAnswers `{ version }`.",
-        "x-nightmill-role": "admin",
-        "x-nightmill-token": false,
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "registries": {
-                    "maxItems": 50,
-                    "type": "array",
-                    "items": {
-                      "type": "string",
-                      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
-                    }
-                  }
-                },
-                "required": ["registries"],
-                "additionalProperties": false
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "`{ version }`",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "4XX": {
-            "description": "Refused: `{ error }` says why.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/library/runs": {
-      "put": {
-        "operationId": "putLibraryRuns",
-        "tags": ["Library"],
-        "summary": "Sets how many runs may go on at once, and their priority",
-        "description": "Needs the role admin.\n\nAnswers `{ version }`.",
-        "x-nightmill-role": "admin",
-        "x-nightmill-token": false,
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "max": {
-                    "anyOf": [
-                      {
-                        "type": "integer",
-                        "exclusiveMinimum": 0,
-                        "maximum": 1000
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "priority": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "enum": ["high", "normal", "low"]
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  }
-                },
-                "additionalProperties": false
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "`{ version }`",
             "content": {
               "application/json": {
                 "schema": {}
@@ -3332,6 +1456,1882 @@
         }
       }
     },
+    "/api/v1/policies": {
+      "get": {
+        "operationId": "getPolicies",
+        "tags": ["Policies"],
+        "summary": "The organization's policies",
+        "description": "Needs the role viewer.\n\nAnswers PoliciesView.",
+        "x-nightmill-role": "viewer",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "PoliciesView",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/policies/{kind}/{name}": {
+      "put": {
+        "operationId": "putPoliciesKindName",
+        "tags": ["Policies"],
+        "summary": "Adds or changes a principle or skill",
+        "description": "`kind` is `principles` or `skills`; a skill also has a `description`.\n\nNeeds the role admin.\n\nAnswers `{ version }`.",
+        "x-nightmill-role": "admin",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "text": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100000
+                      },
+                      "required": {
+                        "type": "boolean"
+                      },
+                      "description": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 1024
+                      }
+                    },
+                    "required": ["text", "required", "description"],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "text": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100000
+                      },
+                      "required": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": ["text", "required"],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`{ version }`",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deletePoliciesKindName",
+        "tags": ["Policies"],
+        "summary": "Removes a principle or skill",
+        "description": "Needs the role admin.\n\nAnswers `{ version }`.",
+        "x-nightmill-role": "admin",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ version }`",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/policies/autonomy": {
+      "put": {
+        "operationId": "putPoliciesAutonomy",
+        "tags": ["Policies"],
+        "summary": "Sets when nightmill tightens a project's autonomy by itself",
+        "description": "Needs the role admin.\n\nAnswers `{ version }`.",
+        "x-nightmill-role": "admin",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "failureRate": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "maximum": 1
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "reworkRate": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "maximum": 1
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "window": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 4,
+                        "maximum": 200
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`{ version }`",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/policies/budget": {
+      "put": {
+        "operationId": "putPoliciesBudget",
+        "tags": ["Policies"],
+        "summary": "Sets what may be spent on models, per UTC day and month, and when to alert",
+        "description": "Needs the role admin.\n\nAnswers `{ version }`.",
+        "x-nightmill-role": "admin",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "dayUsd": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "maximum": 10000000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "monthUsd": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "maximum": 10000000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "alerts": {
+                    "maxItems": 5,
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 100
+                    }
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`{ version }`",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/policies/costs": {
+      "put": {
+        "operationId": "putPoliciesCosts",
+        "tags": ["Policies"],
+        "summary": "Sets what a ticket may cost before a person has to let it go on, and when costs are unusual",
+        "description": "Needs the role admin.\n\nAnswers `{ version }`.",
+        "x-nightmill-role": "admin",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "ticketUsd": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "maximum": 100000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "unusual": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": 1.5,
+                        "maximum": 100
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`{ version }`",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/policies/exceptions": {
+      "put": {
+        "operationId": "putPoliciesExceptions",
+        "tags": ["Policies"],
+        "summary": "Lets a project off one of the policies' rules until a day, with a reason and an owner (admin)",
+        "description": "Needs the role admin.\n\nAnswers `{ version }`: the settings version it made.",
+        "x-nightmill-role": "admin",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ version }`: the settings version it made",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deletePoliciesExceptions",
+        "tags": ["Policies"],
+        "summary": "Ends an exception now (admin): `?project=…&rule=…`",
+        "description": "Needs the role admin.\n\nAnswers `{ version }`.",
+        "x-nightmill-role": "admin",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ version }`",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/policies/groups/{group}": {
+      "put": {
+        "operationId": "putPoliciesGroupsGroup",
+        "tags": ["Policies"],
+        "summary": "Adds or changes a project group",
+        "description": "Needs the role admin.\n\nAnswers `{ version }`.",
+        "x-nightmill-role": "admin",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "group",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "description": {
+                    "type": "string",
+                    "maxLength": 500
+                  },
+                  "projects": {
+                    "maxItems": 1000,
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": ["projects"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`{ version }`",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deletePoliciesGroupsGroup",
+        "tags": ["Policies"],
+        "summary": "Removes a project group, with all of its part",
+        "description": "Needs the role admin.\n\nAnswers `{ version }`.",
+        "x-nightmill-role": "admin",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "group",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ version }`",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/policies/groups/{group}/{kind}/{name}": {
+      "put": {
+        "operationId": "putPoliciesGroupsGroupKindName",
+        "tags": ["Policies"],
+        "summary": "Adds or changes a principle or skill for a project group",
+        "description": "`kind` is `principles` or `skills`; a skill also has a `description`.\n\nNeeds the role admin.\n\nAnswers `{ version }`.",
+        "x-nightmill-role": "admin",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "group",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "text": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100000
+                      },
+                      "required": {
+                        "type": "boolean"
+                      },
+                      "description": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 1024
+                      }
+                    },
+                    "required": ["text", "required", "description"],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "text": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100000
+                      },
+                      "required": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": ["text", "required"],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`{ version }`",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deletePoliciesGroupsGroupKindName",
+        "tags": ["Policies"],
+        "summary": "Removes a principle or skill for a project group",
+        "description": "Needs the role admin.\n\nAnswers `{ version }`.",
+        "x-nightmill-role": "admin",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "group",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ version }`",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/policies/groups/{group}/autonomy": {
+      "put": {
+        "operationId": "putPoliciesGroupsGroupAutonomy",
+        "tags": ["Policies"],
+        "summary": "Sets when nightmill tightens a project's autonomy by itself for a project group",
+        "description": "Needs the role admin.\n\nAnswers `{ version }`.",
+        "x-nightmill-role": "admin",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "group",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "failureRate": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "maximum": 1
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "reworkRate": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "maximum": 1
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "window": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 4,
+                        "maximum": 200
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`{ version }`",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/policies/groups/{group}/budget": {
+      "put": {
+        "operationId": "putPoliciesGroupsGroupBudget",
+        "tags": ["Policies"],
+        "summary": "Sets what may be spent on models, per UTC day and month, and when to alert for a project group",
+        "description": "Needs the role admin.\n\nAnswers `{ version }`.",
+        "x-nightmill-role": "admin",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "group",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "dayUsd": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "maximum": 10000000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "monthUsd": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "maximum": 10000000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "alerts": {
+                    "maxItems": 5,
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 100
+                    }
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`{ version }`",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/policies/groups/{group}/costs": {
+      "put": {
+        "operationId": "putPoliciesGroupsGroupCosts",
+        "tags": ["Policies"],
+        "summary": "Sets what a ticket may cost before a person has to let it go on, and when costs are unusual for a project group",
+        "description": "Needs the role admin.\n\nAnswers `{ version }`.",
+        "x-nightmill-role": "admin",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "group",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "ticketUsd": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "maximum": 100000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "unusual": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": 1.5,
+                        "maximum": 100
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`{ version }`",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/policies/groups/{group}/mcp": {
+      "put": {
+        "operationId": "putPoliciesGroupsGroupMcp",
+        "tags": ["Policies"],
+        "summary": "Sets the MCP servers projects may name for a project group",
+        "description": "Needs the role admin.\n\nAnswers `{ version }`.",
+        "x-nightmill-role": "admin",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "group",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "servers": {
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+                    }
+                  }
+                },
+                "required": ["servers"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`{ version }`",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/policies/groups/{group}/minimum": {
+      "put": {
+        "operationId": "putPoliciesGroupsGroupMinimum",
+        "tags": ["Policies"],
+        "summary": "Sets the minimum gates for a project group",
+        "description": "Needs the role admin.\n\nAnswers `{ version }`.",
+        "x-nightmill-role": "admin",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "group",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "fixedAgents": {
+                    "type": "boolean"
+                  },
+                  "gate": {
+                    "type": "string",
+                    "enum": ["auto", "review"]
+                  },
+                  "autoApprove": {
+                    "type": "string",
+                    "enum": ["none", "low", "medium"]
+                  },
+                  "autoMerge": {
+                    "type": "boolean"
+                  },
+                  "stages": {
+                    "maxItems": 5,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "security-review",
+                        "migration-review",
+                        "api-compatibility",
+                        "accessibility-review",
+                        "docs-review"
+                      ]
+                    }
+                  },
+                  "suites": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "maxLength": 64,
+                      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+                    },
+                    "additionalProperties": {
+                      "type": "object",
+                      "properties": {
+                        "description": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 500
+                        },
+                        "command": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 10000
+                        },
+                        "network": {
+                          "default": [],
+                          "maxItems": 20,
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "maxLength": 64
+                          }
+                        }
+                      },
+                      "required": ["command"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "networks": {
+                    "anyOf": [
+                      {
+                        "maxItems": 50,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "maxLength": 64
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": ["gate", "autoApprove", "autoMerge"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`{ version }`",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/policies/groups/{group}/models": {
+      "put": {
+        "operationId": "putPoliciesGroupsGroupModels",
+        "tags": ["Policies"],
+        "summary": "Sets which models may be used, and how much they may cost for a project group",
+        "description": "Needs the role admin.\n\nAnswers `{ version }`.",
+        "x-nightmill-role": "admin",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "group",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "aliases": {
+                    "default": {},
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "maxLength": 64
+                    },
+                    "additionalProperties": {
+                      "type": "string",
+                      "maxLength": 200
+                    }
+                  },
+                  "allowed": {
+                    "default": [],
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 200
+                    }
+                  },
+                  "fallbacks": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "maxLength": 200
+                    },
+                    "additionalProperties": {
+                      "maxItems": 5,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "maxLength": 200
+                      }
+                    }
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`{ version }`",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/policies/groups/{group}/registries": {
+      "put": {
+        "operationId": "putPoliciesGroupsGroupRegistries",
+        "tags": ["Policies"],
+        "summary": "Sets the private package registries runs may read for a project group",
+        "description": "By name, as the egress proxy's `registries` defines them, with their addresses and credentials. Runs of stages that may use the network read them through the proxy, read-only.\n\nNeeds the role admin.\n\nAnswers `{ version }`.",
+        "x-nightmill-role": "admin",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "group",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "registries": {
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+                    }
+                  }
+                },
+                "required": ["registries"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`{ version }`",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/policies/groups/{group}/runs": {
+      "put": {
+        "operationId": "putPoliciesGroupsGroupRuns",
+        "tags": ["Policies"],
+        "summary": "Sets how many runs may go on at once, and their priority for a project group",
+        "description": "Needs the role admin.\n\nAnswers `{ version }`.",
+        "x-nightmill-role": "admin",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "group",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "max": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 1000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "priority": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": ["high", "normal", "low"]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`{ version }`",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/policies/mcp": {
+      "put": {
+        "operationId": "putPoliciesMcp",
+        "tags": ["Policies"],
+        "summary": "Sets the MCP servers projects may name",
+        "description": "Needs the role admin.\n\nAnswers `{ version }`.",
+        "x-nightmill-role": "admin",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "servers": {
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+                    }
+                  }
+                },
+                "required": ["servers"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`{ version }`",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/policies/minimum": {
+      "put": {
+        "operationId": "putPoliciesMinimum",
+        "tags": ["Policies"],
+        "summary": "Sets the minimum gates",
+        "description": "Needs the role admin.\n\nAnswers `{ version }`.",
+        "x-nightmill-role": "admin",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "fixedAgents": {
+                    "type": "boolean"
+                  },
+                  "gate": {
+                    "type": "string",
+                    "enum": ["auto", "review"]
+                  },
+                  "autoApprove": {
+                    "type": "string",
+                    "enum": ["none", "low", "medium"]
+                  },
+                  "autoMerge": {
+                    "type": "boolean"
+                  },
+                  "stages": {
+                    "maxItems": 5,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "security-review",
+                        "migration-review",
+                        "api-compatibility",
+                        "accessibility-review",
+                        "docs-review"
+                      ]
+                    }
+                  },
+                  "suites": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "maxLength": 64,
+                      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+                    },
+                    "additionalProperties": {
+                      "type": "object",
+                      "properties": {
+                        "description": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 500
+                        },
+                        "command": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 10000
+                        },
+                        "network": {
+                          "default": [],
+                          "maxItems": 20,
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "maxLength": 64
+                          }
+                        }
+                      },
+                      "required": ["command"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "networks": {
+                    "anyOf": [
+                      {
+                        "maxItems": 50,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "maxLength": 64
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": ["gate", "autoApprove", "autoMerge"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`{ version }`",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/policies/models": {
+      "put": {
+        "operationId": "putPoliciesModels",
+        "tags": ["Policies"],
+        "summary": "Sets which models may be used, and how much they may cost",
+        "description": "Needs the role admin.\n\nAnswers `{ version }`.",
+        "x-nightmill-role": "admin",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "aliases": {
+                    "default": {},
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "maxLength": 64
+                    },
+                    "additionalProperties": {
+                      "type": "string",
+                      "maxLength": 200
+                    }
+                  },
+                  "allowed": {
+                    "default": [],
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 200
+                    }
+                  },
+                  "fallbacks": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "maxLength": 200
+                    },
+                    "additionalProperties": {
+                      "maxItems": 5,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "maxLength": 200
+                      }
+                    }
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`{ version }`",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/policies/registries": {
+      "put": {
+        "operationId": "putPoliciesRegistries",
+        "tags": ["Policies"],
+        "summary": "Sets the private package registries runs may read",
+        "description": "By name, as the egress proxy's `registries` defines them, with their addresses and credentials. Runs of stages that may use the network read them through the proxy, read-only.\n\nNeeds the role admin.\n\nAnswers `{ version }`.",
+        "x-nightmill-role": "admin",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "registries": {
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+                    }
+                  }
+                },
+                "required": ["registries"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`{ version }`",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/policies/runs": {
+      "put": {
+        "operationId": "putPoliciesRuns",
+        "tags": ["Policies"],
+        "summary": "Sets how many runs may go on at once, and their priority",
+        "description": "Needs the role admin.\n\nAnswers `{ version }`.",
+        "x-nightmill-role": "admin",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "max": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 1000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "priority": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": ["high", "normal", "low"]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`{ version }`",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/prices": {
       "get": {
         "operationId": "getPrices",
@@ -3695,7 +3695,7 @@
       "put": {
         "operationId": "putProjectsSlugCosts",
         "tags": ["Projects"],
-        "summary": "Sets a project's own cost limit per ticket and factor of unusual costs; `null` turns one off, left out: as its groups' and the library's",
+        "summary": "Sets a project's own cost limit per ticket and factor of unusual costs; `null` turns one off, left out: as its groups' and the policies'",
         "description": "Needs the role admin.\n\nAnswers `{ version }`.",
         "x-nightmill-role": "admin",
         "x-nightmill-token": false,

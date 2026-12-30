@@ -42,10 +42,10 @@ import { CliLoginPage } from "./pages/cli-login.js";
 import { CostsPage } from "./pages/costs.js";
 import { DeliveryPage } from "./pages/delivery.js";
 import { HomePage } from "./pages/home.js";
-import { LibraryPage, POLICY_PARTS, type PolicyPart } from "./pages/library.js";
 import { LoginPage } from "./pages/login.js";
 import { ModelsPage } from "./pages/models.js";
 import { PeoplePage } from "./pages/people.js";
+import { POLICY_PARTS, PoliciesPage, type PolicyPart } from "./pages/policies.js";
 import { PricesPage } from "./pages/prices.js";
 import { ProjectsPage } from "./pages/projects.js";
 import { QualityPage } from "./pages/quality.js";
@@ -173,15 +173,23 @@ const agentsPage = createRoute({
   component: AgentsPage,
 });
 const audit = createRoute({ getParentRoute: () => root, path: "/audit", component: AuditPage });
-const library = createRoute({
+const policies = createRoute({
   getParentRoute: () => root,
-  path: "/library",
+  path: "/policies",
   validateSearch: (search: Record<string, unknown>): { part?: PolicyPart; scope?: string } => {
     const part = POLICY_PARTS.find(({ id }) => id === search.part)?.id;
     const scope = text(search.scope);
     return { ...(part && { part }), ...(scope !== undefined && { scope }) };
   },
-  component: LibraryPage,
+  component: PoliciesPage,
+});
+/** Its address before 1.0, kept for bookmarks. */
+const library = createRoute({
+  getParentRoute: () => root,
+  path: "/library",
+  beforeLoad: ({ location }) => {
+    throw redirect({ to: "/policies", search: location.search, hash: location.hash });
+  },
 });
 const models = createRoute({ getParentRoute: () => root, path: "/models", component: ModelsPage });
 const prices = createRoute({ getParentRoute: () => root, path: "/prices", component: PricesPage });
@@ -223,6 +231,7 @@ const routeTree = root.addChildren([
   agentsPage,
   settings,
   audit,
+  policies,
   library,
   models,
   prices,
