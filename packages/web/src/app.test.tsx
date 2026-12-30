@@ -1193,6 +1193,28 @@ describe("login", () => {
     });
   });
 
+  it("keeps model access beside the models, and the checklist leads there", async () => {
+    answers["GET /setup/model"] = () => [
+      200,
+      {
+        sealingKey: "k",
+        credentials: { anthropic: { name: "anthropic_api_key", source: "sealed" } },
+      },
+    ];
+    open("/setup");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("link", { name: "See and change them" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Model access" })).toBeTruthy();
+    expect(await screen.findByText("Ready to use")).toBeTruthy();
+    // A tab of Models, between the models and their prices.
+    const tabs = screen.getByRole("navigation", { name: "Models" });
+    expect(
+      within(tabs)
+        .getAllByRole("link")
+        .map((link) => link.textContent),
+    ).toEqual(["Models", "Model access", "Prices"]);
+  });
+
   it("seals the model key in the browser, so that only the egress proxy can read it", async () => {
     const proxy = await SealingKey.fromPem((await newSealingKey()).privateKey);
     let stored = false;
@@ -1211,7 +1233,7 @@ describe("login", () => {
       stored = true;
       return [204, undefined];
     };
-    open("/setup");
+    open("/model-access");
     const user = userEvent.setup();
     // Nothing to fill in before a provider is chosen: the key of one not chosen is not asked for.
     const anthropic = await screen.findByRole("button", { name: /Anthropic API/ });
@@ -1259,7 +1281,7 @@ describe("login", () => {
       stored = true;
       return [204, undefined];
     };
-    open("/setup");
+    open("/model-access");
     const user = userEvent.setup();
     // Anthropic is in the config file, with its key; a subscription the operator has not allowed.
     expect((await screen.findByRole("button", { name: /Anthropic API/ })).textContent).toContain(
@@ -1299,7 +1321,7 @@ describe("login", () => {
       managed.vertex = body;
       return [204, undefined];
     };
-    open("/setup");
+    open("/model-access");
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: /Google Vertex AI/ }));
     expect((screen.getByLabelText("Region") as HTMLInputElement).value).toBe("global");
@@ -1547,7 +1569,7 @@ describe("search", () => {
     expect(document.activeElement).toBe(search);
     await user.type(search, "subscripti");
     const options = within(dialog).getAllByRole("option");
-    expect(options[0]?.textContent).toBe("Model accessSetup checklist");
+    expect(options[0]?.textContent).toBe("Model accessModels");
     // The agents, too, by their name.
     await user.clear(search);
     await user.type(search, "agent developer");
@@ -1857,9 +1879,8 @@ describe("people", () => {
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: /Add an agent/ }));
     expect(
-      screen.getByText(/the one set up under Settings → Setup checklist → Model access/)
-        .parentElement?.textContent,
-    ).toBe("Claude subscription: the one set up under Settings → Setup checklist → Model access.");
+      screen.getByText(/the one set up under Models → Model access/).parentElement?.textContent,
+    ).toBe("Claude subscription: the one set up under Models → Model access.");
     expect(screen.queryByRole("radio")).toBeNull();
     // Nothing needs OpenCode: it is off.
     expect(screen.getByLabelText<HTMLInputElement>("Run other models with OpenCode").checked).toBe(

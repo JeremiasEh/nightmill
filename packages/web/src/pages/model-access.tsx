@@ -2,6 +2,7 @@ import { sealSecret } from "@nightmill/sdk/sealed";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 import { BrandMark } from "../components/brand.js";
+import { PageHeader } from "../components/page-header.js";
 import { Picker, type PickerOption } from "../components/picker.js";
 import { Badge } from "../components/ui/badge.js";
 import { Button } from "../components/ui/button.js";
@@ -11,6 +12,7 @@ import {
   type ModelProviderInput,
   modelAccessQuery,
   removeModelProvider,
+  sessionQuery,
   setModelCredential,
   setModelProvider,
 } from "../lib/api.js";
@@ -85,6 +87,27 @@ export function useModelAccessDone(): boolean | undefined {
   const status = useQuery(modelAccessQuery).data;
   if (status === undefined) return undefined;
   return providersOf(status).some((provider) => ready(status, provider));
+}
+
+/** Model access as a page of its own, beside the models it makes possible. */
+export function ModelAccessPage() {
+  const session = useQuery(sessionQuery).data;
+  return (
+    <>
+      <PageHeader
+        title="Model access"
+        description="The providers your models come from, and the key or subscription for each. A key is sealed in your browser for the egress proxy, the one part that calls the models; nightmill's server never reads it."
+        docs="web.md#model-access"
+      />
+      {!session ? null : session.role === "admin" ? (
+        <div className="max-w-3xl">
+          <ModelAccess />
+        </div>
+      ) : (
+        <p className="text-muted-foreground">An administrator sets up the model providers.</p>
+      )}
+    </>
+  );
 }
 
 /**

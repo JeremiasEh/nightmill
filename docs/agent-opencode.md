@@ -77,7 +77,7 @@ A model on Ollama next to nightmill. In `config/egress.json`:
 }
 ```
 
-Or add it in the web interface: Settings → Setup checklist → Model access → Your own model.
+Or add it in the web interface: Models → Model access → Your own model.
 
 nightmill's first agent has OpenCode for the models Claude Code cannot run.
 Under Agents, tick **Run other models with OpenCode** on a Claude Code agent; in the settings, it is:

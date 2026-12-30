@@ -545,14 +545,14 @@ function AgentForm({
               <p>
                 {CREDENTIALS[signsIn].title}
                 <span className="text-muted-foreground">
-                  : the one set up under Settings → Setup checklist → Model access.
+                  : the one set up under Models → Model access.
                 </span>
               </p>
             ) : (
               <p className="text-muted-foreground">
-                Neither an Anthropic API key nor a Claude subscription is set up under Settings →
-                Setup checklist → Model access. On Amazon Bedrock or Vertex AI it needs neither;
-                otherwise add one there, and this agent signs in with it.
+                Neither an Anthropic API key nor a Claude subscription is set up under Models →
+                Model access. On Amazon Bedrock or Vertex AI it needs neither; otherwise add one
+                there, and this agent signs in with it.
               </p>
             )}
           </fieldset>

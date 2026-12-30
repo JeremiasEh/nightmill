@@ -32,8 +32,8 @@ export function ModelsPage() {
       />
       <p className="-mt-2 mb-6 max-w-3xl text-muted-foreground text-sm">
         The models come from the providers set up under{" "}
-        <Link to="/setup" hash="model-access" className="underline">
-          Settings → Setup checklist → Model access
+        <Link to="/model-access" className="underline">
+          Model access
         </Link>
         . Wherever a model is chosen, such as for a stage of a project, only these are offered. A
         model of a provider other than Anthropic runs with OpenCode, see{" "}
