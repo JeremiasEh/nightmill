@@ -5,7 +5,7 @@ export type SettingPage =
   | "/agents"
   | "/people"
   | "/settings"
-  | "/library"
+  | "/policies"
   | "/models"
   | "/prices"
   | "/secrets"
@@ -216,21 +216,21 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
   {
     title: "Principles",
     page: "Policies",
-    to: "/library",
+    to: "/policies",
     hash: "principles-title",
     keywords: "coding guidelines rules conventions instructions project groups",
   },
   {
     title: "Skills",
     page: "Policies",
-    to: "/library",
+    to: "/policies",
     hash: "skills-title",
     keywords: "agent skills instructions how to",
   },
   {
     title: "Minimum rules for every project",
     page: "Policies",
-    to: "/library",
+    to: "/policies",
     hash: "minimum-title",
     keywords:
       "risk auto approve merge human review required floor policy fixed agents lock model stages choose only their agent",
@@ -238,49 +238,49 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
   {
     title: "Package registries",
     page: "Policies",
-    to: "/library",
+    to: "/policies",
     hash: "registries-title",
     keywords: "private npm pypi maven registry artifactory nexus packages dependencies",
   },
   {
     title: "Budget for all projects",
     page: "Policies",
-    to: "/library",
+    to: "/policies",
     hash: "budget-title",
     keywords: "spend limit per day month money cost alerts project groups",
   },
   {
     title: "Costs of a ticket",
     page: "Policies",
-    to: "/library",
+    to: "/policies",
     hash: "costs-all-title",
     keywords: "ticket cost limit unusual expensive spending alert",
   },
   {
     title: "Runs at once",
     page: "Policies",
-    to: "/library",
+    to: "/policies",
     hash: "runs-title",
     keywords: "concurrency parallel limit queue priority",
   },
   {
     title: "Autonomy",
     page: "Policies",
-    to: "/library",
+    to: "/policies",
     hash: "autonomy-title",
     keywords: "tighten auto merge change failure rate quality lose autonomy",
   },
   {
     title: "Exceptions",
     page: "Policies",
-    to: "/library",
+    to: "/policies",
     hash: "exceptions-title",
     keywords: "waiver let a project off a rule until expires owner reason",
   },
   {
     title: "Compliance",
     page: "Policies",
-    to: "/library",
+    to: "/policies",
     hash: "compliance-title",
     keywords: "which projects meet the rules audit report",
   },
@@ -301,7 +301,7 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
   {
     title: "MCP servers",
     page: "Policies",
-    to: "/library",
+    to: "/policies",
     hash: "mcp-title",
     keywords: "mcp tools servers model context protocol",
   },

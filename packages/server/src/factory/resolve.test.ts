@@ -70,9 +70,9 @@ principles: [org://security, org://naming]
 skills: [org://release-notes, org://deploy]
 `),
     ).toEqual([
-      "extends: there is only org://defaults, the organization's library",
-      "principles: the organization's library has no principle org://naming",
-      "skills: the organization's library has no skill org://deploy",
+      "extends: there is only org://defaults, the organization's policies",
+      "principles: the organization's policies have no principle org://naming",
+      "skills: the organization's policies have no skill org://deploy",
       "stages.implement.network: unknown network profile `vpn`",
       "stages.implement.approvers: nobody is configured for `role:cto`",
       "stages.implement.agent: no agent `ghost` is configured",
@@ -94,20 +94,18 @@ skills: [org://release-notes, org://deploy]
   });
 
   it("gives a project the required principles, and those it asks for", () => {
-    const library = {
+    const policies = {
       security: { text: "s", required: true },
       style: { text: "t", required: false },
       testing: { text: "u", required: false },
     };
-    expect(organizationPrinciples({ principles: [] }, library)).toEqual(["security"]);
+    expect(organizationPrinciples({ principles: [] }, policies)).toEqual(["security"]);
     expect(
-      organizationPrinciples({ principles: ["repo://docs/a.md", "org://testing"] }, library),
+      organizationPrinciples({ principles: ["repo://docs/a.md", "org://testing"] }, policies),
     ).toEqual(["security", "testing"]);
-    expect(organizationPrinciples({ extends: "org://defaults", principles: [] }, library)).toEqual([
-      "security",
-      "style",
-      "testing",
-    ]);
+    expect(organizationPrinciples({ extends: "org://defaults", principles: [] }, policies)).toEqual(
+      ["security", "style", "testing"],
+    );
     expect(resolvePrinciples(["org://style", "repo://a.md"], ["a.md"])).toEqual(["a.md"]);
   });
 });

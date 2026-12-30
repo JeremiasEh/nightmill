@@ -530,14 +530,14 @@ describe.skipIf(!databaseUrl)("changing a project from the web interface", () =>
       base: latest?.version ?? 0,
       document: {
         projects: [shop, blog],
-        library: { groups: { web: { projects: ["shop", "blog"] } } },
+        policies: { groups: { web: { projects: ["shop", "blog"] } } },
       },
       author,
     });
     await projects.remove("shop", author);
     const document = (await settings.latest())?.document ?? {};
     expect(document.projects).toEqual([blog]);
-    expect(document.library).toEqual({ groups: { web: { projects: ["blog"] } } });
+    expect(document.policies).toEqual({ groups: { web: { projects: ["blog"] } } });
     expect((await settings.history())[0]?.comment).toBe("project shop removed");
     await expect(projects.remove("shop", author)).rejects.toThrow("there is no project shop");
   });

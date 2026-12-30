@@ -63,7 +63,7 @@ export const AgentChange = z.strictObject({
   maxRuns: z.int().min(1).max(100).nullable().optional(),
   /** What it is for and how it works, in Markdown, before each stage's prompt; null for none. */
   instructions: z.string().trim().max(20_000).nullable().optional(),
-  /** MCP servers of `library.mcp` it always has; left out: as they are. */
+  /** MCP servers of `policies.mcp` it always has; left out: as they are. */
   mcp: z
     .array(
       z
@@ -73,7 +73,7 @@ export const AgentChange = z.strictObject({
     )
     .max(50)
     .optional(),
-  /** Skills of `library.skills` it always has; left out: as they are. */
+  /** Skills of `policies.skills` it always has; left out: as they are. */
   skills: z
     .array(
       z

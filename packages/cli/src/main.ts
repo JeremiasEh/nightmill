@@ -204,7 +204,9 @@ async function main(): Promise<void> {
   const path = process.env.NIGHTMILL_CONFIG;
   if (path === undefined)
     throw new UsageError("set NIGHTMILL_CONFIG to the path of nightmill.yaml");
-  const file = await readConfigFile(path);
+  const file = await readConfigFile(path, (old, now) =>
+    process.stderr.write(`nightmill: ${path} uses \`${old}\`, now named \`${now}\`: rename it\n`),
+  );
   // Needs only secrets_key: it is for a new host, before the database is back.
   if (command === "backup") {
     return decryptBackup(args.slice(1), parseInstanceConfig(withoutSettings(file), path));

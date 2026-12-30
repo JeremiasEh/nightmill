@@ -95,7 +95,7 @@ const TAGS: Record<string, string> = {
   hooks: "Webhooks",
   settings: "Settings",
   secrets: "Settings",
-  library: "Library",
+  policies: "Policies",
 };
 
 const tagOf = (url: string) => TAGS[url.split("/")[3] ?? ""] ?? "Other";

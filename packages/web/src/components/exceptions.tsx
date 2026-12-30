@@ -1,24 +1,24 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { FormEvent } from "react";
-import { complianceQuery, endException, type LibraryView, setException } from "../lib/api.js";
+import { complianceQuery, endException, type PoliciesView, setException } from "../lib/api.js";
 import { Badge } from "./ui/badge.js";
 import { Button } from "./ui/button.js";
 import { Card } from "./ui/card.js";
 import { Input } from "./ui/input.js";
 
-/** Projects let off one of the library's rules, each until a day; administrators add and end them. */
+/** Projects let off one of the policies' rules, each until a day; administrators add and end them. */
 export function ExceptionsSection({
   exceptions,
   projects,
   changeable,
 }: {
-  exceptions: LibraryView["exceptions"];
+  exceptions: PoliciesView["exceptions"];
   projects: string[];
   changeable: boolean;
 }) {
   const client = useQueryClient();
   const changed = () => {
-    client.invalidateQueries({ queryKey: ["library"] });
+    client.invalidateQueries({ queryKey: ["policies"] });
     client.invalidateQueries({ queryKey: ["compliance"] });
   };
   const add = useMutation({ mutationFn: setException, onSuccess: changed });
@@ -144,7 +144,7 @@ export function ExceptionsSection({
   );
 }
 
-/** Each project against the library's rules: whether its factory.yaml meets them, and its exceptions. */
+/** Each project against the policies' rules: whether its factory.yaml meets them, and its exceptions. */
 export function ComplianceSection() {
   const projects = useQuery(complianceQuery).data?.projects;
   if (projects === undefined) return null;

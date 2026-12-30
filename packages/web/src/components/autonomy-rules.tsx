@@ -1,7 +1,7 @@
 import type { AutonomyRulesView } from "@nightmill/server/api";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
-import { setLibraryAutonomy } from "../lib/api.js";
+import { setPoliciesAutonomy } from "../lib/api.js";
 import { Button } from "./ui/button.js";
 import { Card } from "./ui/card.js";
 import { Input } from "./ui/input.js";
@@ -27,7 +27,7 @@ export function AutonomySection({
   changeable,
 }: {
   rules: AutonomyRulesView;
-  /** What counts where this level sets nothing: the library's for a group, else the defaults. */
+  /** What counts where this level sets nothing: the policies' for a group, else the defaults. */
   defaults: { failureRate: number | null; reworkRate: number | null; window: number };
   group?: string | undefined;
   changeable: boolean;
@@ -65,10 +65,10 @@ export function AutonomySection({
         ...(rate("reworkRate") !== undefined && { reworkRate: rate("reworkRate") }),
         window,
       };
-      return setLibraryAutonomy(body, group);
+      return setPoliciesAutonomy(body, group);
     },
     onSuccess: async () => {
-      await client.invalidateQueries({ queryKey: ["library"] });
+      await client.invalidateQueries({ queryKey: ["policies"] });
       setEditing(false);
     },
   });

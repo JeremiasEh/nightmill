@@ -243,7 +243,7 @@ export interface FactoryConfig {
       required?: true;
     }
   >;
-  /** `org://<name>`: skills of the organization's library. */
+  /** `org://<name>`: skills of the organization's policies. */
   skills: string[];
   /** Paths no agent may change; a run that changes one is refused. */
   protected?: string[];

@@ -333,14 +333,14 @@ export class ProjectSetup {
       projects: projects.filter((project) => project.slug !== slug),
     };
     // Project groups name only projects there are.
-    const library = stored.library as
+    const policies = stored.policies as
       | { groups?: Record<string, { projects?: unknown }> }
       | undefined;
-    if (library?.groups !== undefined) {
-      document.library = {
-        ...library,
+    if (policies?.groups !== undefined) {
+      document.policies = {
+        ...policies,
         groups: Object.fromEntries(
-          Object.entries(library.groups).map(([name, group]) => [
+          Object.entries(policies.groups).map(([name, group]) => [
             name,
             Array.isArray(group.projects)
               ? { ...group, projects: group.projects.filter((each) => each !== slug) }

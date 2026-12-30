@@ -1651,7 +1651,7 @@ describe("people", () => {
     ];
     answers["GET /setup/model"] = () => [200, MODEL_ACCESS];
     // The company's MCP servers and skills an agent can always have.
-    answers["GET /library"] = () => [
+    answers["GET /policies"] = () => [
       200,
       {
         principles: [],
@@ -1725,7 +1725,7 @@ describe("people", () => {
     );
     const budget = within(developer).getByLabelText("Stops a run at (USD)");
     await user.clear(budget);
-    // What it always has: the instructions, and the library's servers and skills.
+    // What it always has: the instructions, and the policies' servers and skills.
     expect(within(developer).getByLabelText<HTMLTextAreaElement>("Instructions").value).toBe(
       "You build web shops.",
     );
@@ -1873,7 +1873,7 @@ describe("people", () => {
       otherModels: false,
       model: null,
       maxRuns: null,
-      // Without the library, its servers and skills stay as they are.
+      // Without the policies, its servers and skills stay as they are.
       instructions: null,
     });
   });
@@ -3178,7 +3178,7 @@ describe("audit log", () => {
   it("sets the models of all projects, suggested from the providers, and of one project", async () => {
     let models = { aliases: {}, allowed: [] as string[] };
     let projectModels: Record<string, unknown> = {};
-    answers["GET /library"] = () => [
+    answers["GET /policies"] = () => [
       200,
       {
         principles: [],
@@ -3221,7 +3221,7 @@ describe("audit log", () => {
       { error: "does not list" },
     ];
     const sent: unknown[] = [];
-    answers["PUT /library/models"] = ({ body }) => {
+    answers["PUT /policies/models"] = ({ body }) => {
       sent.push(body);
       models = body as typeof models;
       return [200, { version: 2 }];
@@ -3314,7 +3314,7 @@ describe("audit log", () => {
 
   it("lets a project off a rule until a day, and shows each project's compliance", async () => {
     let exceptions: unknown[] = [];
-    answers["GET /library"] = () => [
+    answers["GET /policies"] = () => [
       200,
       {
         principles: [],
@@ -3354,15 +3354,16 @@ describe("audit log", () => {
       },
     ];
     const sent: unknown[] = [];
-    answers["PUT /library/exceptions"] = ({ body }) => {
+    answers["PUT /policies/exceptions"] = ({ body }) => {
       sent.push(body);
       exceptions = [{ ...(body as object), active: true }];
       return [200, { version: 2 }];
     };
-    // Its own tab, kept in the address.
-    open("/library?part=compliance");
+    // Its own tab, kept in the address; the address before 1.0 still leads there.
+    const { router } = open("/library?part=compliance");
     const user = userEvent.setup();
     expect(await screen.findByText("does not meet them")).toBeTruthy();
+    expect(router.state.location.pathname).toBe("/policies");
     expect(screen.getByText("factory.yaml: no stage")).toBeTruthy();
     await user.click(screen.getByRole("link", { name: "Guardrails" }));
     expect(await screen.findByText("No project is let off a rule.")).toBeTruthy();
@@ -3395,7 +3396,7 @@ describe("audit log", () => {
     await vi.waitFor(() => expect(document.activeElement?.id).toBe("budget-title"));
   });
 
-  it("keeps the organization's principles in the library", async () => {
+  it("keeps the organization's principles in the policies", async () => {
     let principles = [{ name: "security", text: "Never log secrets.", required: true }];
     let skills: unknown[] = [];
     let mcp: string[] = [];
@@ -3407,7 +3408,7 @@ describe("audit log", () => {
     let budget: unknown = null;
     let costs: Record<string, unknown> = {};
     let projectCosts: Record<string, unknown> = {};
-    answers["GET /library"] = () => [
+    answers["GET /policies"] = () => [
       200,
       {
         principles,
@@ -3439,7 +3440,7 @@ describe("audit log", () => {
       },
     ];
     const sent: unknown[] = [];
-    answers["PUT /library/principles/style"] = ({ body }) => {
+    answers["PUT /policies/principles/style"] = ({ body }) => {
       sent.push(body);
       principles = [
         ...principles,
@@ -3467,7 +3468,7 @@ describe("audit log", () => {
     expect(await screen.findByText("org://style")).toBeTruthy();
     expect(sent).toEqual([{ text: "Short functions.", required: false }]);
 
-    answers["PUT /library/skills/release-notes"] = ({ body }) => {
+    answers["PUT /policies/skills/release-notes"] = ({ body }) => {
       sent.push(body);
       skills = [{ name: "release-notes", ...(body as object) }];
       return [200, { version: 3 }];
@@ -3486,7 +3487,7 @@ describe("audit log", () => {
     });
 
     // How many runs at once each project may have.
-    answers["PUT /library/runs"] = ({ body }) => {
+    answers["PUT /policies/runs"] = ({ body }) => {
       sent.push(body);
       runs = { max: (body as { max: number }).max };
       return [200, { version: 4 }];
@@ -3500,7 +3501,7 @@ describe("audit log", () => {
     expect(await within(runsAtOnce).findByText("At most 2 at once")).toBeTruthy();
     expect(sent.at(-1)).toEqual({ max: 2, priority: null });
 
-    // A project's own limit and priority, before its groups' and the library's.
+    // A project's own limit and priority, before its groups' and the policies'.
     answers["PUT /projects/blog/runs"] = ({ body }) => {
       sent.push(body);
       return [200, { version: 4 }];
@@ -3513,7 +3514,7 @@ describe("audit log", () => {
     await waitFor(() => expect(sent.at(-1)).toEqual({ max: null, priority: "high" }));
 
     // When nightmill tightens a project's autonomy.
-    answers["PUT /library/autonomy"] = ({ body }) => {
+    answers["PUT /policies/autonomy"] = ({ body }) => {
       sent.push(body);
       return [200, { version: 5 }];
     };
@@ -3530,7 +3531,7 @@ describe("audit log", () => {
     );
 
     // What all projects may spend together.
-    answers["PUT /library/budget"] = ({ body }) => {
+    answers["PUT /policies/budget"] = ({ body }) => {
       sent.push(body);
       // As the server keeps it: without what is not set.
       budget = Object.fromEntries(Object.entries(body as object).filter(([, v]) => v !== null));
@@ -3548,7 +3549,7 @@ describe("audit log", () => {
     expect(sent.at(-1)).toEqual({ dayUsd: null, monthUsd: 500, alerts: [50, 90] });
 
     // What a ticket may cost before a person looks, and when costs are unusual.
-    answers["PUT /library/costs"] = ({ body }) => {
+    answers["PUT /policies/costs"] = ({ body }) => {
       sent.push(body);
       costs = body as typeof costs;
       return [200, { version: 5 }];
@@ -3583,11 +3584,11 @@ describe("audit log", () => {
     expect(sent.at(-1)).toEqual({ unusual: 5 });
     expect(
       await within(blog).findByText(
-        "ticket limit as its groups' and the library's; at 5 times the usual",
+        "ticket limit as its groups' and the policies'; at 5 times the usual",
       ),
     ).toBeTruthy();
 
-    answers["PUT /library/mcp"] = ({ body }) => {
+    answers["PUT /policies/mcp"] = ({ body }) => {
       sent.push(body);
       mcp = (body as { servers: string[] }).servers;
       return [200, { version: 4 }];
@@ -3600,7 +3601,7 @@ describe("audit log", () => {
     expect(await screen.findByText("sentry")).toBeTruthy();
     expect(sent.at(-1)).toEqual({ servers: ["docs", "sentry"] });
 
-    answers["PUT /library/registries"] = ({ body }) => {
+    answers["PUT /policies/registries"] = ({ body }) => {
       sent.push(body);
       registries = (body as { registries: string[] }).registries;
       return [200, { version: 5 }];
@@ -3614,7 +3615,7 @@ describe("audit log", () => {
     expect(sent.at(-1)).toEqual({ registries: ["npm-internal"] });
 
     await tab("Guardrails");
-    answers["PUT /library/minimum"] = ({ body, url }) => {
+    answers["PUT /policies/minimum"] = ({ body, url }) => {
       if (url.searchParams.get("preview") === "true") {
         return [
           200,
@@ -3666,7 +3667,7 @@ describe("audit log", () => {
       networks: ["npm", "pypi"],
     });
 
-    // A project group, with its own part of the library.
+    // A project group, with its own part of the policies.
     const empty = {
       principles: [],
       skills: [],
@@ -3677,7 +3678,7 @@ describe("audit log", () => {
       budget: null,
       costs: {},
     };
-    answers["PUT /library/groups/regulated"] = ({ body }) => {
+    answers["PUT /policies/groups/regulated"] = ({ body }) => {
       sent.push(body);
       groups = [
         {
@@ -3703,7 +3704,7 @@ describe("audit log", () => {
     await tab("Guidance");
     expect(screen.getByRole("button", { name: "regulated", pressed: true })).toBeTruthy();
 
-    answers["PUT /library/groups/regulated/principles/pci"] = ({ body }) => {
+    answers["PUT /policies/groups/regulated/principles/pci"] = ({ body }) => {
       sent.push(body);
       const group = groups[0];
       if (group) group.principles = [{ name: "pci", ...(body as object) }];

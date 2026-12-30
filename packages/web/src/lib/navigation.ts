@@ -26,7 +26,7 @@ export type PagePath =
   | "/agents"
   | "/models"
   | "/prices"
-  | "/library"
+  | "/policies"
   | "/settings"
   | "/secrets"
   | "/setup"
@@ -118,7 +118,7 @@ export const NAVIGATION: readonly NavGroup[] = [
       {
         label: "Policies",
         icon: ShieldCheck,
-        to: "/library",
+        to: "/policies",
         hint: "Principles, skills, tools and the rules for all projects",
       },
       { label: "Audit log", icon: ScrollText, to: "/audit", hint: "Who changed what, and when" },

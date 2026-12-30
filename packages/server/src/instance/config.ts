@@ -262,7 +262,7 @@ export type RunPriority = (typeof RUN_PRIORITIES)[number];
 /** How many runs at once, and whose runs go first when they wait for a runner. */
 export const RunRules = z.strictObject({
   /**
-   * Runs at the same time, at most: in the library, each project's; in a
+   * Runs at the same time, at most: in the policies, each project's; in a
    * project group, those of all its projects together; in a project, its own.
    */
   max: z.int().positive().max(1000).optional(),
@@ -273,7 +273,7 @@ export type RunRules = z.infer<typeof RunRules>;
 
 /**
  * Guards against runaway tickets. Left out: as the level above (a project's
- * groups, then the library); `null`: none at this level.
+ * groups, then the policies); `null`: none at this level.
  */
 export const CostRules = z.strictObject({
   /**
@@ -359,7 +359,7 @@ const ProjectConfig = z.strictObject({
   mcp: z.array(Name).default([]),
   /**
    * Private package registries its runs may read, besides those of its groups
-   * and the library. Where they are and their credentials are in `egress.json`.
+   * and the policies. Where they are and their credentials are in `egress.json`.
    */
   registries: z.array(Name).default([]),
   /**
@@ -369,22 +369,22 @@ const ProjectConfig = z.strictObject({
   roles: RoleRules.optional(),
   /**
    * Models for this project only: its aliases come before those of the
-   * library, and its `allowed`, if it has one, replaces theirs.
+   * policies, and its `allowed`, if it has one, replaces theirs.
    */
   models: ModelRules.optional(),
-  /** Its own limit of runs at once, and priority: before those of its groups and the library. */
+  /** Its own limit of runs at once, and priority: before those of its groups and the policies. */
   runs: RunRules.optional(),
   /** In US dollars, per calendar day and month in UTC. No new run starts once one is used up. */
   budget: BudgetRules.optional(),
-  /** Its own cost limit per ticket and alert for unusual costs: before its groups' and the library's. */
+  /** Its own cost limit per ticket and alert for unusual costs: before its groups' and the policies'. */
   costs: CostRules.optional(),
-  /** When nightmill tightens its autonomy: before its groups' and the library's. */
+  /** When nightmill tightens its autonomy: before its groups' and the policies'. */
   autonomy: AutonomyRules.optional(),
 });
 export type ProjectConfig = z.infer<typeof ProjectConfig>;
 
-/** What the library gives projects: all of them, or those of one project group. */
-const LIBRARY = {
+/** What the policies give projects: all of them, or those of one project group. */
+const POLICIES = {
   /** The models its projects use and may use. */
   models: ModelRules.prefault({}),
   /** How many runs at once, and their priority. */
@@ -472,7 +472,7 @@ const LIBRARY = {
 };
 
 /**
- * What a project may leave out of the library's rules: `principle:<name>`,
+ * What a project may leave out of the policies' rules: `principle:<name>`,
  * `skill:<name>` (required ones), `stage:<built-in stage>`, `check:<name>`
  * (required checks), `network:<profile>`, or the minimum's `gate`,
  * `autoApprove` and `autoMerge`.
@@ -728,9 +728,9 @@ export const InstanceConfig = z
            * it reads in each run, before the stage's prompt, which only adds to it.
            */
           instructions: z.string().trim().min(1).max(20_000).optional(),
-          /** MCP servers it always has, of those under `library.mcp`. */
+          /** MCP servers it always has, of those under `policies.mcp`. */
           mcp: z.array(Name).default([]),
-          /** Skills it always has, of those under `library.skills`. */
+          /** Skills it always has, of those under `policies.skills`. */
           skills: z.array(Name).default([]),
         }),
       )
@@ -822,11 +822,11 @@ export const InstanceConfig = z
       })
       .prefault({}),
     /** What the organization gives its projects: all of them, and those of each project group. */
-    library: z
+    policies: z
       .strictObject({
-        ...LIBRARY,
+        ...POLICIES,
         /**
-         * Projects let off one of the library's rules, each with a reason, an
+         * Projects let off one of the policies' rules, each with a reason, an
          * owner and the day it ends: from then on, the rule counts again.
          */
         exceptions: z.array(PolicyException).max(500).default([]),
@@ -843,7 +843,7 @@ export const InstanceConfig = z
               description: z.string().trim().max(500).optional(),
               /** Slugs of its projects, as under `projects`. */
               projects: z.array(Name).default([]),
-              ...LIBRARY,
+              ...POLICIES,
               /** What all of its projects together may spend. */
               budget: BudgetRules.optional(),
             }),
@@ -899,29 +899,29 @@ export const InstanceConfig = z
     // An agent's model by alias needs the company's alias: projects may have none of their own.
     for (const [name, agent] of Object.entries(config.agents)) {
       if (agent.model === undefined || agent.model.includes("/")) continue;
-      if (!Object.hasOwn(config.library.models.aliases, agent.model)) {
+      if (!Object.hasOwn(config.policies.models.aliases, agent.model)) {
         issue(
           ["agents", name, "model"],
-          `there is no model alias \`${agent.model}\` under \`library.models.aliases\`: use one, or \`<provider>/<model>\``,
+          `there is no model alias \`${agent.model}\` under \`policies.models.aliases\`: use one, or \`<provider>/<model>\``,
         );
       }
     }
-    // What an agent always has comes from the company's library: an agent
+    // What an agent always has comes from the company's policies: an agent
     // runs in every project, a group's servers and skills are for its projects.
     for (const [name, agent] of Object.entries(config.agents)) {
       agent.mcp.forEach((server, index) => {
-        if (!config.library.mcp.includes(server)) {
+        if (!config.policies.mcp.includes(server)) {
           issue(
             ["agents", name, "mcp", index],
-            `there is no MCP server \`${server}\` under \`library.mcp\``,
+            `there is no MCP server \`${server}\` under \`policies.mcp\``,
           );
         }
       });
       agent.skills.forEach((skill, index) => {
-        if (!Object.hasOwn(config.library.skills, skill)) {
+        if (!Object.hasOwn(config.policies.skills, skill)) {
           issue(
             ["agents", name, "skills", index],
-            `there is no skill \`${skill}\` under \`library.skills\``,
+            `there is no skill \`${skill}\` under \`policies.skills\``,
           );
         }
       });
@@ -964,40 +964,43 @@ export const InstanceConfig = z
         seen.add(other.repository);
       }
     });
-    // `org://<name>` must say which entry it means, wherever in the library it is.
+    // `org://<name>` must say which entry it means, wherever in the policies it is.
     for (const kind of ["principles", "skills"] as const) {
-      const seen = new Set(Object.keys(config.library[kind]));
-      for (const [group, { [kind]: entries }] of Object.entries(config.library.groups)) {
+      const seen = new Set(Object.keys(config.policies[kind]));
+      for (const [group, { [kind]: entries }] of Object.entries(config.policies.groups)) {
         for (const name of Object.keys(entries)) {
           if (seen.has(name)) {
             issue(
-              ["library", "groups", group, kind, name],
-              "is in the library already: use another name",
+              ["policies", "groups", group, kind, name],
+              "is a name in the policies already: use another",
             );
           }
           seen.add(name);
         }
       }
     }
-    for (const [group, { projects }] of Object.entries(config.library.groups)) {
+    for (const [group, { projects }] of Object.entries(config.policies.groups)) {
       projects.forEach((slug, index) => {
         if (!slugs.has(slug)) {
-          issue(["library", "groups", group, "projects", index], `there is no project \`${slug}\``);
+          issue(
+            ["policies", "groups", group, "projects", index],
+            `there is no project \`${slug}\``,
+          );
         }
       });
     }
     const exempted = new Set<string>();
-    config.library.exceptions.forEach(({ project, rule }, index) => {
+    config.policies.exceptions.forEach(({ project, rule }, index) => {
       if (!slugs.has(project)) {
-        issue(["library", "exceptions", index, "project"], `there is no project \`${project}\``);
+        issue(["policies", "exceptions", index, "project"], `there is no project \`${project}\``);
       }
       const key = `${project} ${rule}`;
-      if (exempted.has(key)) issue(["library", "exceptions", index], "is there twice");
+      if (exempted.has(key)) issue(["policies", "exceptions", index], "is there twice");
       exempted.add(key);
     });
   });
 export type InstanceConfig = z.infer<typeof InstanceConfig>;
-export type LibraryContent = Omit<InstanceConfig["library"], "groups" | "exceptions">;
+export type PoliciesContent = Omit<InstanceConfig["policies"], "groups" | "exceptions">;
 export type PolicyException = z.infer<typeof PolicyException>;
 
 /** Whether an exception still counts on `now`: until the end of its last day, in UTC. */
@@ -1006,25 +1009,25 @@ export function exceptionActive(exception: PolicyException, now: Date): boolean 
 }
 
 /**
- * What the library gives one project: what all projects get, and what its
+ * What the policies give one project: what all projects get, and what its
  * project groups give. Lists add up; of the minimums, the strictest counts.
  */
-export function libraryFor(
-  library: InstanceConfig["library"],
+export function policiesFor(
+  policies: InstanceConfig["policies"],
   slug: string,
   now = new Date(),
-): LibraryContent & { groups: string[]; exceptions: PolicyException[] } {
-  const own = library.exceptions.filter(
+): PoliciesContent & { groups: string[]; exceptions: PolicyException[] } {
+  const own = policies.exceptions.filter(
     (exception) => exception.project === slug && exceptionActive(exception, now),
   );
-  const merged = mergedLibrary(library, slug);
+  const merged = mergedPolicies(policies, slug);
   return own.length === 0
     ? { ...merged, exceptions: [] }
     : { ...exempt(merged, own), exceptions: own };
 }
 
-/** The library without the rules its exceptions let the project off. */
-function exempt<L extends LibraryContent>(library: L, exceptions: readonly PolicyException[]): L {
+/** The policies without the rules its exceptions let the project off. */
+function exempt<L extends PoliciesContent>(policies: L, exceptions: readonly PolicyException[]): L {
   const off = new Set(exceptions.map(({ rule }) => rule));
   const named = (kind: string) =>
     new Set(
@@ -1049,11 +1052,11 @@ function exempt<L extends LibraryContent>(library: L, exceptions: readonly Polic
         names.has(name) ? { ...entry, required: false } : entry,
       ]),
     );
-  const { minimum } = library;
+  const { minimum } = policies;
   return {
-    ...library,
-    principles: notRequired(library.principles, principles),
-    skills: notRequired(library.skills, skills),
+    ...policies,
+    principles: notRequired(policies.principles, principles),
+    skills: notRequired(policies.skills, skills),
     minimum: {
       ...minimum,
       ...(off.has("gate") && { gate: "auto" as const }),
@@ -1070,30 +1073,30 @@ function exempt<L extends LibraryContent>(library: L, exceptions: readonly Polic
   };
 }
 
-function mergedLibrary(
-  library: InstanceConfig["library"],
+function mergedPolicies(
+  policies: InstanceConfig["policies"],
   slug: string,
-): LibraryContent & { groups: string[] } {
-  const groups = Object.entries(library.groups)
+): PoliciesContent & { groups: string[] } {
+  const groups = Object.entries(policies.groups)
     .filter(([, group]) => group.projects.includes(slug))
     .sort(([a], [b]) => a.localeCompare(b));
-  const parts: LibraryContent[] = [library, ...groups.map(([, group]) => group)];
+  const parts: PoliciesContent[] = [policies, ...groups.map(([, group]) => group)];
   const approve = ["none", "low", "medium"] as const;
   const limiting = groups.filter(([, group]) => group.models.allowed.length > 0);
   return {
     groups: groups.map(([name]) => name),
     // A group's limit is over all of its projects: see `runRulesFor`.
-    runs: library.runs,
+    runs: policies.runs,
     // Merged level by level: see `costRulesFor`.
-    costs: library.costs,
+    costs: policies.costs,
     // The same: see `autonomyRulesFor`.
-    autonomy: library.autonomy,
+    autonomy: policies.autonomy,
     models: {
       // Of two groups with the same alias, the one later by name.
       aliases: Object.assign({}, ...parts.map((part) => part.models.aliases)),
       fallbacks: Object.assign({}, ...parts.map((part) => part.models.fallbacks)),
       // The groups' lists replace the company's; the merged result keeps one, see `modelLimitsFor`.
-      allowed: limiting.length > 0 ? [] : library.models.allowed,
+      allowed: limiting.length > 0 ? [] : policies.models.allowed,
     },
     principles: Object.assign({}, ...parts.map((part) => part.principles)),
     skills: Object.assign({}, ...parts.map((part) => part.skills)),
@@ -1128,32 +1131,32 @@ function strictestNetworks(lists: (string[] | undefined)[]): { networks?: string
  * project's; else each of its groups'; else the company's.
  */
 export function modelsFor(
-  config: Pick<InstanceConfig, "library" | "projects">,
+  config: Pick<InstanceConfig, "policies" | "projects">,
   slug: string,
 ): { aliases: Record<string, string>; allowed: string[][]; fallbacks: Record<string, string[]> } {
-  const library = libraryFor(config.library, slug);
+  const policies = policiesFor(config.policies, slug);
   const own = config.projects.find((project) => project.slug === slug)?.models;
-  const groups = library.groups
-    .map((name) => config.library.groups[name]?.models.allowed ?? [])
+  const groups = policies.groups
+    .map((name) => config.policies.groups[name]?.models.allowed ?? [])
     .filter((list) => list.length > 0);
   const allowed =
     own !== undefined && own.allowed.length > 0
       ? [own.allowed]
       : groups.length > 0
         ? groups
-        : config.library.models.allowed.length > 0
-          ? [config.library.models.allowed]
+        : config.policies.models.allowed.length > 0
+          ? [config.policies.models.allowed]
           : [];
   return {
-    aliases: { ...library.models.aliases, ...own?.aliases },
+    aliases: { ...policies.models.aliases, ...own?.aliases },
     allowed,
-    fallbacks: { ...library.models.fallbacks, ...own?.fallbacks },
+    fallbacks: { ...policies.models.fallbacks, ...own?.fallbacks },
   };
 }
 
 /** The budgets above a project that its runs count against: its groups', and that of all projects. */
 export function sharedBudgetsFor(
-  config: Pick<InstanceConfig, "library">,
+  config: Pick<InstanceConfig, "policies">,
   slug: string,
 ): SharedBudget[] {
   return allSharedBudgets(config).filter(
@@ -1162,8 +1165,8 @@ export function sharedBudgetsFor(
 }
 
 /** Every budget above projects: of all projects, then each group's. */
-export function allSharedBudgets(config: Pick<InstanceConfig, "library">): SharedBudget[] {
-  const { budget, groups } = config.library;
+export function allSharedBudgets(config: Pick<InstanceConfig, "policies">): SharedBudget[] {
+  const { budget, groups } = config.policies;
   return [
     ...(budget === undefined ? [] : [{ scope: "all projects", budget, projects: null }]),
     ...Object.entries(groups).flatMap(([name, group]) =>
@@ -1186,20 +1189,20 @@ export interface RunLimit {
 /**
  * A project's cost limit per ticket and factor for unusual costs, in micro-USD
  * and as a number; null: none. Each is its own if set, else the strictest of
- * its groups' that set it, else the library's, else the default.
+ * its groups' that set it, else the policies', else the default.
  */
 /**
  * When the project's autonomy is tightened: its own settings, else the
  * strictest of its groups' (the lowest rate, the shortest window; `null`
- * only if all of them turn it off), else the library's, else the defaults.
+ * only if all of them turn it off), else the policies', else the defaults.
  */
 export function autonomyRulesFor(
-  config: Pick<InstanceConfig, "library" | "projects">,
+  config: Pick<InstanceConfig, "policies" | "projects">,
   slug: string,
 ): { failureRate: number | null; reworkRate: number | null; window: number } {
   const own = config.projects.find((project) => project.slug === slug)?.autonomy;
-  const groups = libraryFor(config.library, slug).groups.flatMap((name) => {
-    const group = config.library.groups[name];
+  const groups = policiesFor(config.policies, slug).groups.flatMap((name) => {
+    const group = config.policies.groups[name];
     return group === undefined ? [] : [group.autonomy];
   });
   const rate = (key: "failureRate" | "reworkRate"): number | null => {
@@ -1209,25 +1212,25 @@ export function autonomyRulesFor(
       const limits = set.filter((value) => value !== null);
       return limits.length > 0 ? Math.min(...limits) : null;
     }
-    const library = config.library.autonomy[key];
-    return library !== undefined ? library : DEFAULT_AUTONOMY[key];
+    const policies = config.policies.autonomy[key];
+    return policies !== undefined ? policies : DEFAULT_AUTONOMY[key];
   };
   const windows = groups.flatMap((rules) => (rules.window === undefined ? [] : [rules.window]));
   const window =
     own?.window ??
     (windows.length > 0 ? Math.min(...windows) : undefined) ??
-    config.library.autonomy.window ??
+    config.policies.autonomy.window ??
     DEFAULT_AUTONOMY.window;
   return { failureRate: rate("failureRate"), reworkRate: rate("reworkRate"), window };
 }
 
 export function costRulesFor(
-  config: Pick<InstanceConfig, "library" | "projects">,
+  config: Pick<InstanceConfig, "policies" | "projects">,
   slug: string,
 ): { ticketMicroUsd: number | null; unusual: number | null } {
   const own = config.projects.find((project) => project.slug === slug)?.costs;
-  const groups = libraryFor(config.library, slug).groups.flatMap((name) => {
-    const group = config.library.groups[name];
+  const groups = policiesFor(config.policies, slug).groups.flatMap((name) => {
+    const group = config.policies.groups[name];
     return group === undefined ? [] : [group.costs];
   });
   const pick = (key: keyof CostRules): number | null => {
@@ -1237,8 +1240,8 @@ export function costRulesFor(
       const limits = set.filter((value) => value !== null);
       return limits.length > 0 ? Math.min(...limits) : null;
     }
-    const library = config.library.costs[key];
-    return library !== undefined ? library : DEFAULT_COSTS[key];
+    const policies = config.policies.costs[key];
+    return policies !== undefined ? policies : DEFAULT_COSTS[key];
   };
   const ticketUsd = pick("ticketUsd");
   return {
@@ -1248,21 +1251,21 @@ export function costRulesFor(
 }
 
 /**
- * The limits a project's runs have to fit in: its own, else the library's for
+ * The limits a project's runs have to fit in: its own, else the policies' for
  * each project; and those of each of its groups, for all their projects
  * together. Its priority: its own, else the highest of its groups', else the
- * library's.
+ * policies'.
  */
 export function runRulesFor(
-  config: Pick<InstanceConfig, "library" | "projects">,
+  config: Pick<InstanceConfig, "policies" | "projects">,
   slug: string,
 ): { limits: RunLimit[]; priority: RunPriority } {
   const own = config.projects.find((project) => project.slug === slug)?.runs;
-  const groups = libraryFor(config.library, slug).groups.flatMap((name) => {
-    const group = config.library.groups[name];
+  const groups = policiesFor(config.policies, slug).groups.flatMap((name) => {
+    const group = config.policies.groups[name];
     return group === undefined ? [] : [{ name, group }];
   });
-  const max = own?.max ?? config.library.runs.max;
+  const max = own?.max ?? config.policies.runs.max;
   const limits: RunLimit[] = [
     ...(max === undefined ? [] : [{ scope: slug, max, projects: [slug] }]),
     ...groups.flatMap(({ name, group }) =>
@@ -1277,7 +1280,7 @@ export function runRulesFor(
     .sort((a, b) => RUN_PRIORITIES.indexOf(a) - RUN_PRIORITIES.indexOf(b))[0];
   return {
     limits,
-    priority: own?.priority ?? ofGroups ?? config.library.runs.priority ?? "normal",
+    priority: own?.priority ?? ofGroups ?? config.policies.runs.priority ?? "normal",
   };
 }
 
@@ -1300,7 +1303,7 @@ export const SETTINGS_KEYS = [
   "roles",
   "backups",
   "recordings",
-  "library",
+  "policies",
   "updates",
   "notifications",
 ] as const;
@@ -1312,13 +1315,47 @@ export function isSettingsKey(key: string): key is SettingsKey {
 
 export type RawConfig = Record<string, unknown>;
 
-/** `nightmill.yaml` as it is written, before defaults; an empty file is an empty mapping. */
-export async function readConfigFile(path: string): Promise<RawConfig> {
+/** Settings renamed before 1.0, by their old names: still read, under the new ones. */
+export const RENAMED_SETTINGS: Readonly<Record<string, SettingsKey>> = { library: "policies" };
+
+/**
+ * `raw` with each renamed setting under its new name; `onOld` hears of each
+ * old name found. Both names at once are refused: which would count is unclear.
+ */
+export function withNewNames(
+  raw: RawConfig,
+  onOld?: (old: string, now: SettingsKey) => void,
+): RawConfig {
+  let result = raw;
+  for (const [old, now] of Object.entries(RENAMED_SETTINGS)) {
+    if (!Object.hasOwn(result, old)) continue;
+    if (Object.hasOwn(result, now)) {
+      throw new Error(`\`${old}\` is the old name of \`${now}\`: keep only \`${now}\``);
+    }
+    const { [old]: value, ...rest } = result;
+    result = { ...rest, [now]: value };
+    onOld?.(old, now);
+  }
+  return result;
+}
+
+/**
+ * `nightmill.yaml` as it is written, before defaults, with renamed settings
+ * under their new names; an empty file is an empty mapping.
+ */
+export async function readConfigFile(
+  path: string,
+  onOld?: (old: string, now: SettingsKey) => void,
+): Promise<RawConfig> {
   const raw: unknown = parse(await readFile(path, "utf8")) ?? {};
-  if (typeof raw !== "object" || Array.isArray(raw)) {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
     throw new Error(`${path} is not valid: it must be a mapping of settings`);
   }
-  return raw as RawConfig;
+  try {
+    return withNewNames(raw as RawConfig, onOld);
+  } catch (error) {
+    throw new Error(`${path} is not valid: ${(error as Error).message}`);
+  }
 }
 
 /** Checks a configuration; the error lists every problem with its path. */

@@ -503,9 +503,9 @@ export interface RecordingsSetupView extends Partial<RecordingsSummary> {
   changeable: boolean;
 }
 
-/** The organization's library. */
-/** What the library gives: all projects, or those of one project group. */
-export interface LibraryContentView {
+/** The organization's policies. */
+/** What the policies give: all projects, or those of one project group. */
+export interface PoliciesContentView {
   principles: { name: string; text: string; required: boolean }[];
   skills: { name: string; description: string; text: string; required: boolean }[];
   /** MCP servers its projects may name. */
@@ -554,7 +554,7 @@ export interface AutonomyRulesView {
 }
 
 /**
- * Left out: as the level above (groups, then the library, then the
+ * Left out: as the level above (groups, then the policies, then the
  * defaults); `null`: none at this level.
  */
 export interface CostRulesView {
@@ -596,10 +596,10 @@ export interface ModelRulesView {
 }
 
 /** What all projects get, at the top, and what each project group gives. */
-export interface LibraryView extends LibraryContentView {
+export interface PoliciesView extends PoliciesContentView {
   /** What all projects together may spend. */
   budget: BudgetView | null;
-  groups: (LibraryContentView & {
+  groups: (PoliciesContentView & {
     name: string;
     description: string | null;
     projects: string[];
@@ -704,9 +704,9 @@ export interface AgentView {
   maxRuns: number | null;
   /** What it is for and how it works, in Markdown, before each stage's prompt; null for none. */
   instructions: string | null;
-  /** MCP servers of the library it always has, beside the stage's. */
+  /** MCP servers of the policies it always has, beside the stage's. */
   mcp: string[];
-  /** Skills of the library it always has, beside the project's. */
+  /** Skills of the policies it always has, beside the project's. */
   skills: string[];
   settings: string[];
   projects: string[];
@@ -742,7 +742,7 @@ export interface NotificationChannelView {
   events: ("gate" | "question" | "blocked" | "budget" | "autonomy")[];
 }
 
-/** A project let off one of the library's rules, until the end of `expires` (UTC). */
+/** A project let off one of the policies' rules, until the end of `expires` (UTC). */
 export interface PolicyExceptionView {
   project: string;
   /** `principle:<name>`, `skill:<name>`, `stage:<name>`, `check:<name>`, `network:<profile>`, `gate`, `autoApprove` or `autoMerge`. */
@@ -755,24 +755,24 @@ export interface PolicyExceptionView {
   active: boolean;
 }
 
-/** `GET /compliance`: a project against the library's rules. */
+/** `GET /compliance`: a project against the policies' rules. */
 export interface ComplianceView {
   project: string;
   groups: string[];
   /** Why its `factory.yaml` cannot be used as it is; null if it meets the rules. */
   problem: string | null;
-  /** What the library changes in it. */
+  /** What the policies change in it. */
   notes: string[];
   exceptions: PolicyExceptionView[];
 }
 
 /**
- * With `?preview=true` on a change of the library: a project it would
+ * With `?preview=true` on a change of the policies: a project it would
  * change, as it is now and as it would be. Nothing is stored then.
  */
-export interface LibraryPreviewView {
+export interface PoliciesPreviewView {
   project: string;
-  /** `problem`: why its `factory.yaml` could not be used; null if it can. `notes`: what the library changes in it. */
+  /** `problem`: why its `factory.yaml` could not be used; null if it can. `notes`: what the policies change in it. */
   before: { problem: string | null; notes: string[] };
   after: { problem: string | null; notes: string[] };
 }
