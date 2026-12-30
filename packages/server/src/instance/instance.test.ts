@@ -635,6 +635,30 @@ describe.skipIf(!databaseUrl)("ConfiguredProjects", () => {
         "stages.implement.model: the agent `developer` runs openai/gpt-x with opencode, which is not available: its image is missing: run ./setup.sh again, or set images.agentOpenCode in Kubernetes",
       ),
     });
+
+    // An agent added before its image was built: nightmill starts, and only its runs are refused.
+    delete process.env.NIGHTMILL_CODEX_IMAGE;
+    await commit({ "factory.yaml": factory("developer") });
+    const added = new ConfiguredProjects({
+      config: InstanceConfig.parse({
+        ...config,
+        agents: {
+          developer: { plugin: "claude-code", with: { image: `sha256:${"a".repeat(64)}` } },
+          codex: { plugin: "codex" },
+        },
+      }),
+      pool: db.pool,
+      mirror: new GitMirror({ root: path.join(dir, "git"), protocols: ["file"] }),
+      logger: { debug() {}, info() {}, warn() {}, error: (_, fields) => errors.push(fields) },
+      plugins,
+    });
+    await added.prepare();
+    const [working] = await added.list();
+    expect(working?.agent("developer", "anthropic/claude-opus-5-5").image).toBe(
+      `sha256:${"a".repeat(64)}`,
+    );
+    expect(await added.agent("codex")).toBeUndefined();
+    expect(await added.agent("developer")).toBeDefined();
   });
 });
 

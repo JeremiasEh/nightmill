@@ -7,7 +7,10 @@ import type { AgentRuntime } from "@nightmill/sdk";
 export interface ConfiguredAgent {
   name: string;
   plugin: string;
-  runtime: AgentRuntime;
+  /** Unset if it could not be made, such as without its image: see `problem`. */
+  runtime?: AgentRuntime;
+  /** Why its runtime could not be made; its runs are refused with it. */
+  problem?: string;
   other?:
     | { plugin: string; runtime: AgentRuntime }
     /** Configured, but it could not be made, such as without its image. */
@@ -18,6 +21,11 @@ const can = (runtime: AgentRuntime, model: string) => runtime.supports?.(model) 
 
 /** The runtime that runs `model`; throws, saying what to change, if none can. */
 export function runtimeFor(agent: ConfiguredAgent, model: string | undefined): AgentRuntime {
+  if (agent.runtime === undefined) {
+    throw new Error(
+      `the agent \`${agent.name}\` runs with ${agent.plugin}, which is not available: ${agent.problem ?? "unknown"}`,
+    );
+  }
   if (model === undefined || can(agent.runtime, model)) return agent.runtime;
   const { other } = agent;
   if (other !== undefined && "runtime" in other && can(other.runtime, model)) return other.runtime;

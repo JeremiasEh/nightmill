@@ -18,7 +18,7 @@ Before any update, back up: `docker compose run --rm backup now` (see [Backups](
 
 **Jira and Linear issues now follow the ticket:** once nightmill starts on a ticket, it moves the Jira issue into work (the only transition to an in-progress status, or `progressTransition`) and the Linear issue to the team's first started state (or `progressState`); when it is done, the Jira issue to done (the only transition to a done status, or `doneTransition`). nightmill's comment on the issue links to the ticket in nightmill, also on GitHub and GitLab. The Jira account needs permission to transition issues, the Linear key to write issues. To keep the old behaviour, set `progressTransition: false` and `doneTransition: false` (Jira) or `progressState: false` (Linear), or tick **Leave the status … as it is** under Projects → Change.
 
-**What behaves differently:** `notifications` is now one of the [settings stored in nightmill](deployment.md#settings-stored-in-nightmill). Channels in `nightmill.yaml` are stored once at the first start, as other settings were; from then on, change them in nightmill (or keep them in the file with `settings.fromFile`).
+**What behaves differently:** an agent whose image the deployment does not have yet, such as one added under Agents with Codex before `./setup.sh` ran again, no longer keeps nightmill from starting: its runs are refused with the reason ("its image is missing: run ./setup.sh again"), and the other agents work. `notifications` is now one of the [settings stored in nightmill](deployment.md#settings-stored-in-nightmill). Channels in `nightmill.yaml` are stored once at the first start, as other settings were; from then on, change them in nightmill (or keep them in the file with `settings.fromFile`).
 
 ## From 0.9 to 0.10
 

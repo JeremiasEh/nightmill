@@ -148,11 +148,30 @@ export class ConfiguredProjects implements Projects {
     return plugin.create(image ? { image, ...settings } : settings, this.#context(pluginName));
   }
 
+  /** Why a runtime could not be made: most often, its image is not there yet. */
+  #runtimeProblem(plugin: string, error: unknown): string {
+    const variable = (AGENT_IMAGES as Record<string, string>)[plugin];
+    return variable !== undefined && !process.env[variable]
+      ? `its image is missing: run ./setup.sh again, or set images.${KUBERNETES_IMAGE[plugin] ?? "<plugin>"} in Kubernetes`
+      : (error as Error).message;
+  }
+
   async #createAgents(): Promise<Map<string, ConfiguredAgent>> {
     const agents = new Map<string, ConfiguredAgent>();
     for (const [name, agent] of Object.entries(this.#options.config.agents)) {
-      const runtime = await this.#createRuntime(agent.plugin, agent.with);
-      const configured: ConfiguredAgent = { name, plugin: agent.plugin, runtime };
+      const configured: ConfiguredAgent = { name, plugin: agent.plugin };
+      // An agent added before its image was built: its runs are refused with
+      // the reason, and nightmill starts, with the other agents working.
+      try {
+        configured.runtime = await this.#createRuntime(agent.plugin, agent.with);
+      } catch (error) {
+        configured.problem = this.#runtimeProblem(agent.plugin, error);
+        this.#options.logger.warn("an agent is not available", {
+          agent: name,
+          plugin: agent.plugin,
+          problem: configured.problem,
+        });
+      }
       const other = agent.otherModels;
       if (other !== undefined) {
         // Without it, only its models fail: the agent's own keep working.
@@ -162,11 +181,7 @@ export class ConfiguredProjects implements Projects {
             runtime: await this.#createRuntime(other.plugin, other.with),
           };
         } catch (error) {
-          const problem =
-            (AGENT_IMAGES as Record<string, string>)[other.plugin] !== undefined &&
-            !process.env[(AGENT_IMAGES as Record<string, string>)[other.plugin] as string]
-              ? `its image is missing: run ./setup.sh again, or set images.${KUBERNETES_IMAGE[other.plugin] ?? "<plugin>"} in Kubernetes`
-              : (error as Error).message;
+          const problem = this.#runtimeProblem(other.plugin, error);
           this.#options.logger.warn("an agent for other models is not available", {
             agent: name,
             plugin: other.plugin,
