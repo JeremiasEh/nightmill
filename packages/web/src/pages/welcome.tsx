@@ -327,7 +327,7 @@ function Welcome({
       </p>
       <p>
         This guide takes about ten minutes. Each step explains what it is for, and anything can be
-        skipped and changed later under Admin.
+        skipped and changed later, under Organization in the sidebar.
       </p>
       <fieldset className="space-y-2">
         <legend className="mb-2 font-medium">Who will use nightmill?</legend>
