@@ -406,7 +406,33 @@ describe.skipIf(!databaseUrl)("API", () => {
       const limited = (await call("GET", "/tickets?limit=1&status=all")).json();
       expect(limited.tickets).toHaveLength(1);
       expect(limited.more).toBe(true);
-      for (const query of ["status=nope", "limit=0", "unknown=1"]) {
+      // Two changed in the same millisecond, at a page's end: each comes once, by its id.
+      const all = (await call("GET", "/tickets?status=all")).json();
+      expect(all).toMatchObject({ more: false, next: null });
+      const [a, b] = all.tickets.slice(0, 2).map((ticket: { id: string }) => ticket.id);
+      await db.pool.query(
+        "update tickets set updated_at = '2026-12-01T10:00:00.123456Z' where id = $1",
+        [a],
+      );
+      await db.pool.query(
+        "update tickets set updated_at = '2026-12-01T10:00:00.123999Z' where id = $1",
+        [b],
+      );
+      const whole = (await call("GET", "/tickets?status=all")).json().tickets;
+      const paged: string[] = [];
+      let after: string | null = "";
+      while (after !== null) {
+        const page: { tickets: { id: string }[]; more: boolean; next: string | null } = (
+          await call("GET", `/tickets?status=all&limit=1${after ? `&after=${after}` : ""}`)
+        ).json();
+        paged.push(...page.tickets.map((ticket) => ticket.id));
+        expect(page.next === null).toBe(!page.more);
+        after = page.next;
+      }
+      expect(paged).toEqual(whole.map((ticket: { id: string }) => ticket.id));
+      expect(new Set(paged).size).toBe(whole.length);
+      expect((await call("GET", "/tickets?after=bm9wZQ")).json().error).toMatch(/no `next`/);
+      for (const query of ["status=nope", "limit=0", "unknown=1", "after=bm9wZQ"]) {
         expect((await call("GET", `/tickets?${query}`)).statusCode, query).toBe(400);
       }
       expect((await call("GET", "/tickets/not-a-uuid")).statusCode).toBe(400);

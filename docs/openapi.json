@@ -6487,7 +6487,7 @@
         "operationId": "getTickets",
         "tags": ["Tickets"],
         "summary": "Tickets, latest change first, with what there is to decide",
-        "description": "Waiting tickets have `may`: whether the account may decide their gate or answer their agent now.\n\nNeeds the role viewer; an API token reaches it too.\n\nAnswers `{ tickets: TicketView[], more: boolean }`: `more` when `limit` left some out.",
+        "description": "Waiting tickets have `may`: whether the account may decide their gate or answer their agent now.\n\nNeeds the role viewer; an API token reaches it too.\n\nAnswers `{ tickets: TicketView[], more: boolean, next: string | null }`: `more` when `limit` left some out; then `next` as `after` gives the next page.",
         "x-nightmill-role": "viewer",
         "x-nightmill-token": true,
         "security": [
@@ -6526,11 +6526,20 @@
               "minimum": 1,
               "maximum": 500
             }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "`{ tickets: TicketView[], more: boolean }`: `more` when `limit` left some out",
+            "description": "`{ tickets: TicketView[], more: boolean, next: string | null }`: `more` when `limit` left some out; then `next` as `after` gives the next page",
             "content": {
               "application/json": {
                 "schema": {}
