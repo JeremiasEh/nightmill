@@ -17,7 +17,7 @@ OpenAI-compatible API.
   (`ghcr.io/jeremiaseh/nightmill-agent-gemini-cli`, named by digest in the
   release's `deploy/release.env`); `setup.sh` fetches it if an agent has
   `plugin: gemini-cli`, and builds it in a checkout of the source. After
-  adding such an agent under Admin → Agents, run `./setup.sh` and
+  adding such an agent under Agents, run `./setup.sh` and
   `docker compose up -d` again. Until then, the page says that the image is
   missing. On Kubernetes, set `images.agentGeminiCli` to the release's image.
 - **Command:** `gemini --output-format stream-json --approval-mode yolo
@@ -85,7 +85,7 @@ Vertex AI as a provider of the egress proxy, added in the web interface (Setup
 { "models": { "vertex": { "project": "shop-prod", "region": "global" } } }
 ```
 
-An agent that runs with Gemini CLI, under Admin → Agents; in the settings, it is:
+An agent that runs with Gemini CLI, under Agents; in the settings, it is:
 
 ```yaml
 agents:

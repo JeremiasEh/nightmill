@@ -13,8 +13,8 @@ export function TasksPage() {
   const { data, error } = useQuery(tasksQuery);
   return (
     <>
-      <title>Tasks · nightmill</title>
-      <h1 className="font-semibold text-xl">Tasks</h1>
+      <title>Scheduled tasks · nightmill</title>
+      <h1 className="font-semibold text-2xl tracking-tight">Scheduled tasks</h1>
       <p className="mt-1 mb-4 max-w-4xl text-muted-foreground text-sm">
         Work nightmill starts by itself, from the <code>tasks</code> in each project's{" "}
         <code>factory.yaml</code>. A task does not start again while its last ticket is open.

@@ -39,7 +39,7 @@ export function PricesPage() {
   return (
     <>
       <title>Prices · nightmill</title>
-      <h1 className="font-semibold text-xl">Prices</h1>
+      <h1 className="font-semibold text-2xl tracking-tight">Prices</h1>
       <p className="mt-1 mb-4 max-w-3xl text-muted-foreground text-sm">
         What models cost, in US dollars per million tokens, for costs and budgets. nightmill knows
         the list prices of Anthropic's and OpenAI's models. Set your own where you pay less or more,

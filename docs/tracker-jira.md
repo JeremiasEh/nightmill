@@ -2,7 +2,7 @@
 
 With the `jira` tracker (package `@nightmill/tracker-jira`), an issue of a Jira project becomes a ticket when you give it a label. It works with Jira Cloud and Jira Data Center.
 
-In the web interface, choose **Jira issues** where tickets come from, when you add a project (Admin → Setup → Add a project) or change one (Admin → Projects → Change): the form takes the settings below and the token. On the command line or as code:
+In the web interface, choose **Jira issues** where tickets come from, when you add a project (Settings → Setup checklist → Add a project) or change one (Projects → Change): the form takes the settings below and the token. On the command line or as code:
 
 ```yaml
 # settings: nightmill config apply, or nightmill.yaml as code

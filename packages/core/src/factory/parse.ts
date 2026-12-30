@@ -58,7 +58,7 @@ export function parseFactoryYaml(text: string, defaults?: FactoryDefaults): Fact
       path: path.join("."),
       message:
         path[0] === "models"
-          ? "your organization sets the models: its agents' and its aliases, under Admin → Library → Models; leave `models` out"
+          ? "your organization sets the models: its agents' and its aliases, under Policies → Models; leave `models` out"
           : "your organization sets the model through the agent: leave `model` out, or choose another agent",
       ...at(locate(doc.contents, path, "key")),
     }));

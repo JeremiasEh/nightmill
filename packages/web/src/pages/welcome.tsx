@@ -404,7 +404,7 @@ function Models({ suggested }: { suggested: Answers["models"] }) {
       {suggested === "claude" && (
         <p className="text-muted-foreground">
           A subscription works once the operator allows it in the egress proxy (
-          <code>allowSubscription</code>) and the agent signs in with it: under Admin → Agents.{" "}
+          <code>allowSubscription</code>) and the agent signs in with it: under Agents.{" "}
           <ExternalLink href={`${DOCS}/deployment.html#using-a-claude-subscription`}>
             How
           </ExternalLink>
@@ -436,7 +436,7 @@ function Models({ suggested }: { suggested: Answers["models"] }) {
 
 /**
  * The models all projects use, filled in from the providers that are ready.
- * Later under Admin → Models, and per project group or project.
+ * Later under Models, and per project group or project.
  */
 function CompanyModels() {
   const client = useQueryClient();
@@ -461,7 +461,7 @@ function CompanyModels() {
       </h3>
       <p className="text-muted-foreground text-sm">
         Tick the models your projects may use, and choose the one they use by default. Later, under
-        Admin → Models, you can change them, and set others for one project.
+        Models, you can change them, and set others for one project.
       </p>
       <ModelRulesForm
         id="guide-models"
@@ -671,7 +671,7 @@ function BackupsStep({ scale, copies }: { scale: Answers["scale"]; copies: boole
       </p>
       {copies && (
         <p>
-          You planned copies elsewhere: set them up under Admin → Setup → Backups, with
+          You planned copies elsewhere: set them up under Settings → Setup checklist → Backups, with
           S3-compatible storage, an Azure container or a WebDAV folder, and access that may write
           there.
         </p>
@@ -685,8 +685,8 @@ function BackupsStep({ scale, copies }: { scale: Answers["scale"]; copies: boole
         <p>
           Backups stay on this machine. If its disk can be lost, let nightmill copy them, encrypted,
           to S3-compatible storage, Azure Blob Storage or a WebDAV folder
-          {scale === "company" ? ", which we recommend for a company" : ""}: under Admin → Setup →
-          Backups.
+          {scale === "company" ? ", which we recommend for a company" : ""}: under Settings → Setup
+          checklist → Backups.
         </p>
         <p>
           Keep the folders config and secrets elsewhere too: the database alone is not enough to
@@ -798,7 +798,7 @@ function Ready({
         <li>You approve, or send it back with comments; nightmill takes them on.</li>
       </ol>
       <p className="text-muted-foreground">
-        This guide stays under Admin → Setup, to open again at any time.
+        This guide stays under Settings → Setup checklist, to open again at any time.
       </p>
     </>
   );

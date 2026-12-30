@@ -28,7 +28,7 @@ export function SecretsPage() {
   return (
     <>
       <title>Secrets · nightmill</title>
-      <h1 className="font-semibold text-xl">Secrets</h1>
+      <h1 className="font-semibold text-2xl tracking-tight">Secrets</h1>
       <p className="mt-1 mb-4 max-w-3xl text-muted-foreground text-sm">
         Tokens, keys and addresses that nightmill's plugins use, such as a code host's token or the
         address of a Slack channel. They are stored encrypted, under nightmill's secrets key, and

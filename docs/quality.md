@@ -73,12 +73,12 @@ A project whose [`factory.yaml`](factory-yaml.md#risk) lets nightmill approve or
 - **Who hears of it:** the [notification channels](deployment.md#notifications) for `autonomy`, the [audit log](deployment.md#tamper-evident-audit-log) (`project.autonomy_tightened`, by nightmill), the server's log and `nightmill_project_autonomy_tightened` ([Observability](observability.md)).
 - **The way back is a person's decision:**
   - nightmill never loosens a project by itself.
-  - Once half the number of tickets have been merged since, without too many failures or too much rework, Admin → Projects says that the project may be restored.
+  - Once half the number of tickets have been merged since, without too many failures or too much rework, Projects says that the project may be restored.
   - An administrator of the project restores it with **Restore autonomy**, `nightmill autonomy <project> --restore` or `POST /api/v1/projects/:slug/autonomy/restore`; this is audited.
   - Tickets merged before a restore no longer count.
 - **More autonomy:** when a project's last 20 tickets went well, without failures and with little rework, the page suggests that its `factory.yaml` may let it approve more or merge by itself. nightmill never changes that by itself: **Propose changes…** makes the pull request.
 
-The thresholds are settings, for all projects, a [project group](deployment.md#project-groups) or one project. For all projects and each group they are set under Admin → Library → **Autonomy**; they are also in `nightmill.yaml` or the [stored settings](deployment.md#settings-stored-in-nightmill):
+The thresholds are settings, for all projects, a [project group](deployment.md#project-groups) or one project. For all projects and each group they are set under Policies → **Autonomy**; they are also in `nightmill.yaml` or the [stored settings](deployment.md#settings-stored-in-nightmill):
 
 ```yaml
 library:

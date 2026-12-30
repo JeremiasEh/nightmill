@@ -85,7 +85,7 @@ async function check(config: InstanceConfig, pool: Pool, secrets: SecretStore): 
     if (projects.slugs().size === 0) write("No projects are configured.\n");
     for (const model of unpriced) {
       write(
-        `note    no known price for ${model}: its costs are estimates (set it under Admin → Prices)\n`,
+        `note    no known price for ${model}: its costs are estimates (set it under Models → Prices)\n`,
       );
     }
     if (failed > 0) process.exitCode = 1;

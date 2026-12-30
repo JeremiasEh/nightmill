@@ -72,7 +72,7 @@ export function ProjectsPage() {
   return (
     <>
       <title>Projects · nightmill</title>
-      <h1 className="font-semibold text-xl">Projects</h1>
+      <h1 className="font-semibold text-2xl tracking-tight">Projects</h1>
       <p className="mt-1 mb-4 max-w-2xl text-muted-foreground text-sm">
         The repositories nightmill works on. Name, tickets, budget and roles are kept by nightmill
         and change here; how a project works is in the <code>factory.yaml</code> of its repository.

@@ -483,7 +483,7 @@
     box.append(chips);
     box.append(line("p", claude
       ? `The agent is Claude Code, with Claude${a.models === "bedrock" ? " on Amazon Bedrock" : a.models === "vertex" ? " on Google Vertex AI" : ""}. OpenCode takes over for other models, if you add some later.`
-      : `The agent is OpenCode, with ${a.models === "openai" ? "OpenAI's models" : "your own models"}. Agents are changed later under Admin → Agents.`));
+      : `The agent is OpenCode, with ${a.models === "openai" ? "OpenAI's models" : "your own models"}. Agents are changed later under Agents.`));
 
     box.append(el("h4", "1. Install it"));
     if (a.where === "k8s") {

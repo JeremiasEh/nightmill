@@ -26,7 +26,7 @@ export function QualityPage() {
   return (
     <>
       <title>Quality · nightmill</title>
-      <h1 className="font-semibold text-xl">Quality</h1>
+      <h1 className="font-semibold text-2xl tracking-tight">Quality</h1>
       <p className="mt-1 mb-4 max-w-4xl text-muted-foreground text-sm">
         How the work of each stage was received, by model and version of its instructions. Tickets
         finished in the last 90 days.

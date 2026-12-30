@@ -2,7 +2,7 @@
 
 With the `linear` tracker (package `@nightmill/tracker-linear`), an issue of a Linear team becomes a ticket when you give it a label.
 
-In the web interface, choose **Linear issues** where tickets come from, when you add a project (Admin → Setup → Add a project) or change one (Admin → Projects → Change): the form takes the team, the label, the state and the key. On the command line or as code:
+In the web interface, choose **Linear issues** where tickets come from, when you add a project (Settings → Setup checklist → Add a project) or change one (Projects → Change): the form takes the team, the label, the state and the key. On the command line or as code:
 
 ```yaml
 # settings: nightmill config apply, or nightmill.yaml as code

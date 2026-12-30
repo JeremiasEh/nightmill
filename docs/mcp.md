@@ -37,7 +37,7 @@ projects:
     mcp: [issues]
 ```
 
-Or let every project use it: add it under **MCP servers** in Admin → Library, or `library: { mcp: [issues] }` in the settings. A project's own `mcp` and the library's add up.
+Or let every project use it: add it under **MCP servers** in Policies, or `library: { mcp: [issues] }` in the settings. A project's own `mcp` and the library's add up.
 
 Restart both with `docker compose restart egress server`. This ends active runs; nightmill tries them again.
 

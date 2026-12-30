@@ -1,20 +1,40 @@
 @import "tailwindcss";
 
-/* Names as in shadcn/ui, so that its components fit in. */
+/*
+ * nightmill's look, as on nightmill.io: a dark, calm surface with one amber
+ * accent, monospace for marks and labels. The light theme keeps the accent,
+ * darker where it is text, so that it reads at 4.5:1 or more.
+ *
+ * Names as in shadcn/ui, so that its components fit in. `primary` is the
+ * accent as text, borders and focus; `accent` is the accent as a fill, such as
+ * the main button, with `accent-foreground` on it.
+ */
 :root {
   color-scheme: light dark;
-  --background: light-dark(oklch(0.985 0.002 280), oklch(0.17 0.015 280));
-  --foreground: light-dark(oklch(0.22 0.02 280), oklch(0.94 0.005 280));
-  --card: light-dark(oklch(1 0 0), oklch(0.21 0.018 280));
-  --muted: light-dark(oklch(0.955 0.005 280), oklch(0.26 0.02 280));
-  --muted-foreground: light-dark(oklch(0.5 0.02 280), oklch(0.72 0.02 280));
-  --border: light-dark(oklch(0.9 0.008 280), oklch(0.31 0.02 280));
-  --primary: light-dark(oklch(0.45 0.16 280), oklch(0.78 0.11 280));
-  --primary-foreground: light-dark(oklch(0.99 0 0), oklch(0.2 0.04 280));
-  --info: light-dark(oklch(0.48 0.14 250), oklch(0.78 0.1 250));
-  --warning: light-dark(oklch(0.5 0.12 70), oklch(0.83 0.13 85));
-  --success: light-dark(oklch(0.46 0.12 150), oklch(0.79 0.13 150));
-  --destructive: light-dark(oklch(0.5 0.19 27), oklch(0.75 0.14 25));
+  --background: light-dark(#f7f7f5, #0b0d10);
+  --foreground: light-dark(#16191d, #d7dbe0);
+  --card: light-dark(#ffffff, #12151a);
+  --muted: light-dark(#efefeb, #181c22);
+  --muted-foreground: light-dark(#5a626d, #8f97a3);
+  --border: light-dark(#dfdfd9, #232832);
+  --primary: light-dark(#8a5a00, #f2b84b);
+  --primary-foreground: light-dark(#ffffff, #0b0d10);
+  --accent: #f2b84b;
+  --accent-foreground: #16191d;
+  --info: light-dark(#1f5fa8, #82b6ee);
+  --warning: light-dark(#9a4d00, #f3a25c);
+  --success: light-dark(#1f7a3a, #7fc98f);
+  --destructive: light-dark(#b42318, #f08c7c);
+  --font-mono:
+    ui-monospace, "SF Mono", "Cascadia Code", "JetBrains Mono", Menlo, Consolas, monospace;
+}
+
+/* Chosen in the account menu; otherwise the system's. */
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
 }
 
 @theme inline {
@@ -26,22 +46,41 @@
   --color-border: var(--border);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
   --color-info: var(--info);
   --color-warning: var(--warning);
   --color-success: var(--success);
   --color-destructive: var(--destructive);
+  --font-mono: var(--font-mono);
 }
 
 @layer base {
   * {
     border-color: var(--border);
   }
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
   body {
     background: var(--background);
     color: var(--foreground);
+    -webkit-font-smoothing: antialiased;
   }
   :focus-visible {
     outline: 2px solid var(--primary);
     outline-offset: 2px;
+  }
+  a {
+    text-underline-offset: 3px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
   }
 }

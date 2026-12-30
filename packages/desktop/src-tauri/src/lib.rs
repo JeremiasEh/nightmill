@@ -990,7 +990,7 @@ fn toggle_panel(handle: &AppHandle) {
 
 fn tray(app: &tauri::App) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", "Open nightmill", true, None::<&str>)?;
-    let inbox = MenuItem::with_id(app, "inbox", "Inbox", true, None::<&str>)?;
+    let inbox = MenuItem::with_id(app, "inbox", "Needs you", true, None::<&str>)?;
     let refresh = MenuItem::with_id(app, "refresh", "Refresh", true, None::<&str>)?;
     let settings = MenuItem::with_id(app, "settings", "Settings…", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit nightmill", true, None::<&str>)?;

@@ -24,7 +24,7 @@ export function ModelsPage() {
   const changeable = session?.role === "admin" && library.data?.changeable === true;
   return (
     <>
-      <h1 className="mb-1 font-semibold text-xl">Models</h1>
+      <h1 className="mb-1 font-semibold text-2xl tracking-tight">Models</h1>
       <p className="mb-4 max-w-2xl text-muted-foreground text-sm">
         Which models your projects may use, of the providers set up under{" "}
         <Link to="/setup" hash="model-access" className="underline">
@@ -36,9 +36,9 @@ export function ModelsPage() {
         <Link to="/agents" className="underline">
           Agents
         </Link>
-        . A project group can narrow them in the{" "}
+        . A project group can narrow them under{" "}
         <Link to="/library" className="underline">
-          Library
+          Policies
         </Link>
         .
       </p>

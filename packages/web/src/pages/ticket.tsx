@@ -50,7 +50,9 @@ function Ticket({ ticket, error }: { ticket: TicketDetailView; error: Error | nu
         </Link>
       </nav>
       <div className="flex flex-wrap items-center gap-3">
-        <h1 className="min-w-0 break-words font-semibold text-xl">{ticket.title}</h1>
+        <h1 className="min-w-0 break-words font-semibold text-2xl tracking-tight">
+          {ticket.title}
+        </h1>
         <TicketStatus ticket={ticket} />
         {ticket.risk && <RiskBadge risk={ticket.risk} />}
       </div>

@@ -2,7 +2,7 @@ import type { ComponentProps } from "react";
 import { cn } from "../../lib/utils.js";
 
 const VARIANTS = {
-  default: "bg-primary text-primary-foreground hover:opacity-90",
+  default: "bg-accent text-accent-foreground hover:brightness-105",
   outline: "border bg-card hover:bg-muted",
   ghost: "hover:bg-muted",
   destructive: "bg-destructive text-primary-foreground hover:opacity-90",
