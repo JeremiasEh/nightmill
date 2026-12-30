@@ -3778,7 +3778,9 @@ describe("board", () => {
       expect.stringMatching(/^ShippedDone/),
       expect.stringMatching(/^DroppedCancelled/),
     ]);
-    expect(screen.getByText("No tickets in the queue.")).toBeTruthy();
+    expect(screen.getByText("Nothing waits to start.")).toBeTruthy();
+    // Several projects: each card says whose it is, by the project's name.
+    expect(cards("In progress")[0]).toContain("Shop");
   });
 
   it("shows a ticket once that finishes between two requests", async () => {
@@ -3800,9 +3802,9 @@ describe("board", () => {
       return [200, { tickets: [], more: false }];
     };
     const { router } = open("/board");
-    await screen.findByText("$3.00 so far");
+    expect(await screen.findByRole("link", { name: "$3.00 spent in all" })).toBeTruthy();
     await userEvent.selectOptions(screen.getByLabelText("Project"), "blog");
-    await screen.findByText("$1.00 so far");
+    await screen.findByRole("link", { name: "$1.00 spent in all" });
     expect(router.state.location.search).toEqual({ project: "blog" });
     await waitFor(() => expect([...asked]).toEqual([null, "blog"]));
   });

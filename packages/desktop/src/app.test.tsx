@@ -189,7 +189,7 @@ describe("the menu bar panel", () => {
     const list = await screen.findByRole("region", { name: "Waiting for you" });
     expect(list.textContent).toContain("Waiting for you (1)");
     expect(list.textContent).toContain("shop · SHOP-12");
-    expect(list.textContent).toContain("Decision at implementation");
+    expect(list.textContent).toContain("Ready for your review · implementation");
     await user.click(within(list).getByRole("button", { name: "Approve" }));
     expect(decided).toBeUndefined();
     await user.click(within(list).getByRole("button", { name: "Yes, approve" }));
