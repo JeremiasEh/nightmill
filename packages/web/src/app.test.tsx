@@ -1547,7 +1547,7 @@ describe("search", () => {
     expect(document.activeElement).toBe(search);
     await user.type(search, "subscripti");
     const options = within(dialog).getAllByRole("option");
-    expect(options[0]?.textContent).toBe("Model accessSetup");
+    expect(options[0]?.textContent).toBe("Model accessSetup checklist");
     // The agents, too, by their name.
     await user.clear(search);
     await user.type(search, "agent developer");
@@ -1572,7 +1572,7 @@ describe("search", () => {
     await user.type(within(screen.getByRole("dialog")).getByRole("combobox"), "sso");
     await user.keyboard("{Enter}");
     // On the Setup page, at the sign-in, which has the focus.
-    await screen.findByRole("heading", { name: "Setup" });
+    await screen.findByRole("heading", { name: "Setup checklist" });
     await vi.waitFor(() => expect(document.activeElement?.id).toBe("sign-in"));
     expect(screen.queryByRole("dialog")).toBeNull();
   });

@@ -2,6 +2,7 @@ import type { DeliveryView, DeliveryWeek } from "@nightmill/server/api";
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { Message } from "../components/message.js";
+import { PageHeader } from "../components/page-header.js";
 import { Card } from "../components/ui/card.js";
 import { DELIVERY_WEEKS, type DeliveryWeeks, deliveryQuery } from "../lib/api.js";
 import { formatCost } from "../lib/format.js";
@@ -42,52 +43,63 @@ export function DeliveryPage() {
 
   return (
     <>
-      <title>Delivery · nightmill</title>
-      <div className="mb-4 flex flex-wrap items-center gap-x-6 gap-y-2">
-        <h1 className="font-semibold text-2xl tracking-tight">Delivery</h1>
-        <label className="flex items-center gap-2 text-sm">
-          Of
-          <select
-            value={scope ? scopeKey(scope) : ""}
-            onChange={({ target }) =>
-              navigate({ search: (search) => ({ ...search, scope: target.value }) })
-            }
-            className="h-9 rounded-md border bg-card px-2"
-          >
-            {scopes.map((each) => (
-              <option key={scopeKey(each)} value={scopeKey(each)}>
-                {scopeLabel(each)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="flex items-center gap-2 text-sm">
-          Over
-          <select
-            value={weeks}
-            onChange={({ target }) =>
-              navigate({
-                search: (search) => ({ ...search, weeks: Number(target.value) as DeliveryWeeks }),
-              })
-            }
-            className="h-9 rounded-md border bg-card px-2"
-          >
-            {DELIVERY_WEEKS.map((value) => (
-              <option key={value} value={value}>
-                {value} weeks
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
-      <p className="mb-4 max-w-4xl text-muted-foreground text-sm">
-        Tickets count when their change is merged. Lead time runs from the ticket to the merge.
-        Autonomous: no person had to decide, answer or step in. Interventions: a person did more
-        than approve (sent it back, answered the agent, took it over or tried again). Rework: sent
-        back at least once. Change failures: merged changes that were reverted afterwards, or that
-        someone reported as failed, counted in the week they were merged. Production alerts are
-        tickets opened from alerts. Weeks begin on Monday, in UTC.
-      </p>
+      <PageHeader
+        title="Delivery"
+        description="How fast tickets get done, how often without a person, and how often a change failed afterwards."
+        docs="web.md#delivery"
+        actions={
+          <>
+            <label className="flex items-center gap-2 text-sm">
+              Of
+              <select
+                value={scope ? scopeKey(scope) : ""}
+                onChange={({ target }) =>
+                  navigate({ search: (search) => ({ ...search, scope: target.value }) })
+                }
+                className="h-9 rounded-md border bg-card px-2"
+              >
+                {scopes.map((each) => (
+                  <option key={scopeKey(each)} value={scopeKey(each)}>
+                    {scopeLabel(each)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="flex items-center gap-2 text-sm">
+              Over
+              <select
+                value={weeks}
+                onChange={({ target }) =>
+                  navigate({
+                    search: (search) => ({
+                      ...search,
+                      weeks: Number(target.value) as DeliveryWeeks,
+                    }),
+                  })
+                }
+                className="h-9 rounded-md border bg-card px-2"
+              >
+                {DELIVERY_WEEKS.map((value) => (
+                  <option key={value} value={value}>
+                    {value} weeks
+                  </option>
+                ))}
+              </select>
+            </label>
+          </>
+        }
+      />
+      <details className="mb-6 max-w-4xl text-muted-foreground text-sm">
+        <summary className="cursor-pointer hover:text-foreground">What the numbers mean</summary>
+        <p className="mt-2">
+          Tickets count when their change is merged. Lead time runs from the ticket to the merge.
+          Autonomous: no person had to decide, answer or step in. Interventions: a person did more
+          than approve (sent it back, answered the agent, took it over or tried again). Rework: sent
+          back at least once. Change failures: merged changes that were reverted afterwards, or that
+          someone reported as failed, counted in the week they were merged. Production alerts are
+          tickets opened from alerts. Weeks begin on Monday, in UTC.
+        </p>
+      </details>
       {delivery.error && <Message error>Cannot load it: {delivery.error.message}</Message>}
       {!delivery.data && !delivery.error && <Message>Loading…</Message>}
       {scope && <Summary weeks={scope.weeks} />}

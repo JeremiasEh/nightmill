@@ -5,6 +5,7 @@ import { type FormEvent, useState } from "react";
 import { ExternalLink } from "../components/external-link.js";
 import { Message } from "../components/message.js";
 import { ModelSelect } from "../components/model-select.js";
+import { PageHeader } from "../components/page-header.js";
 import { Badge } from "../components/ui/badge.js";
 import { Button } from "../components/ui/button.js";
 import { Card } from "../components/ui/card.js";
@@ -71,12 +72,11 @@ export function ProjectsPage() {
   const activity = new Map(projects.data?.projects.map((project) => [project.slug, project]));
   return (
     <>
-      <title>Projects · nightmill</title>
-      <h1 className="font-semibold text-2xl tracking-tight">Projects</h1>
-      <p className="mt-1 mb-4 max-w-2xl text-muted-foreground text-sm">
-        The repositories nightmill works on. Name, tickets, budget and roles are kept by nightmill
-        and change here; how a project works is in the <code>factory.yaml</code> of its repository.
-      </p>
+      <PageHeader
+        title="Projects"
+        description="The repositories nightmill works on, with their tickets, budget and who decides. How a project works is in its repository's factory.yaml."
+        docs="web.md#projects"
+      />
       {settings.isError && (
         <Message error>Cannot load the projects: {settings.error.message}</Message>
       )}

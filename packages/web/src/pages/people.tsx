@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { type FormEvent, useState } from "react";
 import { Message } from "../components/message.js";
+import { PageHeader } from "../components/page-header.js";
 import { Button } from "../components/ui/button.js";
 import { Card } from "../components/ui/card.js";
 import { Input } from "../components/ui/input.js";
@@ -55,12 +56,11 @@ function People({ you }: { you: string }) {
 
   return (
     <>
-      <title>People · nightmill</title>
-      <h1 className="font-semibold text-2xl tracking-tight">People</h1>
-      <p className="mt-1 mb-4 max-w-2xl text-muted-foreground text-sm">
-        Who may use nightmill, and in which role. Roles say what someone decides, below. People who
-        sign in through your identity provider get their roles from it.
-      </p>
+      <PageHeader
+        title="People"
+        description="Who may use nightmill, and what each person decides. People who sign in through your company's identity provider get their roles from it."
+        docs="login.md#roles"
+      />
       {handover && <PasswordHandover {...handover} onDone={() => setHandover(undefined)} />}
       {users.isError && <Message error>Cannot load the accounts: {users.error.message}</Message>}
       {users.data && (

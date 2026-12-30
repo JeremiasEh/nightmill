@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 import { Message } from "../components/message.js";
+import { PageHeader } from "../components/page-header.js";
 import { Badge } from "../components/ui/badge.js";
 import { Button } from "../components/ui/button.js";
 import { Card } from "../components/ui/card.js";
@@ -38,13 +39,16 @@ export function PricesPage() {
 
   return (
     <>
-      <title>Prices · nightmill</title>
-      <h1 className="font-semibold text-2xl tracking-tight">Prices</h1>
-      <p className="mt-1 mb-4 max-w-3xl text-muted-foreground text-sm">
-        What models cost, in US dollars per million tokens, for costs and budgets. nightmill knows
-        the list prices of Anthropic's and OpenAI's models. Set your own where you pay less or more,
-        for your own models, or with a pattern such as <code>ollama/*</code>. A model without any
-        price counts at the default, which is kept high so that budgets stop in time.
+      <PageHeader
+        title="Prices"
+        description="What models cost, in US dollars per million tokens, for costs and budgets. Set your own price where you pay less or more."
+        docs="deployment.md#prices"
+      />
+      <p className="-mt-2 mb-6 max-w-3xl text-muted-foreground text-sm">
+        nightmill knows the list prices of Anthropic's and OpenAI's models. Set prices for your own
+        models too, or for all that begin alike with a pattern such as <code>ollama/*</code>. A
+        model without any price counts at the default, which is kept high so that budgets stop in
+        time.
       </p>
       {prices.isError && <Message error>Cannot read the prices: {prices.error.message}</Message>}
       {saved !== undefined && (

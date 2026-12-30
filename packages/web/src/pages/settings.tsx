@@ -5,6 +5,7 @@ import { EmergencyStop } from "../components/emergency-stop.js";
 import { Message } from "../components/message.js";
 import { APPROVERS, NamedLists, NETWORKS } from "../components/named-lists.js";
 import { Notifications } from "../components/notifications.js";
+import { PageHeader } from "../components/page-header.js";
 import { RiskDefaults } from "../components/risk-defaults.js";
 import { RunLimits } from "../components/run-limits.js";
 import { Badge } from "../components/ui/badge.js";
@@ -41,12 +42,14 @@ function Settings() {
 
   return (
     <>
-      <title>Settings · nightmill</title>
-      <h1 className="font-semibold text-2xl tracking-tight">Settings</h1>
-      <p className="mt-1 mb-4 max-w-2xl text-muted-foreground text-sm">
-        Each setting comes from nightmill.yaml, from what is stored in nightmill (Setup stores
-        there), or is the default. Every change is a new version, and nightmill restarts to apply
-        it.
+      <PageHeader
+        title="Settings"
+        description="How nightmill runs: sign-in, notifications, runs, risk, backups and more. Every change is a new version you can go back to."
+        docs="deployment.md#settings-stored-in-nightmill"
+      />
+      <p className="-mt-2 mb-6 max-w-3xl text-muted-foreground text-sm">
+        Each setting comes from <code>nightmill.yaml</code>, from what is stored in nightmill, or is
+        the default. nightmill restarts to apply a change.
       </p>
       <EmergencyStop />
       <Notifications />

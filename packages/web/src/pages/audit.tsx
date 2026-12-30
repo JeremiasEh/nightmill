@@ -1,6 +1,7 @@
 import type { AuditEventView } from "@nightmill/server/api";
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { Message } from "../components/message.js";
+import { PageHeader } from "../components/page-header.js";
 import { Button } from "../components/ui/button.js";
 import { Card } from "../components/ui/card.js";
 import { auditForwardingQuery, auditPage, sessionQuery, verifyAuditLog } from "../lib/api.js";
@@ -150,13 +151,11 @@ function Audit() {
 
   return (
     <>
-      <title>Audit log · nightmill</title>
-      <h1 className="font-semibold text-2xl tracking-tight">Audit log</h1>
-      <p className="mt-1 mb-4 max-w-2xl text-muted-foreground text-sm">
-        Who changed accounts, settings, secrets and model access, and when. nightmill never changes
-        or removes anything here, and it never holds a password or a secret. What happens to tickets
-        is on each ticket.
-      </p>
+      <PageHeader
+        title="Audit log"
+        description="Who changed what, and when: accounts, settings, secrets and model access. Nothing here can be changed or removed."
+        docs="web.md#audit-log"
+      />
       <ChainCheck />
       <Forwarding />
       {log.isError && <Message error>Cannot read the audit log: {log.error.message}</Message>}

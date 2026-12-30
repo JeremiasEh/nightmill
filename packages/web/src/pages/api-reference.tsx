@@ -1,11 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Message } from "../components/message.js";
+import { PageHeader } from "../components/page-header.js";
 import { Badge, type Tone } from "../components/ui/badge.js";
+import { buttonClass } from "../components/ui/button.js";
 import { Card } from "../components/ui/card.js";
 import { Input } from "../components/ui/input.js";
 import { type ApiOperation, type JsonSchema, openApiQuery } from "../lib/api.js";
-import { useDocs } from "../lib/docs.js";
 
 const METHOD_TONES: Record<string, Tone> = {
   get: "info",
@@ -26,7 +27,6 @@ interface Entry {
  */
 export function ApiReferencePage() {
   const spec = useQuery(openApiQuery);
-  const docs = useDocs();
   const [filter, setFilter] = useState("");
 
   const entries: Entry[] = Object.entries(spec.data?.paths ?? {}).flatMap(([path, methods]) =>
@@ -41,34 +41,25 @@ export function ApiReferencePage() {
 
   return (
     <>
-      <title>API · nightmill</title>
-      <h1 className="font-semibold text-2xl tracking-tight">API</h1>
-      <div className="mt-1 mb-5 max-w-3xl space-y-2 text-muted-foreground text-sm">
-        <p>
-          What scripts and other tools can do with nightmill, as this instance has it. Routes marked{" "}
-          <Badge tone="success">token</Badge> also take an API token, sent as{" "}
-          <code>Authorization: Bearer nmt_…</code>; the others need someone logged in.
-        </p>
-        <p>
+      <PageHeader
+        title="API reference"
+        description="What scripts and other tools can do with nightmill, as this instance has it."
+        docs="api.md"
+        actions={
           <a
             href="/api/v1/openapi.json"
             download="nightmill-openapi.json"
-            className="text-primary underline underline-offset-4"
+            className={buttonClass("outline")}
           >
             Download openapi.json
-          </a>{" "}
-          (OpenAPI 3.1) for tools such as Swagger UI, Postman or a client generator.{" "}
-          <a
-            href={docs("api.md")}
-            target="_blank"
-            rel="noreferrer"
-            className="text-primary underline underline-offset-4"
-          >
-            More on the API
           </a>
-          .
-        </p>
-      </div>
+        }
+      />
+      <p className="-mt-2 mb-6 max-w-3xl text-muted-foreground text-sm">
+        Routes marked <Badge tone="success">token</Badge> also take an API token, sent as{" "}
+        <code>Authorization: Bearer nmt_…</code>; the others need someone logged in. The OpenAPI 3.1
+        description works with tools such as Swagger UI, Postman or a client generator.
+      </p>
       {spec.isError && <Message error>Cannot load the API: {spec.error.message}</Message>}
       {spec.data && (
         <>

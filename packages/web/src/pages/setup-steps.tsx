@@ -2,8 +2,9 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { Message } from "../components/message.js";
+import { PageHeader } from "../components/page-header.js";
 import { Badge } from "../components/ui/badge.js";
-import { Button } from "../components/ui/button.js";
+import { Button, buttonClass } from "../components/ui/button.js";
 import { Card } from "../components/ui/card.js";
 import { Input } from "../components/ui/input.js";
 import { UpdateNotice } from "../components/update-notice.js";
@@ -75,16 +76,16 @@ function Steps() {
 
   return (
     <>
-      <title>Setup · nightmill</title>
-      <h1 className="font-semibold text-2xl tracking-tight">Setup</h1>
-      <p className="mt-1 mb-5 max-w-2xl text-muted-foreground text-sm">
-        What nightmill needs to work on your tickets. Everything here can be changed later. New
-        here?{" "}
-        <Link to="/welcome" className="text-primary underline underline-offset-4">
-          Open the guided setup
-        </Link>
-        : one step at a time, with what each is for.
-      </p>
+      <PageHeader
+        title="Setup checklist"
+        description="What nightmill needs to work on your tickets, and what is done. Everything here can be changed later."
+        docs="web.md#setup"
+        actions={
+          <Link to="/welcome" className={buttonClass("outline")}>
+            Open the guided setup
+          </Link>
+        }
+      />
       <UpdateNotice />
       {returned && (
         <p
