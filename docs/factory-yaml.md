@@ -29,10 +29,10 @@ are only checked by nightmill itself.
 | `sandbox`    | no       | Tools for the agents' sandbox: `dockerfile` and the `network` its build may use. See [project images](project-images.md).                       |
 | `risk`       | no       | Who rates changes, and which ones need no human; see [Risk](#risk).                                                                             |
 | `tasks`      | no       | Work nightmill starts by itself, such as updating dependencies. See [tasks](tasks.md).                                                          |
-| `extends`    | no       | `org://defaults`: all principles and skills of the organization's [library](#principles).                                                       |
+| `extends`    | no       | `org://defaults`: all principles and skills of the organization's [policies](#principles).                                                      |
 | `suites`     | no       | Test suites, each a shell script, that test stages run; see [Tests](#tests).                                                                    |
-| `principles` | no       | Guidelines for every agent: `repo://<path or glob>`, or `org://<name>` from the [library](#principles).                                         |
-| `skills`     | no       | Skills of the organization's [library](#skills) the agents may use: `org://<name>`.                                                             |
+| `principles` | no       | Guidelines for every agent: `repo://<path or glob>`, or `org://<name>` from the [policies](#principles).                                        |
+| `skills`     | no       | Skills of the organization's [policies](#skills) the agents may use: `org://<name>`.                                                            |
 | `protected`  | no       | Paths or globs no agent may change; see [protected acceptance tests](#protected-acceptance-tests).                                              |
 | `history`    | no       | How many commits of history each run gets, for large repositories; see [Large repositories](#large-repositories).                               |
 | `evidence`   | no       | `comment: true`: once a ticket is done, its signed [evidence package](orchestrator.md#evidence-packages) goes to its pull request as a comment. |
@@ -513,26 +513,26 @@ With `autoMerge`, nightmill merges its own pull request once the last gate let i
 Principles are guidelines every agent of the project reads before it works: how you write code, what is never allowed. They come from two places:
 
 - **The repository:** `repo://docs/principles/*.md`, reviewed and changed like code. A [`learn` task](tasks.md) improves these from review feedback.
-- **The organization's library:** principles an administrator keeps under Policies, for all projects or for a [project group](deployment.md#project-groups). A **required** one goes to every project it is for, whatever its `factory.yaml` says. The others a project takes by name, `org://security`, or all at once with `extends: org://defaults`.
+- **The organization's policies:** principles an administrator keeps under Policies, for all projects or for a [project group](deployment.md#project-groups). A **required** one goes to every project it is for, whatever its `factory.yaml` says. The others a project takes by name, `org://security`, or all at once with `extends: org://defaults`.
 
 ```yaml
-extends: org://defaults # all of the library
+extends: org://defaults # all of the policies
 principles:
   - repo://docs/principles/*.md
-  - org://api-style # one of the library, without extends
+  - org://api-style # one of the policies, without extends
 ```
 
-A principle that does not exist, in the repository or in the library, stops the project with a message, rather than being skipped. The library's principles are given to the agent as files outside the repository, so they are never committed. See [the library](deployment.md#the-library).
+A principle that does not exist, in the repository or in the policies, stops the project with a message, rather than being skipped. The policies' principles are given to the agent as files outside the repository, so they are never committed. See [the policies](deployment.md#company-policies).
 
 ## Skills
 
-Skills are instructions for a kind of work, such as writing release notes or a database migration. The agent reads a skill's description and uses the skill when it fits the work at hand. Skills in the repository's own `.claude/skills` work as they are. The organization's library adds its own: a **required** one is in every project; a project takes the others by name, or all of them with `extends: org://defaults`.
+Skills are instructions for a kind of work, such as writing release notes or a database migration. The agent reads a skill's description and uses the skill when it fits the work at hand. Skills in the repository's own `.claude/skills` work as they are. The organization's policies adds its own: a **required** one is in every project; a project takes the others by name, or all of them with `extends: org://defaults`.
 
 ```yaml
 skills: [org://release-notes]
 ```
 
-Claude Code gets them as personal skills, in `~/.claude/skills` of its sandbox, outside the repository. A skill that the library does not have stops the project with a message.
+Claude Code gets them as personal skills, in `~/.claude/skills` of its sandbox, outside the repository. A skill that the policies do not have stops the project with a message.
 
 ## Large repositories
 

@@ -56,7 +56,9 @@ async function main(): Promise<void> {
   if (path === undefined) {
     throw new Error("usage: nightmill-server <nightmill.yaml> (or set NIGHTMILL_CONFIG)");
   }
-  const file = await readConfigFile(path);
+  const file = await readConfigFile(path, (old, now) =>
+    logger.warn("nightmill.yaml uses an old name: rename it", { old, now }),
+  );
   // The database may still be starting, as beside nightmill in a cluster.
   const pool = await openPool(parseInstanceConfig(withoutSettings(file), path), logger, 120);
   await runMigrations(pool);
@@ -279,7 +281,7 @@ async function main(): Promise<void> {
       stops,
       known: (scope, name) =>
         scope === "group"
-          ? Object.hasOwn(config.library.groups, name)
+          ? Object.hasOwn(config.policies.groups, name)
           : config.projects.some(({ slug }) => slug === name),
       stopRuns: (scope, name) =>
         factory.stopRuns(

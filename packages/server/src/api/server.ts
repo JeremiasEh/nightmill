@@ -72,8 +72,8 @@ import {
   type InstanceConfig,
   InstanceCopies,
   InstanceRecordings,
-  type LibraryContent,
   OidcConfig,
+  type PoliciesContent,
   RoleDefinitionInput,
   SETTINGS_KEYS,
 } from "../instance/config.js";
@@ -154,13 +154,13 @@ import type {
   BackupView,
   ComplianceView,
   DeliveryView,
-  LibraryContentView,
-  LibraryPreviewView,
-  LibraryView,
   LoginProblem,
   LoginView,
   NewPasswordView,
   NotificationChannelView,
+  PoliciesContentView,
+  PoliciesPreviewView,
+  PoliciesView,
   PricesView,
   RecordingsSetupView,
   RecordingsSummary,
@@ -231,7 +231,7 @@ export interface ApiOptions {
   tasks: () => Promise<ProjectTask[]>;
   /** What the organization's minimum gates change in each project. */
   limited?: () => Promise<{ orgId: string; slug: string; notes: string[] }[]>;
-  /** Each project against the library's rules, read again. */
+  /** Each project against the policies' rules, read again. */
   compliance?: (
     /** The settings to check against, for a preview; those that count without. */
     config?: InstanceConfig,
@@ -343,10 +343,10 @@ const SealedCredential = z.strictObject({
     data: z.string().max(64 * 1024),
   }),
 });
-type LibraryKind = "principles" | "skills";
-const KIND_NAMES: Record<LibraryKind, string> = { principles: "principle", skills: "skill" };
+type PoliciesKind = "principles" | "skills";
+const KIND_NAMES: Record<PoliciesKind, string> = { principles: "principle", skills: "skill" };
 // Not strict: under a project group the path has its name, too.
-const LibraryEntry = z.object({
+const PoliciesEntry = z.object({
   kind: z.enum(["principles", "skills"]),
   name: z
     .string()
@@ -357,14 +357,14 @@ const PrincipleInput = z.strictObject({
   text: z.string().trim().min(1).max(100_000),
   required: z.boolean(),
 });
-const LibraryMcp = z.strictObject({
+const PoliciesMcp = z.strictObject({
   servers: z
     .array(
       z.string().regex(/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/, "use lowercase letters, digits and dashes"),
     )
     .max(100),
 });
-const LibraryRegistries = z.strictObject({
+const PoliciesRegistries = z.strictObject({
   registries: z
     .array(
       z.string().regex(/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/, "use lowercase letters, digits and dashes"),
@@ -504,7 +504,7 @@ const StopTarget = z.strictObject({
   name: z.string().max(64).optional(),
 });
 const StopInput = StopTarget.extend({ reason: z.string().trim().min(1).max(500) });
-const LibraryMinimum = z.strictObject({
+const PoliciesMinimum = z.strictObject({
   /** A stage chooses only its agent, whose model counts; left out: as it is. */
   fixedAgents: z.boolean().optional(),
   gate: z.enum(["auto", "review"]),
@@ -680,7 +680,7 @@ export const AUDIT_TOKEN_ROUTES: ReadonlySet<string> = new Set([
 /**
  * What an API token may reach, besides what its role allows: reading tickets,
  * runs, projects, costs and quality, and acting on tickets and tasks. Never
- * accounts, tokens, secrets, settings, the library, setup or the audit log (see
+ * accounts, tokens, secrets, settings, the policies, setup or the audit log (see
  * `AUDIT_TOKEN_ROUTES` for a token of its own).
  */
 export const TOKEN_ROUTES: ReadonlySet<string> = new Set([
@@ -1588,11 +1588,11 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
     },
   );
 
-  // The organization's library: what it gives all of its projects, and those of each project group.
-  const library = options.settings;
-  if (library !== undefined) {
+  // The organization's policies: what they give all of its projects, and those of each project group.
+  const policies = options.settings;
+  if (policies !== undefined) {
     const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
-    const contentView = (part: LibraryContent): LibraryContentView => ({
+    const contentView = (part: PoliciesContent): PoliciesContentView => ({
       principles: Object.entries(part.principles)
         .map(([name, { text, required }]) => ({ name, text, required }))
         .sort(byName),
@@ -1607,14 +1607,14 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       costs: part.costs,
       autonomy: part.autonomy,
     });
-    app.get("/api/v1/library", async (request): Promise<LibraryView> => {
-      const current = await library.load();
+    app.get("/api/v1/policies", async (request): Promise<PoliciesView> => {
+      const current = await policies.load();
       const { orgIds } = accountOf(request);
       const limited = ((await options.limited?.()) ?? [])
         .filter(({ orgId }) => orgIds.includes(orgId))
         .map(({ slug, notes }) => ({ project: slug, notes }))
         .sort((a, b) => a.project.localeCompare(b.project));
-      const { groups, budget, ...all } = current.config.library;
+      const { groups, budget, ...all } = current.config.policies;
       return {
         ...contentView(all),
         budget: budget ?? null,
@@ -1646,7 +1646,7 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
           ),
         ),
         limited,
-        exceptions: current.config.library.exceptions.map((exception) => ({
+        exceptions: current.config.policies.exceptions.map((exception) => ({
           ...exception,
           active: exceptionActive(exception, new Date()),
         })),
@@ -1655,7 +1655,7 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
           title,
           description,
         })),
-        changeable: !current.locked && current.sources.library !== "file",
+        changeable: !current.locked && current.sources.policies !== "file",
       };
     });
 
@@ -1665,14 +1665,14 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
         ? { ...(value as Stored) }
         : {};
     /**
-     * Stores the library with one part changed, as the next version of the
+     * Stores the policies with one part changed, as the next version of the
      * settings: a part of what all projects get, or of a project group's.
      */
-    const changeLibrary = async <T>(
+    const changePolicies = async <T>(
       request: FastifyRequest,
       group: string | undefined,
       part:
-        | LibraryKind
+        | PoliciesKind
         | "mcp"
         | "registries"
         | "minimum"
@@ -1686,7 +1686,7 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       /** The part as it is to be, and what that is for the history. */
       change: (stored: T) => [unknown, string],
     ) =>
-      storeLibrary(request, (stored) => {
+      storePolicies(request, (stored) => {
         const groups = objectOf(stored.groups);
         if (group !== undefined && !Object.hasOwn(groups, group)) {
           throw new ApiError(404, `there is no project group ${group} stored in nightmill`);
@@ -1704,7 +1704,7 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
     const previewOf = async (
       request: FastifyRequest,
       config: InstanceConfig,
-    ): Promise<LibraryPreviewView[]> => {
+    ): Promise<PoliciesPreviewView[]> => {
       if (options.compliance === undefined) return [];
       const { orgIds } = accountOf(request);
       const [now, then] = await Promise.all([options.compliance(), options.compliance(config)]);
@@ -1727,22 +1727,22 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
           ];
         });
     };
-    /** Stores the library as `change` makes it from the stored one. */
-    const storeLibrary = async (
+    /** Stores the policies as `change` makes them from the stored ones. */
+    const storePolicies = async (
       request: FastifyRequest,
       change: (stored: Stored) => [Stored, string],
     ) => {
-      const current = await library.load();
-      if (current.locked || current.sources.library === "file") {
-        throw new ApiError(409, "nightmill.yaml sets `library`: change it there");
+      const current = await policies.load();
+      if (current.locked || current.sources.policies === "file") {
+        throw new ApiError(409, "nightmill.yaml sets `policies`: change it there");
       }
-      const latest = await library.latest();
+      const latest = await policies.latest();
       const document = latest?.document ?? {};
-      const [changed, comment] = change(objectOf(document.library));
+      const [changed, comment] = change(objectOf(document.policies));
       if ((request.query as { preview?: unknown } | undefined)?.preview === "true") {
         let config: InstanceConfig;
         try {
-          config = library.preview({ ...document, library: changed });
+          config = policies.preview({ ...document, policies: changed });
         } catch (error) {
           if (!(error instanceof SettingsError)) throw error;
           throw new ApiError(400, error.message);
@@ -1750,9 +1750,9 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
         return { preview: await previewOf(request, config) };
       }
       try {
-        const version = await library.write({
+        const version = await policies.write({
           base: latest?.version ?? 0,
-          document: { ...document, library: changed },
+          document: { ...document, policies: changed },
           author: { id: accountOf(request).id, name: accountOf(request).email },
           comment,
         });
@@ -1764,13 +1764,13 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
     };
 
     // Exceptions: an administrator lets a project off one rule, with a reason, an owner and an end.
-    app.put("/api/v1/library/exceptions", { config: { role: "admin" } }, async (request) => {
+    app.put("/api/v1/policies/exceptions", { config: { role: "admin" } }, async (request) => {
       const exception = parse(ExceptionInput, request.body);
       const today = new Date().toISOString().slice(0, 10);
       const latest = new Date(Date.now() + 366 * 86_400_000).toISOString().slice(0, 10);
       if (exception.expires < today) throw new ApiError(400, "expires: is over already");
       if (exception.expires > latest) throw new ApiError(400, "expires: at most a year from now");
-      return storeLibrary(request, (stored) => {
+      return storePolicies(request, (stored) => {
         const all = Array.isArray(stored.exceptions)
           ? (stored.exceptions as (typeof exception)[])
           : [];
@@ -1783,9 +1783,9 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
         ];
       });
     });
-    app.delete("/api/v1/library/exceptions", { config: { role: "admin" } }, async (request) => {
+    app.delete("/api/v1/policies/exceptions", { config: { role: "admin" } }, async (request) => {
       const target = parse(ExceptionTarget, request.query);
-      return storeLibrary(request, (stored) => {
+      return storePolicies(request, (stored) => {
         const all = Array.isArray(stored.exceptions)
           ? (stored.exceptions as { project: string; rule: string }[])
           : [];
@@ -1801,25 +1801,25 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
     });
     // The same routes for what all projects get, and for each project group.
     const scopes = [
-      { prefix: "/api/v1/library", groupOf: (_: FastifyRequest) => undefined },
+      { prefix: "/api/v1/policies", groupOf: (_: FastifyRequest) => undefined },
       {
-        prefix: "/api/v1/library/groups/:group",
+        prefix: "/api/v1/policies/groups/:group",
         groupOf: (request: FastifyRequest) => parse(GroupParams, request.params).group,
       },
     ];
     for (const { prefix, groupOf } of scopes) {
       const admin = { config: { role: "admin" } } as const;
       app.put(`${prefix}/:kind/:name`, admin, async (request) => {
-        const { kind, name } = parse(LibraryEntry, request.params);
+        const { kind, name } = parse(PoliciesEntry, request.params);
         const body = parse(kind === "skills" ? SkillInput : PrincipleInput, request.body);
-        return changeLibrary(request, groupOf(request), kind, objectOf, (entries) => [
+        return changePolicies(request, groupOf(request), kind, objectOf, (entries) => [
           { ...entries, [name]: body },
           `${KIND_NAMES[kind]} ${name} ${Object.hasOwn(entries, name) ? "changed" : "added"}`,
         ]);
       });
       app.delete(`${prefix}/:kind/:name`, admin, async (request) => {
-        const { kind, name } = parse(LibraryEntry, request.params);
-        return changeLibrary(request, groupOf(request), kind, objectOf, (entries) => {
+        const { kind, name } = parse(PoliciesEntry, request.params);
+        return changePolicies(request, groupOf(request), kind, objectOf, (entries) => {
           if (!Object.hasOwn(entries, name)) {
             throw new ApiError(404, `there is no ${KIND_NAMES[kind]} ${name} stored in nightmill`);
           }
@@ -1828,7 +1828,7 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
         });
       });
       app.put(`${prefix}/minimum`, admin, async (request) => {
-        const minimum = parse(LibraryMinimum, request.body);
+        const minimum = parse(PoliciesMinimum, request.body);
         const said = [
           minimum.gate === "review" ? "auto gates count as review" : "auto gates allowed",
           `approve up to ${minimum.autoApprove} risk by itself`,
@@ -1858,7 +1858,7 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
                   : `only the network profiles ${minimum.networks.join(", ") || "(none)"}`,
               ]),
         ];
-        return changeLibrary(
+        return changePolicies(
           request,
           groupOf(request),
           "minimum",
@@ -1885,7 +1885,7 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       });
       app.put(`${prefix}/budget`, admin, async (request) => {
         const budget = budgetToStore(parse(BudgetInput, request.body));
-        return changeLibrary(
+        return changePolicies(
           request,
           groupOf(request),
           "budget",
@@ -1895,7 +1895,7 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       });
       app.put(`${prefix}/costs`, admin, async (request) => {
         const costs = costsToStore(parse(CostRulesInput, request.body)) ?? {};
-        return changeLibrary(
+        return changePolicies(
           request,
           groupOf(request),
           "costs",
@@ -1905,7 +1905,7 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       });
       app.put(`${prefix}/autonomy`, admin, async (request) => {
         const rules = autonomyToStore(parse(AutonomyRulesInput, request.body));
-        return changeLibrary(
+        return changePolicies(
           request,
           groupOf(request),
           "autonomy",
@@ -1915,7 +1915,7 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       });
       app.put(`${prefix}/runs`, admin, async (request) => {
         const runs = runsToStore(parse(RunRulesInput, request.body)) ?? {};
-        return changeLibrary(
+        return changePolicies(
           request,
           groupOf(request),
           "runs",
@@ -1925,15 +1925,15 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       });
       app.put(`${prefix}/models`, admin, async (request) => {
         const models = parse(ModelRulesInput, request.body);
-        return changeLibrary(request, groupOf(request), "models", objectOf, (stored) => {
+        return changePolicies(request, groupOf(request), "models", objectOf, (stored) => {
           const kept = modelsToStore(models, stored);
           return [kept, `models: ${describeModels(kept)}`];
         });
       });
       app.put(`${prefix}/mcp`, admin, async (request) => {
-        const { servers } = parse(LibraryMcp, request.body);
+        const { servers } = parse(PoliciesMcp, request.body);
         const wanted = [...new Set(servers)].sort();
-        return changeLibrary(
+        return changePolicies(
           request,
           groupOf(request),
           "mcp",
@@ -1951,9 +1951,9 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       });
       // Which runs may read a private registry with its credential: the company's or a group's.
       app.put(`${prefix}/registries`, admin, async (request) => {
-        const { registries } = parse(LibraryRegistries, request.body);
+        const { registries } = parse(PoliciesRegistries, request.body);
         const wanted = [...new Set(registries)].sort();
-        return changeLibrary(
+        return changePolicies(
           request,
           groupOf(request),
           "registries",
@@ -1978,11 +1978,11 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       key: string,
       change: (before: unknown) => [value: unknown, comment: string],
     ) => {
-      const current = await library.load();
+      const current = await policies.load();
       if (current.locked || current.sources.projects === "file") {
         throw new ApiError(409, "nightmill.yaml sets the projects: change it there");
       }
-      const latest = await library.latest();
+      const latest = await policies.latest();
       const document = latest?.document ?? {};
       const stored = Array.isArray(document.projects) ? [...(document.projects as Stored[])] : [];
       const at = stored.findIndex((each) => objectOf(each).slug === slug);
@@ -1991,7 +1991,7 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       const [value, comment] = change(before);
       stored[at] = value === undefined ? rest : { ...rest, [key]: value };
       try {
-        const version = await library.write({
+        const version = await policies.write({
           base: latest?.version ?? 0,
           document: { ...document, projects: stored },
           author: { id: accountOf(request).id, name: accountOf(request).email },
@@ -2004,24 +2004,24 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       }
     };
 
-    // A project's own cost limit per ticket and alert for unusual costs: before its groups' and the library's.
+    // A project's own cost limit per ticket and alert for unusual costs: before its groups' and the policies'.
     app.put("/api/v1/projects/:slug/costs", { config: { role: "admin" } }, async (request) => {
       const { slug } = parse(ProjectParams, request.params);
       const costs = costsToStore(parse(CostRulesInput, request.body));
       return changeProject(request, slug, "costs", () => [costs, `costs: ${describeCosts(costs)}`]);
     });
 
-    // A project's own limit of runs at once and priority: before those of its groups and the library.
+    // A project's own limit of runs at once and priority: before those of its groups and the policies.
     app.put("/api/v1/projects/:slug/runs", { config: { role: "admin" } }, async (request) => {
       const { slug } = parse(ProjectParams, request.params);
       const runs = runsToStore(parse(RunRulesInput, request.body));
       return changeProject(request, slug, "runs", () => [
         runs,
-        `runs ${runs === undefined ? "as its groups' and the library's" : describeRuns(runs)}`,
+        `runs ${runs === undefined ? "as its groups' and the policies'" : describeRuns(runs)}`,
       ]);
     });
 
-    // A project's own models: before those of the library.
+    // A project's own models: before those of the policies.
     app.put("/api/v1/projects/:slug/models", { config: { role: "admin" } }, async (request) => {
       const { slug } = parse(ProjectParams, request.params);
       const models = parse(ModelRulesInput, request.body);
@@ -2032,16 +2032,16 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
           kept.allowed.length === 0 &&
           kept.fallbacks === undefined;
         return empty
-          ? [undefined, "models as the library's"]
+          ? [undefined, "models as the policies'"]
           : [kept, `models ${describeModels(kept)}`];
       });
     });
 
     // Project groups themselves: what they are for, and their projects.
-    app.put("/api/v1/library/groups/:group", { config: { role: "admin" } }, async (request) => {
+    app.put("/api/v1/policies/groups/:group", { config: { role: "admin" } }, async (request) => {
       const { group } = parse(GroupParams, request.params);
       const { description, projects } = parse(GroupInput, request.body);
-      return storeLibrary(request, (stored) => {
+      return storePolicies(request, (stored) => {
         const groups = objectOf(stored.groups);
         const before = objectOf(groups[group]);
         const exists = Object.hasOwn(groups, group);
@@ -2057,9 +2057,9 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
         ];
       });
     });
-    app.delete("/api/v1/library/groups/:group", { config: { role: "admin" } }, async (request) => {
+    app.delete("/api/v1/policies/groups/:group", { config: { role: "admin" } }, async (request) => {
       const { group } = parse(GroupParams, request.params);
-      return storeLibrary(request, (stored) => {
+      return storePolicies(request, (stored) => {
         const groups = objectOf(stored.groups);
         if (!Object.hasOwn(groups, group)) {
           throw new ApiError(404, `there is no project group ${group} stored in nightmill`);
@@ -2519,7 +2519,7 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
     );
     const slugs = rows.map(({ slug }) => slug);
     const groups = options.settings
-      ? Object.entries((await options.settings.load()).config.library.groups)
+      ? Object.entries((await options.settings.load()).config.policies.groups)
           .map(([name, group]) => ({
             name,
             projects: group.projects.filter((slug) => slugs.includes(slug)),
@@ -3772,8 +3772,8 @@ function describeModels(models: {
   ].join("; ");
 }
 
-/** The library's routes, for what all projects get or, under a prefix, for a project group. */
-function libraryDocs(prefix: string, part: string): Record<string, RouteDoc> {
+/** The policies' routes, for what all projects get or, under a prefix, for a project group. */
+function policiesDocs(prefix: string, part: string): Record<string, RouteDoc> {
   return {
     [`PUT ${prefix}/:kind/:name`]: {
       summary: `Adds or changes a principle or skill${part}`,
@@ -3787,7 +3787,7 @@ function libraryDocs(prefix: string, part: string): Record<string, RouteDoc> {
     },
     [`PUT ${prefix}/minimum`]: {
       summary: `Sets the minimum gates${part}`,
-      body: LibraryMinimum,
+      body: PoliciesMinimum,
       answer: "`{ version }`",
     },
     [`PUT ${prefix}/models`]: {
@@ -3817,14 +3817,14 @@ function libraryDocs(prefix: string, part: string): Record<string, RouteDoc> {
     },
     [`PUT ${prefix}/mcp`]: {
       summary: `Sets the MCP servers projects may name${part}`,
-      body: LibraryMcp,
+      body: PoliciesMcp,
       answer: "`{ version }`",
     },
     [`PUT ${prefix}/registries`]: {
       summary: `Sets the private package registries runs may read${part}`,
       description:
         "By name, as the egress proxy's `registries` defines them, with their addresses and credentials. Runs of stages that may use the network read them through the proxy, read-only.",
-      body: LibraryRegistries,
+      body: PoliciesRegistries,
       answer: "`{ version }`",
     },
   };
@@ -3943,15 +3943,15 @@ export const ROUTE_DOCS: Readonly<Record<string, RouteDoc>> = {
     body: SecretsDownload,
     answer: "A file, `nightmill-secrets-<time>.json`",
   },
-  "GET /api/v1/library": { summary: "The organization's library", answer: "LibraryView" },
-  ...libraryDocs("/api/v1/library", ""),
-  ...libraryDocs("/api/v1/library/groups/:group", " for a project group"),
-  "PUT /api/v1/library/groups/:group": {
+  "GET /api/v1/policies": { summary: "The organization's policies", answer: "PoliciesView" },
+  ...policiesDocs("/api/v1/policies", ""),
+  ...policiesDocs("/api/v1/policies/groups/:group", " for a project group"),
+  "PUT /api/v1/policies/groups/:group": {
     summary: "Adds or changes a project group",
     body: GroupInput,
     answer: "`{ version }`",
   },
-  "DELETE /api/v1/library/groups/:group": {
+  "DELETE /api/v1/policies/groups/:group": {
     summary: "Removes a project group, with all of its part",
     answer: "`{ version }`",
   },
@@ -3962,7 +3962,7 @@ export const ROUTE_DOCS: Readonly<Record<string, RouteDoc>> = {
   },
   "PUT /api/v1/projects/:slug/costs": {
     summary:
-      "Sets a project's own cost limit per ticket and factor of unusual costs; `null` turns one off, left out: as its groups' and the library's",
+      "Sets a project's own cost limit per ticket and factor of unusual costs; `null` turns one off, left out: as its groups' and the policies'",
     body: CostRulesInput,
     answer: "`{ version }`",
   },
@@ -4293,18 +4293,18 @@ export const ROUTE_DOCS: Readonly<Record<string, RouteDoc>> = {
     answer:
       "`{ entries: { seq, hash, at, actor, action, subject, details }[], next }`: ask again with `after=next`",
   },
-  "PUT /api/v1/library/exceptions": {
+  "PUT /api/v1/policies/exceptions": {
     summary:
-      "Lets a project off one of the library's rules until a day, with a reason and an owner (admin)",
+      "Lets a project off one of the policies' rules until a day, with a reason and an owner (admin)",
     answer: "`{ version }`: the settings version it made",
   },
-  "DELETE /api/v1/library/exceptions": {
+  "DELETE /api/v1/policies/exceptions": {
     summary: "Ends an exception now (admin): `?project=…&rule=…`",
     answer: "`{ version }`",
   },
   "GET /api/v1/compliance": {
     summary:
-      "Each project against the library's rules: whether it meets them, what they change, its exceptions",
+      "Each project against the policies' rules: whether it meets them, what they change, its exceptions",
     answer: "`{ projects: ComplianceView[] }`",
   },
   "GET /api/v1/tickets/:id/evidence": {

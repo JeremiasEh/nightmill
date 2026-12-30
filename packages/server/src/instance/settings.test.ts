@@ -3,6 +3,7 @@ import { runMigrations } from "@nightmill/db";
 import { createTestDatabase, databaseUrl, type TestDatabase } from "@nightmill/db/testing";
 import type { Logger } from "@nightmill/sdk";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { withNewNames } from "./config.js";
 import { SecretStore } from "./secrets.js";
 import { combine, SettingsError, SettingsStore, withoutSettings } from "./settings.js";
 
@@ -62,6 +63,20 @@ describe("combine", () => {
       database: { port: 1 },
       settings: {},
     });
+  });
+});
+
+describe("renamed settings", () => {
+  it("takes the old name as the new one, says so, and refuses both at once", () => {
+    const heard: string[] = [];
+    expect(
+      withNewNames({ library: { mcp: [] }, run: {} }, (old, now) => heard.push(`${old}→${now}`)),
+    ).toEqual({ policies: { mcp: [] }, run: {} });
+    expect(heard).toEqual(["library→policies"]);
+    expect(withNewNames({ policies: {} })).toEqual({ policies: {} });
+    expect(() => withNewNames({ library: {}, policies: {} })).toThrow(
+      "`library` is the old name of `policies`: keep only `policies`",
+    );
   });
 });
 
@@ -129,6 +144,33 @@ describe.skipIf(!databaseUrl)("SettingsStore", () => {
     expect(
       await new SettingsStore({ pool: db.pool, file: isolation, source: "f" }).adopt(),
     ).toEqual([]);
+  });
+
+  it("reads `library`, stored before it was renamed, as `policies`", async () => {
+    const before = { library: { mcp: ["issues"] } };
+    // As a server before 1.0 stored it.
+    await db.pool.query(
+      `insert into settings_versions (version, document, author_name, comment) values (1, $1, 'old', '')`,
+      [before],
+    );
+    // nightmill.yaml still says `library`, as it did when it was taken over.
+    const file = withNewNames({ library: { mcp: ["old"] } });
+    const store = new SettingsStore({ pool: db.pool, file, source: "nightmill.yaml" });
+    // Stored once, under its old name: the file does not count again.
+    expect(await store.adopt()).toEqual([]);
+    const settings = await store.load();
+    expect(settings.config.policies.mcp).toEqual(["issues"]);
+    expect(settings.sources.policies).toBe("store");
+    expect((await store.latest())?.document).toEqual({ policies: { mcp: ["issues"] } });
+    // What is written under the old name is stored under the new one.
+    await store.write({ base: 1, document: { library: { mcp: ["tracker"] } }, author });
+    const { rows } = await db.pool.query(
+      "select document from settings_versions where version = 2",
+    );
+    expect(rows[0].document).toEqual({ policies: { mcp: ["tracker"] } });
+    // And `config move library` moves `policies`.
+    expect(await store.move("library", author)).toBe(3);
+    expect((await store.load()).config.policies.mcp).toEqual(["old"]);
   });
 
   it("stores versions one after the other, and the last one counts", async () => {

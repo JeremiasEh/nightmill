@@ -10,8 +10,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   costRulesFor,
   InstanceConfig,
-  libraryFor,
   modelsFor,
+  policiesFor,
   readInstanceConfig,
   runRulesFor,
   sharedBudgetsFor,
@@ -85,7 +85,7 @@ describe("InstanceConfig", () => {
     const config = InstanceConfig.parse({
       scm: { github: {} },
       projects: [project, { slug: "blog", repository: "example.com/acme/blog" }],
-      library: {
+      policies: {
         principles: { security: { text: "s", required: true } },
         mcp: ["docs"],
         minimum: {
@@ -112,7 +112,7 @@ describe("InstanceConfig", () => {
         },
       },
     });
-    const shop = libraryFor(config.library, "shop");
+    const shop = policiesFor(config.policies, "shop");
     expect(shop.groups).toEqual(["regulated", "strict"]);
     expect(Object.keys(shop.principles)).toEqual(["security", "pci"]);
     expect(shop.mcp).toEqual(["docs", "vault"]);
@@ -130,7 +130,7 @@ describe("InstanceConfig", () => {
       // A group's lock holds for its projects.
       fixedAgents: true,
     });
-    const blog = libraryFor(config.library, "blog");
+    const blog = policiesFor(config.policies, "blog");
     expect(blog).toMatchObject({ groups: [], mcp: ["docs"] });
     expect(blog.minimum).toEqual({
       gate: "auto",
@@ -159,7 +159,7 @@ describe("InstanceConfig", () => {
           },
         },
       ],
-      library: {
+      policies: {
         models: {
           aliases: { default: "openai/gpt-a", fast: "openai/gpt-mini" },
           allowed: ["openai/*", "anthropic/*"],
@@ -199,7 +199,7 @@ describe("InstanceConfig", () => {
       fallbacks: { "openai/gpt-a": ["azure/gpt-a"], "ollama/qwen3": ["ollama/qwen3-small"] },
     });
     expect(() =>
-      InstanceConfig.parse({ library: { models: { allowed: ["openai/gpt-*-mini"] } } }),
+      InstanceConfig.parse({ policies: { models: { allowed: ["openai/gpt-*-mini"] } } }),
     ).toThrow(/only at the end/);
   });
 
@@ -211,7 +211,7 @@ describe("InstanceConfig", () => {
         { slug: "blog", repository: "example.com/acme/blog" },
         { slug: "lab", repository: "example.com/acme/lab", runs: { max: 5, priority: "low" } },
       ],
-      library: {
+      policies: {
         runs: { max: 2 },
         groups: {
           web: { projects: ["shop", "blog"], runs: { max: 3, priority: "normal" } },
@@ -235,7 +235,7 @@ describe("InstanceConfig", () => {
       limits: [],
       priority: "normal",
     });
-    expect(() => InstanceConfig.parse({ library: { runs: { max: 0 } } })).toThrow();
+    expect(() => InstanceConfig.parse({ policies: { runs: { max: 0 } } })).toThrow();
   });
 
   it("reads a factory.yaml with the models of the company's agents", () => {
@@ -247,7 +247,7 @@ describe("InstanceConfig", () => {
         reviewer: { plugin: "claude-code", model: "fast" },
         local: { plugin: "opencode" },
       },
-      library: { models: { aliases: { fast: "anthropic/claude-haiku-5-5" } } },
+      policies: { models: { aliases: { fast: "anthropic/claude-haiku-5-5" } } },
     });
     expect(factoryOptions(config, "shop").agentModels).toEqual({
       developer: "anthropic/claude-opus-5-5",
@@ -259,7 +259,7 @@ describe("InstanceConfig", () => {
     const config = InstanceConfig.parse({
       scm: { github: {} },
       projects: [project, { slug: "blog", repository: "example.com/acme/blog" }],
-      library: {
+      policies: {
         budget: { monthUsd: 1000 },
         groups: {
           web: { projects: ["shop"], budget: { dayUsd: 20, alerts: [90] } },
@@ -272,17 +272,17 @@ describe("InstanceConfig", () => {
       { scope: "group web", budget: { dayUsd: 20, alerts: [90] }, projects: ["shop"] },
     ]);
     expect(sharedBudgetsFor(config, "blog").map(({ scope }) => scope)).toEqual(["all projects"]);
-    expect(() => InstanceConfig.parse({ library: { budget: { alerts: [80] } } })).toThrow(
+    expect(() => InstanceConfig.parse({ policies: { budget: { alerts: [80] } } })).toThrow(
       /set `dayUsd`, `monthUsd` or both/,
     );
   });
 
-  it("takes cost rules from the project, the strictest group, the library, then the defaults", () => {
-    const parse = (library: object, costs?: object) =>
+  it("takes cost rules from the project, the strictest group, the policies, then the defaults", () => {
+    const parse = (policies: object, costs?: object) =>
       InstanceConfig.parse({
         scm: { github: {} },
         projects: [{ ...project, ...(costs && { costs }) }],
-        library,
+        policies,
       });
     expect(costRulesFor(parse({}), "shop")).toEqual({ ticketMicroUsd: 50_000_000, unusual: 3 });
     expect(costRulesFor(parse({ costs: { ticketUsd: 20, unusual: null } }), "shop")).toEqual({
@@ -309,11 +309,11 @@ describe("InstanceConfig", () => {
     expect(() => parse({ costs: { ticketUsd: 0 } })).toThrow();
   });
 
-  it("refuses names used twice in the library, and groups of unknown projects", () => {
+  it("refuses names used twice in the policies, and groups of unknown projects", () => {
     const result = InstanceConfig.safeParse({
       scm: { github: {} },
       projects: [project],
-      library: {
+      policies: {
         principles: { security: { text: "s" } },
         groups: {
           a: { projects: ["shop", "ghost"], principles: { security: { text: "t" } } },
@@ -323,8 +323,8 @@ describe("InstanceConfig", () => {
     expect(
       result.error?.issues.map(({ path, message }) => `${path.join(".")}: ${message}`),
     ).toEqual([
-      "library.groups.a.principles.security: is in the library already: use another name",
-      "library.groups.a.projects.1: there is no project `ghost`",
+      "policies.groups.a.principles.security: is a name in the policies already: use another",
+      "policies.groups.a.projects.1: there is no project `ghost`",
     ]);
   });
 
@@ -332,7 +332,7 @@ describe("InstanceConfig", () => {
     const config = InstanceConfig.parse({
       scm: { github: {} },
       projects: [project],
-      library: {
+      policies: {
         principles: {
           security: { text: "s", required: true },
           style: { text: "t", required: true },
@@ -371,7 +371,7 @@ describe("InstanceConfig", () => {
       },
     });
     const now = new Date("2027-01-31T23:59:00Z");
-    const shop = libraryFor(config.library, "shop", now);
+    const shop = policiesFor(config.policies, "shop", now);
     expect(shop.principles.security?.required).toBe(false);
     expect(shop.principles.style?.required).toBe(true);
     expect(shop.minimum).toMatchObject({
@@ -383,7 +383,7 @@ describe("InstanceConfig", () => {
     });
     expect(shop.exceptions.map(({ rule }) => rule)).toHaveLength(4);
     // The day after, all count again.
-    const later = libraryFor(config.library, "shop", new Date("2027-02-01T00:00:00Z"));
+    const later = policiesFor(config.policies, "shop", new Date("2027-02-01T00:00:00Z"));
     expect(later.principles.security?.required).toBe(true);
     expect(later.minimum.stages).toEqual(["security-review", "docs-review"]);
     expect(later.exceptions).toEqual([]);
@@ -391,7 +391,7 @@ describe("InstanceConfig", () => {
     const result = InstanceConfig.safeParse({
       scm: { github: {} },
       projects: [project],
-      library: {
+      policies: {
         exceptions: [
           { project: "shop", rule: "everything", reason: "r", owner: "o", expires: "2027-01-31" },
         ],
@@ -400,12 +400,12 @@ describe("InstanceConfig", () => {
     expect(
       result.error?.issues.map(({ path, message }) => `${path.join(".")}: ${message}`),
     ).toEqual([
-      "library.exceptions.0.rule: use principle:<name>, skill:<name>, stage:<name>, check:<name>, network:<profile>, gate, autoApprove or autoMerge",
+      "policies.exceptions.0.rule: use principle:<name>, skill:<name>, stage:<name>, check:<name>, network:<profile>, gate, autoApprove or autoMerge",
     ]);
     const twice = InstanceConfig.safeParse({
       scm: { github: {} },
       projects: [project],
-      library: {
+      policies: {
         exceptions: [
           { project: "ghost", rule: "gate", reason: "r", owner: "o", expires: "2027-01-31" },
           { project: "shop", rule: "gate", reason: "r", owner: "o", expires: "2027-01-31" },
@@ -415,8 +415,8 @@ describe("InstanceConfig", () => {
     });
     expect(twice.error?.issues.map(({ path, message }) => `${path.join(".")}: ${message}`)).toEqual(
       [
-        "library.exceptions.0.project: there is no project `ghost`",
-        "library.exceptions.2: is there twice",
+        "policies.exceptions.0.project: there is no project `ghost`",
+        "policies.exceptions.2: is there twice",
       ],
     );
   });
@@ -512,7 +512,7 @@ describe.skipIf(!databaseUrl)("ConfiguredProjects", () => {
       },
       risk: { autoApprove: "medium" },
       projects: [{ ...project, repositories: { api: { repository: "example.com/acme/api" } } }],
-      library: {
+      policies: {
         mcp: ["docs"],
         groups: { careful: { projects: ["shop"], minimum: { autoApprove: "low" } } },
         principles: { security: { text: "Never log secrets.", required: true } },
@@ -554,13 +554,16 @@ describe.skipIf(!databaseUrl)("ConfiguredProjects", () => {
     // A preview reads it under other settings, and leaves the project the factory uses alone.
     const stricter = InstanceConfig.parse({
       ...config,
-      library: { ...config.library, minimum: { ...config.library.minimum, autoApprove: "none" } },
+      policies: {
+        ...config.policies,
+        minimum: { ...config.policies.minimum, autoApprove: "none" },
+      },
     });
     const [previewed] = await projects.compliance(new Date(), stricter);
     expect(previewed).toMatchObject({ slug: "shop", problem: null });
     expect(previewed?.notes).toEqual(["risk: approves up to `none` risk by itself, not `medium`"]);
     expect((await projects.get(loaded?.id ?? "")).config.risk?.autoApprove).toBe("low");
-    // The library: its MCP servers may be named, its principles and skills arrive.
+    // The policies: its MCP servers may be named, its principles and skills arrive.
     expect(loaded?.organizationPrinciples).toEqual([
       { name: "security", text: "Never log secrets." },
     ]);

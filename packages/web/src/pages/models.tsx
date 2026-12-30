@@ -7,10 +7,10 @@ import { PageHeader } from "../components/page-header.js";
 import { Button } from "../components/ui/button.js";
 import { Card } from "../components/ui/card.js";
 import {
-  type LibraryView,
-  libraryQuery,
+  type PoliciesView,
+  policiesQuery,
   sessionQuery,
-  setLibraryModels,
+  setPoliciesModels,
   setProjectModels,
 } from "../lib/api.js";
 
@@ -21,8 +21,8 @@ import {
  */
 export function ModelsPage() {
   const { data: session } = useQuery(sessionQuery);
-  const library = useQuery(libraryQuery);
-  const changeable = session?.role === "admin" && library.data?.changeable === true;
+  const policies = useQuery(policiesQuery);
+  const changeable = session?.role === "admin" && policies.data?.changeable === true;
   return (
     <>
       <PageHeader
@@ -41,25 +41,25 @@ export function ModelsPage() {
           Agents
         </Link>
         . A project group can narrow them under{" "}
-        <Link to="/library" className="underline">
+        <Link to="/policies" className="underline">
           Policies
         </Link>
         .
       </p>
-      {library.isError && <Message error>{library.error.message}</Message>}
-      {library.data && (
+      {policies.isError && <Message error>{policies.error.message}</Message>}
+      {policies.data && (
         <>
-          {!library.data.changeable && (
+          {!policies.data.changeable && (
             <Message>
               nightmill.yaml sets the models here; change them there, or move the settings into
               nightmill under Settings.
             </Message>
           )}
-          <ModelsSection models={library.data.models} changeable={changeable} />
+          <ModelsSection models={policies.data.models} changeable={changeable} />
           <ProjectModelsSection
-            projects={library.data.projects}
-            own={library.data.projectModels}
-            inherited={library.data.models}
+            projects={policies.data.projects}
+            own={policies.data.projectModels}
+            inherited={policies.data.models}
             changeable={changeable}
           />
         </>
@@ -76,15 +76,15 @@ export function ModelsSection({
   changeable,
 }: {
   group?: string;
-  models: LibraryView["models"];
+  models: PoliciesView["models"];
   /** What all projects get, for a group. */
-  inherited?: LibraryView["models"];
+  inherited?: PoliciesView["models"];
   changeable: boolean;
 }) {
   const client = useQueryClient();
   const save = useMutation({
-    mutationFn: (value: LibraryView["models"]) => setLibraryModels(value, group),
-    onSuccess: () => client.invalidateQueries({ queryKey: ["library"] }),
+    mutationFn: (value: PoliciesView["models"]) => setPoliciesModels(value, group),
+    onSuccess: () => client.invalidateQueries({ queryKey: ["policies"] }),
   });
   return (
     <section className="mb-8" aria-labelledby="models-title">
@@ -156,7 +156,7 @@ function FallbacksForm({
   saving,
 }: {
   id: string;
-  models: LibraryView["models"];
+  models: PoliciesView["models"];
   changeable: boolean;
   onSave: (fallbacks: Record<string, string[]>) => void;
   saving: boolean;
@@ -214,15 +214,15 @@ function ProjectModelsSection({
   changeable,
 }: {
   projects: string[];
-  own: LibraryView["projectModels"];
-  inherited: LibraryView["models"];
+  own: PoliciesView["projectModels"];
+  inherited: PoliciesView["models"];
   changeable: boolean;
 }) {
   const client = useQueryClient();
   const [project, setProject] = useState<string>("");
   const save = useMutation({
-    mutationFn: (value: LibraryView["models"]) => setProjectModels(project, value),
-    onSuccess: () => client.invalidateQueries({ queryKey: ["library"] }),
+    mutationFn: (value: PoliciesView["models"]) => setProjectModels(project, value),
+    onSuccess: () => client.invalidateQueries({ queryKey: ["policies"] }),
   });
   if (projects.length === 0) return null;
   const adjusted = Object.keys(own).sort();

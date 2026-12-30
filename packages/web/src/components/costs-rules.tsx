@@ -1,7 +1,7 @@
 import type { CostRulesView } from "@nightmill/server/api";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
-import { setLibraryCosts, setProjectCosts } from "../lib/api.js";
+import { setPoliciesCosts, setProjectCosts } from "../lib/api.js";
 import { Button } from "./ui/button.js";
 import { Card } from "./ui/card.js";
 import { Input } from "./ui/input.js";
@@ -23,7 +23,7 @@ export function describeCostRule(
   if (value === null) return NONE[key];
   if (value !== undefined) return describe[key](value);
   if (inherited === undefined)
-    return `${key === "ticketUsd" ? "ticket limit" : "unusual costs"} as its groups' and the library's`;
+    return `${key === "ticketUsd" ? "ticket limit" : "unusual costs"} as its groups' and the policies'`;
   const text = inherited.value === null ? NONE[key] : describe[key](inherited.value);
   return `${text} (${inherited.from})`;
 }
@@ -104,7 +104,7 @@ export function CostRulesSection({
   inherited: Record<Key, { value: number | null; from: string }> | undefined;
   changeable: boolean;
   group?: string | undefined;
-  /** A project's own rules instead of the library's. */
+  /** A project's own rules instead of the policies'. */
   project?: string | undefined;
   title?: string;
 }) {
@@ -112,9 +112,9 @@ export function CostRulesSection({
   const [editing, setEditing] = useState(false);
   const save = useMutation({
     mutationFn: (value: CostRulesView) =>
-      project === undefined ? setLibraryCosts(value, group) : setProjectCosts(project, value),
+      project === undefined ? setPoliciesCosts(value, group) : setProjectCosts(project, value),
     onSuccess: async () => {
-      await client.invalidateQueries({ queryKey: ["library"] });
+      await client.invalidateQueries({ queryKey: ["policies"] });
       setEditing(false);
     },
   });

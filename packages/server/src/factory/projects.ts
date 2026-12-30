@@ -16,7 +16,7 @@ export interface Project {
   orgId: string;
   /** Its short name, as in `nightmill.yaml`. */
   slug: string;
-  /** The project groups of the library it is in. */
+  /** The project groups it is in, under the policies. */
   groups?: string[];
   config: FactoryConfig;
   repo: RepoRef;

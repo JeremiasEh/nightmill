@@ -35,7 +35,7 @@ import { checkReadiness, type Readiness } from "../factory/readiness.js";
 import {
   checkOffer,
   DEFAULTS,
-  fromLibrary,
+  fromPolicies,
   type Offer,
   organizationPrinciples,
   repoPath,
@@ -47,11 +47,11 @@ import {
   costRulesFor,
   exceptionActive,
   type InstanceConfig,
-  type LibraryContent,
-  libraryFor,
   modelsFor,
+  type PoliciesContent,
   type PolicyException,
   type ProjectConfig,
+  policiesFor,
   runRulesFor,
   sharedBudgetsFor,
 } from "./config.js";
@@ -339,21 +339,21 @@ export class ConfiguredProjects implements Projects {
   }
 
   /**
-   * Each project against the library's rules, read again from its git copy:
+   * Each project against the policies' rules, read again from its git copy:
    * whether its `factory.yaml` meets them, what they change, and its
    * exceptions, those that ended included. With `config`, against the rules
    * it would set, as a preview of a change.
    */
   async compliance(now = new Date(), config?: InstanceConfig): Promise<ProjectCompliance[]> {
-    const { library } = config ?? this.#options.config;
+    const { policies } = config ?? this.#options.config;
     const read = [...this.#entries].map(async ([projectId, { orgId, project }]) => {
-      const exceptions = library.exceptions
+      const exceptions = policies.exceptions
         .filter((exception) => exception.project === project.slug)
         .map((exception) => ({ ...exception, active: exceptionActive(exception, now) }));
       const base = {
         orgId,
         slug: project.slug,
-        groups: libraryFor(library, project.slug, now).groups,
+        groups: policiesFor(policies, project.slug, now).groups,
         exceptions,
       };
       try {
@@ -469,7 +469,7 @@ export class ConfiguredProjects implements Projects {
     if (commit === undefined) throw new Error(`the repository has no branch ${branch}`);
     const text = await mirror.readFile(repo, commit, project.factory);
     if (text === undefined) throw new Error(`${project.factory} does not exist on ${branch}`);
-    const library = libraryFor(config.library, project.slug);
+    const policies = policiesFor(config.policies, project.slug);
     const models = modelsFor(config, project.slug);
     const factory = parseFactoryYaml(text, factoryOptions(config, project.slug));
     if (!factory.ok) {
@@ -477,8 +477,8 @@ export class ConfiguredProjects implements Projects {
     }
     const { networks, approvers } = config;
     const elsewhere = { principle: {}, skill: {} } as NonNullable<Offer["elsewhere"]>;
-    for (const [group, entries] of Object.entries(config.library.groups)) {
-      if (library.groups.includes(group)) continue;
+    for (const [group, entries] of Object.entries(config.policies.groups)) {
+      if (policies.groups.includes(group)) continue;
       for (const name of Object.keys(entries.principles)) elsewhere.principle[name] = group;
       for (const name of Object.keys(entries.skills)) elsewhere.skill[name] = group;
     }
@@ -495,11 +495,13 @@ export class ConfiguredProjects implements Projects {
         }
       },
       networks,
-      ...(library.minimum.networks !== undefined && { allowedNetworks: library.minimum.networks }),
+      ...(policies.minimum.networks !== undefined && {
+        allowedNetworks: policies.minimum.networks,
+      }),
       approvers,
-      mcp: [...new Set([...project.mcp, ...library.mcp])],
-      principles: Object.keys(library.principles),
-      skills: Object.keys(library.skills),
+      mcp: [...new Set([...project.mcp, ...policies.mcp])],
+      principles: Object.keys(policies.principles),
+      skills: Object.keys(policies.skills),
       elsewhere,
     });
     if (problems.length > 0) throw new Error(`${project.factory}: ${problems.join("; ")}`);
@@ -536,7 +538,7 @@ export class ConfiguredProjects implements Projects {
     if (chosen === undefined) throw new Error("no agent is configured");
     const runtime = runtimeFor(chosen, agentStage?.model);
 
-    const own = withExceptions(factory.config, library.exceptions);
+    const own = withExceptions(factory.config, policies.exceptions);
     // Its autonomy, as nightmill tightened it: a run's rules come from here.
     const { tightened } = await readState(this.#options.pool, projectId);
     const limits = tightened !== null && own.risk !== undefined && hasAutonomy(own.risk);
@@ -545,7 +547,7 @@ export class ConfiguredProjects implements Projects {
       id: projectId,
       orgId,
       slug: project.slug,
-      registries: [...new Set([...project.registries, ...library.registries])],
+      registries: [...new Set([...project.registries, ...policies.registries])],
       config: limits ? tightenConfig(own, tightened.reason) : own,
       ...(limits &&
         own.risk && {
@@ -572,7 +574,7 @@ export class ConfiguredProjects implements Projects {
       ...(project.budget === undefined ? {} : { budget: project.budget }),
       sharedBudgets: sharedBudgetsFor(config, project.slug),
       costRules: costRulesFor(config, project.slug),
-      groups: library.groups,
+      groups: policies.groups,
       modelLimits: models.allowed,
       modelFallbacks: models.fallbacks,
       ...(() => {
@@ -586,7 +588,7 @@ export class ConfiguredProjects implements Projects {
             ...(agent.instructions !== undefined && { instructions: agent.instructions }),
             mcp: agent.mcp,
             skills: agent.skills.map((skill) => {
-              const { description = "", text = "" } = config.library.skills[skill] ?? {};
+              const { description = "", text = "" } = config.policies.skills[skill] ?? {};
               return { name: skill, description, text };
             }),
           },
@@ -597,15 +599,15 @@ export class ConfiguredProjects implements Projects {
           agent.maxRuns === undefined ? [] : [[name, agent.maxRuns]],
         ),
       ),
-      organizationPrinciples: organizationPrinciples(factory.config, library.principles).map(
-        (name) => ({ name, text: library.principles[name]?.text ?? "" }),
+      organizationPrinciples: organizationPrinciples(factory.config, policies.principles).map(
+        (name) => ({ name, text: policies.principles[name]?.text ?? "" }),
       ),
-      organizationSkills: fromLibrary(
+      organizationSkills: fromPolicies(
         factory.config.extends === DEFAULTS,
         factory.config.skills,
-        library.skills,
+        policies.skills,
       ).map((name) => {
-        const { description = "", text = "" } = library.skills[name] ?? {};
+        const { description = "", text = "" } = policies.skills[name] ?? {};
         return { name, description, text };
       }),
       agent: (name, model) => {
@@ -619,19 +621,19 @@ export class ConfiguredProjects implements Projects {
   }
 }
 
-/** A project against the library's rules, as `compliance()` finds it. */
+/** A project against the policies' rules, as `compliance()` finds it. */
 export interface ProjectCompliance {
   orgId: string;
   slug: string;
   groups: string[];
   /** Why its `factory.yaml` cannot be used as it is; null if it can. */
   problem: string | null;
-  /** What the library changes in it. */
+  /** What the policies change in it. */
   notes: string[];
   exceptions: (PolicyException & { active: boolean })[];
 }
 
-/** Says, among what the library changes, which of its rules the project is let off, and until when. */
+/** Says, among what the policies change, which of its rules the project is let off, and until when. */
 function withExceptions(
   config: FactoryConfig,
   exceptions: readonly PolicyException[],
@@ -647,11 +649,11 @@ function withExceptions(
 /** The minimum as `factory.yaml` resolution takes it: only what limits anything. */
 /** How a project's `factory.yaml` is read: with the company's risk, minimum gates and models. */
 export function factoryOptions(config: InstanceConfig, slug: string) {
-  const library = libraryFor(config.library, slug);
+  const policies = policiesFor(config.policies, slug);
   const models = modelsFor(config, slug);
   return {
     ...(config.risk && { risk: config.risk }),
-    minimum: minimumOf(library.minimum),
+    minimum: minimumOf(policies.minimum),
     models: models.aliases,
     modelLimits: { allowed: models.allowed },
     agentModels: Object.fromEntries(
@@ -662,7 +664,7 @@ export function factoryOptions(config: InstanceConfig, slug: string) {
   };
 }
 
-export function minimumOf(settings: LibraryContent["minimum"]): Minimum {
+export function minimumOf(settings: PoliciesContent["minimum"]): Minimum {
   return {
     ...(settings.gate === "review" && { gate: "review" as const }),
     ...(settings.autoApprove !== "medium" && { autoApprove: settings.autoApprove }),

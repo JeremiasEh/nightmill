@@ -12,23 +12,23 @@ import { Card } from "../components/ui/card.js";
 import { Input } from "../components/ui/input.js";
 import { Textarea } from "../components/ui/textarea.js";
 import {
-  type LibraryKind,
-  type LibraryPreviewView,
-  type LibraryView,
-  libraryQuery,
   type MinimumChange,
-  previewLibraryMinimum,
+  type PoliciesKind,
+  type PoliciesPreviewView,
+  type PoliciesView,
+  policiesQuery,
+  previewPoliciesMinimum,
   type RunRules,
-  removeLibraryEntry,
-  removeLibraryGroup,
+  removePoliciesEntry,
+  removePoliciesGroup,
   sessionQuery,
-  setLibraryBudget,
-  setLibraryEntry,
-  setLibraryGroup,
-  setLibraryMcp,
-  setLibraryMinimum,
-  setLibraryRegistries,
-  setLibraryRuns,
+  setPoliciesBudget,
+  setPoliciesEntry,
+  setPoliciesGroup,
+  setPoliciesMcp,
+  setPoliciesMinimum,
+  setPoliciesRegistries,
+  setPoliciesRuns,
   setProjectRuns,
 } from "../lib/api.js";
 import { cn } from "../lib/utils.js";
@@ -41,9 +41,9 @@ interface Entry {
   description?: string;
 }
 
-/** How each part of the library is named and explained. */
+/** How each part of the policies are named and explained. */
 const KINDS: Record<
-  LibraryKind,
+  PoliciesKind,
   {
     title: string;
     one: string;
@@ -90,7 +90,7 @@ const KINDS: Record<
   },
 };
 
-/** The project group whose part of the library is shown, or undefined for what all projects get. */
+/** The project group whose part of the policies are shown, or undefined for what all projects get. */
 const Scope = createContext<string | undefined>(undefined);
 
 /** What the organization gives all of its projects, and those of each project group. */
@@ -121,7 +121,7 @@ export const PART_OF: Record<string, PolicyPart> = {
   "compliance-title": "compliance",
 };
 
-const route = getRouteApi("/library");
+const route = getRouteApi("/policies");
 
 /** The address of a tab for a scope: the defaults (Guidance, all projects) left out. */
 const policySearch = (part: PolicyPart, scope: string | undefined) => ({
@@ -129,22 +129,22 @@ const policySearch = (part: PolicyPart, scope: string | undefined) => ({
   ...(scope !== undefined && { scope }),
 });
 
-export function LibraryPage() {
+export function PoliciesPage() {
   const { data: session } = useQuery(sessionQuery);
-  const library = useQuery(libraryQuery);
+  const policies = useQuery(policiesQuery);
   const search = route.useSearch();
   const hash = useRouterState({ select: (state) => state.location.hash });
-  const navigate = useNavigate({ from: "/library" });
+  const navigate = useNavigate({ from: "/policies" });
   const scope: string | "new" | undefined = search.scope;
   const setScope = (value: string | undefined) =>
     void navigate({ search: (was) => policySearch(was.part ?? "guidance", value) });
   const admin = session?.role === "admin";
-  const changeable = admin && library.data?.changeable === true;
+  const changeable = admin && policies.data?.changeable === true;
   const group =
     scope === undefined || scope === "new"
       ? undefined
-      : library.data?.groups.find(({ name }) => name === scope);
-  const content = group ?? library.data;
+      : policies.data?.groups.find(({ name }) => name === scope);
+  const content = group ?? policies.data;
   const parts = POLICY_PARTS.filter(({ id }) => id !== "compliance" || group === undefined);
   const wanted = PART_OF[hash] ?? search.part ?? "guidance";
   const part = parts.some(({ id }) => id === wanted) ? wanted : "guidance";
@@ -161,7 +161,7 @@ export function LibraryPage() {
           {parts.map(({ id, label }) => (
             <li key={id}>
               <Link
-                to="/library"
+                to="/policies"
                 search={policySearch(id, scope)}
                 // Which tab is open, the page says: Guidance's address is part of every other's.
                 activeOptions={{ exact: true, includeSearch: true, includeHash: true }}
@@ -178,15 +178,15 @@ export function LibraryPage() {
           ))}
         </ul>
       </nav>
-      {library.isError && (
-        <Message error>Cannot load the policies: {library.error.message}</Message>
+      {policies.isError && (
+        <Message error>Cannot load the policies: {policies.error.message}</Message>
       )}
-      {library.data && !library.data.changeable && admin && (
+      {policies.data && !policies.data.changeable && admin && (
         <Message>
           nightmill.yaml sets the policies, or locks the settings: change them there.
         </Message>
       )}
-      {library.data && (
+      {policies.data && (
         <fieldset className="mb-6 flex flex-wrap items-center gap-2">
           <legend className="sr-only">Applies to</legend>
           <span aria-hidden="true" className="mr-1 text-muted-foreground text-sm">
@@ -195,7 +195,7 @@ export function LibraryPage() {
           <ScopeButton current={scope} value={undefined} onSelect={setScope}>
             All projects
           </ScopeButton>
-          {library.data.groups.map(({ name }) => (
+          {policies.data.groups.map(({ name }) => (
             <ScopeButton key={name} current={scope} value={name} onSelect={setScope}>
               {name}
             </ScopeButton>
@@ -207,19 +207,19 @@ export function LibraryPage() {
           )}
         </fieldset>
       )}
-      {library.data && scope === "new" && (
+      {policies.data && scope === "new" && (
         <GroupForm
-          projects={library.data.projects}
-          taken={library.data.groups.map(({ name }) => name)}
+          projects={policies.data.projects}
+          taken={policies.data.groups.map(({ name }) => name)}
           onDone={(name) => setScope(name)}
         />
       )}
-      {library.data && content && scope !== "new" && (
+      {policies.data && content && scope !== "new" && (
         <Scope.Provider value={group?.name} key={group?.name ?? ""}>
           {group && (
             <GroupHeader
               group={group}
-              projects={library.data.projects}
+              projects={policies.data.projects}
               changeable={changeable}
               onRemoved={() => setScope(undefined)}
             />
@@ -242,7 +242,7 @@ export function LibraryPage() {
                 <ModelsSection
                   group={group.name}
                   models={content.models}
-                  inherited={library.data.models}
+                  inherited={policies.data.models}
                   changeable={changeable}
                 />
               ) : (
@@ -268,24 +268,24 @@ export function LibraryPage() {
                 inherited={
                   group
                     ? {
-                        ticketUsd: inheritedRule(library.data, "ticketUsd"),
-                        unusual: inheritedRule(library.data, "unusual"),
+                        ticketUsd: inheritedRule(policies.data, "ticketUsd"),
+                        unusual: inheritedRule(policies.data, "unusual"),
                       }
                     : {
                         ticketUsd: {
-                          value: library.data.costDefaults.ticketUsd,
+                          value: policies.data.costDefaults.ticketUsd,
                           from: "the default",
                         },
-                        unusual: { value: library.data.costDefaults.unusual, from: "the default" },
+                        unusual: { value: policies.data.costDefaults.unusual, from: "the default" },
                       }
                 }
               />
               {scope === undefined && (
-                <ProjectCosts library={library.data} changeable={changeable} />
+                <ProjectCosts policies={policies.data} changeable={changeable} />
               )}
               <RunsSection runs={content.runs} changeable={changeable} />
               {scope === undefined && (
-                <ProjectRuns library={library.data} changeable={changeable} />
+                <ProjectRuns policies={policies.data} changeable={changeable} />
               )}
             </>
           )}
@@ -297,28 +297,28 @@ export function LibraryPage() {
                 defaults={
                   group
                     ? {
-                        ...library.data.autonomyDefaults,
+                        ...policies.data.autonomyDefaults,
                         ...Object.fromEntries(
-                          Object.entries(library.data.autonomy ?? {}).filter(
+                          Object.entries(policies.data.autonomy ?? {}).filter(
                             ([, value]) => value !== undefined,
                           ),
                         ),
                       }
-                    : library.data.autonomyDefaults
+                    : policies.data.autonomyDefaults
                 }
                 group={group?.name}
                 changeable={changeable}
               />
               <MinimumSection
                 minimum={content.minimum}
-                limited={group ? [] : library.data.limited}
-                builtinStages={library.data.builtinStages}
+                limited={group ? [] : policies.data.limited}
+                builtinStages={policies.data.builtinStages}
                 changeable={changeable}
               />
               {scope === undefined && (
                 <ExceptionsSection
-                  exceptions={library.data.exceptions ?? []}
-                  projects={library.data.projects}
+                  exceptions={policies.data.exceptions ?? []}
+                  projects={policies.data.projects}
                   changeable={changeable}
                 />
               )}
@@ -332,16 +332,16 @@ export function LibraryPage() {
 }
 
 /** For a group: what all projects have, else the default. */
-function inheritedRule(library: LibraryView, key: "ticketUsd" | "unusual") {
-  const value = library.costs[key];
+function inheritedRule(policies: PoliciesView, key: "ticketUsd" | "unusual") {
+  const value = policies.costs[key];
   return value === undefined
-    ? { value: library.costDefaults[key], from: "the default" }
+    ? { value: policies.costDefaults[key], from: "the default" }
     : { value, from: "as for all projects" };
 }
 
 /** One project's own cost rules, chosen from the list. */
-function ProjectCosts({ library, changeable }: { library: LibraryView; changeable: boolean }) {
-  const [slug, setSlug] = useState(library.projects[0]);
+function ProjectCosts({ policies, changeable }: { policies: PoliciesView; changeable: boolean }) {
+  const [slug, setSlug] = useState(policies.projects[0]);
   if (slug === undefined) return null;
   return (
     <div className="mb-8">
@@ -352,10 +352,10 @@ function ProjectCosts({ library, changeable }: { library: LibraryView; changeabl
           onChange={({ target }) => setSlug(target.value)}
           className="h-9 rounded-md border bg-background px-2 text-sm"
         >
-          {library.projects.map((project) => (
+          {policies.projects.map((project) => (
             <option key={project} value={project}>
               {project}
-              {library.projectCosts[project] ? " (own rules)" : ""}
+              {policies.projectCosts[project] ? " (own rules)" : ""}
             </option>
           ))}
         </select>
@@ -364,7 +364,7 @@ function ProjectCosts({ library, changeable }: { library: LibraryView; changeabl
         key={slug}
         title={`Costs of a ticket in ${slug}`}
         project={slug}
-        costs={library.projectCosts[slug] ?? {}}
+        costs={policies.projectCosts[slug] ?? {}}
         inherited={undefined}
         changeable={changeable}
       />
@@ -373,8 +373,8 @@ function ProjectCosts({ library, changeable }: { library: LibraryView; changeabl
 }
 
 /** A project's own limit of runs at once and priority. */
-function ProjectRuns({ library, changeable }: { library: LibraryView; changeable: boolean }) {
-  const [slug, setSlug] = useState(library.projects[0]);
+function ProjectRuns({ policies, changeable }: { policies: PoliciesView; changeable: boolean }) {
+  const [slug, setSlug] = useState(policies.projects[0]);
   if (slug === undefined) return null;
   return (
     <div className="mb-8">
@@ -385,10 +385,10 @@ function ProjectRuns({ library, changeable }: { library: LibraryView; changeable
           onChange={({ target }) => setSlug(target.value)}
           className="h-9 rounded-md border bg-background px-2 text-sm"
         >
-          {library.projects.map((project) => (
+          {policies.projects.map((project) => (
             <option key={project} value={project}>
               {project}
-              {library.projectRuns[project] ? " (own limit)" : ""}
+              {policies.projectRuns[project] ? " (own limit)" : ""}
             </option>
           ))}
         </select>
@@ -396,7 +396,7 @@ function ProjectRuns({ library, changeable }: { library: LibraryView; changeable
       <RunsSection
         key={slug}
         project={slug}
-        runs={library.projectRuns[slug] ?? {}}
+        runs={policies.projectRuns[slug] ?? {}}
         changeable={changeable}
       />
     </div>
@@ -426,7 +426,7 @@ function ScopeButton({
   );
 }
 
-type Group = LibraryView["groups"][number];
+type Group = PoliciesView["groups"][number];
 
 /** What a project group is for, and its projects. */
 function GroupHeader({
@@ -443,9 +443,9 @@ function GroupHeader({
   const client = useQueryClient();
   const [editing, setEditing] = useState(false);
   const remove = useMutation({
-    mutationFn: () => removeLibraryGroup(group.name),
+    mutationFn: () => removePoliciesGroup(group.name),
     onSuccess: async () => {
-      await client.invalidateQueries({ queryKey: ["library"] });
+      await client.invalidateQueries({ queryKey: ["policies"] });
       onRemoved();
     },
   });
@@ -513,12 +513,12 @@ function GroupForm({
   const [name, setName] = useState(group?.name ?? "");
   const save = useMutation({
     mutationFn: (input: { name: string; description: string; projects: string[] }) =>
-      setLibraryGroup(input.name, {
+      setPoliciesGroup(input.name, {
         projects: input.projects,
         ...(input.description ? { description: input.description } : {}),
       }),
     onSuccess: async (_, input) => {
-      await client.invalidateQueries({ queryKey: ["library"] });
+      await client.invalidateQueries({ queryKey: ["policies"] });
       onDone(input.name);
     },
   });
@@ -611,7 +611,7 @@ function Section({
   entries,
   changeable,
 }: {
-  kind: LibraryKind;
+  kind: PoliciesKind;
   entries: Entry[];
   changeable: boolean;
 }) {
@@ -667,16 +667,17 @@ function MinimumSection({
   builtinStages,
   changeable,
 }: {
-  minimum: LibraryView["minimum"];
-  limited: LibraryView["limited"];
-  builtinStages: LibraryView["builtinStages"];
+  minimum: PoliciesView["minimum"];
+  limited: PoliciesView["limited"];
+  builtinStages: PoliciesView["builtinStages"];
   changeable: boolean;
 }) {
   const group = useContext(Scope);
   const client = useQueryClient();
   const save = useMutation({
-    mutationFn: (value: Parameters<typeof setLibraryMinimum>[0]) => setLibraryMinimum(value, group),
-    onSuccess: () => client.invalidateQueries({ queryKey: ["library"] }),
+    mutationFn: (value: Parameters<typeof setPoliciesMinimum>[0]) =>
+      setPoliciesMinimum(value, group),
+    onSuccess: () => client.invalidateQueries({ queryKey: ["policies"] }),
   });
   const [checks, setChecks] = useState(() =>
     Object.entries(minimum.suites ?? {}).map(([name, suite]) => ({
@@ -692,7 +693,7 @@ function MinimumSection({
       .map((word) => word.trim())
       .filter(Boolean);
   const preview = useMutation({
-    mutationFn: (value: MinimumChange) => previewLibraryMinimum(value, group),
+    mutationFn: (value: MinimumChange) => previewPoliciesMinimum(value, group),
   });
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -702,7 +703,7 @@ function MinimumSection({
     const data = new FormData(form);
     return {
       gate: data.get("review") === "on" ? "review" : "auto",
-      autoApprove: String(data.get("autoApprove")) as LibraryView["minimum"]["autoApprove"],
+      autoApprove: String(data.get("autoApprove")) as PoliciesView["minimum"]["autoApprove"],
       autoMerge: data.get("autoMerge") === "on",
       fixedAgents: data.get("fixedAgents") === "on",
       stages: builtinStages
@@ -937,8 +938,8 @@ function MinimumSection({
   );
 }
 
-/** What a change of the library would do: each project it changes, before and after. */
-function PreviewList({ changes }: { changes: LibraryPreviewView[] }) {
+/** What a change of the policies would do: each project it changes, before and after. */
+function PreviewList({ changes }: { changes: PoliciesPreviewView[] }) {
   if (changes.length === 0) {
     return (
       <p role="status" className="text-sm">
@@ -985,9 +986,9 @@ function McpSection({ servers, changeable }: { servers: string[]; changeable: bo
   const client = useQueryClient();
   const [editing, setEditing] = useState(false);
   const save = useMutation({
-    mutationFn: (servers: string[]) => setLibraryMcp(servers, group),
+    mutationFn: (servers: string[]) => setPoliciesMcp(servers, group),
     onSuccess: async () => {
-      await client.invalidateQueries({ queryKey: ["library"] });
+      await client.invalidateQueries({ queryKey: ["policies"] });
       setEditing(false);
     },
   });
@@ -1062,9 +1063,9 @@ function RegistriesSection({
   const client = useQueryClient();
   const [editing, setEditing] = useState(false);
   const save = useMutation({
-    mutationFn: (names: string[]) => setLibraryRegistries(names, group),
+    mutationFn: (names: string[]) => setPoliciesRegistries(names, group),
     onSuccess: async () => {
-      await client.invalidateQueries({ queryKey: ["library"] });
+      await client.invalidateQueries({ queryKey: ["policies"] });
       setEditing(false);
     },
   });
@@ -1133,16 +1134,16 @@ function BudgetSection({
   budget,
   changeable,
 }: {
-  budget: LibraryView["budget"];
+  budget: PoliciesView["budget"];
   changeable: boolean;
 }) {
   const group = useContext(Scope);
   const client = useQueryClient();
   const [editing, setEditing] = useState(false);
   const save = useMutation({
-    mutationFn: (value: Parameters<typeof setLibraryBudget>[0]) => setLibraryBudget(value, group),
+    mutationFn: (value: Parameters<typeof setPoliciesBudget>[0]) => setPoliciesBudget(value, group),
     onSuccess: async () => {
-      await client.invalidateQueries({ queryKey: ["library"] });
+      await client.invalidateQueries({ queryKey: ["policies"] });
       setEditing(false);
     },
   });
@@ -1269,17 +1270,17 @@ function RunsSection({
 }: {
   runs: RunRules;
   changeable: boolean;
-  /** A project's own: before its groups' and the library's. */
+  /** A project's own: before its groups' and the policies'. */
   project?: string;
 }) {
   const group = useContext(Scope);
   const client = useQueryClient();
   const [editing, setEditing] = useState(false);
   const save = useMutation({
-    mutationFn: (value: Parameters<typeof setLibraryRuns>[0]) =>
-      project ? setProjectRuns(project, value) : setLibraryRuns(value, group),
+    mutationFn: (value: Parameters<typeof setPoliciesRuns>[0]) =>
+      project ? setProjectRuns(project, value) : setPoliciesRuns(value, group),
     onSuccess: async () => {
-      await client.invalidateQueries({ queryKey: ["library"] });
+      await client.invalidateQueries({ queryKey: ["policies"] });
       setEditing(false);
     },
   });
@@ -1383,7 +1384,7 @@ function EntryCard({
   changeable,
   onEdit,
 }: {
-  kind: LibraryKind;
+  kind: PoliciesKind;
   entry: Entry;
   changeable: boolean;
   onEdit: () => void;
@@ -1391,8 +1392,8 @@ function EntryCard({
   const group = useContext(Scope);
   const client = useQueryClient();
   const remove = useMutation({
-    mutationFn: () => removeLibraryEntry(kind, entry.name, group),
-    onSuccess: () => client.invalidateQueries({ queryKey: ["library"] }),
+    mutationFn: () => removePoliciesEntry(kind, entry.name, group),
+    onSuccess: () => client.invalidateQueries({ queryKey: ["policies"] }),
   });
   const reference = `org://${entry.name}`;
   return (
@@ -1449,7 +1450,7 @@ function EntryForm({
   taken,
   onDone,
 }: {
-  kind: LibraryKind;
+  kind: PoliciesKind;
   entry: Entry | undefined;
   taken: string[];
   onDone: () => void;
@@ -1461,10 +1462,10 @@ function EntryForm({
   const save = useMutation({
     mutationFn: (input: { name: string } & Omit<Entry, "name">) => {
       const { name: entryName, ...body } = input;
-      return setLibraryEntry(kind, entryName, body, group);
+      return setPoliciesEntry(kind, entryName, body, group);
     },
     onSuccess: async () => {
-      await client.invalidateQueries({ queryKey: ["library"] });
+      await client.invalidateQueries({ queryKey: ["policies"] });
       onDone();
     },
   });

@@ -10,15 +10,15 @@ import { Button } from "../components/ui/button.js";
 import { Card } from "../components/ui/card.js";
 import { Input } from "../components/ui/input.js";
 import {
-  libraryQuery,
   type ModelRules,
   modelAccessQuery,
   type NewProjectInput,
   onboardingQuery,
+  policiesQuery,
   projectsQuery,
   saveOnboarding,
   sessionQuery,
-  setLibraryModels,
+  setPoliciesModels,
   settingsQuery,
   usersQuery,
 } from "../lib/api.js";
@@ -440,16 +440,16 @@ function Models({ suggested }: { suggested: Answers["models"] }) {
  */
 function CompanyModels() {
   const client = useQueryClient();
-  const library = useQuery(libraryQuery);
+  const policies = useQuery(policiesQuery);
   const access = useQuery(modelAccessQuery);
   const save = useMutation({
-    mutationFn: (models: ModelRules) => setLibraryModels(models),
-    onSuccess: () => client.invalidateQueries({ queryKey: ["library"] }),
+    mutationFn: (models: ModelRules) => setPoliciesModels(models),
+    onSuccess: () => client.invalidateQueries({ queryKey: ["policies"] }),
   });
-  if (library.data === undefined || access.data === undefined || !library.data.changeable) {
+  if (policies.data === undefined || access.data === undefined || !policies.data.changeable) {
     return null;
   }
-  const current = library.data.models;
+  const current = policies.data.models;
   const suggested = suggestModels(access.data);
   const value =
     Object.keys(current.aliases).length > 0 ? current : { ...current, aliases: suggested.aliases };

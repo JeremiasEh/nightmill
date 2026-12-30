@@ -6,8 +6,10 @@ import {
   isSettingsKey,
   parseInstanceConfig,
   type RawConfig,
+  RENAMED_SETTINGS,
   SETTINGS_KEYS,
   type SettingsKey,
+  withNewNames,
 } from "./config.js";
 
 /** Where a setting comes from: `nightmill.yaml`, the settings changed in nightmill, or neither. */
@@ -125,7 +127,8 @@ interface Row {
 
 const toVersion = (row: Row): SettingsVersion => ({
   version: row.version,
-  document: row.document,
+  // Versions stored before a setting was renamed have its old name.
+  document: withNewNames(row.document),
   authorId: row.author_id,
   authorName: row.author_name,
   comment: row.comment,
@@ -178,10 +181,15 @@ export class SettingsStore {
       (key) => key in this.#file && storable(key, this.#file[key]) !== undefined,
     );
     if (candidates.length === 0) return [];
+    // Under its old name, a renamed setting was stored too.
+    const oldNames = candidates.map(
+      (key) => Object.entries(RENAMED_SETTINGS).find(([, now]) => now === key)?.[0] ?? null,
+    );
     const { rows } = await this.#pool.query<{ key: SettingsKey }>(
-      `select key from unnest($1::text[]) as key
-       where not exists (select 1 from settings_versions where document ? key)`,
-      [candidates],
+      `select key from unnest($1::text[], $2::text[]) as names(key, old)
+       where not exists (select 1 from settings_versions
+                         where document ? key or (old is not null and document ? old))`,
+      [candidates, oldNames],
     );
     const keys = rows.map((row) => row.key);
     if (keys.length === 0) return [];
@@ -218,7 +226,8 @@ export class SettingsStore {
    * from then on. The file still wins until the setting is removed from it;
    * the value is the same, so nothing changes meanwhile.
    */
-  async move(key: string, author: { id?: string; name: string }): Promise<number> {
+  async move(given: string, author: { id?: string; name: string }): Promise<number> {
+    const key = RENAMED_SETTINGS[given] ?? given;
     if (!isSettingsKey(key)) {
       throw new SettingsError(`\`${key}\` is not a setting that can be stored`, "invalid");
     }
@@ -254,7 +263,13 @@ export class SettingsStore {
     },
     { moving }: { moving?: string } = {},
   ): Promise<number> {
-    const { base, document, author, comment = "" } = change;
+    const { base, author, comment = "" } = change;
+    let document: RawConfig;
+    try {
+      document = withNewNames(change.document);
+    } catch (error) {
+      throw new SettingsError((error as Error).message, "invalid");
+    }
     if (this.#locked()) {
       throw new SettingsError(
         `${this.#source} locks the settings (\`settings.locked\`): change them there`,

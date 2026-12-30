@@ -37,6 +37,6 @@ export const SETTING_DOCS: Readonly<Record<string, string>> = {
   risk: "factory-yaml.md#risk",
   projects: "deployment.md#adding-projects-in-the-web-interface",
   backups: "deployment.md#backups",
-  library: "deployment.md#the-library",
+  policies: "deployment.md#company-policies",
   updates: "deployment.md#updates",
 };

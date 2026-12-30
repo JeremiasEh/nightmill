@@ -12,8 +12,6 @@ import type {
   DeliveryView,
   Eval,
   GitHubAppForm,
-  LibraryPreviewView,
-  LibraryView,
   LoginView,
   ModelPriceView,
   NewApiTokenView,
@@ -21,6 +19,8 @@ import type {
   NotificationChannelView,
   OnboardingView,
   PersonalTokenView,
+  PoliciesPreviewView,
+  PoliciesView,
   PolicyExceptionView,
   PricesView,
   ProjectSettingsView,
@@ -44,7 +44,7 @@ import type {
   UserView,
 } from "@nightmill/server/api";
 
-export type { LibraryPreviewView, LibraryView };
+export type { PoliciesPreviewView, PoliciesView };
 
 import { queryOptions } from "@tanstack/react-query";
 
@@ -169,54 +169,62 @@ export const pricesQuery = queryOptions({
 /** Sets what `model` (or all that begin so, or `*\/*`) costs; `null` takes the price away. */
 export const setPrice = (model: string, price: ModelPriceView | null) =>
   request<{ version: number }>("PUT", "/prices", { body: { model, price } });
-export const libraryQuery = queryOptions({
-  queryKey: ["library"],
-  queryFn: ({ signal }) => request<LibraryView>("GET", "/library", { signal }),
+export const policiesQuery = queryOptions({
+  queryKey: ["policies"],
+  queryFn: ({ signal }) => request<PoliciesView>("GET", "/policies", { signal }),
 });
-export type LibraryKind = "principles" | "skills";
-/** Where a part of the library is: what all projects get, or a project group's. */
-const libraryPath = (group: string | undefined) =>
-  group === undefined ? "/library" : `/library/groups/${encodeURIComponent(group)}`;
-export const setLibraryEntry = (
-  kind: LibraryKind,
+export type PoliciesKind = "principles" | "skills";
+/** Where a part of the policies are: what all projects get, or a project group's. */
+const policiesPath = (group: string | undefined) =>
+  group === undefined ? "/policies" : `/policies/groups/${encodeURIComponent(group)}`;
+export const setPoliciesEntry = (
+  kind: PoliciesKind,
   name: string,
   input: { text: string; required: boolean; description?: string },
   group?: string,
 ) =>
-  request<{ version: number }>("PUT", `${libraryPath(group)}/${kind}/${encodeURIComponent(name)}`, {
-    body: input,
-  });
+  request<{ version: number }>(
+    "PUT",
+    `${policiesPath(group)}/${kind}/${encodeURIComponent(name)}`,
+    {
+      body: input,
+    },
+  );
 /** `networks: null`: projects may use any network profile. */
-export type MinimumChange = Omit<LibraryView["minimum"], "networks"> & {
+export type MinimumChange = Omit<PoliciesView["minimum"], "networks"> & {
   networks: string[] | null;
 };
-export const setLibraryMinimum = (minimum: MinimumChange, group?: string) =>
-  request<{ version: number }>("PUT", `${libraryPath(group)}/minimum`, { body: minimum });
+export const setPoliciesMinimum = (minimum: MinimumChange, group?: string) =>
+  request<{ version: number }>("PUT", `${policiesPath(group)}/minimum`, { body: minimum });
 /** What the change would do to the projects, without storing it: those it changes. */
-export const previewLibraryMinimum = (minimum: MinimumChange, group?: string) =>
-  request<{ preview: LibraryPreviewView[] }>("PUT", `${libraryPath(group)}/minimum?preview=true`, {
-    body: minimum,
-  });
-export type RunRules = LibraryView["runs"];
+export const previewPoliciesMinimum = (minimum: MinimumChange, group?: string) =>
+  request<{ preview: PoliciesPreviewView[] }>(
+    "PUT",
+    `${policiesPath(group)}/minimum?preview=true`,
+    {
+      body: minimum,
+    },
+  );
+export type RunRules = PoliciesView["runs"];
 /** What all projects, or a group's, may spend; without either limit there is no budget. */
-export const setLibraryBudget = (
+export const setPoliciesBudget = (
   budget: { dayUsd: number | null; monthUsd: number | null; alerts: number[] },
   group?: string,
-) => request<{ version: number }>("PUT", `${libraryPath(group)}/budget`, { body: budget });
+) => request<{ version: number }>("PUT", `${policiesPath(group)}/budget`, { body: budget });
 /** The cost limit per ticket and the factor of unusual costs; `null`: none, left out: as above. */
-export const setLibraryCosts = (costs: CostRulesView, group?: string) =>
-  request<{ version: number }>("PUT", `${libraryPath(group)}/costs`, { body: costs });
-/** A project's own cost rules; none of its own makes it follow its groups and the library. */
+export const setPoliciesCosts = (costs: CostRulesView, group?: string) =>
+  request<{ version: number }>("PUT", `${policiesPath(group)}/costs`, { body: costs });
+/** A project's own cost rules; none of its own makes it follow its groups and the policies. */
 export const setProjectCosts = (slug: string, costs: CostRulesView) =>
   request<{ version: number }>("PUT", `/projects/${encodeURIComponent(slug)}/costs`, {
     body: costs,
   });
 /** How many runs at once, and their priority; `null` leaves it to the level above. */
-export const setLibraryRuns = (
+export const setPoliciesRuns = (
   runs: { max: number | null; priority: RunRules["priority"] | null },
   group?: string,
-) => request<{ version: number }>("PUT", `${libraryPath(group)}/runs`, { body: runs });
-/** A project's own limit of runs at once and priority; both `null` follow its groups and the library. */
+) => request<{ version: number }>("PUT", `${policiesPath(group)}/runs`, { body: runs });
+/** A project's own limit of runs at once and priority; both `null` follow its groups and the policies. */
 export const setProjectRuns = (
   slug: string,
   runs: { max: number | null; priority: RunRules["priority"] | null },
@@ -225,37 +233,39 @@ export const setProjectRuns = (
     body: runs,
   });
 /** When nightmill tightens autonomy: a rate from 0 to 1, `null` never; left out as the level above. */
-export const setLibraryAutonomy = (
+export const setPoliciesAutonomy = (
   rules: {
     failureRate?: number | null | undefined;
     reworkRate?: number | null | undefined;
     window: number | null;
   },
   group?: string,
-) => request<{ version: number }>("PUT", `${libraryPath(group)}/autonomy`, { body: rules });
-export const setLibraryModels = (models: ModelRules, group?: string) =>
-  request<{ version: number }>("PUT", `${libraryPath(group)}/models`, { body: models });
-/** A project's own models; empty ones make it follow the library again. */
+) => request<{ version: number }>("PUT", `${policiesPath(group)}/autonomy`, { body: rules });
+export const setPoliciesModels = (models: ModelRules, group?: string) =>
+  request<{ version: number }>("PUT", `${policiesPath(group)}/models`, { body: models });
+/** A project's own models; empty ones make it follow the policies again. */
 export const setProjectModels = (slug: string, models: ModelRules) =>
   request<{ version: number }>("PUT", `/projects/${encodeURIComponent(slug)}/models`, {
     body: models,
   });
-export type ModelRules = LibraryView["models"];
-export const setLibraryRegistries = (registries: string[], group?: string) =>
-  request<{ version: number }>("PUT", `${libraryPath(group)}/registries`, { body: { registries } });
-export const setLibraryMcp = (servers: string[], group?: string) =>
-  request<{ version: number }>("PUT", `${libraryPath(group)}/mcp`, { body: { servers } });
-export const removeLibraryEntry = (kind: LibraryKind, name: string, group?: string) =>
+export type ModelRules = PoliciesView["models"];
+export const setPoliciesRegistries = (registries: string[], group?: string) =>
+  request<{ version: number }>("PUT", `${policiesPath(group)}/registries`, {
+    body: { registries },
+  });
+export const setPoliciesMcp = (servers: string[], group?: string) =>
+  request<{ version: number }>("PUT", `${policiesPath(group)}/mcp`, { body: { servers } });
+export const removePoliciesEntry = (kind: PoliciesKind, name: string, group?: string) =>
   request<{ version: number }>(
     "DELETE",
-    `${libraryPath(group)}/${kind}/${encodeURIComponent(name)}`,
+    `${policiesPath(group)}/${kind}/${encodeURIComponent(name)}`,
   );
-export const setLibraryGroup = (
+export const setPoliciesGroup = (
   name: string,
   input: { description?: string; projects: string[] },
-) => request<{ version: number }>("PUT", libraryPath(name), { body: input });
-export const removeLibraryGroup = (name: string) =>
-  request<{ version: number }>("DELETE", libraryPath(name));
+) => request<{ version: number }>("PUT", policiesPath(name), { body: input });
+export const removePoliciesGroup = (name: string) =>
+  request<{ version: number }>("DELETE", policiesPath(name));
 
 export const usersQuery = queryOptions({
   queryKey: ["users"],
@@ -287,9 +297,9 @@ export interface AgentChange {
   maxRuns?: number | null;
   /** What it is for and how it works, before each stage's prompt; null: none. */
   instructions?: string | null;
-  /** MCP servers of the company's library it always has; left out: as they are. */
+  /** MCP servers of the company's policies it always has; left out: as they are. */
   mcp?: string[];
-  /** Skills of the company's library it always has; left out: as they are. */
+  /** Skills of the company's policies it always has; left out: as they are. */
   skills?: string[];
 }
 export const changeAgent = (name: string, change: AgentChange) =>
@@ -800,13 +810,13 @@ export const verifyAuditLog = () =>
     broken?: { seq: number; reason: string };
   }>("GET", "/audit/verify");
 
-/** Lets a project off one of the library's rules until a day. */
+/** Lets a project off one of the policies' rules until a day. */
 export const setException = (exception: Omit<PolicyExceptionView, "active">) =>
-  request<{ version: number }>("PUT", "/library/exceptions", { body: exception });
+  request<{ version: number }>("PUT", "/policies/exceptions", { body: exception });
 export const endException = ({ project, rule }: Pick<PolicyExceptionView, "project" | "rule">) =>
   request<{ version: number }>(
     "DELETE",
-    `/library/exceptions?${new URLSearchParams({ project, rule })}`,
+    `/policies/exceptions?${new URLSearchParams({ project, rule })}`,
   );
 export const complianceQuery = queryOptions({
   queryKey: ["compliance"],

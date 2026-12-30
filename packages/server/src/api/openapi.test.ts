@@ -184,9 +184,9 @@ describe.skipIf(!databaseUrl)("the API reference", () => {
           `${method} /api/v1${(path ?? "").replace(/\{(\w+)\}/g, ":$1").replace("<scm>", ":scm")}`,
       ),
     );
-    // The table says that a project group has the library's routes, under its own path.
+    // The table says that a project group has the policies' routes, under its own path.
     const missing = Object.keys(ROUTE_DOCS)
-      .map((key) => key.replace("/library/groups/:group/", "/library/"))
+      .map((key) => key.replace("/policies/groups/:group/", "/policies/"))
       .filter((key) => !listed.has(key));
     expect(missing).toEqual([]);
   });

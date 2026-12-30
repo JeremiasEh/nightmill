@@ -714,7 +714,7 @@ export const FactoryInput = z
       .optional()
       .meta({
         description:
-          "Skills of the organization's library every agent may use, e.g. `org://release-notes`. " +
+          "Skills of the organization's policies every agent may use, e.g. `org://release-notes`. " +
           "Skills in the repository's own `.claude/skills` need no entry.",
       }),
   })

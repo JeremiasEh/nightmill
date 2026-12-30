@@ -1,9 +1,9 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
 import {
-  libraryQuery,
   type ModelAccessView,
   type ModelRules,
   modelAccessQuery,
+  policiesQuery,
   pricesQuery,
   providerModelsQuery,
 } from "./api.js";
@@ -167,11 +167,11 @@ export function useModelChoices(project?: string): {
   aliases: Record<string, string>;
   models: string[];
 } {
-  const library = useQuery(libraryQuery).data;
+  const policies = useQuery(policiesQuery).data;
   const catalog = useModelCatalog();
-  const company: ModelRules = library?.models ?? { aliases: {}, allowed: [] };
-  const own = project === undefined ? undefined : library?.projectModels[project];
-  const groups = (library?.groups ?? []).filter(
+  const company: ModelRules = policies?.models ?? { aliases: {}, allowed: [] };
+  const own = project === undefined ? undefined : policies?.projectModels[project];
+  const groups = (policies?.groups ?? []).filter(
     (group) => project !== undefined && group.projects.includes(project),
   );
   // A group's allowed models replace the company's, and a project's own replace both.
