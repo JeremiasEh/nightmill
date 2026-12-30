@@ -44,6 +44,18 @@ describe("which runtime runs a model", () => {
     expect(pluginFor(missing, "openai/gpt-x")).toBeUndefined();
   });
 
+  it("refuses the runs of an agent whose runtime could not be made, with why", () => {
+    const codex: ConfiguredAgent = {
+      name: "codex",
+      plugin: "codex",
+      problem: "its image is missing: run ./setup.sh again",
+    };
+    expect(() => runtimeFor(codex, undefined)).toThrow(
+      "the agent `codex` runs with codex, which is not available: its image is missing: run ./setup.sh again",
+    );
+    expect(pluginFor(codex, "openai/gpt-x")).toBeUndefined();
+  });
+
   it("gives every model to a runtime that does not say", () => {
     const any = runtime("any");
     expect(runtimeFor({ name: "a", plugin: "x", runtime: any }, "openai/gpt-x")).toBe(any);
