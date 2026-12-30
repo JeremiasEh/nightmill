@@ -76,7 +76,7 @@ function Steps() {
   return (
     <>
       <title>Setup · nightmill</title>
-      <h1 className="font-semibold text-xl">Setup</h1>
+      <h1 className="font-semibold text-2xl tracking-tight">Setup</h1>
       <p className="mt-1 mb-5 max-w-2xl text-muted-foreground text-sm">
         What nightmill needs to work on your tickets. Everything here can be changed later. New
         here?{" "}

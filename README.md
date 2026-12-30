@@ -35,27 +35,27 @@ installer yet; [Deployment](docs/deployment.md) has the same steps by hand.
 
 ## Repository layout
 
-| Package                      | Purpose                                                    |
-| ---------------------------- | ---------------------------------------------------------- |
-| `packages/core`              | Domain model and orchestrator                              |
-| `packages/db`                | Postgres schema, migrations and database access            |
-| `packages/server`            | HTTP API, webhooks and job workers                         |
-| `packages/web`               | Web interface: board, inbox, review, tasks, costs, tickets |
-| `packages/runner`            | Executes runs in isolated sandboxes                        |
-| `packages/egress`            | Egress proxy: allowlists and model credentials             |
-| `packages/agent-claude-code` | Agent runtime for Claude Code                              |
-| `packages/agent-opencode`    | Agent runtime for OpenCode, for models of any provider     |
-| `packages/agent-codex`       | Agent runtime for Codex CLI, for Responses API models      |
-| `packages/agent-gemini-cli`  | Agent runtime for Gemini CLI, for Gemini on Vertex AI      |
-| `packages/tracker-git`       | Git tracker: tickets as Markdown in the repository         |
-| `packages/tracker-jira`      | Jira tracker: issues with a label, Cloud and Data Center   |
-| `packages/tracker-linear`    | Linear tracker: issues of a team with a label              |
-| `packages/scm-github`        | GitHub pull requests and issues, through a GitHub App      |
-| `packages/scm-gitlab`        | GitLab merge requests and issues, through an access token  |
-| `packages/scm-bitbucket`     | Bitbucket Cloud pull requests, through an access token     |
-| `packages/git`               | The control plane's git mirror, run bundles and pushes     |
-| `packages/sdk`               | Plugin interfaces (agent runtimes, trackers, SCM, runners) |
-| `packages/cli`               | Command-line interface                                     |
+| Package                      | Purpose                                                              |
+| ---------------------------- | -------------------------------------------------------------------- |
+| `packages/core`              | Domain model and orchestrator                                        |
+| `packages/db`                | Postgres schema, migrations and database access                      |
+| `packages/server`            | HTTP API, webhooks and job workers                                   |
+| `packages/web`               | Web interface: home, tickets, review, tasks, reports, administration |
+| `packages/runner`            | Executes runs in isolated sandboxes                                  |
+| `packages/egress`            | Egress proxy: allowlists and model credentials                       |
+| `packages/agent-claude-code` | Agent runtime for Claude Code                                        |
+| `packages/agent-opencode`    | Agent runtime for OpenCode, for models of any provider               |
+| `packages/agent-codex`       | Agent runtime for Codex CLI, for Responses API models                |
+| `packages/agent-gemini-cli`  | Agent runtime for Gemini CLI, for Gemini on Vertex AI                |
+| `packages/tracker-git`       | Git tracker: tickets as Markdown in the repository                   |
+| `packages/tracker-jira`      | Jira tracker: issues with a label, Cloud and Data Center             |
+| `packages/tracker-linear`    | Linear tracker: issues of a team with a label                        |
+| `packages/scm-github`        | GitHub pull requests and issues, through a GitHub App                |
+| `packages/scm-gitlab`        | GitLab merge requests and issues, through an access token            |
+| `packages/scm-bitbucket`     | Bitbucket Cloud pull requests, through an access token               |
+| `packages/git`               | The control plane's git mirror, run bundles and pushes               |
+| `packages/sdk`               | Plugin interfaces (agent runtimes, trackers, SCM, runners)           |
+| `packages/cli`               | Command-line interface                                               |
 
 ## Development
 
@@ -85,7 +85,7 @@ Also on the website, easier to read: [nightmill.io/docs](https://nightmill.io/do
 - [Security](SECURITY.md) — how to report a vulnerability, and how nightmill is built to be safe
 - [macOS](docs/macos.md) — running nightmill on a Mac, in a small Linux VM
 - [The Mac app](docs/macos-app.md) — what waits for you, in the menu bar: decide, answer, take over
-- [Web interface](docs/web.md) — the board, inbox, review, tasks, quality, costs and ticket pages, and how to open them
+- [Web interface](docs/web.md) — finding your way, home, tickets, review, reports and the administration pages, and how to open them
 - [Quality](docs/quality.md) — compare models and prompts by repeating earlier runs
 - [Accounts and login](docs/login.md) — roles, passwords, and login through your own provider
 - [Metrics and traces](docs/observability.md) — Prometheus metrics and OpenTelemetry traces

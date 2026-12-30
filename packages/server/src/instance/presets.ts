@@ -83,7 +83,7 @@ export function projectFiles(options: {
   ];
   if (model === undefined) {
     lines.push(
-      "# The company's models (Admin → Models). Your own: models: { default: <provider>/<model> }",
+      "# The company's models (Models). Your own: models: { default: <provider>/<model> }",
     );
   } else {
     lines.push("models:", `  default: ${model}`);
@@ -121,7 +121,7 @@ export function projectFiles(options: {
   lines.push(
     `  implementation: { agent: ${agent}, gate: review }`,
     "tasks:",
-    "  readiness: # Admin → Projects makes tickets of what the readiness check finds missing",
+    "  readiness: # Projects makes tickets of what the readiness check finds missing",
     `    agent: ${agent}`,
     "    on: { readiness: true }",
     "    gate: review",

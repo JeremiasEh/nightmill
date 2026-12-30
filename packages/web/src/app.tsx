@@ -10,33 +10,29 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
-  Link,
   Outlet,
   type RouterHistory,
   RouterProvider,
+  redirect,
   useNavigate,
   useRouterState,
 } from "@tanstack/react-router";
-import { type ReactNode, useEffect } from "react";
+import { useEffect } from "react";
+import { CommandPalette, useCommandPalette } from "./components/command-palette.js";
 import { StopBanner } from "./components/emergency-stop.js";
 import { Message } from "./components/message.js";
-import { SettingsSearch } from "./components/settings-search.js";
-import { Badge } from "./components/ui/badge.js";
-import { Button } from "./components/ui/button.js";
+import { Shell } from "./components/shell.js";
 import {
   ApiError,
   COST_PERIODS,
   type CostPeriod,
   DELIVERY_WEEKS,
   type DeliveryWeeks,
-  inboxQuery,
   logout,
   onboardingQuery,
   projectsQuery,
   sessionQuery,
-  updatesQuery,
 } from "./lib/api.js";
-import { cn } from "./lib/utils.js";
 import { AccountPage } from "./pages/account.js";
 import { AgentsPage } from "./pages/agents.js";
 import { ApiReferencePage } from "./pages/api-reference.js";
@@ -45,7 +41,7 @@ import { BoardPage } from "./pages/board.js";
 import { CliLoginPage } from "./pages/cli-login.js";
 import { CostsPage } from "./pages/costs.js";
 import { DeliveryPage } from "./pages/delivery.js";
-import { InboxPage } from "./pages/inbox.js";
+import { HomePage } from "./pages/home.js";
 import { LibraryPage } from "./pages/library.js";
 import { LoginPage } from "./pages/login.js";
 import { ModelsPage } from "./pages/models.js";
@@ -70,9 +66,19 @@ const root = createRootRoute({
     <Message error>Something broke: {error instanceof Error ? error.message : "unknown"}</Message>
   ),
 });
-const board = createRoute({
+const home = createRoute({
   getParentRoute: () => root,
   path: "/",
+  // The board was here: its addresses with a project lead there still.
+  beforeLoad: ({ search }) => {
+    const project = text((search as Record<string, unknown>).project);
+    if (project !== undefined) throw redirect({ to: "/board", search: { project } });
+  },
+  component: HomePage,
+});
+const board = createRoute({
+  getParentRoute: () => root,
+  path: "/board",
   validateSearch: (search: Record<string, unknown>): { project?: string } => {
     const project = text(search.project);
     return project === undefined ? {} : { project };
@@ -99,7 +105,14 @@ const review = createRoute({
   },
   component: ReviewPage,
 });
-const inbox = createRoute({ getParentRoute: () => root, path: "/inbox", component: InboxPage });
+// Its list is the first part of Home now.
+const inbox = createRoute({
+  getParentRoute: () => root,
+  path: "/inbox",
+  beforeLoad: () => {
+    throw redirect({ to: "/", hash: "needs-you" });
+  },
+});
 const costs = createRoute({
   getParentRoute: () => root,
   path: "/costs",
@@ -190,6 +203,7 @@ const welcome = createRoute({
 });
 
 const routeTree = root.addChildren([
+  home,
   board,
   inbox,
   tasks,
@@ -259,6 +273,7 @@ export function App({ client, router }: ReturnType<typeof createAppState>) {
 function Layout() {
   const session = useQuery(sessionQuery);
   const client = useQueryClient();
+  const [searching, setSearching] = useCommandPalette();
   const leave = useMutation({
     mutationFn: logout,
     onSuccess: () => {
@@ -279,61 +294,25 @@ function Layout() {
       </main>
     );
   }
+  const admin = session.data.role === "admin";
   return (
-    <>
-      <header className="border-b bg-card">
-        <div className="mx-auto flex h-14 max-w-[100rem] items-center justify-between gap-3 px-4">
-          {/* On a phone the links scroll sideways rather than squeeze. */}
-          <nav className="-my-2 flex min-w-0 items-center gap-3 overflow-x-auto whitespace-nowrap py-2 text-sm sm:gap-5">
-            <span className="hidden items-center gap-2 font-mono font-semibold text-base sm:inline-flex">
-              <img src="/favicon.svg" alt="" className="size-6" />
-              nightmill
-            </span>
-            <NavLink to="/">Board</NavLink>
-            <NavLink to="/inbox">
-              Inbox <InboxCount />
-            </NavLink>
-            <NavLink to="/tasks">Tasks</NavLink>
-            <NavLink to="/quality">Quality</NavLink>
-            <NavLink to="/delivery">Delivery</NavLink>
-            <NavLink to="/costs">Costs</NavLink>
-            {session.data.role === "admin" && <AdminLink />}
-            <NavLink to="/account" className="md:hidden" title="Your account">
-              Account
-            </NavLink>
-          </nav>
-          <div className="flex shrink-0 items-center gap-3 text-sm">
-            <NavLink
-              to="/account"
-              className="hidden max-w-40 truncate md:inline"
-              title="Your account"
-            >
-              {session.data.user.name}
-            </NavLink>
-            <Button
-              variant="ghost"
-              className="whitespace-nowrap px-2"
-              onClick={() => leave.mutate()}
-              disabled={leave.isPending}
-            >
-              Log out
-            </Button>
-          </div>
-        </div>
-      </header>
-      <main className="mx-auto max-w-[100rem] p-4">
-        {leave.isError && <Message error>Cannot log out: {leave.error.message}</Message>}
-        <StopBanner admin={session.data.role === "admin"} />
-        {session.data.role === "admin" && <AdminNav />}
-        {session.data.role === "admin" && <GuideOpener />}
-        <Outlet />
-      </main>
-    </>
+    <Shell
+      session={session.data}
+      onSearch={() => setSearching(true)}
+      onLogout={() => leave.mutate()}
+      loggingOut={leave.isPending}
+    >
+      <CommandPalette open={searching} onClose={() => setSearching(false)} admin={admin} />
+      {leave.isError && <Message error>Cannot log out: {leave.error.message}</Message>}
+      <StopBanner admin={admin} />
+      {admin && <GuideOpener />}
+      <Outlet />
+    </Shell>
   );
 }
 
 /**
- * Opens the guided setup on the board of an instance that has no project yet,
+ * Opens the guided setup on Home of an instance that has no project yet,
  * until it is finished; "Continue later" leaves it closed in this tab.
  */
 function GuideOpener() {
@@ -351,114 +330,4 @@ function GuideOpener() {
     if (open) void navigate({ to: "/welcome", replace: true });
   }, [open, navigate]);
   return null;
-}
-
-/** The administrators' pages: one entry in the header, and these tabs on each. */
-const ADMIN_PAGES = [
-  { to: "/setup", label: "Setup" },
-  { to: "/projects", label: "Projects" },
-  { to: "/agents", label: "Agents" },
-  { to: "/models", label: "Models" },
-  { to: "/people", label: "People" },
-  { to: "/settings", label: "Settings" },
-  { to: "/secrets", label: "Secrets" },
-  { to: "/library", label: "Library" },
-  { to: "/prices", label: "Prices" },
-  { to: "/audit", label: "Audit log" },
-] as const;
-
-function useAdminPage() {
-  const path = useRouterState({ select: (state) => state.location.pathname });
-  return ADMIN_PAGES.some(({ to }) => to === path);
-}
-
-function AdminLink() {
-  const active = useAdminPage();
-  const update = useQuery(updatesQuery).data?.available === true;
-  return (
-    <Link
-      to="/setup"
-      className={cn(
-        "text-muted-foreground hover:text-foreground",
-        active && "font-medium text-foreground",
-      )}
-    >
-      Admin
-      {update && (
-        <span title="A new version of nightmill is out" className="ml-1 text-primary">
-          <span aria-hidden="true">●</span>
-          <span className="sr-only"> (update available)</span>
-        </span>
-      )}
-    </Link>
-  );
-}
-
-function AdminNav() {
-  if (!useAdminPage()) return null;
-  return (
-    <div className="mb-4 flex flex-col-reverse gap-2 border-b sm:flex-row sm:items-end sm:justify-between">
-      <nav aria-label="Admin" className="flex gap-4 overflow-x-auto whitespace-nowrap text-sm">
-        {ADMIN_PAGES.map(({ to, label }) => (
-          <Link
-            key={to}
-            to={to}
-            activeOptions={{ exact: true, includeSearch: false }}
-            className="-mb-px border-transparent border-b-2 pb-2 text-muted-foreground hover:text-foreground aria-[current=page]:border-primary aria-[current=page]:text-foreground"
-          >
-            {label}
-          </Link>
-        ))}
-      </nav>
-      <SettingsSearch className="pb-2 sm:w-72" />
-    </div>
-  );
-}
-
-function NavLink({
-  to,
-  title,
-  className,
-  children,
-}: {
-  to:
-    | "/"
-    | "/inbox"
-    | "/tasks"
-    | "/quality"
-    | "/delivery"
-    | "/costs"
-    | "/account"
-    | "/people"
-    | "/setup"
-    | "/settings";
-  title?: string;
-  className?: string;
-  children: ReactNode;
-}) {
-  return (
-    <Link
-      to={to}
-      title={title}
-      activeOptions={{ exact: true, includeSearch: false }}
-      className={cn(
-        "text-muted-foreground hover:text-foreground aria-[current=page]:font-medium aria-[current=page]:text-foreground",
-        className,
-      )}
-    >
-      {children}
-    </Link>
-  );
-}
-
-function InboxCount() {
-  const { data } = useQuery(inboxQuery);
-  const count = data?.tickets.filter(({ status }) => status === "waiting").length ?? 0;
-  if (count === 0) return null;
-  return (
-    <Badge tone="warning" className="ml-0.5">
-      {count}
-      {data?.more && "+"}
-    </Badge>
-  );
 }

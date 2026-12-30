@@ -215,21 +215,21 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
   },
   {
     title: "Principles",
-    page: "Library",
+    page: "Policies",
     to: "/library",
     hash: "principles-title",
     keywords: "coding guidelines rules conventions instructions project groups",
   },
   {
     title: "Skills",
-    page: "Library",
+    page: "Policies",
     to: "/library",
     hash: "skills-title",
     keywords: "agent skills instructions how to",
   },
   {
     title: "Minimum rules for every project",
-    page: "Library",
+    page: "Policies",
     to: "/library",
     hash: "minimum-title",
     keywords:
@@ -251,7 +251,7 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
   },
   {
     title: "MCP servers",
-    page: "Library",
+    page: "Policies",
     to: "/library",
     hash: "mcp-title",
     keywords: "mcp tools servers model context protocol",
@@ -296,7 +296,7 @@ const fold = (text: string) =>
  * The entries that have every word of `query`, the best first: those whose
  * title starts with it, then those whose title has it, then by their other words.
  */
-export function searchSettings<T extends SettingEntry>(
+export function searchSettings<T extends Pick<SettingEntry, "title" | "page" | "keywords">>(
   entries: readonly T[],
   query: string,
   limit = 8,

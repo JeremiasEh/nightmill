@@ -42,7 +42,7 @@ export function ApiReferencePage() {
   return (
     <>
       <title>API · nightmill</title>
-      <h1 className="font-semibold text-xl">API</h1>
+      <h1 className="font-semibold text-2xl tracking-tight">API</h1>
       <div className="mt-1 mb-5 max-w-3xl space-y-2 text-muted-foreground text-sm">
         <p>
           What scripts and other tools can do with nightmill, as this instance has it. Routes marked{" "}

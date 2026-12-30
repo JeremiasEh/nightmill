@@ -119,7 +119,7 @@ Click the nightmill icon (an M) in the menu bar. The number next to it is what w
 
 The app asks nightmill every 30 seconds, and right after anything you do. The panel shows what you may decide only: tickets at a gate of a kind your roles decide, or with questions you may answer, as in the web interface's Inbox.
 
-Right-click the icon for **Open nightmill**, **Inbox**, **Refresh**, **Settings…** and **Quit**.
+Right-click the icon for **Open nightmill**, **Needs you** (the decisions on Home), **Refresh**, **Settings…** and **Quit**.
 
 ## Taking over
 

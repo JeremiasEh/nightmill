@@ -106,8 +106,8 @@ export function LibraryPage() {
 
   return (
     <>
-      <title>Library · nightmill</title>
-      <h1 className="font-semibold text-xl">Library</h1>
+      <title>Policies · nightmill</title>
+      <h1 className="font-semibold text-2xl tracking-tight">Policies</h1>
       <p className="mt-1 mb-4 max-w-2xl text-muted-foreground text-sm">
         What your organization gives the agents of its projects: all of them, and those of each
         project group, such as the ones that handle payments. A <strong>required</strong> entry goes
@@ -164,7 +164,7 @@ export function LibraryPage() {
             <p className="mb-8 max-w-2xl text-muted-foreground text-sm">
               The models projects may use, and their default models, are set under{" "}
               <Link to="/models" className="underline">
-                Admin → Models
+                Models
               </Link>
               ; a project group can narrow them here.
             </p>

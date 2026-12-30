@@ -151,7 +151,7 @@ function Audit() {
   return (
     <>
       <title>Audit log · nightmill</title>
-      <h1 className="font-semibold text-xl">Audit log</h1>
+      <h1 className="font-semibold text-2xl tracking-tight">Audit log</h1>
       <p className="mt-1 mb-4 max-w-2xl text-muted-foreground text-sm">
         Who changed accounts, settings, secrets and model access, and when. nightmill never changes
         or removes anything here, and it never holds a password or a secret. What happens to tickets

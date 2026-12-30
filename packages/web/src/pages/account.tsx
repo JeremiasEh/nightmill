@@ -97,7 +97,7 @@ export function AccountPage() {
   return (
     <>
       <title>Your account · nightmill</title>
-      <h1 className="font-semibold text-xl">Your account</h1>
+      <h1 className="font-semibold text-2xl tracking-tight">Your account</h1>
       <p className="mt-1 mb-4 break-words text-muted-foreground text-sm">{email}</p>
       {session && (
         <p className="mb-4 max-w-xl text-sm">

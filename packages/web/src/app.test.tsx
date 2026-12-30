@@ -254,7 +254,7 @@ describe("login", () => {
     await user.click(screen.getByRole("button", { name: "Create administrator" }));
     expect((await screen.findByRole("alert")).textContent).toBe("use at least 15 characters");
     await user.click(screen.getByRole("button", { name: "Create administrator" }));
-    await screen.findByRole("link", { name: "Board" });
+    await screen.findByRole("link", { name: "Tickets" });
     expect(sent[1]).toEqual({
       code: "ABCD-EFGH",
       name: "Jo",
@@ -437,9 +437,10 @@ describe("login", () => {
     open("/setup");
     const user = userEvent.setup();
     // First where the code lives, then its form.
-    expect(screen.queryByLabelText(/Organization/)).toBeNull();
+    const field = { selector: "input" };
+    expect(screen.queryByLabelText(/Organization/, field)).toBeNull();
     await user.click(await screen.findByRole("button", { name: /GitHub/ }));
-    await user.type(await screen.findByLabelText(/Organization/), "acme");
+    await user.type(await screen.findByLabelText(/Organization/, field), "acme");
     await user.click(screen.getByRole("button", { name: "Create GitHub App" }));
     await vi.waitFor(() =>
       expect(submitted).toEqual(["post https://github.com/settings/apps/new?state=s {}"]),
@@ -580,7 +581,8 @@ describe("login", () => {
         .getAttribute("href"),
     ).toBe(latest.url);
     expect(card.textContent).toContain("releases/latest/download/install.sh | sh");
-    expect(screen.getByRole("link", { name: /^Admin ?\(update available\)$/ })).toBeTruthy();
+    // The sidebar says so too, at Settings.
+    expect(screen.getByRole("link", { name: /^Settings ?\(update available\)$/ })).toBeTruthy();
     cleanup();
 
     answers["GET /setup/updates"] = () => [200, { ...updates, current: "0.4.0", available: false }];
@@ -588,7 +590,7 @@ describe("login", () => {
     expect(
       await screen.findByText(/Version 0\.4\.0\. The latest release is 0\.4\.0\./),
     ).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Admin" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Settings" })).toBeTruthy();
   });
 
   it("downloads the secrets only with the password again and a long passphrase", async () => {
@@ -1367,7 +1369,8 @@ describe("login", () => {
     answers["GET /session"] = () => [200, { ...USER, role: "reviewer" }];
     open("/setup");
     expect(await screen.findByText("Only an administrator can set up nightmill.")).toBeTruthy();
-    expect(screen.queryByRole("link", { name: "Admin" })).toBeNull();
+    // Nor the organization's pages in the sidebar.
+    expect(screen.queryByRole("link", { name: "Projects" })).toBeNull();
   });
 
   it("offers only what a role may do", async () => {
@@ -1404,6 +1407,7 @@ describe("login", () => {
     answers["DELETE /session"] = () => [204];
     const { client } = open("/");
     await screen.findByText("Add a cart");
+    await userEvent.click(screen.getByRole("button", { name: "Account: Jo" }));
     await userEvent.click(screen.getByRole("button", { name: "Log out" }));
     await screen.findByLabelText("Password");
     const kept = client.getQueryCache().getAll();
@@ -1418,6 +1422,53 @@ describe("login", () => {
   });
 });
 
+describe("shell", () => {
+  it("keeps the theme one chooses in the account menu, and closes it with Escape", async () => {
+    open("/board");
+    const user = userEvent.setup();
+    const account = await screen.findByRole("button", { name: "Account: Jo" });
+    await user.click(account);
+    // The system's, until one chooses.
+    expect(screen.getByRole<HTMLInputElement>("radio", { name: "System" }).checked).toBe(true);
+    await user.click(screen.getByRole("radio", { name: "Dark" }));
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    expect(localStorage.getItem("nightmill-theme")).toBe("dark");
+    await user.click(screen.getByRole("radio", { name: "System" }));
+    expect(document.documentElement.dataset.theme).toBeUndefined();
+    expect(localStorage.getItem("nightmill-theme")).toBeNull();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("radio", { name: "Dark" })).toBeNull();
+    expect(document.activeElement).toBe(account);
+  });
+
+  it("shows a section's pages as tabs, and the sidebar in a drawer on small screens", async () => {
+    open("/quality");
+    const user = userEvent.setup();
+    const tabs = await screen.findByRole("navigation", { name: "Reports" });
+    expect(
+      within(tabs)
+        .getAllByRole("link")
+        .map((tab) => [tab.textContent, tab.getAttribute("aria-current")]),
+    ).toEqual([
+      ["Delivery", null],
+      ["Quality", "page"],
+      ["Costs", null],
+    ]);
+    await user.click(screen.getByRole("button", { name: "Open the menu" }));
+    const drawer = screen.getByRole("dialog", { name: "Menu" });
+    await user.click(within(drawer).getByRole("link", { name: "Tickets" }));
+    // Going somewhere closes it.
+    await screen.findByRole("heading", { name: "Tickets" });
+    expect(screen.queryByRole("dialog", { name: "Menu" })).toBeNull();
+  });
+
+  it("asks an administrator to finish the setup until it is", async () => {
+    answers["GET /onboarding"] = () => [200, { answers: {}, finishedAt: null }];
+    open("/board");
+    expect(await screen.findByRole("link", { name: /Finish the setup/ })).toBeTruthy();
+  });
+});
+
 describe("account", () => {
   it("changes the password, after checking what can be checked here", async () => {
     const sent: unknown[] = [];
@@ -1429,7 +1480,8 @@ describe("account", () => {
     };
     open("/");
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("link", { name: "Jo" }));
+    await user.click(await screen.findByRole("button", { name: "Account: Jo" }));
+    await user.click(screen.getByRole("link", { name: "Your account" }));
     const type = async (label: string, text: string) => {
       const field = await screen.findByLabelText(label);
       await user.clear(field);
@@ -1456,7 +1508,7 @@ describe("account", () => {
   });
 });
 
-describe("settings search", () => {
+describe("search", () => {
   it("finds a setting on another admin page, and leads to its section", async () => {
     answers["GET /agents"] = () => [
       200,
@@ -1488,30 +1540,55 @@ describe("settings search", () => {
     const user = userEvent.setup();
     // Which version of its harness the agent runs.
     expect(await screen.findByText("Claude Code 2.1.341")).toBeTruthy();
-    const search = await screen.findByRole("combobox", { name: "Search settings" });
-    // `/` starts a search from anywhere on the page.
+    // `/` opens the search from anywhere on the page, with the focus in its field.
     await user.keyboard("/");
+    const dialog = await screen.findByRole("dialog", { name: "Search or go to" });
+    const search = within(dialog).getByRole("combobox");
     expect(document.activeElement).toBe(search);
     await user.type(search, "subscripti");
-    const found = screen.getByRole("listbox", { name: "Settings found" });
-    const options = within(found).getAllByRole("option");
+    const options = within(dialog).getAllByRole("option");
     expect(options[0]?.textContent).toBe("Model accessSetup");
     // The agents, too, by their name.
     await user.clear(search);
     await user.type(search, "agent developer");
-    expect(await screen.findByRole("option", { name: /Agent developer/ })).toBeTruthy();
+    expect(await within(dialog).findByRole("option", { name: /Agent developer/ })).toBeTruthy();
+    // Pages, by name or what they are for.
+    await user.clear(search);
+    await user.type(search, "quality");
+    expect(within(dialog).getAllByRole("option")[0]?.textContent).toBe("QualityReports");
+    // And the tickets that are open.
+    answers["GET /tickets"] = () => [200, { tickets: [ticket()], more: false }];
+    await user.clear(search);
+    await user.type(search, "cart");
+    expect(await within(dialog).findByRole("option", { name: /Add a cart/ })).toBeTruthy();
     await user.clear(search);
     await user.type(search, "nothing like it");
-    expect(screen.getByText("Nothing found for “nothing like it”.")).toBeTruthy();
+    expect(within(dialog).getByText("Nothing found for “nothing like it”.")).toBeTruthy();
+    // Escape closes it.
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
 
-    await user.clear(search);
-    await user.type(search, "sso");
+    await user.click(screen.getByRole("button", { name: /Search or go to/ }));
+    await user.type(within(screen.getByRole("dialog")).getByRole("combobox"), "sso");
     await user.keyboard("{Enter}");
     // On the Setup page, at the sign-in, which has the focus.
     await screen.findByRole("heading", { name: "Setup" });
     await vi.waitFor(() => expect(document.activeElement?.id).toBe("sign-in"));
-    expect(search).toHaveProperty("value", "");
-    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("finds no settings for those who are not administrators", async () => {
+    answers["GET /session"] = () => [200, { ...USER, role: "reviewer" }];
+    open("/board");
+    const user = userEvent.setup();
+    await screen.findByRole("heading", { name: "Tickets" });
+    await user.keyboard("{Control>}k{/Control}");
+    const dialog = within(screen.getByRole("dialog", { name: "Search or go to" }));
+    await user.type(dialog.getByRole("combobox"), "sso");
+    expect(dialog.getByText("Nothing found for “sso”.")).toBeTruthy();
+    await user.clear(dialog.getByRole("combobox"));
+    await user.type(dialog.getByRole("combobox"), "costs");
+    expect(dialog.getAllByRole("option")[0]?.textContent).toBe("CostsReports");
   });
 });
 
@@ -2329,9 +2406,8 @@ describe("people", () => {
     };
     open("/");
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("link", { name: "Admin" }));
-    const admin = await screen.findByRole("navigation", { name: "Admin" });
-    await user.click(within(admin).getByRole("link", { name: "People" }));
+    const sidebar = await screen.findByRole("navigation", { name: "Main" });
+    await user.click(within(sidebar).getByRole("link", { name: "People" }));
     await screen.findByText("sso@example.com");
     expect(screen.getByText("Product owner, Operations")).toBeTruthy();
     // Not oneself, and not who the identity provider decides about.
@@ -2413,7 +2489,7 @@ describe("people", () => {
     answers["GET /session"] = () => [200, { ...USER, role: "reviewer" }];
     open("/people");
     expect(await screen.findByText(/Only an administrator can manage/)).toBeTruthy();
-    expect(screen.queryByRole("link", { name: "Admin" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "People" })).toBeNull();
   });
 });
 
@@ -2454,12 +2530,18 @@ describe("settings", () => {
     };
     open("/");
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("link", { name: "Admin" }));
-    expect(screen.getByRole("link", { name: "Admin" }).className).toContain("font-medium");
-    await user.click(await screen.findByRole("link", { name: "Settings" }));
-    expect(screen.getByRole("link", { name: "Settings" }).getAttribute("aria-current")).toBe(
-      "page",
-    );
+    const sidebar = await screen.findByRole("navigation", { name: "Main" });
+    await user.click(within(sidebar).getByRole("link", { name: "Settings" }));
+    expect(
+      within(sidebar).getByRole("link", { name: "Settings" }).getAttribute("aria-current"),
+    ).toBe("page");
+    // Its section's pages, as tabs.
+    const tabs = screen.getByRole("navigation", { name: "Settings" });
+    expect(
+      within(tabs)
+        .getAllByRole("link")
+        .map(({ textContent }) => textContent),
+    ).toEqual(["General", "Secrets", "Setup checklist"]);
     expect((await screen.findByText("projects")).closest("tr")?.textContent).toBe(
       "projectsnightmill.yaml",
     );
@@ -2951,9 +3033,8 @@ describe("audit log", () => {
     };
     open("/");
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("link", { name: "Admin" }));
-    const admin = await screen.findByRole("navigation", { name: "Admin" });
-    await user.click(within(admin).getByRole("link", { name: "Audit log" }));
+    const sidebar = await screen.findByRole("navigation", { name: "Main" });
+    await user.click(within(sidebar).getByRole("link", { name: "Audit log" }));
     const rows = async () =>
       (await screen.findAllByRole("row")).map(
         (row) => (row as HTMLTableRowElement).cells[1]?.textContent,
@@ -3354,9 +3435,8 @@ describe("audit log", () => {
     };
     open("/");
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("link", { name: "Admin" }));
-    const admin = await screen.findByRole("navigation", { name: "Admin" });
-    await user.click(within(admin).getByRole("link", { name: "Library" }));
+    const sidebar = await screen.findByRole("navigation", { name: "Main" });
+    await user.click(within(sidebar).getByRole("link", { name: "Policies" }));
     expect(await screen.findByText("required: every project")).toBeTruthy();
     expect(screen.getByText("Never log secrets.")).toBeTruthy();
 
@@ -3657,7 +3737,7 @@ describe("board", () => {
       const status = url.searchParams.get("status")?.split(",") ?? [];
       return [200, { tickets: tickets.filter((t) => status.includes(t.status)), more: false }];
     };
-    open("/");
+    open("/board");
     await screen.findByText("Shipped");
     await screen.findByText("Stuck");
     const cards = (name: string) =>
@@ -3682,7 +3762,7 @@ describe("board", () => {
       const now = active ? ticket() : ticket({ status: "done", stage: null, phase: null });
       return [200, { tickets: [now], more: false }];
     };
-    open("/");
+    open("/board");
     await screen.findByText("Done");
     await screen.findByText("No agent is working.");
     expect(screen.getAllByText("Add a cart")).toHaveLength(1);
@@ -3694,12 +3774,19 @@ describe("board", () => {
       asked.add(url.searchParams.get("project"));
       return [200, { tickets: [], more: false }];
     };
-    const { router } = open("/");
+    const { router } = open("/board");
     await screen.findByText("$3.00 so far");
     await userEvent.selectOptions(screen.getByLabelText("Project"), "blog");
     await screen.findByText("$1.00 so far");
     expect(router.state.location.search).toEqual({ project: "blog" });
     await waitFor(() => expect([...asked]).toEqual([null, "blog"]));
+  });
+
+  it("is where the board's old addresses lead", async () => {
+    const { router } = open("/?project=blog");
+    await screen.findByRole("heading", { name: "Tickets" });
+    expect(router.state.location.pathname).toBe("/board");
+    expect(router.state.location.search).toEqual({ project: "blog" });
   });
 });
 
@@ -4012,9 +4099,14 @@ describe("deciding", () => {
     ]);
     open("/inbox");
     await screen.findByText("Stuck");
-    const titles = screen.getAllByRole("heading", { level: 2 }).map((e) => e.textContent);
+    // The inbox is the first part of Home now.
+    const needs = screen.getByRole("region", { name: "Needs you" });
+    const titles = within(needs)
+      .getAllByRole("heading", { level: 3 })
+      .map((e) => e.textContent);
     expect(titles).toEqual(["Stuck", "Add a cart"]);
-    expect(screen.getByRole("link", { name: "Inbox 2" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Home, 2 waiting for a decision" })).toBeTruthy();
+    expect(screen.getByText("2 tickets wait for your decision.")).toBeTruthy();
     expect(screen.getByText("Added the cart.")).toBeTruthy();
   });
 
@@ -4034,15 +4126,15 @@ describe("deciding", () => {
 
   it("approves the run that was shown, after asking", async () => {
     const { posted } = serve([gate()], { status: "done", stage: null, phase: null });
-    open("/inbox");
+    open("/");
     await userEvent.click(await screen.findByRole("button", { name: "Approve…" }));
     expect(screen.getByText(/does not merge the pull request/)).toBeTruthy();
     expect(posted).toEqual([]);
     await userEvent.click(button("Approve"));
-    await screen.findByText("Nothing waits for you.");
+    await screen.findByText(/You are all caught up/);
     const body = { stage: "implementation", attempt: 2, decision: "approved", comment: "" };
     expect(posted).toEqual([{ action: "decision", body }]);
-    expect(screen.getByRole("link", { name: "Inbox" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Home" })).toBeTruthy();
   });
 
   it("answers what the agent asks, with a suggestion, its own words or nothing", async () => {
@@ -4058,14 +4150,14 @@ describe("deciding", () => {
       reason: "the agent has questions",
     });
     const { posted } = serve([asking], { status: "running", phase: "running", attempt: 3 });
-    open("/inbox");
+    open("/");
     expect(await screen.findByText("Has questions")).toBeTruthy();
     expect(screen.getByText("Left empty, it will take: 405")).toBeTruthy();
     await userEvent.click(button("no"));
     expect(button("no").getAttribute("aria-pressed")).toBe("true");
     await userEvent.type(screen.getByLabelText("Also HEAD?"), "Like GET.");
     await userEvent.click(button("Send answers"));
-    await screen.findByText("Nothing waits for you.");
+    await screen.findByText(/You are all caught up/);
     expect(posted).toEqual([
       {
         action: "answers",
@@ -4076,19 +4168,19 @@ describe("deciding", () => {
 
   it("asks for changes only with a comment", async () => {
     const { posted } = serve([gate()], { status: "running", phase: "running", attempt: 3 });
-    open("/inbox");
+    open("/");
     await userEvent.click(await screen.findByRole("button", { name: "Request changes…" }));
     await userEvent.type(screen.getByLabelText("What should change?"), "  ");
     expect(button("Request changes").hasAttribute("disabled")).toBe(true);
     await userEvent.type(screen.getByLabelText("What should change?"), "Add a test.");
     await userEvent.click(button("Request changes"));
-    await screen.findByText("Nothing waits for you.");
+    await screen.findByText(/You are all caught up/);
     expect(posted[0]?.body).toMatchObject({ decision: "rejected", comment: "Add a test." });
   });
 
   it("keeps the comment, but decides nothing, if the ticket moves on meanwhile", async () => {
     const { posted, tickets } = serve([gate()]);
-    const { client } = open("/inbox");
+    const { client } = open("/");
     await userEvent.click(await screen.findByRole("button", { name: "Request changes…" }));
     await userEvent.type(screen.getByLabelText("What should change?"), "Add a test.");
     // A new run was made for someone else's review.
@@ -4099,11 +4191,11 @@ describe("deciding", () => {
     // Merged: it is not in the inbox any more.
     tickets[0] = gate({ status: "done", stage: null, phase: null });
     await client.invalidateQueries();
-    await screen.findByRole("link", { name: "Inbox" });
+    await screen.findByRole("link", { name: "Home" });
     expect(screen.getByDisplayValue("Add a test.")).toBeTruthy();
     expect(screen.getByText(/has moved on/)).toBeTruthy();
     await userEvent.click(button("Back"));
-    await screen.findByText("Nothing waits for you.");
+    await screen.findByText(/You are all caught up/);
     expect(posted).toEqual([]);
   });
 

@@ -691,7 +691,7 @@ export interface PricesView {
   changeable: boolean;
 }
 
-/** A company's coding agent, as Admin → Agents shows it. */
+/** A company's coding agent, as Agents shows it. */
 export interface AgentView {
   name: string;
   plugin: string;

@@ -177,7 +177,7 @@ When a task is due, it gets a ticket, such as `dependencies-3`. From there every
 - **Nothing to do is fine.** If the agent changes nothing, the ticket is done, and its history has the agent's explanation.
 - **No pile-up.** While a task's last ticket is open, also one that waits for review or is blocked, the task does not start again. A time is then left out; an event is handled once the ticket is closed.
 - **After a pause** of nightmill, a task that was due several times starts once. A new task starts when it is due next, not right away.
-- **By hand:** start a task on the Tasks page of the [web interface](web.md#tasks), or with `nightmill start <project>/<task>`. Not those with `pullRequest`.
+- **By hand:** start a task under Scheduled in the [web interface](web.md#scheduled-tasks), or with `nightmill start <project>/<task>`. Not those with `pullRequest`.
 - **Problems**, such as a missing permission, are on the Tasks page.
 - **From the default branch only.** Like the rest of `factory.yaml`, a task or prompt counts once it is merged.
 

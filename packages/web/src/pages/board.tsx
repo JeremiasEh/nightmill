@@ -2,6 +2,7 @@ import type { TicketView } from "@nightmill/server/api";
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { Message } from "../components/message.js";
+import { PageHeader } from "../components/page-header.js";
 import { TicketStatus } from "../components/status.js";
 import { Card } from "../components/ui/card.js";
 import { projectsQuery, ticketsQuery } from "../lib/api.js";
@@ -17,7 +18,7 @@ const COLUMNS: { title: string; status: TicketView["status"][]; empty: string }[
 const ACTIVE_LIMIT = 200;
 const FINISHED_LIMIT = 20;
 
-const route = getRouteApi("/");
+const route = getRouteApi("/board");
 
 export function BoardPage() {
   const { project } = route.useSearch();
@@ -42,9 +43,17 @@ export function BoardPage() {
 
   return (
     <>
-      <title>Board · nightmill</title>
+      <PageHeader
+        title="Tickets"
+        description="Every ticket, from waiting for a decision to finished. Open one to see what happened and decide."
+        docs="web.md#tickets"
+        actions={
+          projects.data && (
+            <span className="text-muted-foreground text-sm">{formatCost(cost)} so far</span>
+          )
+        }
+      />
       <div className="mb-4 flex flex-wrap items-center gap-x-6 gap-y-2">
-        <h1 className="font-semibold text-xl">Board</h1>
         <label className="flex items-center gap-2 text-sm">
           Project
           <select
@@ -66,9 +75,6 @@ export function BoardPage() {
             ))}
           </select>
         </label>
-        {projects.data && (
-          <span className="text-muted-foreground text-sm">{formatCost(cost)} so far</span>
-        )}
       </div>
       {error && <Message error>Cannot load everything: {error.message}</Message>}
       {selected

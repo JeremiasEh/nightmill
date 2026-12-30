@@ -70,7 +70,7 @@ Further fields:
 | `description` | all               | Free text.                                                                    |
 | `with`        | all               | Settings for the plugin that runs the stage, passed through unchanged.        |
 
-An `agent` is one of the company's, as Admin → Agents defines it: its model, its instructions, which it reads before the stage's `prompt`, and the MCP servers and skills it always has; a stage's `mcp` and the project's skills add to them. Where the company [fixes its agents](deployment.md#minimum-gates), a stage names no `model` of its own and the file has no `models` section: choose the agent that fits.
+An `agent` is one of the company's, as Agents defines it: its model, its instructions, which it reads before the stage's `prompt`, and the MCP servers and skills it always has; a stage's `mcp` and the project's skills add to them. Where the company [fixes its agents](deployment.md#minimum-gates), a stage names no `model` of its own and the file has no `models` section: choose the agent that fits.
 
 ## Tests
 
@@ -351,7 +351,7 @@ stages:
 ```
 
 - **It asks with suggestions:** up to three questions, each with the answers it would suggest and the one it would take without an answer. What it changed before it asked is left out.
-- **You answer** in the [inbox](web.md#inbox), with `nightmill answer`, or by leaving a question empty to let it decide. Its tracker gets a comment with the questions. Who may approve the stage's gate may answer.
+- **You answer** on [Home](web.md#home), with `nightmill answer`, or by leaving a question empty to let it decide. Its tracker gets a comment with the questions. Who may approve the stage's gate may answer.
 - **The stage runs again** with the answers, as part of its assignment. Like any run, it costs money.
 - **Up to three rounds** per stage (`orchestrator.maxQuestionRounds` in [`nightmill.yaml`](deployment.md#nightmillyaml)); then the agent is no longer told that it may ask. Tasks and [replays](quality.md) never ask.
 
@@ -462,7 +462,7 @@ risk:
 - **High risk goes to the risk's `approvers`**, if there are any, so a label can also choose who decides.
 - **Whoever can take the label away** in the tracker can make the ticket ordinary again. For what must never pass without a human, also name its paths under `critical`.
 
-The same section in [`nightmill.yaml`](deployment.md#nightmillyaml), or under Admin → Settings → **Risk**, applies to all projects of the instance. A project's `factory.yaml` can set each setting differently, for example `autoApprove: none`. Only the `critical` paths and the `labels` of both add up; where both name a label, the higher risk counts. What a project must not loosen goes into the [minimum gates](deployment.md#minimum-gates).
+The same section in [`nightmill.yaml`](deployment.md#nightmillyaml), or under Settings → **Risk**, applies to all projects of the instance. A project's `factory.yaml` can set each setting differently, for example `autoApprove: none`. Only the `critical` paths and the `labels` of both add up; where both name a label, the higher risk counts. What a project must not loosen goes into the [minimum gates](deployment.md#minimum-gates).
 
 ### Rated by an agent
 
@@ -513,7 +513,7 @@ With `autoMerge`, nightmill merges its own pull request once the last gate let i
 Principles are guidelines every agent of the project reads before it works: how you write code, what is never allowed. They come from two places:
 
 - **The repository:** `repo://docs/principles/*.md`, reviewed and changed like code. A [`learn` task](tasks.md) improves these from review feedback.
-- **The organization's library:** principles an administrator keeps under Admin → Library, for all projects or for a [project group](deployment.md#project-groups). A **required** one goes to every project it is for, whatever its `factory.yaml` says. The others a project takes by name, `org://security`, or all at once with `extends: org://defaults`.
+- **The organization's library:** principles an administrator keeps under Policies, for all projects or for a [project group](deployment.md#project-groups). A **required** one goes to every project it is for, whatever its `factory.yaml` says. The others a project takes by name, `org://security`, or all at once with `extends: org://defaults`.
 
 ```yaml
 extends: org://defaults # all of the library

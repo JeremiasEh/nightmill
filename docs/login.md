@@ -15,7 +15,7 @@ Everyone has one or more roles, named as in a company. Each role gives an **acce
 | `operations`    | `reviewer` | deploy                     | no             | deployments                                            |
 | `admin`         | `admin`    | all                        | yes            | everything, also people, settings and setup            |
 
-These are the defaults. **Admin → People → Roles** renames them, changes what they decide, and adds others (or `roles` in `nightmill.yaml`, below). `viewer`, `reviewer` and `admin` are built in and never change: `viewer` looks, `reviewer` decides every gate, `admin` changes everything. Accounts from before company roles keep them, and [API tokens](api.md#api-tokens) have only these.
+These are the defaults. **People → Roles** renames them, changes what they decide, and adds others (or `roles` in `nightmill.yaml`, below). `viewer`, `reviewer` and `admin` are built in and never change: `viewer` looks, `reviewer` decides every gate, `admin` changes everything. Accounts from before company roles keep them, and [API tokens](api.md#api-tokens) have only these.
 
 | Access     | May                                                                                                           |
 | ---------- | ------------------------------------------------------------------------------------------------------------- |
@@ -31,7 +31,7 @@ These are the defaults. **Admin → People → Roles** renames them, changes wha
 - `verification`: a stage that `verifies`, and test stages a person runs.
 - `deploy`: each environment of a deploy stage.
 
-Someone with several roles may do what any of them may. Admin → People → Roles cannot leave nightmill without an administrator. If a gate in `factory.yaml` names `approvers`, only they may decide it, whatever their roles, as long as their access is `reviewer` or more. Name people by their e-mail address: as `user:you@example.com`, or behind a `role:` in `nightmill.yaml`.
+Someone with several roles may do what any of them may. People → Roles cannot leave nightmill without an administrator. If a gate in `factory.yaml` names `approvers`, only they may decide it, whatever their roles, as long as their access is `reviewer` or more. Name people by their e-mail address: as `user:you@example.com`, or behind a `role:` in `nightmill.yaml`.
 
 ### Your own roles
 

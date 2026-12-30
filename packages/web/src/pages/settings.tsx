@@ -42,7 +42,7 @@ function Settings() {
   return (
     <>
       <title>Settings · nightmill</title>
-      <h1 className="font-semibold text-xl">Settings</h1>
+      <h1 className="font-semibold text-2xl tracking-tight">Settings</h1>
       <p className="mt-1 mb-4 max-w-2xl text-muted-foreground text-sm">
         Each setting comes from nightmill.yaml, from what is stored in nightmill (Setup stores
         there), or is the default. Every change is a new version, and nightmill restarts to apply

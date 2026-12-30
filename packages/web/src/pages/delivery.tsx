@@ -44,7 +44,7 @@ export function DeliveryPage() {
     <>
       <title>Delivery · nightmill</title>
       <div className="mb-4 flex flex-wrap items-center gap-x-6 gap-y-2">
-        <h1 className="font-semibold text-xl">Delivery</h1>
+        <h1 className="font-semibold text-2xl tracking-tight">Delivery</h1>
         <label className="flex items-center gap-2 text-sm">
           Of
           <select

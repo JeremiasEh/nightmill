@@ -121,7 +121,7 @@ describe("the organization's fixed agents", () => {
     expect(result.ok ? [] : result.errors.map(({ path, line }) => [path, line])).toEqual([
       ["models", 3],
     ]);
-    expect(result.ok ? "" : result.errors[0]?.message).toContain("Admin → Library → Models");
+    expect(result.ok ? "" : result.errors[0]?.message).toContain("Policies → Models");
     // Without the lock, a project's own aliases count, as before.
     expect(parse(PIPELINE, { models: company }).models.default).toBe("anthropic/claude-opus-5-5");
   });

@@ -15,7 +15,7 @@ their API has no Responses API; use [Claude Code](agent-claude-code.md) or
   it (`ghcr.io/jeremiaseh/nightmill-agent-codex`, named by digest in the
   release's `deploy/release.env`); `setup.sh` fetches it if an agent has
   `plugin: codex`, and builds it in a checkout of the source. After adding
-  such an agent under Admin → Agents, run `./setup.sh` and `docker compose up -d`
+  such an agent under Agents, run `./setup.sh` and `docker compose up -d`
   again. Until then, the page says that the image is missing. On Kubernetes,
   set `images.agentCodex` to the release's image.
 - **Command:** `codex exec --json --ephemeral --skip-git-repo-check
@@ -72,7 +72,7 @@ model providers) or in `config/egress.json`:
 { "models": { "openai": { "plugin": "openai", "credential": "api-key" } } }
 ```
 
-An agent that runs with Codex, under Admin → Agents; in the settings, it is:
+An agent that runs with Codex, under Agents; in the settings, it is:
 
 ```yaml
 agents:

@@ -46,7 +46,7 @@ This is the latest [release](https://github.com/JeremiasEh/nightmill/releases). 
 
 1. Create the GitHub App on the Setup page later ([how](scm-github.md#the-github-app)), or, for one made by hand, store its private key as `secrets/server/github_private_key`.
 2. Store the model credential as `secrets/egress/anthropic_api_key`, or enter it later on the Setup page, where only the egress proxy can read it ([how](egress.md#entered-in-the-web-interface-sealed-for-the-proxy)). For a Claude subscription, see [below](#using-a-claude-subscription).
-3. Add your projects in the web interface after the start (Admin → Projects → Add a project). For a GitHub App made by hand, put its id under `scm` in `config/nightmill.yaml`; nightmill stores it at the start. An app created on the Setup page needs neither.
+3. Add your projects in the web interface after the start (Projects → Add a project). For a GitHub App made by hand, put its id under `scm` in `config/nightmill.yaml`; nightmill stores it at the start. An app created on the Setup page needs neither.
 4. Add a [`factory.yaml`](factory-yaml.md) to the default branch of each project's repository:
 
    ```yaml
@@ -203,7 +203,7 @@ Where a repository has `write: true` (in the web interface: **may change it**), 
 
 ## Settings stored in nightmill
 
-nightmill keeps its settings in its database: `login`, `run`, `orchestrator`, `scm`, `agents`, `prices`, `networks`, `approvers`, `risk`, `projects`, `roles`, `backups`, `recordings`, `library`, `updates` and `notifications`. They are changed in the web interface (`run` but its `isolation`, `orchestrator` and `updates` under Admin → Settings → Runs and rounds, `networks`, `approvers` and `risk` under Network profiles, Approver groups and Risk there), with `nightmill config` or through the API, and [backups](#backups) keep them. Only what the server needs before it reaches the database is in `nightmill.yaml`: `database`, the directories, `http`, `logs` and `runner`. So is `run.isolation`: how runs are isolated is part of the host's security. A new installation starts with one agent, `developer` (Claude Code, with OpenCode for other models), and the network profile `npm`.
+nightmill keeps its settings in its database: `login`, `run`, `orchestrator`, `scm`, `agents`, `prices`, `networks`, `approvers`, `risk`, `projects`, `roles`, `backups`, `recordings`, `library`, `updates` and `notifications`. They are changed in the web interface (`run` but its `isolation`, `orchestrator` and `updates` under Settings → Runs and rounds, `networks`, `approvers` and `risk` under Network profiles, Approver groups and Risk there), with `nightmill config` or through the API, and [backups](#backups) keep them. Only what the server needs before it reaches the database is in `nightmill.yaml`: `database`, the directories, `http`, `logs` and `runner`. So is `run.isolation`: how runs are isolated is part of the host's security. A new installation starts with one agent, `developer` (Claude Code, with OpenCode for other models), and the network profile `npm`.
 
 - **What `nightmill.yaml` sets beyond that is stored once**, when the server starts, if nightmill never stored it, such as in an installation from before 0.6; the history names the file as the author. From then on nightmill reads only its own. If the file sets one differently later, the server logs a warning and Settings shows it: change it in nightmill and remove it from the file.
 - **Every change is a new version**, with who made it, when and why: `nightmill config history`, or Settings in the web interface, which also goes back to an earlier version. Nothing is overwritten.
@@ -226,7 +226,7 @@ To change a setting in nightmill that the file sets this way, such as `projects`
 
 ## The library
 
-What the organization gives all of its projects, kept under Admin → Library or in `nightmill.yaml`: principles and skills for the agents, besides those in each repository, MCP servers every project may use, and the minimum gates.
+What the organization gives all of its projects, kept under Policies or in `nightmill.yaml`: principles and skills for the agents, besides those in each repository, MCP servers every project may use, and the minimum gates.
 
 ```yaml
 library:
@@ -272,7 +272,7 @@ library:
 - Names are unique in the whole library, so `org://<name>` always means one entry.
 - MCP servers add up; of the minimum gates, the strictest counts.
 - `nightmill check` names the groups of each project.
-- Admin → Library edits them like the rest of the library: pick the group above the principles.
+- Policies edits them like the rest of the library: pick the group above the principles.
 
 ### Minimum gates
 
@@ -293,18 +293,18 @@ library:
 ```
 
 - A stricter setting in `factory.yaml` stays as it is.
-- Each of the [built-in stages](factory-yaml.md#built-in-stages) under `stages` that a pipeline does not use after its last stage that changes code is added right after that stage, with that stage's agent and model and an `auto` gate (raised by `gate: review`). A pipeline in which no stage changes code gets none. Admin → Library offers them as checkboxes.
+- Each of the [built-in stages](factory-yaml.md#built-in-stages) under `stages` that a pipeline does not use after its last stage that changes code is added right after that stage, with that stage's agent and model and an `auto` gate (raised by `gate: review`). A pipeline in which no stage changes code gets none. Policies offers them as checkboxes.
 - **Required checks** (`suites`) are commands, not prompts: each a shell script, run in the project's sandbox as `org-<name>` in a stage `required-checks` right after the last stage that changes code (before the built-in stages, which then review checked work), with the network profiles it names. If one fails, the work goes back to that stage as for failed [tests](factory-yaml.md#tests); its gate is `auto` (raised by `gate: review`). No `factory.yaml` can drop it, and a project's own suite named `org-<name>` gives way to it. Of several project groups, the checks add up. A pipeline in which no stage changes code, and [tasks](tasks.md), get none. A check runs in the project's sandbox, next to the code it checks, so it is as good as the tools it finds there: where that matters, let the command fetch its tool itself and check its checksum, rather than trust what the project's image has.
 - **Network profiles** (`networks`): a `factory.yaml` whose stages, suites, agent reviews, deploys or sandbox name a profile not on the list is not taken: the project stops with a message naming the profile, as `nightmill check` shows. The required checks may use any profile. Of several lists (the company's and its groups'), only what all of them allow counts. Left out, any profile is allowed.
-- **Fixed agents** (`fixedAgents`, Admin → Library → **Stages choose only their agent**): a `factory.yaml` whose stage, task, agent review or risk rating names a `model` of its own is not taken, and the project says where: `stages.implement.model: your organization sets the model through the agent`. Nor is one with a `models` section of its own, whose aliases would change what `default` or an agent's alias such as `fast` means. A stage then picks an agent, whose model counts (see [What an agent is](#what-an-agent-is)); an agent without one runs the `default` of the company's models, its groups' or the project's under Admin → Projects. Its prompt, MCP servers and skills a project still adds, within what it may use. Of several levels, one that fixes them is enough: lock it for most groups, and leave a `lab` group free.
-- `nightmill check` and Admin → Library list what the minimum changes in each project, for example `implementation: the gate auto counts as review`.
-- **Preview** in Admin → Library shows, before saving, which projects a new minimum would change and which it would stop: each project's `factory.yaml` is read again under it, and nothing is saved. Every change of the library through the API takes `?preview=true` for the same.
+- **Fixed agents** (`fixedAgents`, Policies → **Stages choose only their agent**): a `factory.yaml` whose stage, task, agent review or risk rating names a `model` of its own is not taken, and the project says where: `stages.implement.model: your organization sets the model through the agent`. Nor is one with a `models` section of its own, whose aliases would change what `default` or an agent's alias such as `fast` means. A stage then picks an agent, whose model counts (see [What an agent is](#what-an-agent-is)); an agent without one runs the `default` of the company's models, its groups' or the project's under Projects. Its prompt, MCP servers and skills a project still adds, within what it may use. Of several levels, one that fixes them is enough: lock it for most groups, and leave a `lab` group free.
+- `nightmill check` and Policies list what the minimum changes in each project, for example `implementation: the gate auto counts as review`.
+- **Preview** in Policies shows, before saving, which projects a new minimum would change and which it would stop: each project's `factory.yaml` is read again under it, and nothing is saved. Every change of the library through the API takes `?preview=true` for the same.
 - In a [task](tasks.md) that nobody watches, what would now wait for a human ends its ticket instead.
 - Paths that must always count as high risk go under `risk.critical` here; a project's own `critical` paths add to them, and cannot take them away.
 
 ### Exceptions
 
-Sometimes a project cannot meet a rule yet, say a scanner that does not know its language. An administrator lets it off that one rule, with a reason, an owner and a last day, under Admin → Library → Exceptions, or here:
+Sometimes a project cannot meet a rule yet, say a scanner that does not know its language. An administrator lets it off that one rule, with a reason, an owner and a last day, under Policies → Exceptions, or here:
 
 ```yaml
 library:
@@ -317,16 +317,16 @@ library:
 ```
 
 - **Rules** a project can be let off: a required principle or skill (`principle:<name>`, `skill:<name>`: the project's agents still get it when the project names it), a built-in stage of the minimum (`stage:<name>`), a required check (`check:<name>`), a network profile it may use besides the allowed ones (`network:<profile>`), or the minimum's `gate`, `autoApprove` (up to `medium`) and `autoMerge`. These are all of the company and the project's groups.
-- **It ends by itself:** from the day after `expires`, the rule counts again at the next poll, with no one doing anything. Added under Admin → Library, the last day is at most a year away.
-- **Audited:** each one added, changed or ended is a settings version that names the rule, the project, the owner and the reason (Admin → Settings, and `settings.stored` in the audit log). While it counts, `nightmill check` and the Library list it as `exception: …` among what the library changes.
+- **It ends by itself:** from the day after `expires`, the rule counts again at the next poll, with no one doing anything. Added under Policies, the last day is at most a year away.
+- **Audited:** each one added, changed or ended is a settings version that names the rule, the project, the owner and the reason (Settings, and `settings.stored` in the audit log). While it counts, `nightmill check` and the Library list it as `exception: …` among what the library changes.
 
 ### Compliance
 
-Admin → Library → Compliance shows each project against the rules, read again from its `factory.yaml` on the spot: whether it meets them, or why not, what the library changes in it, and the exceptions that count. `GET /api/v1/compliance` gives the same, also to [API tokens](api.md#api-tokens), for a report of your own.
+Policies → Compliance shows each project against the rules, read again from its `factory.yaml` on the spot: whether it meets them, or why not, what the library changes in it, and the exceptions that count. `GET /api/v1/compliance` gives the same, also to [API tokens](api.md#api-tokens), for a report of your own.
 
 ### What an agent is
 
-An agent of Admin → Agents is everything a run of it gets from the company, so a team chooses the best fit for each stage, and does not put it together from a harness, a model and a prompt:
+An agent of Agents is everything a run of it gets from the company, so a team chooses the best fit for each stage, and does not put it together from a harness, a model and a prompt:
 
 ```yaml
 agents:
@@ -348,7 +348,7 @@ agents:
 
 ### Models
 
-The models projects use, and which they may use at all, kept under Admin → Models, or here. The guided setup fills them in from the providers you add.
+The models projects use, and which they may use at all, kept under Models, or here. The guided setup fills them in from the providers you add.
 
 ```yaml
 library:
@@ -373,13 +373,13 @@ projects:
 - **Allowed:** the most specific list counts: the project's; else those of its groups, each of which a model has to be in; else the company's. A `*` at the end stands for the rest.
 - **Outside them,** a stage uses the project's `default` instead, and the project says so, as with the minimum gates. If its `default` is not allowed either, the project does not load, and says which models are.
 - **Also while it runs:** the [egress proxy](egress.md#what-it-allows) lets each run of the project call only these models, whatever its agent asks for. Replays on the Quality page keep to them too. Claude Code also calls a small model on the side, a Claude Haiku unless its [`smallModel`](agent-claude-code.md#settings) says otherwise: allow that one too, such as `anthropic/claude-haiku-*`, or those calls fail.
-- **Fallbacks:** when a run fails because its model's provider did (it was down, overloaded, or turned the run away for its rate limits, such as `API Error: 529` or `rate_limit_error`), the stage's next try goes on with the first of the model's fallbacks that the project may use and an agent can run. If that one's provider fails too, the next. A run that failed for any other reason, such as failing tests, tries the same model again. The ticket's runs show `instead of …` on such a try, its evidence package has `failoverFrom`, and `nightmill_model_failovers_total` counts them. As with aliases, a project's entry comes before its groups', and those before the company's. Under Admin → Models: one line a model, `model: fallback, fallback`. The egress proxy needs a key for each fallback's provider.
-- **An agent's model:** `agents.<name>.model` (Admin → Agents → **Model**) is the model of its stages whose `factory.yaml` names none: the stage's own `model` first, then the agent's, then the project's `default`. So the company decides centrally which agent runs which model, such as `reviewer` with `fast`, and a `factory.yaml` only names the agent. An alias is the company's (`library.models.aliases`); a project's own alias of the same name counts for it. The allowed models still limit it: outside them, the stage uses the project's `default`, with a note. A review by another agent (`agentReview.agent`) takes that agent's model.
-- **Agents:** a model Claude Code cannot run, such as OpenAI's or your own, runs with OpenCode under the same agent name, with `otherModels` (see [`agents`](#nightmillyaml)). Administrators add, change and remove agents under [Admin → Agents](web.md#agents).
+- **Fallbacks:** when a run fails because its model's provider did (it was down, overloaded, or turned the run away for its rate limits, such as `API Error: 529` or `rate_limit_error`), the stage's next try goes on with the first of the model's fallbacks that the project may use and an agent can run. If that one's provider fails too, the next. A run that failed for any other reason, such as failing tests, tries the same model again. The ticket's runs show `instead of …` on such a try, its evidence package has `failoverFrom`, and `nightmill_model_failovers_total` counts them. As with aliases, a project's entry comes before its groups', and those before the company's. Under Models: one line a model, `model: fallback, fallback`. The egress proxy needs a key for each fallback's provider.
+- **An agent's model:** `agents.<name>.model` (Agents → **Model**) is the model of its stages whose `factory.yaml` names none: the stage's own `model` first, then the agent's, then the project's `default`. So the company decides centrally which agent runs which model, such as `reviewer` with `fast`, and a `factory.yaml` only names the agent. An alias is the company's (`library.models.aliases`); a project's own alias of the same name counts for it. The allowed models still limit it: outside them, the stage uses the project's `default`, with a note. A review by another agent (`agentReview.agent`) takes that agent's model.
+- **Agents:** a model Claude Code cannot run, such as OpenAI's or your own, runs with OpenCode under the same agent name, with `otherModels` (see [`agents`](#nightmillyaml)). Administrators add, change and remove agents under [Agents](web.md#agents).
 
 ## Adding projects in the web interface
 
-An administrator can add a project in the web interface (Admin → Setup → Add a project) or through the [API](api.md) instead of `nightmill.yaml`: pick a repository nightmill reaches on GitHub, GitLab or Bitbucket, where tickets come from, how to work and how much to let through without a human. Tickets come from the repository's issues on GitHub or GitLab, from [files in the repository](tracker-git.md), or from [Jira](tracker-jira.md) or [Linear](tracker-linear.md), with their settings and token in the same form. nightmill then:
+An administrator can add a project in the web interface (Settings → Setup checklist → Add a project) or through the [API](api.md) instead of `nightmill.yaml`: pick a repository nightmill reaches on GitHub, GitLab or Bitbucket, where tickets come from, how to work and how much to let through without a human. Tickets come from the repository's issues on GitHub or GitLab, from [files in the repository](tracker-git.md), or from [Jira](tracker-jira.md) or [Linear](tracker-linear.md), with their settings and token in the same form. nightmill then:
 
 1. proposes `factory.yaml` (and the prompts in `.nightmill/` and the model's `architecture/spec.c4` that the preset uses) as a pull request on a branch `nightmill/setup-<project>`, unless the repository has a `factory.yaml` already;
 2. adds the project to the [stored settings](#settings-stored-in-nightmill), which restarts the server.
@@ -402,7 +402,7 @@ Every preset also has a task `readiness`, which works on what the readiness chec
 
 ### Readiness of a repository
 
-How well nightmill works on a repository depends on what the repository gives the agents: tests to check their changes, CI that stops what fails, instructions, an architecture to see what a change affects. **Check readiness** on Admin → Projects, `nightmill readiness <project>` or `GET /api/v1/projects/:slug/readiness` reads the default branch as it is, without running anything, and answers a score from 0 to 100 with each finding:
+How well nightmill works on a repository depends on what the repository gives the agents: tests to check their changes, CI that stops what fails, instructions, an architecture to see what a change affects. **Check readiness** on Projects, `nightmill readiness <project>` or `GET /api/v1/projects/:slug/readiness` reads the default branch as it is, without running anything, and answers a score from 0 to 100 with each finding:
 
 | Finding                                                                                     | Counts |
 | ------------------------------------------------------------------------------------------- | ------ |
@@ -432,7 +432,7 @@ tasks:
 
 nightmill tells a chat or another service when a ticket waits for a person: at a gate, with a question the agent asks, or blocked. So nobody has to watch the inbox. It also tells when a [budget](#budgets) reaches one of its alerts.
 
-Channels are added, changed and removed under Admin → Settings → Notifications, with their address, or in the settings as below. They are [stored in nightmill](#settings-stored-in-nightmill) like the other settings.
+Channels are added, changed and removed under Settings → Notifications, with their address, or in the settings as below. They are [stored in nightmill](#settings-stored-in-nightmill) like the other settings.
 
 ```yaml
 notifications:
@@ -442,20 +442,20 @@ notifications:
   finance: { kind: slack, events: [budget] }
 ```
 
-- **The address is a secret,** `notifications_<name>`, set under Admin → Secrets or as a file in `secrets/server/`: for Slack an [incoming webhook](https://api.slack.com/messaging/webhooks), for Microsoft Teams the address of a workflow "when a Teams webhook request is received", for `webhook` any `https://` address.
+- **The address is a secret,** `notifications_<name>`, set under Settings → Secrets or as a file in `secrets/server/`: for Slack an [incoming webhook](https://api.slack.com/messaging/webhooks), for Microsoft Teams the address of a workflow "when a Teams webhook request is received", for `webhook` any `https://` address.
 - **What a message says:** the project, ticket and title, what it waits for (the gate with its risk, the questions, or the first line of why it is blocked, never a run's output), who may decide, as `factory.yaml` names them (such as `role:architect`), and a link to the ticket when `http.publicUrl` is set. Text from tickets is escaped, so a title mentions nobody.
 - **A webhook** gets JSON: `event: ticket.waiting`, `project`, `ticket` (`id`, `externalId`, `title`, `url`), `for` (`gate`, `question`, `blocked`), `stage`, `text`, `approvers`, `link`. With the secret `notifications_<name>_signing_key`, nightmill signs it: `X-Nightmill-Signature: sha256=<HMAC-SHA256 of the body, in hex>`.
 - **Once per wait.** A ticket that goes on and waits again is told again. Tickets that wait for a [stop](#emergency-stop) or for the budget are not told: they go on by themselves. A message that does not get there is in the server log (without the address), and is not sent again.
 - **Budget alerts** (`events: [budget]`) go to the channels whose `projects` the budget concerns; those of all projects reach every channel for budgets. A webhook gets `event: budget.alert`, `scope` (a project, `group <name>` or `all projects`), `projects` (null: all), `period` (`day`, `month`), `percent`, `spentUsd`, `limitUsd`, `link` (the Costs page) and `text`. [Unusual costs](#costs-of-a-ticket) go to the same channels, as `event: cost.unusual` with `project`, `ticket` (`id`, `externalId`, `title`; null for the project's day), `costUsd`, `usualUsd`, `link` and `text`.
 - **Tightened autonomy** (`events: [autonomy]`): when nightmill takes away some of a project's [autonomy](quality.md#earned-autonomy) for its failures or rework. A webhook gets `event: project.autonomy_tightened`, `project`, `text` and `link` (the Projects page).
-- Admin → Settings lists the channels, with **Send a test message** for each, and adds, changes and removes them; removing one also removes its stored address.
+- Settings lists the channels, with **Send a test message** for each, and adds, changes and removes them; removing one also removes its stored address.
 
 ## Secrets stored in nightmill
 
 Secrets of plugins, such as the GitHub App's key (`github_private_key`) the OpenID Connect client secret (`oidc_client_secret`) or the [SCIM](login.md#provisioning-with-scim) token (`scim_token`), can also be stored in nightmill instead of a file in `secrets/server/`. This is how nightmill's own setup will store them.
 
 - **Encrypted** with AES-256-GCM, under the key in `secrets/server/secrets_key`, which `setup.sh` makes and which is not in the database, or kept in a [key service](#keys-from-a-key-service). Each value is bound to its name. Without the key, secrets cannot be stored, and stored ones cannot be read: keep it, and back it up apart from the database.
-- **Admin → Secrets** lists the secrets the configuration uses, such as a code host's token, a tracker's, a notification channel's address or the audit log's target, and says for each whether it is stored, set by a file, or missing. It sets, replaces and removes them, and stores others by name. With [Vault](#secrets-from-vault), a missing one may come from there.
+- **Settings → Secrets** lists the secrets the configuration uses, such as a code host's token, a tracker's, a notification channel's address or the audit log's target, and says for each whether it is stored, set by a file, or missing. It sets, replaces and removes them, and stores others by name. With [Vault](#secrets-from-vault), a missing one may come from there.
 - **A file wins:** if `secrets/server/<name>` exists, the stored secret of that name is not used.
 - **Write-only:** neither the command line nor the [API](api.md) shows a value, only who set it when.
 - **Applied by a restart**, like settings.
@@ -514,7 +514,7 @@ vault:
 
 ## Runs at once
 
-`runner.maxConcurrentRuns` is how many runs all projects have at once. So that one project with many tickets cannot keep all runners busy, limit how many runs a project or a project group may have, and say whose runs go first. Under Admin → Library → Runs at once (for all projects, a group, or, under **Runs of the project**, one project), or here:
+`runner.maxConcurrentRuns` is how many runs all projects have at once. So that one project with many tickets cannot keep all runners busy, limit how many runs a project or a project group may have, and say whose runs go first. Under Policies → Runs at once (for all projects, a group, or, under **Runs of the project**, one project), or here:
 
 ```yaml
 library:
@@ -531,7 +531,7 @@ projects:
 
 - **A limit:** a run beyond it waits, with the reason (`waits for a free run: group internal-tools runs at most 1 at a time`), and starts by itself within a minute of one being free, the oldest first. A project's own `max` replaces the library's. Each of its groups' limits counts as well, for all of the group's projects together. Agent reviews and risk ratings of a change are not held, because a held one would fall to a human.
 - **Priority** (`high`, `normal`, `low`): whose runs a free runner takes first. The project's counts, else the highest of its groups', else the library's; without any, `normal`. [Replays](web.md#quality) come after `normal`. Within the same priority, a project with fewer runs at work goes before one with many, so the others don't wait behind one project's queue.
-- **Per agent:** `agents.<name>.maxRuns` (Admin → Agents → **At most at once**) limits an agent's runs in all projects together, such as for a subscription's rate limits or an expensive model: `waits for a free run: agent developer runs at most 2 at a time`. Its agent reviews are not held either, but they count.
+- **Per agent:** `agents.<name>.maxRuns` (Agents → **At most at once**) limits an agent's runs in all projects together, such as for a subscription's rate limits or an expensive model: `waits for a free run: agent developer runs at most 2 at a time`. Its agent reviews are not held either, but they count.
 - `PUT /api/v1/library/runs`, `/library/groups/:group/runs` and `/projects/:slug/runs` change them; `null` leaves a value to the level above.
 
 ## Budgets
@@ -547,7 +547,7 @@ Once a project has spent this much, nightmill starts no new runs for it. A ticke
 
 ### Budgets above projects
 
-A [project group](#project-groups), and all projects together, can have a budget as well. It adds up what all of its projects spend, and once it is used up, none of them starts a new run, whatever their own budgets leave. Set them under Admin → Library → Budget, or here:
+A [project group](#project-groups), and all projects together, can have a budget as well. It adds up what all of its projects spend, and once it is used up, none of them starts a new run, whatever their own budgets leave. Set them under Policies → Budget, or here:
 
 ```yaml
 library:
@@ -563,7 +563,7 @@ projects:
 ```
 
 - **Alerts:** each budget, a project's too, tells the [notification channels](#notifications) for `budget` when its spending reaches each of its `alerts`, in percent of a limit: by default at 80% and 100%. Each alert once per day or month; if several are reached at once, one message says the highest. `alerts: []` sends none.
-- **Admin → Costs** shows the budgets above projects with what is used, to those who may see all of their projects.
+- **Reports → Costs** shows the budgets above projects with what is used, to those who may see all of their projects.
 - **Export:** **Download as CSV** on the Costs page, `nightmill costs --from 2026-12-01 --to 2026-12-31 > costs.csv`, or `GET /api/v1/costs/export`, also with an [API token](api.md#api-tokens). One row per UTC day, project, stage and model: `day,project,stage,model,runs,input_tokens,output_tokens,cost_usd`. At most 400 days at once; by default the current month.
 - `PUT /api/v1/library/budget` and `/library/groups/:group/budget` change them: `dayUsd`, `monthUsd` (`null` takes one away; without either, there is no budget) and `alerts`.
 
@@ -587,7 +587,7 @@ projects:
 - **`ticketUsd`, a limit per ticket:** once a ticket's runs have cost this much since a person last stepped in (decided at a gate, answered the agent, took it over or gave it back, or tried again), its next run does not start. The ticket waits, blocked, with the reason; the [notification channels](#notifications) for `blocked` hear of it, and nightmill does not go on by itself. **Try again** lets it go on, for as much again. By default $50.
 - **`unusual`, an alert:** a ticket of the last day that has cost this many times what a done ticket of the project usually costs (the median of the last 90 days, once there are at least 10), or a project's day that costs this many times a usual day (the median of the 28 days before, once there are at least 7 with costs), tells the channels for `budget` once. Tickets under $1 and days under $5 are not told. By default 3 times.
 - **Levels:** a project's own setting comes first, then the strictest of its groups' (the lowest number; a group's `null` counts only if no other group sets one), then the library's, then the default. `null` turns a guard off at that level.
-- Admin → Library → **Costs of a ticket** sets them for all projects, a group or one project; or `PUT /api/v1/library/costs`, `/library/groups/:group/costs` and `/projects/:slug/costs`, with `ticketUsd` and `unusual` (a number, `null` for none, left out for the level above).
+- Policies → **Costs of a ticket** sets them for all projects, a group or one project; or `PUT /api/v1/library/costs`, `/library/groups/:group/costs` and `/projects/:slug/costs`, with `ticketUsd` and `unusual` (a number, `null` for none, left out for the level above).
 - Reviews by an agent and risk ratings are not held by the limit: they are part of the run they look at.
 
 A budget is a brake, not an exact cap:
@@ -598,12 +598,12 @@ A budget is a brake, not an exact cap:
 
 ### Prices
 
-Claude Code reports what a run cost, but only at its end, and OpenCode not at all. A run that is cancelled, times out or crashes never gets there. So the egress proxy counts the tokens of every answer, of every provider, and nightmill multiplies them by the model's price. Admin → Prices shows the price that counts for each model the projects use, and where it comes from:
+Claude Code reports what a run cost, but only at its end, and OpenCode not at all. A run that is cancelled, times out or crashes never gets there. So the egress proxy counts the tokens of every answer, of every provider, and nightmill multiplies them by the model's price. Models → Prices shows the price that counts for each model the projects use, and where it comes from:
 
 1. **Yours,** for the model: for prices of your own agreement, and for your own models.
 2. **Yours, for a pattern** such as `ollama/*`: all models that begin so; the longest pattern counts.
 3. **The list price,** by the model's name through any provider (`anthropic/claude-opus-5-5`, `bedrock/eu.anthropic.claude-opus-5-5-v1:0` and `vertex/claude-opus-5-5@…` are the same). nightmill has Anthropic's from [its pricing page](https://platform.claude.com/docs/en/about-claude/pricing), and OpenAI's and Google's Gemini on Vertex AI (`vertex/google/gemini-helium`) of December 2026; a new release brings new ones. Gemini's prices are those of prompts up to 200,000 tokens, and Vertex AI may charge more on a regional endpoint than on `global`. Compare them with your bills from time to time.
-4. **The default:** $10 in, $50 out per million tokens, as much as the most expensive models, so that budgets stop in time rather than too late. Costs at the default are estimates: Admin → Prices and Costs warn of them, `nightmill check` names those models, and the server logs a warning for each such run. `*/*` sets a default of your own.
+4. **The default:** $10 in, $50 out per million tokens, as much as the most expensive models, so that budgets stop in time rather than too late. Costs at the default are estimates: Models → Prices and Costs warn of them, `nightmill check` names those models, and the server logs a warning for each such run. `*/*` sets a default of your own.
 
 Administrators set prices on that page, or here; with `prices` here, only the file counts:
 
@@ -633,7 +633,7 @@ prices: # US dollars per million tokens
 
 ### Emergency stop
 
-When agents do something they must not, an administrator stops their runs: all of them, a [project group's](#project-groups) or one project's. Under Admin → Settings → **Emergency stop**, with `nightmill stop -m "why"` (`--project shop`, `--group regulated`), or `PUT /api/v1/stops`.
+When agents do something they must not, an administrator stops their runs: all of them, a [project group's](#project-groups) or one project's. Under Settings → **Emergency stop**, with `nightmill stop -m "why"` (`--project shop`, `--group regulated`), or `PUT /api/v1/stops`.
 
 - What runs now is cancelled, and runs whose image is being built are too. No run starts while the stop covers its project; that goes for agents, tests and deploys alike.
 - Their tickets wait, blocked with the reason and who stopped them, and nothing is lost. **Resume** (`nightmill resume`, with the same `--project` or `--group`) lifts the stop, and the tickets go on by themselves within a minute.
@@ -642,9 +642,9 @@ When agents do something they must not, an administrator stops their runs: all o
 
 ### Tamper-evident audit log
 
-Each entry of the audit log (Admin → Audit log) has a number and a hash: SHA-256 over the hash of the entry before and this entry. The database sets both as it writes the entry, and refuses to change or remove one. An entry changed, removed or put in afterwards, by someone who got past that, breaks the chain from there.
+Each entry of the audit log (Audit log) has a number and a hash: SHA-256 over the hash of the entry before and this entry. The database sets both as it writes the entry, and refuses to change or remove one. An entry changed, removed or put in afterwards, by someone who got past that, breaks the chain from there.
 
-- **Check it:** `docker compose exec server nightmill audit verify` says whether the chain is whole, and gives the last entry's number and hash. It exits with 1 if the chain is broken, and names the first entry where it breaks. Admin → Audit log has the same as `GET /api/v1/audit/verify`, signed with the instance's [evidence key](orchestrator.md#evidence-packages).
+- **Check it:** `docker compose exec server nightmill audit verify` says whether the chain is whole, and gives the last entry's number and hash. It exits with 1 if the chain is broken, and names the first entry where it breaks. Audit log has the same as `GET /api/v1/audit/verify`, signed with the instance's [evidence key](orchestrator.md#evidence-packages).
 - **Keep its head elsewhere:** someone who can write to the database could also make every hash after a change anew. A number and hash written down outside nightmill, or entries already in a SIEM, show that: the chain from there on no longer leads to them.
 - **To a SIEM:** `nightmill audit export` prints the entries as JSON lines, oldest first: `seq`, `hash`, `at`, `actor`, `action`, `subject`, `details`. `--after <n>` starts after entry `n`, and `-f` keeps going with new entries every ten seconds. For syslog: `docker compose exec -T server nightmill audit export -f | logger -t nightmill-audit`. `GET /api/v1/audit/export?after=<n>` gives the same to an administrator logged in, and to an [audit token](#audit-tokens).
 
@@ -662,12 +662,12 @@ audit:
     collector: { kind: otlp } # OpenTelemetry log records
 ```
 
-- **The address is a secret,** `audit_<name>` (under Admin → Secrets or as a file in `secrets/server/`), such as `https://splunk.example.com:8088/services/collector/event` or `http://otel-collector:4318/v1/logs`. `https` needs HTTPS; `otlp` also takes plain HTTP, for a collector next to nightmill.
+- **The address is a secret,** `audit_<name>` (under Settings → Secrets or as a file in `secrets/server/`), such as `https://splunk.example.com:8088/services/collector/event` or `http://otel-collector:4318/v1/logs`. `https` needs HTTPS; `otlp` also takes plain HTTP, for a collector next to nightmill.
 - **A header,** if the target wants one: the secret `audit_<name>_header`, as `Name: value`, such as `Authorization: Splunk <token>`, `Authorization: ApiKey <key>` for Elasticsearch or `DD-API-KEY: <key>` for Datadog.
 - **Signed,** with the secret `audit_<name>_signing_key`: `X-Nightmill-Signature: sha256=<HMAC-SHA256 of the body, in hex>`.
 - **Formats:** `ndjson` (the default: one entry a line, as `nightmill audit export` prints it, with `source: nightmill`), `json` (an array, such as for Microsoft Sentinel's Logs Ingestion API) and `splunk` (`{time, source, sourcetype: nightmill:audit, event}` a line). `otlp` sends OTLP over HTTP in JSON, with `service.name` and the entry's fields as `nightmill.audit.*` attributes; an OpenTelemetry collector takes it on to any SIEM it knows.
 - **At least once, in order:** each target keeps the number of the last entry it took. If a target does not answer with 2xx, nightmill tries again ten seconds later from there; an entry can arrive twice, never be left out, and its `seq` and `hash` tell copies apart. Several replicas of the server send each entry once between them.
-- **Watch it:** Admin → Audit log shows each target, how far behind it is and why it fails, without the address; `GET /api/v1/audit/forwarding` and the metrics `nightmill_audit_forward_behind` and `nightmill_audit_forward_failing` say the same. A target added later gets the whole log, from the first entry.
+- **Watch it:** Audit log shows each target, how far behind it is and why it fails, without the address; `GET /api/v1/audit/forwarding` and the metrics `nightmill_audit_forward_behind` and `nightmill_audit_forward_failing` say the same. A target added later gets the whole log, from the first entry.
 
 **Fetched by the SIEM**, with an audit token: under **People**, make a token with the role **Audit log only**. It reads `GET /api/v1/audit/export?after=<n>` (give `next` from the answer as `after` next time) and `GET /api/v1/audit/verify`, and nothing else; no other token reads the audit log.
 

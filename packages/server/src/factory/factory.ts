@@ -1363,7 +1363,7 @@ export class Factory {
     const counted = costOf(this.#options.prices ?? {}, used);
     if (counted.estimated.length > 0) {
       context.logger.warn(
-        "the run's cost is an estimate: set prices for its models in Admin → Prices",
+        "the run's cost is an estimate: set prices for its models in Models → Prices",
         {
           runId,
           models: counted.estimated,

@@ -56,7 +56,7 @@ function People({ you }: { you: string }) {
   return (
     <>
       <title>People · nightmill</title>
-      <h1 className="font-semibold text-xl">People</h1>
+      <h1 className="font-semibold text-2xl tracking-tight">People</h1>
       <p className="mt-1 mb-4 max-w-2xl text-muted-foreground text-sm">
         Who may use nightmill, and in which role. Roles say what someone decides, below. People who
         sign in through your identity provider get their roles from it.

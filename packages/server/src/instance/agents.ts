@@ -29,7 +29,7 @@ export function runtimeFor(agent: ConfiguredAgent, model: string | undefined): A
   throw new Error(
     `the agent \`${agent.name}\` runs with ${agent.plugin}, which cannot run ${model}` +
       (other === undefined
-        ? `: let it run other models with OpenCode under Admin → Agents, or give it \`otherModels: { plugin: opencode }\``
+        ? `: let it run other models with OpenCode under Agents, or give it \`otherModels: { plugin: opencode }\``
         : `, nor can ${other.plugin}`),
   );
 }

@@ -197,8 +197,8 @@ export function RiskDefaults({
         nightmill rates the risk of each change, and lets one through without a person only up to
         the risk allowed. These are the settings for every project, as far as its{" "}
         <code>factory.yaml</code> says nothing else under <code>risk</code>. Critical paths and
-        labels add to a project's own; a project cannot take them away. The Library's minimum gates
-        still limit what any project allows.
+        labels add to a project's own; a project cannot take them away. The minimum gates under
+        Policies still limit what any project allows.
       </p>
       {fixed && (
         <p className="mb-3 text-muted-foreground text-sm">

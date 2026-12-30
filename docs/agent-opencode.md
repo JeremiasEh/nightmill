@@ -15,7 +15,7 @@ Anthropic's models too.
   as `ghcr.io/jeremiaseh/nightmill-agent-opencode`, and its `release.env`
   names it by digest; `setup.sh` fetches it (in a git checkout: builds it) if
   an agent has `plugin: opencode`, as nightmill's first agent does for other
-  models (see Admin → Agents); after adding such an agent there,
+  models (see Agents); after adding such an agent there,
   run `./setup.sh` and `docker compose up -d` again. On Kubernetes, set
   `images.agentOpenCode` to it.
 - **Command:** `opencode run --pure --format json --auto --model <model>`,
@@ -80,7 +80,7 @@ A model on Ollama next to nightmill. In `config/egress.json`:
 Or add it in the web interface: Setup → model providers → Your own model.
 
 nightmill's first agent has OpenCode for the models Claude Code cannot run.
-Under Admin → Agents, tick **Run other models with OpenCode** on a Claude Code agent; in the settings, it is:
+Under Agents, tick **Run other models with OpenCode** on a Claude Code agent; in the settings, it is:
 
 ```yaml
 agents:

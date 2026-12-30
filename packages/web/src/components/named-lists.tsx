@@ -38,7 +38,7 @@ export const NETWORKS: NamedListsKind = {
     <>
       The hosts a stage may reach that names the profile in its <code>factory.yaml</code> (
       <code>network: npm</code>), through the egress proxy. A stage without one reaches no other
-      hosts. The Library can narrow which profiles projects may use.
+      hosts. Policies can narrow which profiles projects may use.
     </>
   ),
   one: "network profile",

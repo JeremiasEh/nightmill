@@ -3,7 +3,7 @@ import { providerOf, useModelChoices } from "../lib/models.js";
 import { Input } from "./ui/input.js";
 
 /**
- * Chooses a model among those allowed, under Admin → Models: an alias, such
+ * Chooses a model among those allowed, under Models: an alias, such
  * as `default`, or a model of a provider. A value that is no longer among them
  * stays, marked. Where nothing is known, such as before any provider is set
  * up, the model is typed.

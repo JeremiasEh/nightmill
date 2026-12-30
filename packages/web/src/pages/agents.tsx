@@ -132,7 +132,7 @@ export function AgentsPage() {
   return (
     <>
       <title>Agents · nightmill</title>
-      <h1 className="font-semibold text-xl">Agents</h1>
+      <h1 className="font-semibold text-2xl tracking-tight">Agents</h1>
       <p className="mt-1 mb-4 max-w-2xl text-muted-foreground text-sm">
         The coding agents your projects work with. Each runs with an <em>agent harness</em>: the
         program that runs the model in the sandbox, reads and changes the code, and runs commands. A
