@@ -1,7 +1,17 @@
 import type { SessionView } from "@nightmill/server/api";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useRouterState } from "@tanstack/react-router";
-import { BookOpen, ChevronsUpDown, Code2, LogOut, Menu, Rocket, UserRound, X } from "lucide-react";
+import {
+  BookOpen,
+  ChevronsUpDown,
+  Code2,
+  Download,
+  LogOut,
+  Menu,
+  Rocket,
+  UserRound,
+  X,
+} from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { inboxQuery, onboardingQuery, updatesQuery } from "../lib/api.js";
 import { useDocs } from "../lib/docs.js";
@@ -12,6 +22,19 @@ import { CommandButton } from "./command-palette.js";
 import { SectionTabs } from "./page-header.js";
 
 /** nightmill's mark: the M, amber on the dark tile. */
+/** The Mac app of the latest release: it updates itself from there on. */
+const MAC_APP =
+  "https://github.com/JeremiasEh/nightmill/releases/latest/download/nightmill-macos.dmg";
+
+/**
+ * Whether to offer the Mac app: on a Mac, and not in the app's own window,
+ * which says so with `window.nightmillApp`.
+ */
+function offersMacApp(): boolean {
+  if ((window as { nightmillApp?: unknown }).nightmillApp === true) return false;
+  return /Mac/.test(navigator.platform || navigator.userAgent);
+}
+
 export function Logo({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 16 16" aria-hidden="true" className={cn("size-6 shrink-0", className)}>
@@ -289,6 +312,7 @@ function AccountMenu({
       .toUpperCase() || "?";
   const item =
     "flex w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-sm hover:bg-muted";
+  const macApp = offersMacApp();
   return (
     <div ref={box} className="relative">
       {open && (
@@ -333,6 +357,22 @@ function AccountMenu({
             <Code2 aria-hidden="true" className="size-4" />
             API reference
           </Link>
+          {macApp && (
+            <div>
+              <a href={MAC_APP} className={item}>
+                <Download aria-hidden="true" className="size-4 shrink-0" />
+                Download the Mac app
+              </a>
+              <a
+                href={docs("macos-app.md#install")}
+                target="_blank"
+                rel="noreferrer"
+                className="block pb-1 pl-9 text-muted-foreground text-xs underline-offset-4 hover:text-foreground hover:underline"
+              >
+                How to install <span className="sr-only">the Mac app</span>
+              </a>
+            </div>
+          )}
           <div className="my-1 border-t" />
           <button type="button" className={item} onClick={onLogout} disabled={loggingOut}>
             <LogOut aria-hidden="true" className="size-4" />

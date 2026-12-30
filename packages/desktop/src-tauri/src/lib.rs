@@ -453,6 +453,9 @@ fn show_web(handle: &AppHandle, url: Url) -> Result<(), String> {
         .title("nightmill")
         .inner_size(1280.0, 840.0)
         .min_inner_size(720.0, 480.0)
+        // Tells the web interface it is in the app, so that it does not offer
+        // to download the app. A flag only: the page can call nothing of the app.
+        .initialization_script("window.nightmillApp = true;")
         .on_navigation(|next| matches!(next.scheme(), "https" | "http" | "about" | "blob"))
         .on_new_window(|next, _| {
             if matches!(next.scheme(), "https" | "http") {
