@@ -9,6 +9,7 @@ import type {
   ReadinessView,
   RunLogView,
   RunView,
+  TaskView,
   TicketDetailView,
   TicketView,
 } from "./types.js";
@@ -76,6 +77,54 @@ export async function tickets(
       ]),
     ]),
   );
+}
+
+/** The projects' tasks: what starts them, when they are due, and their latest ticket. */
+export async function tasks(
+  context: Context,
+  options: { project?: string | undefined },
+): Promise<void> {
+  const { tasks: all } = await context.api.get<{ tasks: TaskView[] }>("/tasks");
+  const found = all.filter((task) => !options.project || task.project === options.project);
+  if (context.json) return context.out(json(found));
+  if (found.length === 0) return context.out("No tasks.");
+  const { paint } = context;
+  const now = context.now();
+  const due = (task: TaskView) => {
+    if (task.problem) return paint.red(task.problem);
+    if (task.busy) return paint.yellow("its last ticket is still open");
+    if (task.next === null) return task.startable ? "by hand" : "";
+    const at = Date.parse(task.next);
+    return at <= now ? "now" : `in ${age(new Date(now).toISOString(), at)}`;
+  };
+  context.out(
+    table([
+      ["TASK", "STARTS", "DUE", "LAST", "WHAT"].map(paint.dim),
+      ...found.map((task) => [
+        paint.bold(`${task.project}/${task.name}`),
+        task.trigger,
+        due(task),
+        task.last ? `${task.last.externalId} ${task.last.status}` : "",
+        shorten(task.description ?? "", 50),
+      ]),
+    ]),
+  );
+}
+
+/** Starts a task now, as its schedule would: `<project>/<task>`. */
+export async function startTask(context: Context, reference: string): Promise<void> {
+  const [project, name, ...rest] = reference.split("/");
+  if (!project || !name || rest.length > 0) {
+    throw new UsageError("which task? nightmill start <project>/<task>");
+  }
+  const ticket = await context.api.post<TicketView>(
+    `/projects/${encodeURIComponent(project)}/tasks/${encodeURIComponent(name)}/start`,
+  );
+  if (context.json) return context.out(json(ticket));
+  context.out(
+    `Started: ${context.paint.bold(ticket.externalId)} ${shorten(ticket.title, 60)}, ${where(ticket)}.`,
+  );
+  context.out(`Follow it: nightmill logs ${ticket.externalId} -f`);
 }
 
 function colorOf(ticket: Pick<TicketView, "status" | "phase">, paint: Paint) {
