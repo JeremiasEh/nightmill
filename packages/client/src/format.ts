@@ -15,6 +15,35 @@ export function painter(stream: { isTTY?: boolean }, env: NodeJS.ProcessEnv = pr
 }
 export type Paint = ReturnType<typeof painter>;
 
+/**
+ * Characters in text from tickets and agents that would drive the terminal or
+ * hide what is shown: control characters (`\r` too, which writes over a line),
+ * escape sequences, and marks that reorder text. Kept: line breaks, tabs, and
+ * the colors of `painter`, and only those, so no text can make itself invisible.
+ */
+const UNSAFE =
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: that is what it removes
+  /\u001b\[(?:0|1|2|31|32|33|36)m|[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
+
+/** Text as it may go to a terminal: see `UNSAFE`. */
+export function printable(text: string): string {
+  return text.replace(UNSAFE, (found) => (found.length > 1 ? found : ""));
+}
+
+/** What JSON leaves as it is and a terminal would act on, written as escapes. */
+const UNESCAPED = /[\u007f-\u009f\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g;
+
+/**
+ * JSON for scripts and records, safe to show in a terminal: it reads as the
+ * same JSON, so a signed evidence package stays valid.
+ */
+export function json(value: unknown, indent = 2): string {
+  return JSON.stringify(value, null, indent).replace(
+    UNESCAPED,
+    (found) => `\\u${found.charCodeAt(0).toString(16).padStart(4, "0")}`,
+  );
+}
+
 /** Columns padded to the widest, the last as long as it is. */
 export function table(rows: string[][], visible: (text: string) => number = length): string {
   const widths: number[] = [];

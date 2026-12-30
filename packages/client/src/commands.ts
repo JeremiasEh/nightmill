@@ -1,6 +1,6 @@
 import { createPublicKey, verify } from "node:crypto";
 import { type Api, ApiError } from "./api.js";
-import { age, dollars, logLine, type Paint, shorten, table, where } from "./format.js";
+import { age, dollars, json, logLine, type Paint, shorten, table, where } from "./format.js";
 import type {
   AutonomyView,
   ChangesView,
@@ -61,7 +61,7 @@ export async function tickets(
   const { tickets: found } = await context.api.get<{ tickets: TicketView[] }>(
     `/tickets${query.size > 0 ? `?${query}` : ""}`,
   );
-  if (context.json) return context.out(JSON.stringify(found, null, 2));
+  if (context.json) return context.out(json(found));
   if (found.length === 0) return context.out("No tickets.");
   const { paint } = context;
   context.out(
@@ -87,12 +87,15 @@ function colorOf(ticket: Pick<TicketView, "status" | "phase">, paint: Paint) {
 
 export async function show(context: Context, reference: string): Promise<void> {
   const ticket = await findTicket(context.api, reference);
-  if (context.json) return context.out(JSON.stringify(ticket, null, 2));
+  if (context.json) return context.out(json(ticket));
   const { paint, out } = context;
   out(`${paint.bold(`${ticket.project}/${ticket.externalId}`)}  ${ticket.title}`);
   out(`${colorOf(ticket, paint)(where(ticket))}, since ${age(ticket.since, context.now())} ago`);
   if (ticket.reason) out(`Why: ${ticket.reason}`);
   if (ticket.summary) out(`The agent says: ${shorten(ticket.summary, 400)}`);
+  if (ticket.phase === "question" && ticket.questions) {
+    out(questionsText(ticket));
+  }
   if (ticket.change) out(`Pull request: ${ticket.change.url}`);
   if (ticket.risk) out(`Risk: ${ticket.risk.level}`);
   out(`Cost: ${dollars(ticket.costMicroUsd)}`);
@@ -179,8 +182,7 @@ export async function logs(
       return;
     }
     if (log.start !== after && after !== 0) out(paint.yellow("— the log started again —"));
-    for (const entry of log.entries)
-      out(context.json ? JSON.stringify(entry) : logLine(entry, paint));
+    for (const entry of log.entries) out(context.json ? json(entry, 0) : logLine(entry, paint));
     after = log.next;
     if (log.more) continue;
     if (log.ended || !options.follow) return;
@@ -191,7 +193,7 @@ export async function logs(
 export async function changes(context: Context, reference: string): Promise<void> {
   const ticket = await findTicket(context.api, reference);
   const found = await context.api.get<ChangesView>(`/tickets/${ticket.id}/changes`);
-  if (context.json) return context.out(JSON.stringify(found, null, 2));
+  if (context.json) return context.out(json(found));
   const { paint, out } = context;
   if (found.url) out(`Pull request: ${found.url}`);
   const rows = (files: ChangesView["files"], prefix = "") =>
@@ -251,11 +253,52 @@ export async function decide(
   );
 }
 
+/** What the agent asks, numbered, with how to answer. */
+function questionsText(ticket: TicketView): string {
+  const lines = (ticket.questions ?? []).map(({ question, options, assumption }, index) => {
+    const parts = [`  ${index + 1}. ${question}`];
+    if (options.length > 0) parts.push(`     suggested: ${options.join(" | ")}`);
+    if (assumption !== undefined) parts.push(`     left empty, it takes: ${assumption}`);
+    return parts.join("\n");
+  });
+  const blanks = (ticket.questions ?? []).map(() => '"…"').join(" ");
+  return [
+    "The agent asks:",
+    ...lines,
+    `Answer with: nightmill answer ${ticket.externalId} ${blanks}  ("" leaves one to the agent)`,
+  ].join("\n");
+}
+
+/** Answers what the agent asks, one answer per question in their order, as the web page does. */
+export async function answer(
+  context: Context,
+  reference: string,
+  answers: readonly string[],
+): Promise<void> {
+  const ticket = await findTicket(context.api, reference);
+  const questions = ticket.questions ?? [];
+  if (ticket.phase !== "question" || ticket.stage === null || questions.length === 0) {
+    throw new UsageError(`the agent of ${ticket.externalId} asks nothing: it is ${where(ticket)}`);
+  }
+  if (answers.length !== questions.length) {
+    throw new UsageError(
+      `${questions.length === 1 ? "1 question" : `${questions.length} questions`}: give one answer each\n${questionsText(ticket)}`,
+    );
+  }
+  const after = await context.api.post<TicketView>(`/tickets/${ticket.id}/answers`, {
+    stage: ticket.stage,
+    attempt: ticket.attempt,
+    answers,
+  });
+  if (context.json) return context.out(json(after));
+  context.out(`Answered: ${after.externalId} is now ${where(after)}.`);
+}
+
 /** Takes the ticket over: nightmill waits, and says how to get at its branch. */
 export async function take(context: Context, reference: string): Promise<void> {
   const ticket = await findTicket(context.api, reference);
   const after = await context.api.post<TicketDetailView>(`/tickets/${ticket.id}/take`);
-  if (context.json) return context.out(JSON.stringify(after, null, 2));
+  if (context.json) return context.out(json(after));
   const { out, paint } = context;
   out(`${paint.bold(after.externalId)} is yours: nightmill waits until you give it back.`);
   const branch = after.change?.branch;
@@ -282,7 +325,7 @@ export async function giveBack(
     throw new UsageError(`nobody has taken ${ticket.externalId} over: it is ${where(ticket)}`);
   }
   const after = await context.api.post<TicketView>(`/tickets/${ticket.id}/give-back`, { message });
-  if (context.json) return context.out(JSON.stringify(after, null, 2));
+  if (context.json) return context.out(json(after));
   context.out(
     `Given back: the agent goes on from your commits, and ${after.externalId} is ${where(after)}. Do not push to its branch any more.`,
   );
@@ -306,7 +349,7 @@ export async function failure(
     : await context.api.post<TicketDetailView>(`/tickets/${ticket.id}/failure`, {
         reason: options.reason.trim(),
       });
-  if (context.json) return context.out(JSON.stringify(after, null, 2));
+  if (context.json) return context.out(json(after));
   context.out(
     options.dismiss
       ? `${after.externalId}: the failure no longer counts.`
@@ -326,7 +369,7 @@ export async function autonomy(
     const { autonomy: after } = await context.api.post<{ autonomy: AutonomyView | null }>(
       `/projects/${encodeURIComponent(slug)}/autonomy/restore`,
     );
-    if (context.json) return context.out(JSON.stringify(after, null, 2));
+    if (context.json) return context.out(json(after));
     return context.out(`${slug}: its autonomy is restored, from its next run on.`);
   }
   const { projects } = await context.api.get<{ projects: ProjectView[] }>("/projects");
@@ -338,11 +381,7 @@ export async function autonomy(
   }
   if (context.json) {
     return context.out(
-      JSON.stringify(
-        shown.map((project) => ({ project: project.slug, autonomy: project.autonomy ?? null })),
-        null,
-        2,
-      ),
+      json(shown.map((project) => ({ project: project.slug, autonomy: project.autonomy ?? null }))),
     );
   }
   const share = (part: number, whole: number) =>
@@ -381,7 +420,7 @@ export async function readiness(
       tickets: { finding: string; ticket: string | null; started: boolean; reason?: string }[];
     }>(`${path}/tickets`, {});
     if (context.json) {
-      context.out(JSON.stringify(tickets, null, 2));
+      context.out(json(tickets));
       return true;
     }
     if (tickets.length === 0) context.out("Nothing is missing: no tickets.");
@@ -396,7 +435,7 @@ export async function readiness(
   }
   const { readiness: found } = await context.api.get<{ readiness: ReadinessView }>(path);
   if (context.json) {
-    context.out(JSON.stringify(found, null, 2));
+    context.out(json(found));
     return found.level === "ready";
   }
   const { paint } = context;
@@ -429,7 +468,7 @@ export async function cancel(context: Context, reference: string): Promise<void>
 export async function evidence(context: Context, reference: string): Promise<void> {
   const ticket = await findTicket(context.api, reference);
   const found = await context.api.get<unknown>(`/tickets/${ticket.id}/evidence`);
-  context.out(JSON.stringify(found, null, 2));
+  context.out(json(found));
 }
 
 /**
@@ -538,7 +577,7 @@ export async function stops(context: Context): Promise<void> {
   const found = await context.api.get<{
     stops: { scope: string; name: string; reason: string; by: string; at: string }[];
   }>("/stops");
-  if (context.json) return context.out(JSON.stringify(found, null, 2));
+  if (context.json) return context.out(json(found));
   if (found.stops.length === 0) return context.out("Nothing is stopped.");
   for (const each of found.stops) {
     context.out(
@@ -570,7 +609,7 @@ export async function delivery(
   if (scope === undefined) {
     throw new UsageError(`there is no ${kind} ${name} that you may see`);
   }
-  if (context.json) return context.out(JSON.stringify(scope, null, 2));
+  if (context.json) return context.out(json(scope));
   const share = (part: number, whole: number) =>
     whole === 0 ? "-" : `${Math.round((part / whole) * 100)}%`;
   const hours = (value: number | null) =>

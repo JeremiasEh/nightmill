@@ -5,6 +5,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Api } from "./api.js";
 import {
+  answer,
   autonomy,
   type Context,
   canonicalJson,
@@ -26,7 +27,7 @@ import {
   UsageError,
 } from "./commands.js";
 import { loadConfig, normalizeUrl, saveConfig, target } from "./config.js";
-import { painter } from "./format.js";
+import { json, painter, printable } from "./format.js";
 import { signIn } from "./login.js";
 
 type Answer = [number, unknown];
@@ -118,6 +119,26 @@ function context(fetcher: typeof fetch) {
   };
   return { context: value, lines };
 }
+
+describe("text from tickets and agents in a terminal", () => {
+  it("keeps what drives the terminal or hides text out, and the colors of nightmill in", () => {
+    const paint = painter({ isTTY: true }, {});
+    const evil =
+      "Fix\r\u001b]52;c;cm0gLXJm\u0007 it\u001b[8m hidden\u001b[2J\u009b31m \u202eevil\u2066\ttab\nnext";
+    expect(printable(`${paint.red("risky")} ${evil}`)).toBe(
+      "\u001b[31mrisky\u001b[0m Fix]52;c;cm0gLXJm it[8m hidden[2J31m evil\ttab\nnext",
+    );
+  });
+
+  it("writes JSON that reads the same, with nothing in it a terminal acts on", () => {
+    const value = { title: "a\u009b31m\u202eb\u2028c\u001b[2J", n: 1 };
+    const text = json(value);
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: that is what must be missing
+    expect(text).not.toMatch(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u2028\u202e]/);
+    expect(JSON.parse(text)).toEqual(value);
+    expect(printable(text)).toBe(text);
+  });
+});
 
 describe("the command line", () => {
   let dir: string;
@@ -295,6 +316,50 @@ describe("the command line", () => {
     });
     expect(lines.at(-1)).toBe("Approved: SHOP-12 is now running at deploy.");
     await expect(decide(given, TICKET, "rejected", " ")).rejects.toThrow("say what to change");
+  });
+
+  it("shows what the agent asks, and answers one per question", async () => {
+    const asking = {
+      ...ticket,
+      phase: "question",
+      reason: "the agent has questions",
+      questions: [
+        { question: "405 or 404?", options: ["405", "404"], assumption: "405" },
+        { question: "Also HEAD?", options: [] },
+      ],
+    };
+    const { fetcher, seen } = fakeNightmill({
+      [`GET /tickets/${TICKET}`]: [200, { ...asking, runs: [], history: [] }],
+      [`POST /tickets/${TICKET}/answers`]: [
+        200,
+        { ...ticket, status: "running", phase: "running", questions: null },
+      ],
+    });
+    const { context: given, lines } = context(fetcher);
+    await show(given, TICKET);
+    expect(lines.join("\n")).toContain(
+      [
+        "The agent asks:",
+        "  1. 405 or 404?",
+        "     suggested: 405 | 404",
+        "     left empty, it takes: 405",
+        "  2. Also HEAD?",
+        'Answer with: nightmill answer SHOP-12 "…" "…"  ("" leaves one to the agent)',
+      ].join("\n"),
+    );
+    await expect(answer(given, TICKET, ["404"])).rejects.toThrow(
+      "2 questions: give one answer each",
+    );
+    await answer(given, TICKET, ["", "Like GET."]);
+    expect(seen.at(-1)?.body).toEqual({ stage: "review", attempt: 2, answers: ["", "Like GET."] });
+    expect(lines.at(-1)).toBe("Answered: SHOP-12 is now running at review.");
+  });
+
+  it("refuses to answer when the agent asks nothing", async () => {
+    const { fetcher } = fakeNightmill({ [`GET /tickets/${TICKET}`]: [200, ticket] });
+    await expect(answer(context(fetcher).context, TICKET, ["yes"])).rejects.toThrow(
+      "the agent of SHOP-12 asks nothing",
+    );
   });
 
   it("shows how all projects, a group or a project deliver, week by week", async () => {

@@ -3,6 +3,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { Api, ApiError } from "./api.js";
 import {
+  answer,
   autonomy,
   type Context,
   cancel,
@@ -27,7 +28,7 @@ import {
   UsageError,
 } from "./commands.js";
 import { configPath, loadConfig, normalizeUrl, saveConfig, target } from "./config.js";
-import { painter } from "./format.js";
+import { json, painter, printable } from "./format.js";
 import { openBrowser, signIn } from "./login.js";
 import type { SessionView } from "./types.js";
 
@@ -51,6 +52,8 @@ export const HELP = `nightmill: follow nightmill's tickets and runs, and decide 
 
   nightmill approve <ticket> [-m comment]
   nightmill request-changes <ticket> -m "what to change"
+  nightmill answer <ticket> <answer>... answer what the agent asks, one per question;
+                                      "" leaves one to the agent
   nightmill take <ticket>             work on its branch by hand; nightmill waits
   nightmill give-back <ticket> [-m "what you did"]
                                       the agent goes on from your commits
@@ -99,8 +102,9 @@ function version(): string {
 const SERVER_COMMANDS = new Set(["check", "config", "user", "secret", "backup", "validate"]);
 
 export async function main(argv: string[], env: NodeJS.ProcessEnv = process.env): Promise<number> {
-  const out = (text: string) => process.stdout.write(`${text}\n`);
-  const fail = (text: string) => process.stderr.write(`nightmill: ${text}\n`);
+  // Everything shown may hold text from tickets and agents, which must not drive the terminal.
+  const out = (text: string) => process.stdout.write(`${printable(text)}\n`);
+  const fail = (text: string) => process.stderr.write(`nightmill: ${printable(text)}\n`);
   const paint = painter(process.stdout, env);
   const { values, positionals } = parseArgs({
     args: argv,
@@ -206,7 +210,7 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv = process.env)
     }
     case "whoami": {
       const session = await api.get<SessionView>("/session");
-      if (context.json) out(JSON.stringify(session, null, 2));
+      if (context.json) out(json(session));
       else
         out(`${session.user.email} (${session.roles.join(", ") || session.role}) at ${found.url}`);
       return 0;
@@ -235,6 +239,9 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv = process.env)
       return 0;
     case "request-changes":
       await decide(context, need(), "rejected", values.message ?? "");
+      return 0;
+    case "answer":
+      await answer(context, need(), positionals.slice(2));
       return 0;
     case "take":
       await take(context, need());

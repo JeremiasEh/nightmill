@@ -79,12 +79,13 @@ name, use `<project>/SHOP-12`. nightmill's own id works too.
 | Command                                                       | What it does                                                                                                                          |
 | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | `nightmill tickets [--project p] [--status s \| --all]`       | The open, running and waiting tickets, or those of the statuses given, such as `--status done,cancelled`.                             |
-| `nightmill show <ticket>`                                     | Where the ticket stands and why, its pull request and cost, and its runs.                                                             |
+| `nightmill show <ticket>`                                     | Where the ticket stands and why, what its agent asks, its pull request and cost, and its runs.                                        |
 | `nightmill logs <ticket\|run> [--stage s] [--attempt n] [-f]` | The log of the ticket's latest run, or of the stage and attempt given. `-f` follows it until the run ends.                            |
 | `nightmill changes <ticket>`                                  | The files its pull request changes, the riskiest first, also in the project's other repositories.                                     |
 | `nightmill open <ticket>`                                     | Opens the ticket's page in the browser.                                                                                               |
 | `nightmill approve <ticket> [-m comment]`                     | Approves the work at the gate the ticket waits at.                                                                                    |
 | `nightmill request-changes <ticket> -m "…"`                   | Sends it back to the agent, with what to change.                                                                                      |
+| `nightmill answer <ticket> <answer>…`                         | Answers what the agent asks before it works, one answer per question in their order; `""` leaves one to the agent. `show` lists them. |
 | `nightmill take <ticket>`                                     | Takes the ticket over, to work on its branch by hand (see below).                                                                     |
 | `nightmill give-back <ticket> [-m "…"]`                       | Gives a ticket you took over back to the agent, with what you did and what is left.                                                   |
 | `nightmill failure <ticket> -m "…"`                           | Its merged change failed after all ([more](quality.md#change-failures)); `--dismiss`: it was none.                                    |
