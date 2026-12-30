@@ -3,7 +3,7 @@
   "info": {
     "title": "nightmill",
     "version": "unreleased",
-    "description": "The HTTP API of nightmill's server: tickets, runs, gates, projects and their setup. It is not stable yet. See docs/api.md.",
+    "description": "The HTTP API of nightmill's server: tickets, runs, gates, projects and their setup. Stable within v1 from nightmill 1.0: see Stability in docs/api.md.",
     "license": {
       "name": "Apache-2.0",
       "identifier": "Apache-2.0"
@@ -6487,7 +6487,7 @@
         "operationId": "getTickets",
         "tags": ["Tickets"],
         "summary": "Tickets, latest change first, with what there is to decide",
-        "description": "Waiting tickets have `may`: whether the account may decide their gate or answer their agent now.\n\nNeeds the role viewer; an API token reaches it too.\n\nAnswers `{ tickets: TicketView[] }`.",
+        "description": "Waiting tickets have `may`: whether the account may decide their gate or answer their agent now.\n\nNeeds the role viewer; an API token reaches it too.\n\nAnswers `{ tickets: TicketView[], more: boolean }`: `more` when `limit` left some out.",
         "x-nightmill-role": "viewer",
         "x-nightmill-token": true,
         "security": [
@@ -6530,7 +6530,7 @@
         ],
         "responses": {
           "200": {
-            "description": "`{ tickets: TicketView[] }`",
+            "description": "`{ tickets: TicketView[], more: boolean }`: `more` when `limit` left some out",
             "content": {
               "application/json": {
                 "schema": {}
