@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { Message } from "../components/message.js";
 import { ModelRulesForm } from "../components/model-rules.js";
+import { PageHeader } from "../components/page-header.js";
 import { Button } from "../components/ui/button.js";
 import { Card } from "../components/ui/card.js";
 import {
@@ -24,15 +25,18 @@ export function ModelsPage() {
   const changeable = session?.role === "admin" && library.data?.changeable === true;
   return (
     <>
-      <h1 className="mb-1 font-semibold text-2xl tracking-tight">Models</h1>
-      <p className="mb-4 max-w-2xl text-muted-foreground text-sm">
-        Which models your projects may use, of the providers set up under{" "}
+      <PageHeader
+        title="Models"
+        description="Which models your projects may use, and which they use by default."
+        docs="web.md#models"
+      />
+      <p className="-mt-2 mb-6 max-w-3xl text-muted-foreground text-sm">
+        The models come from the providers set up under{" "}
         <Link to="/setup" hash="model-access" className="underline">
           Setup → Model access
         </Link>
-        , and which they use by default. Wherever a model is chosen, such as for a stage of a
-        project, only these are offered. A model of a provider other than Anthropic runs with
-        OpenCode, see{" "}
+        . Wherever a model is chosen, such as for a stage of a project, only these are offered. A
+        model of a provider other than Anthropic runs with OpenCode, see{" "}
         <Link to="/agents" className="underline">
           Agents
         </Link>

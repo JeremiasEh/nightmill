@@ -2,6 +2,7 @@ import type { BudgetStatus, CostView, ProjectView } from "@nightmill/server/api"
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { Message } from "../components/message.js";
+import { PageHeader } from "../components/page-header.js";
 import { Badge } from "../components/ui/badge.js";
 import { Card } from "../components/ui/card.js";
 import {
@@ -32,27 +33,34 @@ export function CostsPage() {
 
   return (
     <>
-      <title>Costs · nightmill</title>
-      <div className="mb-4 flex flex-wrap items-center gap-x-6 gap-y-2">
-        <h1 className="font-semibold text-2xl tracking-tight">Costs</h1>
-        <label className="flex items-center gap-2 text-sm">
-          Period
-          <select
-            value={period}
-            onChange={({ target }) => navigate({ search: { period: target.value as CostPeriod } })}
-            className="h-9 rounded-md border bg-card px-2"
-          >
-            {COST_PERIODS.map((value) => (
-              <option key={value} value={value}>
-                {PERIODS[value]}
-              </option>
-            ))}
-          </select>
-        </label>
-        <a className="text-sm underline" href={costsExportUrl(period)} download>
-          Download as CSV
-        </a>
-      </div>
+      <PageHeader
+        title="Costs"
+        description="What the agents' runs cost, by project, stage and model, and how much of each budget is used."
+        docs="web.md#costs"
+        actions={
+          <>
+            <label className="flex items-center gap-2 text-sm">
+              Period
+              <select
+                value={period}
+                onChange={({ target }) =>
+                  navigate({ search: { period: target.value as CostPeriod } })
+                }
+                className="h-9 rounded-md border bg-card px-2"
+              >
+                {COST_PERIODS.map((value) => (
+                  <option key={value} value={value}>
+                    {PERIODS[value]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <a className="text-sm underline" href={costsExportUrl(period)} download>
+              Download as CSV
+            </a>
+          </>
+        }
+      />
       <p className="mb-4 max-w-4xl text-muted-foreground text-sm">
         Runs, by the tokens they used and the <Link to="/prices">prices</Link> of their models, or
         as the agent reports, whichever is higher; with a subscription an estimate, not a bill. Days

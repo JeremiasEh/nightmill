@@ -4,6 +4,7 @@ import { getRouteApi, Link } from "@tanstack/react-router";
 import type { FormEvent, ReactNode } from "react";
 import { Message } from "../components/message.js";
 import { ModelSelect } from "../components/model-select.js";
+import { PageHeader } from "../components/page-header.js";
 import { Badge } from "../components/ui/badge.js";
 import { Button } from "../components/ui/button.js";
 import { Card } from "../components/ui/card.js";
@@ -25,12 +26,11 @@ export function QualityPage() {
   const admin = useQuery(sessionQuery).data?.role === "admin";
   return (
     <>
-      <title>Quality · nightmill</title>
-      <h1 className="font-semibold text-2xl tracking-tight">Quality</h1>
-      <p className="mt-1 mb-4 max-w-4xl text-muted-foreground text-sm">
-        How the work of each stage was received, by model and version of its instructions. Tickets
-        finished in the last 90 days.
-      </p>
+      <PageHeader
+        title="Quality"
+        description="How well the agents' work was received in the last 90 days: by stage, model and version of its instructions."
+        docs="quality.md"
+      />
       {error && <Message error>Not up to date: {error.message}</Message>}
       {!data && !error && <Message>Loading…</Message>}
       {data && (

@@ -1,12 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 import { Message } from "../components/message.js";
+import { PageHeader } from "../components/page-header.js";
 import { Badge } from "../components/ui/badge.js";
 import { Button } from "../components/ui/button.js";
 import { Card } from "../components/ui/card.js";
 import { Input } from "../components/ui/input.js";
 import { removeSecret, type SecretsView, secretsQuery, setSecret } from "../lib/api.js";
-import { useDocs } from "../lib/docs.js";
 import { formatDateTime } from "../lib/format.js";
 
 /** As the server takes them: `<plugin>_<name>` in lowercase. */
@@ -18,7 +18,6 @@ const NAME = /^[a-z0-9]+(_[a-z0-9]+)+$/;
  * shown again.
  */
 export function SecretsPage() {
-  const docs = useDocs();
   const secrets = useQuery(secretsQuery);
   const [saved, setSaved] = useState<string>();
   const view = secrets.data;
@@ -27,22 +26,13 @@ export function SecretsPage() {
 
   return (
     <>
-      <title>Secrets · nightmill</title>
-      <h1 className="font-semibold text-2xl tracking-tight">Secrets</h1>
-      <p className="mt-1 mb-4 max-w-3xl text-muted-foreground text-sm">
-        Tokens, keys and addresses that nightmill's plugins use, such as a code host's token or the
-        address of a Slack channel. They are stored encrypted, under nightmill's secrets key, and
-        nobody can read them back: not here, not through the API. A file of the same name in{" "}
-        <code>secrets/server/</code> wins over a stored one.{" "}
-        <a
-          href={docs("deployment.md#secrets-stored-in-nightmill")}
-          target="_blank"
-          rel="noreferrer"
-          className="underline"
-        >
-          More about it
-        </a>
-        .
+      <PageHeader
+        title="Secrets"
+        description="Tokens, keys and addresses nightmill uses, such as a code host's token or a chat channel's address. They are stored encrypted, and nobody can read them back."
+        docs="deployment.md#secrets-stored-in-nightmill"
+      />
+      <p className="-mt-2 mb-6 max-w-3xl text-muted-foreground text-sm">
+        A file of the same name in <code>secrets/server/</code> wins over a stored one.
       </p>
       {secrets.isError && <Message error>Cannot read the secrets: {secrets.error.message}</Message>}
       {view && !view.available && (

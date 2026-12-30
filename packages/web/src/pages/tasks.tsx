@@ -2,6 +2,7 @@ import type { TaskView } from "@nightmill/server/api";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Message } from "../components/message.js";
+import { PageHeader } from "../components/page-header.js";
 import { TicketStatus } from "../components/status.js";
 import { Button } from "../components/ui/button.js";
 import { Card } from "../components/ui/card.js";
@@ -13,11 +14,14 @@ export function TasksPage() {
   const { data, error } = useQuery(tasksQuery);
   return (
     <>
-      <title>Scheduled tasks · nightmill</title>
-      <h1 className="font-semibold text-2xl tracking-tight">Scheduled tasks</h1>
-      <p className="mt-1 mb-4 max-w-4xl text-muted-foreground text-sm">
-        Work nightmill starts by itself, from the <code>tasks</code> in each project's{" "}
-        <code>factory.yaml</code>. A task does not start again while its last ticket is open.
+      <PageHeader
+        title="Scheduled tasks"
+        description="Work nightmill starts by itself on a schedule, such as updating dependencies every Monday."
+        docs="tasks.md"
+      />
+      <p className="-mt-2 mb-6 max-w-3xl text-muted-foreground text-sm">
+        They come from the <code>tasks</code> in each project's <code>factory.yaml</code>. A task
+        does not start again while its last ticket is open.
       </p>
       {error && <Message error>Not up to date: {error.message}</Message>}
       {!data && !error && <Message>Loading…</Message>}

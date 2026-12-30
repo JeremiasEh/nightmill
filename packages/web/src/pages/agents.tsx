@@ -3,6 +3,7 @@ import { type FormEvent, useState } from "react";
 import { BrandMark } from "../components/brand.js";
 import { Message } from "../components/message.js";
 import { ModelSelect } from "../components/model-select.js";
+import { PageHeader } from "../components/page-header.js";
 import { Picker } from "../components/picker.js";
 import { Button } from "../components/ui/button.js";
 import { Card } from "../components/ui/card.js";
@@ -131,13 +132,15 @@ export function AgentsPage() {
   const view = agents.data;
   return (
     <>
-      <title>Agents · nightmill</title>
-      <h1 className="font-semibold text-2xl tracking-tight">Agents</h1>
-      <p className="mt-1 mb-4 max-w-2xl text-muted-foreground text-sm">
-        The coding agents your projects work with. Each runs with an <em>agent harness</em>: the
-        program that runs the model in the sandbox, reads and changes the code, and runs commands. A
-        project's <code>factory.yaml</code> names an agent for each stage. Which models they may use
-        is set under Models.
+      <PageHeader
+        title="Agents"
+        description="The coding agents your projects work with, and how each reaches its models. A project picks one of them for each stage."
+        docs="deployment.md#what-an-agent-is"
+      />
+      <p className="-mt-2 mb-6 max-w-3xl text-muted-foreground text-sm">
+        Each runs with an <em>agent harness</em>: the program that runs the model in the sandbox,
+        reads and changes the code, and runs commands. Which models they may use is set under
+        Models.
       </p>
       {agents.isError && <Message error>Cannot load the agents: {agents.error.message}</Message>}
       {saved && (

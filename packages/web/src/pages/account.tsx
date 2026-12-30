@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { type FormEvent, useState } from "react";
+import { PageHeader } from "../components/page-header.js";
 import { Button } from "../components/ui/button.js";
 import { Card } from "../components/ui/card.js";
 import { Input } from "../components/ui/input.js";
@@ -96,9 +97,7 @@ export function AccountPage() {
 
   return (
     <>
-      <title>Your account · nightmill</title>
-      <h1 className="font-semibold text-2xl tracking-tight">Your account</h1>
-      <p className="mt-1 mb-4 break-words text-muted-foreground text-sm">{email}</p>
+      <PageHeader title="Your account" description={email} docs="web.md#account" />
       {session && (
         <p className="mb-4 max-w-xl text-sm">
           {session.roles.length > 0
