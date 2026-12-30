@@ -3877,13 +3877,43 @@ describe("the pipeline of a ticket", () => {
     open("/tickets/t1");
     const pipeline = await screen.findByRole("list", { name: "Pipeline" });
     expect(pipeline.textContent).toBe(
-      "✓ done: implement→✓ done: tests→deploy(✓ staging, production)→sign-off",
+      "done: implement→done: tests→deploy(done: staging, production)→sign-off",
     );
     const current = pipeline.querySelectorAll('[aria-current="step"]');
     expect([...current].map((each) => each.textContent)).toEqual([
-      "deploy(✓ staging, production)",
+      "deploy(done: staging, production)",
       "production",
     ]);
+  });
+});
+
+describe("the page of a ticket", () => {
+  it("puts what a person has to do in one place, and leads back to the project's tickets", async () => {
+    answers["GET /runs/r1/log"] = () => [200, log([])];
+    const waiting = ticket({
+      status: "waiting",
+      phase: "gate",
+      reason: "The change is ready.",
+      risk: { level: "medium", reasons: [{ level: "medium", text: "touches login", paths: [] }] },
+      may: { decide: true, answer: false },
+    });
+    answers["GET /tickets/t1"] = () => [200, detail(waiting)];
+    const { router } = open("/tickets/t1");
+    const panel = await screen.findByRole("region", { name: "Ready for your review" });
+    expect(within(panel).getByText("The change is ready.")).toBeTruthy();
+    expect(within(panel).getByText(/touches login/)).toBeTruthy();
+    expect(within(panel).getByRole("button", { name: "Approve…" })).toBeTruthy();
+    await userEvent.click(screen.getByRole("link", { name: "← Tickets of shop" }));
+    await screen.findByRole("heading", { name: "Tickets" });
+    expect(router.state.location.search).toEqual({ project: "shop" });
+  });
+
+  it("has no such place while an agent works", async () => {
+    answers["GET /runs/r1/log"] = () => [200, log([])];
+    answers["GET /tickets/t1"] = () => [200, detail()];
+    open("/tickets/t1");
+    await screen.findByRole("heading", { name: "Add a cart" });
+    expect(screen.queryByRole("region", { name: /review|asks|person|Stuck/ })).toBeNull();
   });
 });
 

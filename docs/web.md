@@ -71,7 +71,7 @@ All tickets, or those of one project, in four columns. The project you choose st
 
 ## Ticket page
 
-Links to the pull request and to the ticket's signed [evidence package](orchestrator.md#evidence-packages); whether its merged change failed afterwards, with **Report a failure…** for reviewers and **Not a failure** for administrators ([change failures](quality.md#change-failures)); every run with its time, tokens and cost, the ticket's history, and the log of the selected run: what the agent said and did. While a run goes on, the log follows it. Scroll up to stop following, and back to the end to go on.
+When the ticket waits for a person, what you are asked for comes first, in one framed panel: ready for your review, the agent asks, a step for a person, or stuck; with why, how [risky](factory-yaml.md#risk) the change is and the buttons your [roles](login.md#roles) allow. Links to the pull request and to the ticket's signed [evidence package](orchestrator.md#evidence-packages); whether its merged change failed afterwards, with **Report a failure…** for reviewers and **Not a failure** for administrators ([change failures](quality.md#change-failures)); every run with its time, tokens and cost, the ticket's history, and the log of the selected run: what the agent said and did. While a run goes on, the log follows it. Scroll up to stop following, and back to the end to go on.
 
 Costs are what the agent reports. With a subscription they are an estimate, not a bill.
 

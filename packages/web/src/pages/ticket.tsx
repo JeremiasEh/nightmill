@@ -20,6 +20,14 @@ import { cn } from "../lib/utils.js";
 
 const route = getRouteApi("/tickets/$id");
 
+/** What the person is asked for, by what the ticket waits at. */
+const WAITING: Record<string, string> = {
+  gate: "Ready for your review",
+  question: "The agent asks before it works",
+  manual: "A step for a person",
+  blocked: "Stuck: it needs a person",
+};
+
 export function TicketPage() {
   const { id } = route.useParams();
   const { data: ticket, error } = useQuery(ticketQuery(id));
@@ -45,8 +53,12 @@ function Ticket({ ticket, error }: { ticket: TicketDetailView; error: Error | nu
     <>
       <title>{`${ticket.title} · nightmill`}</title>
       <nav className="mb-3 text-sm">
-        <Link to="/" className="text-muted-foreground hover:underline">
-          ← Board
+        <Link
+          to="/board"
+          search={{ project: ticket.project }}
+          className="text-muted-foreground hover:underline"
+        >
+          ← Tickets of {ticket.project}
         </Link>
       </nav>
       <div className="flex flex-wrap items-center gap-3">
@@ -112,19 +124,49 @@ function Ticket({ ticket, error }: { ticket: TicketDetailView; error: Error | nu
         </p>
       )}
       {error && <Message error>Not up to date: {error.message}</Message>}
-      {ticket.reason && (
-        <Card className="mt-4 whitespace-pre-wrap break-words p-3 text-sm">{ticket.reason}</Card>
+      {ticket.status === "waiting" ? (
+        // What a person has to do, in one place: why it waits, how risky it is, and the buttons.
+        <section
+          aria-labelledby="waiting-title"
+          className="mt-5 max-w-4xl rounded-lg border border-primary/60 bg-card p-4"
+        >
+          <h2
+            id="waiting-title"
+            className="font-mono text-primary text-xs uppercase tracking-[0.08em]"
+          >
+            {WAITING[ticket.phase ?? ""] ?? "Waiting for a person"}
+          </h2>
+          {ticket.reason && (
+            <p className="mt-2 whitespace-pre-wrap break-words text-sm">{ticket.reason}</p>
+          )}
+          {ticket.risk && ticket.risk.reasons.length > 0 && (
+            <div className="mt-3">
+              <RiskReasons risk={ticket.risk} />
+            </div>
+          )}
+          <div className="mt-3">
+            <TicketActions key={ticket.id} ticket={ticket} />
+          </div>
+        </section>
+      ) : (
+        <>
+          {ticket.reason && (
+            <Card className="mt-4 whitespace-pre-wrap break-words p-3 text-sm">
+              {ticket.reason}
+            </Card>
+          )}
+          {ticket.risk && ticket.risk.reasons.length > 0 && (
+            <div className="mt-4 max-w-4xl">
+              <RiskReasons risk={ticket.risk} />
+            </div>
+          )}
+          <div className="mt-4 max-w-4xl">
+            <TicketActions key={ticket.id} ticket={ticket} />
+          </div>
+        </>
       )}
-      {ticket.risk && ticket.risk.reasons.length > 0 && (
-        <div className="mt-4 max-w-4xl">
-          <RiskReasons risk={ticket.risk} />
-        </div>
-      )}
-      <div className="mt-4 max-w-4xl">
-        <TicketActions key={ticket.id} ticket={ticket} />
-      </div>
       <ChangeFailure key={`failure-${ticket.id}`} ticket={ticket} />
-      <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+      <div className="mt-6 grid gap-6 2xl:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="min-w-0 space-y-6">
           <section>
             <h2 className="mb-2 font-medium">Runs</h2>
