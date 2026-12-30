@@ -4624,6 +4624,29 @@ describe("review", () => {
     answers["GET /tickets/t1/changes"] = () => [200, changes()];
   });
 
+  it("lists the files to jump to, and keeps the decision in view with the comments it sends", async () => {
+    open("/tickets/t1/review");
+    const user = userEvent.setup();
+    const list = await screen.findByText("Files").then((s) => s.closest("details") as HTMLElement);
+    // The ones worth a look first.
+    expect(
+      within(list)
+        .getAllByRole("link")
+        .map((link) => link.textContent),
+    ).toEqual(["src/login.ts", "yarn.lock"]);
+    await user.click(within(list).getByRole("link", { name: "yarn.lock" }));
+    expect(document.activeElement?.id).toBe("file-yarn.lock");
+
+    const decision = screen.getByRole("region", { name: "Decision" });
+    expect(within(decision).getByRole("button", { name: "Approve…" })).toBeTruthy();
+    await user.click(screen.getAllByRole("button", { name: "Comment on file" })[0] as HTMLElement);
+    await user.type(screen.getByLabelText("Comment on src/login.ts"), "Rename it.");
+    await user.click(screen.getByRole("button", { name: "Add comment" }));
+    expect(
+      within(decision).getByText("1 comment goes to the agent if you request changes."),
+    ).toBeTruthy();
+  });
+
   it("sums the change up first, with where to look at it", async () => {
     answers["GET /tickets/t1"] = () => [
       200,
