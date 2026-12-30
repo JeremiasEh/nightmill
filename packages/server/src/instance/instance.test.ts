@@ -107,7 +107,7 @@ describe("InstanceConfig", () => {
           },
           strict: {
             projects: ["shop"],
-            minimum: { autoApprove: "none", stages: ["security-review"] },
+            minimum: { autoApprove: "none", stages: ["security-review"], fixedAgents: true },
           },
         },
       },
@@ -127,6 +127,8 @@ describe("InstanceConfig", () => {
         licences: { command: "license-check", network: ["npm"] },
       },
       networks: ["npm"],
+      // A group's lock holds for its projects.
+      fixedAgents: true,
     });
     const blog = libraryFor(config.library, "blog");
     expect(blog).toMatchObject({ groups: [], mcp: ["docs"] });
@@ -137,6 +139,7 @@ describe("InstanceConfig", () => {
       stages: [],
       suites: { secrets: { command: "gitleaks detect", network: [] } },
       networks: ["npm", "pypi"],
+      fixedAgents: false,
     });
   });
 

@@ -158,6 +158,35 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "instructions": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 20000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "mcp": {
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 64,
+                      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+                    }
+                  },
+                  "skills": {
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 64,
+                      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+                    }
                   }
                 },
                 "required": ["plugin"],
@@ -2103,6 +2132,9 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "fixedAgents": {
+                    "type": "boolean"
+                  },
                   "gate": {
                     "type": "string",
                     "enum": ["auto", "review"]
@@ -2525,6 +2557,9 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "fixedAgents": {
+                    "type": "boolean"
+                  },
                   "gate": {
                     "type": "string",
                     "enum": ["auto", "review"]

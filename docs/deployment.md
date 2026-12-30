@@ -111,6 +111,8 @@ Whoever may use Docker on the host may use all of them.
 | `agents.<name>.otherModels`                 | none                    | `plugin` and `with` of the runtime for the models `plugin` cannot run, such as OpenCode beside Claude Code: the agent keeps its name                                                                                                                       |
 | `agents.<name>.model`                       | the project's `default` | The model of its stages that name none: `<provider>/<model>` or an alias of `library.models.aliases`; see [Models](#models)                                                                                                                                |
 | `agents.<name>.maxRuns`                     | no limit                | How many of its runs go on at once, in all projects together; see [Runs at once](#runs-at-once)                                                                                                                                                            |
+| `agents.<name>.instructions`                | none                    | What it is for and how it works, in Markdown: it reads them first, before the stage's prompt; see [What an agent is](#what-an-agent-is)                                                                                                                    |
+| `agents.<name>.mcp`, `.skills`              | none                    | MCP servers of `library.mcp` and skills of `library.skills` it always has, beside the stage's; see [What an agent is](#what-an-agent-is)                                                                                                                   |
 | `prices.<model>`                            | none                    | What a model costs; see [Prices](#prices)                                                                                                                                                                                                                  |
 | `networks.<name>`                           | `npm`                   | A network profile: the hosts a stage with it may reach                                                                                                                                                                                                     |
 | `approvers."role:<name>"`, `"group:<name>"` | none                    | The logins behind an approver in `factory.yaml`                                                                                                                                                                                                            |
@@ -133,7 +135,7 @@ Whoever may use Docker on the host may use all of them.
 | `run.timeoutSeconds`                        | `3600`                  | Time limit of a run, at most three hours                                                                                                                                                                                                                   |
 | `library.principles.<name>`                 | none                    | A principle of the organization, `text` and `required`; see [The library](#the-library)                                                                                                                                                                    |
 | `library.groups.<name>`                     | none                    | A [project group](#project-groups): `description`, `projects`, and its own principles, skills, `mcp` and `minimum`                                                                                                                                         |
-| `library.minimum`                           | allows all              | What no project goes below: `gate`, `autoApprove`, `autoMerge`, `stages`, required check `suites`, allowed `networks`; see [Minimum gates](#minimum-gates)                                                                                                 |
+| `library.minimum`                           | allows all              | What no project goes below: `gate`, `autoApprove`, `autoMerge`, `stages`, required check `suites`, allowed `networks`, `fixedAgents`; see [Minimum gates](#minimum-gates)                                                                                  |
 | `library.autonomy`                          | 20%, 50%, 20            | When nightmill tightens a project that approves or merges by itself: `failureRate`, `reworkRate`, `window`; also in groups and projects; see [Earned autonomy](quality.md#earned-autonomy)                                                                 |
 | `library.exceptions`                        | none                    | Projects let off one rule until a day: `project`, `rule`, `reason`, `owner`, `expires`; see [Exceptions](#exceptions)                                                                                                                                      |
 | `library.mcp`                               | none                    | [MCP servers](mcp.md) every project may name, besides its own `mcp`                                                                                                                                                                                        |
@@ -287,12 +289,14 @@ library:
       secrets: { command: gitleaks detect --no-banner }
       licences: { command: npx license-checker --failOn GPL, network: [npm] }
     networks: [npm, pypi] # the only network profiles projects may use
+    fixedAgents: true # stages choose only their agent, not its model
 ```
 
 - A stricter setting in `factory.yaml` stays as it is.
 - Each of the [built-in stages](factory-yaml.md#built-in-stages) under `stages` that a pipeline does not use after its last stage that changes code is added right after that stage, with that stage's agent and model and an `auto` gate (raised by `gate: review`). A pipeline in which no stage changes code gets none. Admin → Library offers them as checkboxes.
 - **Required checks** (`suites`) are commands, not prompts: each a shell script, run in the project's sandbox as `org-<name>` in a stage `required-checks` right after the last stage that changes code (before the built-in stages, which then review checked work), with the network profiles it names. If one fails, the work goes back to that stage as for failed [tests](factory-yaml.md#tests); its gate is `auto` (raised by `gate: review`). No `factory.yaml` can drop it, and a project's own suite named `org-<name>` gives way to it. Of several project groups, the checks add up. A pipeline in which no stage changes code, and [tasks](tasks.md), get none. A check runs in the project's sandbox, next to the code it checks, so it is as good as the tools it finds there: where that matters, let the command fetch its tool itself and check its checksum, rather than trust what the project's image has.
 - **Network profiles** (`networks`): a `factory.yaml` whose stages, suites, agent reviews, deploys or sandbox name a profile not on the list is not taken: the project stops with a message naming the profile, as `nightmill check` shows. The required checks may use any profile. Of several lists (the company's and its groups'), only what all of them allow counts. Left out, any profile is allowed.
+- **Fixed agents** (`fixedAgents`, Admin → Library → **Stages choose only their agent**): a stage, task or agent review in `factory.yaml` that names a `model` of its own is not taken, and the project says where: `stages.implement.model: your organization sets the model through the agent`. A stage then picks an agent, whose model counts (see [What an agent is](#what-an-agent-is)); an agent without one runs the project's `default`, so give each agent its model where that should be fixed too. Its prompt, MCP servers and skills a project still adds, within what it may use. Of several levels, one that fixes them is enough: lock it for most groups, and leave a `lab` group free.
 - `nightmill check` and Admin → Library list what the minimum changes in each project, for example `implementation: the gate auto counts as review`.
 - **Preview** in Admin → Library shows, before saving, which projects a new minimum would change and which it would stop: each project's `factory.yaml` is read again under it, and nothing is saved. Every change of the library through the API takes `?preview=true` for the same.
 - In a [task](tasks.md) that nobody watches, what would now wait for a human ends its ticket instead.
@@ -319,6 +323,27 @@ library:
 ### Compliance
 
 Admin → Library → Compliance shows each project against the rules, read again from its `factory.yaml` on the spot: whether it meets them, or why not, what the library changes in it, and the exceptions that count. `GET /api/v1/compliance` gives the same, also to [API tokens](api.md#api-tokens), for a report of your own.
+
+### What an agent is
+
+An agent of Admin → Agents is everything a run of it gets from the company, so a team chooses the best fit for each stage, and does not put it together from a harness, a model and a prompt:
+
+```yaml
+agents:
+  security:
+    plugin: claude-code
+    model: anthropic/claude-opus-5-5 # for its stages that name none
+    maxRuns: 2 # in all projects together
+    instructions: |
+      You review changes for security: authentication, secrets, injection, what a run may reach.
+      Explain each finding with the file and line, and how to fix it.
+    mcp: [advisories] # of library.mcp
+    skills: [threat-model] # of library.skills
+```
+
+- **Instructions** come first in each run's prompt, with every harness; the stage's `prompt` follows as `## This task` and only adds to them.
+- **MCP servers and skills** come from the company's library, not a group's: an agent runs in every project, and a group's are for its projects. A run gets the agent's beside those of its stage and project. Reviews and risk ratings (`agentReview`, `risk.assess`) get none of its MCP servers, as they get none of the stage's.
+- **Model** and **runs at once:** see [An agent's model](#models) and [Runs at once](#runs-at-once). With [`fixedAgents`](#minimum-gates), a `factory.yaml` cannot set another model.
 
 ### Models
 

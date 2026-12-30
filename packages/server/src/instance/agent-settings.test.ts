@@ -15,12 +15,24 @@ const STORED = {
     with: { credential: "oauth", maxBudgetUsd: 5, smallModel: "claude-haiku-5-5" },
     otherModels: { plugin: "opencode", with: { limits: { context: 64000, output: 8000 } } },
   },
-  local: { plugin: "opencode", model: "ollama/qwen3-coder", maxRuns: 1 },
+  local: {
+    plugin: "opencode",
+    model: "ollama/qwen3-coder",
+    maxRuns: 1,
+    instructions: "You work offline.",
+    mcp: ["docs"],
+    skills: ["notes"],
+  },
+};
+// What the agents' servers and skills come from.
+const LIBRARY = {
+  mcp: ["docs", "issues"],
+  skills: { notes: { description: "Release notes", text: "Write them." } },
 };
 
 describe("the company's agents", () => {
   it("shows each agent with its limits and the projects that use it", () => {
-    const config = InstanceConfig.parse({ agents: STORED });
+    const config = InstanceConfig.parse({ agents: STORED, library: LIBRARY });
     expect(
       agentsView(config, [
         { slug: "shop", agents: ["developer"] },
@@ -35,6 +47,9 @@ describe("the company's agents", () => {
         otherModels: "opencode",
         model: null,
         maxRuns: null,
+        instructions: null,
+        mcp: [],
+        skills: [],
         settings: ["smallModel"],
         projects: ["blog", "shop"],
       },
@@ -46,6 +61,9 @@ describe("the company's agents", () => {
         otherModels: null,
         model: "ollama/qwen3-coder",
         maxRuns: 1,
+        instructions: "You work offline.",
+        mcp: ["docs"],
+        skills: ["notes"],
         settings: [],
         projects: ["blog"],
       },
@@ -74,14 +92,33 @@ describe("the company's agents", () => {
       otherModels: { plugin: "opencode" },
       model: "ollama/qwen3-coder",
       maxRuns: 1,
+      instructions: "You work offline.",
+      mcp: ["docs"],
+      skills: ["notes"],
     });
-    // Its model and limit of runs stay unless changed; null takes them away.
+    // What it is stays unless changed; null or an empty list takes it away.
     expect(
-      changeAgent(STORED, "local", { plugin: "opencode", model: "fast", maxRuns: null }).local,
-    ).toEqual({ plugin: "opencode", model: "fast" });
-    expect(changeAgent(STORED, "local", { plugin: "opencode", model: null }).local).toEqual({
+      changeAgent(STORED, "local", {
+        plugin: "opencode",
+        model: "fast",
+        maxRuns: null,
+        instructions: null,
+        mcp: [],
+      }).local,
+    ).toEqual({ plugin: "opencode", model: "fast", skills: ["notes"] });
+    expect(
+      changeAgent(STORED, "local", {
+        plugin: "opencode",
+        model: null,
+        instructions: "You review.",
+        mcp: ["issues", "docs", "issues"],
+      }).local,
+    ).toEqual({
       plugin: "opencode",
       maxRuns: 1,
+      instructions: "You review.",
+      mcp: ["issues", "docs"],
+      skills: ["notes"],
     });
     // Another runtime: only what both take stays.
     expect(changeAgent(STORED, "developer", { plugin: "opencode", maxRuns: 3 }).developer).toEqual({
@@ -110,6 +147,31 @@ describe("the company's agents", () => {
     expect(
       InstanceConfig.safeParse({ agents: { developer: { plugin: "x", maxRuns: 0 } } }).success,
     ).toBe(false);
+  });
+
+  it("gives an agent only servers and skills of the company's library", () => {
+    const agents = { developer: { plugin: "claude-code", mcp: ["crm"], skills: ["shop"] } };
+    const groups = {
+      web: {
+        projects: [],
+        mcp: ["crm"],
+        skills: { shop: { description: "Shop", text: "Use it." } },
+      },
+    };
+    expect(
+      InstanceConfig.safeParse({ agents, library: { groups } }).error?.issues.map(
+        ({ path, message }) => [path.join("."), message],
+      ),
+    ).toEqual([
+      ["agents.developer.mcp.0", "there is no MCP server `crm` under `library.mcp`"],
+      ["agents.developer.skills.0", "there is no skill `shop` under `library.skills`"],
+    ]);
+    expect(
+      InstanceConfig.safeParse({
+        agents,
+        library: { mcp: ["crm"], skills: { shop: { description: "Shop", text: "Use it." } } },
+      }).success,
+    ).toBe(true);
   });
 
   it("refuses what the runtime would not take", () => {

@@ -12,6 +12,7 @@ import {
   type AgentView,
   agentsQuery,
   changeAgent,
+  libraryQuery,
   type ModelAccessView,
   modelAccessQuery,
   removeAgent,
@@ -299,6 +300,25 @@ function AgentCard({
             )}
             <dt className="text-muted-foreground">Model</dt>
             <dd>{agent.model ?? "the project's default"}</dd>
+            {agent.instructions !== null && (
+              <>
+                <dt className="text-muted-foreground">Instructions</dt>
+                <dd className="line-clamp-2" title={agent.instructions}>
+                  {agent.instructions}
+                </dd>
+              </>
+            )}
+            {(agent.mcp.length > 0 || agent.skills.length > 0) && (
+              <>
+                <dt className="text-muted-foreground">Always has</dt>
+                <dd>
+                  {[
+                    ...agent.mcp.map((server) => `MCP ${server}`),
+                    ...agent.skills.map((skill) => `skill ${skill}`),
+                  ].join(", ")}
+                </dd>
+              </>
+            )}
             <dt className="text-muted-foreground">At once</dt>
             <dd>
               {agent.maxRuns === null ? "no limit of its own" : `at most ${agent.maxRuns} runs`}
@@ -360,6 +380,7 @@ function AgentForm({
 }) {
   const client = useQueryClient();
   const access = useQuery(modelAccessQuery).data;
+  const library = useQuery(libraryQuery).data;
   const [plugin, setPlugin] = useState<Harness>(
     (agent?.plugin as Harness | undefined) ?? "claude-code",
   );
@@ -408,9 +429,20 @@ function AgentForm({
     setProblem(undefined);
     const data = new FormData(event.currentTarget);
     const text = (field: string) => String(data.get(field) ?? "").trim();
+    const chosen = (kind: "mcp" | "skill", names: string[]) =>
+      names.filter((each) => data.get(`${kind}-${each}`) === "on");
     const shared = {
       model: text("model") || null,
       maxRuns: text("maxRuns") === "" ? null : Number(text("maxRuns")),
+      instructions: text("instructions") || null,
+      // Only what the page could show: before the library is there, they stay.
+      ...(library !== undefined && {
+        mcp: chosen("mcp", library.mcp),
+        skills: chosen(
+          "skill",
+          library.skills.map(({ name }) => name),
+        ),
+      }),
     };
     if (plugin !== "claude-code") {
       save.mutate({ name: trimmed, change: { plugin, ...shared } });
@@ -581,7 +613,50 @@ function AgentForm({
         </>
       )}
       <fieldset className="space-y-3">
-        <legend className="mb-1 font-medium">Model and runs at once</legend>
+        <legend className="mb-1 font-medium">What it is</legend>
+        <div className="grid gap-2 sm:grid-cols-[10rem_1fr]">
+          <label htmlFor={id("instructions")} className="pt-2">
+            Instructions
+          </label>
+          <div>
+            <textarea
+              id={id("instructions")}
+              name="instructions"
+              rows={5}
+              maxLength={20_000}
+              defaultValue={agent?.instructions ?? ""}
+              placeholder="Such as: You review changes for security. You look for …"
+              aria-describedby={id("instructions-hint")}
+              className="w-full rounded-md border bg-card px-3 py-2 font-mono text-sm"
+            />
+            <p id={id("instructions-hint")} className="mt-1 text-muted-foreground text-xs">
+              In Markdown: what it is for and how it works. It reads them first in each run; the
+              stage's prompt only adds to them.
+            </p>
+          </div>
+        </div>
+        {library !== undefined && (
+          <>
+            <LibraryChoice
+              legend="MCP servers it always has"
+              kind="mcp"
+              names={library.mcp}
+              chosen={agent?.mcp ?? []}
+              none="The library has no MCP servers for all projects yet."
+            />
+            <LibraryChoice
+              legend="Skills it always has"
+              kind="skill"
+              names={library.skills.map(({ name }) => name)}
+              chosen={agent?.skills ?? []}
+              none="The library has no skills for all projects yet."
+            />
+            <p className="text-muted-foreground text-xs">
+              From the company's library, beside what a project's stages add. A project group's are
+              only for its projects.
+            </p>
+          </>
+        )}
         <div className="grid items-center gap-2 sm:grid-cols-[10rem_1fr]">
           <label htmlFor={id("model")}>Model</label>
           <div>
@@ -646,5 +721,41 @@ function AgentForm({
         </Button>
       </div>
     </form>
+  );
+}
+
+function LibraryChoice({
+  legend,
+  kind,
+  names,
+  chosen,
+  none,
+}: {
+  legend: string;
+  kind: "mcp" | "skill";
+  names: string[];
+  chosen: string[];
+  none: string;
+}) {
+  return (
+    <fieldset className="grid gap-2 sm:grid-cols-[10rem_1fr]">
+      <legend className="float-left sm:w-40">{legend}</legend>
+      <div className="flex flex-wrap gap-x-4 gap-y-1">
+        {names.length === 0 ? (
+          <span className="text-muted-foreground">{none}</span>
+        ) : (
+          names.map((name) => (
+            <label key={name} className="inline-flex items-center gap-2">
+              <input
+                type="checkbox"
+                name={`${kind}-${name}`}
+                defaultChecked={chosen.includes(name)}
+              />
+              {name}
+            </label>
+          ))
+        )}
+      </div>
+    </fieldset>
   );
 }

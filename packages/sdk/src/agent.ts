@@ -46,6 +46,11 @@ export interface AgentTask {
   modelEndpoint: string;
   /** Instructions for the run, assembled from the stage prompt and the ticket. */
   prompt: string;
+  /**
+   * What the agent is for and how it works, as the organization defines the
+   * agent: it reads them before the stage's prompt, which adds to them.
+   */
+  instructions?: string;
   /** The run only looks and answers, such as a review. What it changes is thrown away. */
   readOnly?: true;
   /** Principles as paths inside the workspace. */

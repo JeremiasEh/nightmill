@@ -564,6 +564,19 @@ export class ConfiguredProjects implements Projects {
         const runs = runRulesFor(config, project.slug);
         return { runLimits: runs.limits, priority: runs.priority };
       })(),
+      agentProfiles: Object.fromEntries(
+        Object.entries(config.agents).map(([name, agent]) => [
+          name,
+          {
+            ...(agent.instructions !== undefined && { instructions: agent.instructions }),
+            mcp: agent.mcp,
+            skills: agent.skills.map((skill) => {
+              const { description = "", text = "" } = config.library.skills[skill] ?? {};
+              return { name: skill, description, text };
+            }),
+          },
+        ]),
+      ),
       agentRunLimits: Object.fromEntries(
         Object.entries(config.agents).flatMap(([name, agent]) =>
           agent.maxRuns === undefined ? [] : [[name, agent.maxRuns]],
@@ -642,6 +655,7 @@ export function minimumOf(settings: LibraryContent["minimum"]): Minimum {
     ...(settings.stages.length > 0 && { stages: settings.stages }),
     ...(Object.keys(settings.suites).length > 0 && { suites: settings.suites }),
     ...(settings.networks !== undefined && { networks: settings.networks }),
+    ...(settings.fixedAgents && { fixedAgents: true as const }),
   };
 }
 

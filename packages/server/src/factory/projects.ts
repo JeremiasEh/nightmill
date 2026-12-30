@@ -57,6 +57,8 @@ export interface Project {
   runLimits?: readonly { scope: string; max: number; projects: readonly string[] }[];
   /** How many runs each agent may have at once, in all projects together, by its name. */
   agentRunLimits?: Readonly<Record<string, number>>;
+  /** What each agent always has, as the company defines it: by agent name. */
+  agentProfiles?: Readonly<Record<string, AgentProfile>>;
   /** The budgets above it that its runs count against: its groups', and that of all projects. */
   sharedBudgets?: readonly SharedBudget[];
   /**
@@ -85,4 +87,14 @@ export interface Project {
 export interface Projects {
   get(projectId: string): Promise<Project>;
   list(): Promise<Project[]>;
+}
+
+/** What the company gives an agent in every run, beside what the stage gives it. */
+export interface AgentProfile {
+  /** Read before the stage's prompt. */
+  instructions?: string;
+  /** MCP servers, by name, beside the stage's. */
+  mcp: readonly string[];
+  /** Skills, beside the project's. */
+  skills: readonly OrganizationSkill[];
 }

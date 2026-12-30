@@ -1468,6 +1468,11 @@ describe("settings search", () => {
             credential: "api-key",
             maxBudgetUsd: null,
             otherModels: null,
+            model: null,
+            maxRuns: null,
+            instructions: null,
+            mcp: [],
+            skills: [],
             settings: [],
             projects: [],
           },
@@ -1536,6 +1541,9 @@ describe("people", () => {
         otherModels: null,
         model: null,
         maxRuns: 2,
+        instructions: "You build web shops.",
+        mcp: ["docs"],
+        skills: [],
         settings: ["smallModel"],
         projects: ["shop"],
       },
@@ -1547,6 +1555,9 @@ describe("people", () => {
         otherModels: null,
         model: "ollama/qwen3-coder",
         maxRuns: null,
+        instructions: null,
+        mcp: [],
+        skills: [],
         settings: [],
         projects: [],
       },
@@ -1562,6 +1573,40 @@ describe("people", () => {
       },
     ];
     answers["GET /setup/model"] = () => [200, MODEL_ACCESS];
+    // The company's MCP servers and skills an agent can always have.
+    answers["GET /library"] = () => [
+      200,
+      {
+        principles: [],
+        skills: [
+          { name: "notes", description: "Release notes", text: "Write them.", required: false },
+        ],
+        mcp: ["docs", "issues"],
+        minimum: {
+          gate: "auto",
+          autoApprove: "medium",
+          autoMerge: true,
+          stages: [],
+          suites: {},
+          fixedAgents: false,
+        },
+        models: { aliases: {}, allowed: [] },
+        runs: {},
+        budget: null,
+        costs: {},
+        limited: [],
+        builtinStages: [],
+        groups: [],
+        projects: [],
+        projectModels: {},
+        projectRuns: {},
+        projectCosts: {},
+        costDefaults: { ticketUsd: 50, unusual: 3 },
+        autonomyDefaults: { failureRate: 0.2, reworkRate: 0.5, window: 20 },
+        exceptions: [],
+        changeable: true,
+      },
+    ];
     const sent: unknown[] = [];
     for (const name of ["developer", "reviewer", "codex", "gemini"]) {
       answers[`PUT /agents/${name}`] = ({ body }) => {
@@ -1583,6 +1628,8 @@ describe("people", () => {
     expect(developer.textContent).toContain("stops at $5");
     expect(developer.textContent).toContain("Modelthe project's default");
     expect(developer.textContent).toContain("At onceat most 2 runs");
+    expect(developer.textContent).toContain("InstructionsYou build web shops.");
+    expect(developer.textContent).toContain("Always hasMCP docs");
     expect(developer.textContent).toContain("shop");
     // Used by a project: it stays.
     expect(within(developer).getByRole("button", { name: "Remove" })).toHaveProperty(
@@ -1601,6 +1648,13 @@ describe("people", () => {
     );
     const budget = within(developer).getByLabelText("Stops a run at (USD)");
     await user.clear(budget);
+    // What it always has: the instructions, and the library's servers and skills.
+    expect(within(developer).getByLabelText<HTMLTextAreaElement>("Instructions").value).toBe(
+      "You build web shops.",
+    );
+    expect(within(developer).getByLabelText<HTMLInputElement>("docs").checked).toBe(true);
+    await user.click(within(developer).getByLabelText("issues"));
+    await user.click(within(developer).getByLabelText("notes"));
     await user.click(within(developer).getByLabelText("Run other models with OpenCode"));
     await user.click(within(developer).getByRole("button", { name: "Save" }));
     expect((await screen.findByRole("status")).textContent).toMatch(/developer changed.*restarts/);
@@ -1653,6 +1707,9 @@ describe("people", () => {
           otherModels: true,
           model: null,
           maxRuns: 2,
+          instructions: "You build web shops.",
+          mcp: ["docs", "issues"],
+          skills: ["notes"],
         },
       },
       {
@@ -1665,10 +1722,33 @@ describe("people", () => {
           otherModels: true,
           model: expect.stringContaining("/"),
           maxRuns: 3,
+          instructions: null,
+          mcp: [],
+          skills: [],
         },
       },
-      { name: "codex", body: { plugin: "codex", model: null, maxRuns: null } },
-      { name: "gemini", body: { plugin: "gemini-cli", model: null, maxRuns: null } },
+      {
+        name: "codex",
+        body: {
+          plugin: "codex",
+          model: null,
+          maxRuns: null,
+          instructions: null,
+          mcp: [],
+          skills: [],
+        },
+      },
+      {
+        name: "gemini",
+        body: {
+          plugin: "gemini-cli",
+          model: null,
+          maxRuns: null,
+          instructions: null,
+          mcp: [],
+          skills: [],
+        },
+      },
     ]);
 
     vi.spyOn(window, "confirm").mockReturnValue(true);
@@ -1716,6 +1796,8 @@ describe("people", () => {
       otherModels: false,
       model: null,
       maxRuns: null,
+      // Without the library, its servers and skills stay as they are.
+      instructions: null,
     });
   });
 
@@ -3021,7 +3103,14 @@ describe("audit log", () => {
         principles: [],
         skills: [],
         mcp: [],
-        minimum: { gate: "auto", autoApprove: "medium", autoMerge: true, stages: [], suites: {} },
+        minimum: {
+          gate: "auto",
+          autoApprove: "medium",
+          autoMerge: true,
+          stages: [],
+          suites: {},
+          fixedAgents: false,
+        },
         models,
         limited: [],
         builtinStages: [],
@@ -3464,12 +3553,14 @@ describe("audit log", () => {
     expect(await screen.findByText("What it would change (nothing is saved yet)")).toBeTruthy();
     expect(screen.getByText("risk: does not merge by itself")).toBeTruthy();
     expect(sent).toHaveLength(before);
+    await user.click(screen.getByLabelText(/Stages choose only their agent/));
     await user.click(screen.getByRole("button", { name: "Save the minimum" }));
     expect(await screen.findByText("shop: risk: does not merge by itself")).toBeTruthy();
     expect(sent.at(-1)).toEqual({
       gate: "review",
       autoApprove: "low",
       autoMerge: false,
+      fixedAgents: true,
       stages: ["security-review"],
       suites: { secrets: { command: "gitleaks detect", network: [] } },
       networks: ["npm", "pypi"],

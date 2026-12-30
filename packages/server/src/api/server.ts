@@ -505,6 +505,8 @@ const StopTarget = z.strictObject({
 });
 const StopInput = StopTarget.extend({ reason: z.string().trim().min(1).max(500) });
 const LibraryMinimum = z.strictObject({
+  /** A stage chooses only its agent, whose model counts; left out: as it is. */
+  fixedAgents: z.boolean().optional(),
   gate: z.enum(["auto", "review"]),
   autoApprove: z.enum(["none", "low", "medium"]),
   autoMerge: z.boolean(),
@@ -1831,6 +1833,9 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
           minimum.gate === "review" ? "auto gates count as review" : "auto gates allowed",
           `approve up to ${minimum.autoApprove} risk by itself`,
           minimum.autoMerge ? "merging by itself allowed" : "no merging by itself",
+          ...(minimum.fixedAgents === undefined
+            ? []
+            : [minimum.fixedAgents ? "stages choose only their agent" : "stages may set a model"]),
           ...(minimum.stages === undefined
             ? []
             : [
@@ -1872,6 +1877,7 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
               ...(minimum.networks === undefined
                 ? stored.networks !== undefined && { networks: stored.networks }
                 : minimum.networks !== null && { networks: minimum.networks }),
+              ...((minimum.fixedAgents ?? stored.fixedAgents === true) && { fixedAgents: true }),
             },
             `minimum gates: ${said.join(", ")}`,
           ],

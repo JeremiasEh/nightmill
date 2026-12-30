@@ -3399,7 +3399,14 @@ describe.skipIf(!databaseUrl)("API", () => {
         skills: [],
         mcp: [],
         registries: [],
-        minimum: { gate: "auto", autoApprove: "medium", autoMerge: true, stages: [], suites: {} },
+        minimum: {
+          gate: "auto",
+          autoApprove: "medium",
+          autoMerge: true,
+          stages: [],
+          suites: {},
+          fixedAgents: false,
+        },
         models: { aliases: {}, allowed: [], fallbacks: {} },
         runs: {},
         costs: {},
@@ -3453,7 +3460,14 @@ describe.skipIf(!databaseUrl)("API", () => {
         skills: [],
         mcp: [],
         registries: [],
-        minimum: { gate: "auto", autoApprove: "medium", autoMerge: true, stages: [], suites: {} },
+        minimum: {
+          gate: "auto",
+          autoApprove: "medium",
+          autoMerge: true,
+          stages: [],
+          suites: {},
+          fixedAgents: false,
+        },
         models: { aliases: {}, allowed: [], fallbacks: {} },
         runs: {},
         costs: {},
@@ -3513,7 +3527,7 @@ describe.skipIf(!databaseUrl)("API", () => {
           skills: [],
           mcp: [],
           registries: [],
-          minimum: { ...minimum, stages: [], suites: {} },
+          minimum: { ...minimum, stages: [], suites: {}, fixedAgents: false },
           models: { aliases: {}, allowed: [], fallbacks: {} },
           runs: {},
           costs: {},
@@ -3542,6 +3556,7 @@ describe.skipIf(!databaseUrl)("API", () => {
         ...minimum,
         stages,
         suites: {},
+        fixedAgents: false,
       });
       expect((await settingsStore.history())[0]?.comment).toBe(
         "minimum gates: auto gates count as review, approve up to low risk by itself, no merging by itself, required stages security-review, docs-review",
@@ -3570,6 +3585,17 @@ describe.skipIf(!databaseUrl)("API", () => {
       expect((await call("PUT", "/library/minimum", { body: loose }, api)).statusCode).toBe(400);
       const unknown = { ...minimum, stages: ["ghost-review"] };
       expect((await call("PUT", "/library/minimum", { body: unknown }, api)).statusCode).toBe(400);
+      // Stages choose only their agent; left out, it stays.
+      const fixed = { ...minimum, fixedAgents: true };
+      expect((await call("PUT", "/library/minimum", { body: fixed }, api)).statusCode).toBe(200);
+      expect((await settingsStore.history())[0]?.comment).toBe(
+        "minimum gates: auto gates count as review, approve up to low risk by itself, no merging by itself, stages choose only their agent",
+      );
+      expect((await call("PUT", "/library/minimum", { body: minimum }, api)).statusCode).toBe(200);
+      expect((await call("GET", "/library", {}, api)).json().minimum.fixedAgents).toBe(true);
+      const loosened = { ...minimum, fixedAgents: false };
+      expect((await call("PUT", "/library/minimum", { body: loosened }, api)).statusCode).toBe(200);
+      expect((await call("GET", "/library", {}, api)).json().minimum.fixedAgents).toBe(false);
     });
 
     it("previews what a change of the library would do, without storing it", async () => {

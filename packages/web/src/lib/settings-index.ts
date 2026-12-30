@@ -155,7 +155,7 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
     page: "Agents",
     to: "/agents",
     keywords:
-      "coding agents agent harness claude code opencode codex gemini cli signs in subscription api key other models limit per run budget",
+      "coding agents agent harness claude code opencode codex gemini cli signs in subscription api key other models limit per run budget model runs at once instructions system prompt role mcp servers skills profile",
   },
   {
     title: "Add an agent",
@@ -232,7 +232,8 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
     page: "Library",
     to: "/library",
     hash: "minimum-title",
-    keywords: "risk auto approve merge human review required floor policy",
+    keywords:
+      "risk auto approve merge human review required floor policy fixed agents lock model stages choose only their agent",
   },
   {
     title: "Models",
