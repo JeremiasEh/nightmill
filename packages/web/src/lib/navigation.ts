@@ -25,6 +25,7 @@ export type PagePath =
   | "/people"
   | "/agents"
   | "/models"
+  | "/model-access"
   | "/prices"
   | "/policies"
   | "/settings"
@@ -67,6 +68,7 @@ export const REPORT_TABS: readonly Tab[] = [
 
 export const MODEL_TABS: readonly Tab[] = [
   { to: "/models", label: "Models" },
+  { to: "/model-access", label: "Model access" },
   { to: "/prices", label: "Prices" },
 ];
 
@@ -112,7 +114,7 @@ export const NAVIGATION: readonly NavGroup[] = [
         label: "Models",
         icon: Cpu,
         to: "/models",
-        hint: "Which models projects may use, and their prices",
+        hint: "Which models projects may use, their providers and prices",
         tabs: MODEL_TABS,
       },
       {

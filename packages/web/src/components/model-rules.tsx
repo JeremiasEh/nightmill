@@ -131,7 +131,7 @@ export function ModelRulesForm({
         <p className="text-muted-foreground text-sm">
           {inherited
             ? "Tick only to narrow them: the models ticked here replace those allowed for all projects. Nothing ticked: those apply."
-            : "Tick the models projects may use. Nothing ticked: any model of the providers set up under Settings → Setup checklist → Model access."}{" "}
+            : "Tick the models projects may use. Nothing ticked: any model of the providers set up under Models → Model access."}{" "}
           A project that names another model uses its <code>default</code> instead, and says so.
         </p>
         {offered.length === 0 ? (
@@ -248,8 +248,8 @@ export function ModelRulesForm({
         )}
         {choices.length === 0 && (
           <p className="text-muted-foreground text-sm">
-            No models to choose from yet: set up a provider under Settings → Setup checklist → Model
-            access, or add a model by name above.
+            No models to choose from yet: set up a provider under Models → Model access, or add a
+            model by name above.
           </p>
         )}
       </fieldset>

@@ -7,6 +7,7 @@ export type SettingPage =
   | "/settings"
   | "/policies"
   | "/models"
+  | "/model-access"
   | "/prices"
   | "/secrets"
   | "/audit"
@@ -101,9 +102,8 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
   },
   {
     title: "Model access",
-    page: "Setup checklist",
-    to: "/setup",
-    hash: "model-access",
+    page: "Models",
+    to: "/model-access",
     keywords:
       "model providers api key anthropic claude subscription oauth token openai gpt amazon bedrock aws google vertex ai ollama vllm litellm own model egress proxy credentials",
   },

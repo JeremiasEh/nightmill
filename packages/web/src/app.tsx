@@ -43,6 +43,7 @@ import { CostsPage } from "./pages/costs.js";
 import { DeliveryPage } from "./pages/delivery.js";
 import { HomePage } from "./pages/home.js";
 import { LoginPage } from "./pages/login.js";
+import { ModelAccessPage } from "./pages/model-access.js";
 import { ModelsPage } from "./pages/models.js";
 import { PeoplePage } from "./pages/people.js";
 import { POLICY_PARTS, PoliciesPage, type PolicyPart } from "./pages/policies.js";
@@ -193,6 +194,11 @@ const library = createRoute({
 });
 const models = createRoute({ getParentRoute: () => root, path: "/models", component: ModelsPage });
 const prices = createRoute({ getParentRoute: () => root, path: "/prices", component: PricesPage });
+const modelAccess = createRoute({
+  getParentRoute: () => root,
+  path: "/model-access",
+  component: ModelAccessPage,
+});
 const secretsPage = createRoute({
   getParentRoute: () => root,
   path: "/secrets",
@@ -235,6 +241,7 @@ const routeTree = root.addChildren([
   library,
   models,
   prices,
+  modelAccess,
   secretsPage,
   setup,
   welcome,

@@ -17,7 +17,7 @@ import {
 } from "../lib/api.js";
 import { Backups, useBackups } from "./backups.js";
 import { CodeHosts } from "./code-hosts.js";
-import { ModelAccess, useModelAccessDone } from "./model-access.js";
+import { useModelAccessDone } from "./model-access.js";
 import { NewProjectForm, ProjectsInFile } from "./new-project.js";
 import { RecordingsSetup } from "./recordings-setup.js";
 import { SignInSetup } from "./sign-in-setup.js";
@@ -117,7 +117,14 @@ function Steps() {
           <CodeHosts />
         </Step>
         <Step id="model-access" number={3} title="Model access" done={modelDone === true}>
-          <ModelAccess />
+          <p>
+            {modelDone
+              ? "A model provider is ready to use."
+              : "Set up at least one model provider, with its key or subscription."}{" "}
+            <Link to="/model-access" className="text-primary underline underline-offset-4">
+              {modelDone ? "See and change them" : "Set up model access"}
+            </Link>
+          </p>
         </Step>
         <Step id="models" number={4} title="Models" done={modelsChosen}>
           <p>
