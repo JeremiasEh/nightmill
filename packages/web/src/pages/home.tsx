@@ -13,6 +13,8 @@ import { formatAge, formatCost, formatDateTime } from "../lib/format.js";
 import { useNow } from "../lib/use-now.js";
 
 const SHOWN = 6;
+/** Finished tickets counted for the week; more show as "200+". */
+const COUNTED = 200;
 const WEEK_MS = 7 * 86_400_000;
 
 /**
@@ -23,15 +25,18 @@ export function HomePage() {
   const session = useQuery(sessionQuery).data;
   const waiting = useQuery(inboxQuery).data;
   const running = useQuery(ticketsQuery({ status: "running", limit: 200 })).data;
-  const finished = useQuery(ticketsQuery({ status: "done,cancelled", limit: 20 }));
+  const finished = useQuery(ticketsQuery({ status: "done,cancelled", limit: COUNTED }));
   const projects = useQuery(projectsQuery).data?.projects ?? [];
   const costs = useQuery(costsQuery("month"));
   const now = useNow(30_000);
 
   const decisions = waiting?.tickets.filter(({ status }) => status === "waiting").length;
-  const done = (finished.data?.tickets ?? []).filter(
+  const recent = finished.data?.tickets ?? [];
+  const done = recent.filter(
     ({ status, updatedAt }) => status === "done" && now - Date.parse(updatedAt) < WEEK_MS,
   ).length;
+  // All that were fetched finished this week, and there are more: at least that many.
+  const doneShown = finished.data?.more && done === recent.length ? `${done}+` : done;
   const spent = costs.data?.costs.reduce((sum, { costMicroUsd }) => sum + costMicroUsd, 0);
   const first = session?.user.name.split(/\s+/)[0];
 
@@ -59,17 +64,21 @@ export function HomePage() {
           </Message>
         ))}
 
-      <dl className="mb-8 grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <ul aria-label="At a glance" className="mb-8 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Waiting for you" value={decisions} to="#needs-you" accent={!!decisions} />
         <Stat label="Agents at work" value={running?.tickets.length} to="/board" />
-        <Stat label="Finished this week" value={finished.data ? done : undefined} to="/board" />
+        <Stat
+          label="Finished this week"
+          value={finished.data ? doneShown : undefined}
+          to="/board"
+        />
         <Stat
           label="Spent this month"
           value={spent === undefined ? undefined : formatCost(spent)}
           to="/costs"
           unavailable={costs.isError}
         />
-      </dl>
+      </ul>
 
       <div className="grid gap-8 xl:grid-cols-[minmax(0,1fr)_24rem]">
         <section aria-labelledby="needs-you" className="min-w-0">
@@ -121,15 +130,17 @@ function Stat({
 }) {
   const body = (
     <>
-      <dt className="text-muted-foreground text-sm">{label}</dt>
-      <dd className={`mt-1 font-semibold text-2xl tabular-nums ${accent ? "text-primary" : ""}`}>
+      <span className="block text-muted-foreground text-sm">{label}</span>
+      <span
+        className={`mt-1 block font-semibold text-2xl tabular-nums ${accent ? "text-primary" : ""}`}
+      >
         {value ?? (unavailable ? "–" : "…")}
-      </dd>
+      </span>
     </>
   );
   const box = "block rounded-lg border bg-card p-4 hover:border-primary/50";
   return (
-    <div>
+    <li>
       {to.startsWith("#") ? (
         <a href={to} className={box}>
           {body}
@@ -139,7 +150,7 @@ function Stat({
           {body}
         </Link>
       )}
-    </div>
+    </li>
   );
 }
 
