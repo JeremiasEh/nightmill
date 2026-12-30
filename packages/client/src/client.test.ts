@@ -20,9 +20,11 @@ import {
   readiness,
   resume,
   show,
+  startTask,
   stop,
   stops,
   take,
+  tasks,
   tickets,
   UsageError,
 } from "./commands.js";
@@ -353,6 +355,54 @@ describe("the command line", () => {
     await answer(given, TICKET, ["", "Like GET."]);
     expect(seen.at(-1)?.body).toEqual({ stage: "review", attempt: 2, answers: ["", "Like GET."] });
     expect(lines.at(-1)).toBe("Answered: SHOP-12 is now running at review.");
+  });
+
+  it("lists the tasks with when they are due, and starts one", async () => {
+    const task = {
+      project: "shop",
+      description: "Update the dependencies",
+      problem: null,
+      busy: false,
+      last: null,
+    };
+    const { fetcher, seen } = fakeNightmill({
+      "GET /tasks": [
+        200,
+        {
+          tasks: [
+            {
+              ...task,
+              name: "update",
+              trigger: "every Monday at 06:00",
+              next: "2026-12-23T14:00:00.000Z",
+              startable: true,
+              last: { id: "x", externalId: "SHOP-9", status: "done", createdAt: at },
+            },
+            { ...task, name: "fix", trigger: "on a pull request", next: null, startable: false },
+            {
+              ...task,
+              project: "blog",
+              name: "report",
+              trigger: "by hand",
+              next: null,
+              startable: true,
+            },
+          ],
+        },
+      ],
+      "POST /projects/shop/tasks/update/start": [200, { ...ticket, externalId: "SHOP-13" }],
+    });
+    const { context: given, lines } = context(fetcher);
+    await tasks(given, { project: "shop" });
+    expect(lines.join("\n").split("\n")).toEqual([
+      "TASK         STARTS                 DUE    LAST         WHAT",
+      "shop/update  every Monday at 06:00  in 3h  SHOP-9 done  Update the dependencies",
+      "shop/fix     on a pull request                          Update the dependencies",
+    ]);
+    await startTask(given, "shop/update");
+    expect(seen.at(-1)?.method).toBe("POST");
+    expect(lines.at(-1)).toBe("Follow it: nightmill logs SHOP-13 -f");
+    await expect(startTask(given, "shop")).rejects.toThrow("nightmill start <project>/<task>");
   });
 
   it("refuses to answer when the agent asks nothing", async () => {

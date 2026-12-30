@@ -91,6 +91,8 @@ name, use `<project>/SHOP-12`. nightmill's own id works too.
 | `nightmill failure <ticket> -m "…"`                           | Its merged change failed after all ([more](quality.md#change-failures)); `--dismiss`: it was none.                                    |
 | `nightmill autonomy [project]`                                | Whether it approves and merges by itself ([more](quality.md#earned-autonomy)); `--restore` (admins).                                  |
 | `nightmill readiness <project>`                               | How ready its repository is for agents ([more](deployment.md#readiness-of-a-repository)); exits 1 unless ready; `--tickets` (admins). |
+| `nightmill tasks [--project p]`                               | The projects' [tasks](tasks.md): what starts them, when they are due, and their latest ticket.                                        |
+| `nightmill start <project>/<task>`                            | Starts a task now, as its schedule would. Needs an administrator of the project.                                                      |
 | `nightmill retry <ticket>`                                    | Runs a blocked stage again. Needs an administrator.                                                                                   |
 | `nightmill cancel <ticket>`                                   | Stops work on the ticket. Needs an administrator.                                                                                     |
 | `nightmill delivery [--project p \| --group g] [--weeks n]`   | How they deliver, week by week; see [Delivery](quality.md#delivery).                                                                  |

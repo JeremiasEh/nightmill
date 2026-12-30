@@ -144,7 +144,7 @@ tasks:
 - It runs at the default branch, or at `ref` if it names a branch or tag. `<commit>` stands for the commit there, as nightmill saw it when it started the pipeline.
 - Its ticket shows the link to the pipeline. A pipeline that fails, is cancelled or takes longer than `timeout` minutes (default 60) blocks the ticket with that link; a retry starts a new one.
 - Nothing runs in nightmill's sandbox, and nightmill holds none of the credentials the pipeline releases or deploys with: they stay in the CI.
-- `on: { push: true }` deploys each merge, and `on: { tag: "v*" }` with `ref` naming the branch releases on each new tag. Any task can also be [started by hand](#what-happens), on the Tasks page or with `nightmill start <project>/<task>`, for a release when people choose.
+- `on: { push: true }` deploys each merge, and `on: { tag: "v*" }` with `ref` naming the branch releases on each new tag. Any task can also be [started by hand](#what-happens), under [Scheduled tasks](web.md#scheduled-tasks) or with `nightmill start <project>/<task>`, for a release when people choose.
 
 ## Learning from feedback
 

@@ -21,9 +21,11 @@ import {
   resume,
   retry,
   show,
+  startTask,
   stop,
   stops,
   take,
+  tasks,
   tickets,
   UsageError,
 } from "./commands.js";
@@ -67,6 +69,9 @@ export const HELP = `nightmill: follow nightmill's tickets and runs, and decide 
                                       tests, CI, instructions; exits 1 unless
                                       ready; --tickets: make tickets of what
                                       is missing (admins)
+  nightmill tasks [--project p]       tasks of the projects: what starts them, when
+                                      they are due, and their latest ticket
+  nightmill start <project>/<task>    start a task now (admins)
   nightmill retry <ticket>            run a blocked stage again
   nightmill cancel <ticket>           stop working on a ticket
 
@@ -281,6 +286,12 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv = process.env)
       return 0;
     case "readiness":
       return (await readiness(context, reference, { tickets: values.tickets ?? false })) ? 0 : 1;
+    case "tasks":
+      await tasks(context, { project: values.project });
+      return 0;
+    case "start":
+      await startTask(context, need());
+      return 0;
     case "retry":
       await retry(context, need());
       return 0;

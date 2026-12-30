@@ -30,6 +30,19 @@ export interface TicketView {
   costMicroUsd: number;
 }
 
+export interface TaskView {
+  project: string;
+  name: string;
+  description: string | null;
+  /** What starts it, in words. */
+  trigger: string;
+  next: string | null;
+  startable: boolean;
+  problem: string | null;
+  busy: boolean;
+  last: { id: string; externalId: string; status: string; createdAt: string } | null;
+}
+
 export interface RunView {
   id: string;
   stage: string;
