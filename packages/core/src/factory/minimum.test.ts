@@ -65,9 +65,13 @@ describe("the organization's minimum gates", () => {
 });
 
 describe("the organization's fixed agents", () => {
+  // Under fixed agents, the models are the company's.
+  const OWN = PIPELINE.replace("models: { default: anthropic/claude-opus-5-5 }\n", "");
+  const company = { default: "anthropic/claude-opus-5-5", fast: "anthropic/claude-haiku-5-5" };
+
   it("refuse a model of a stage's, a task's or a review's own, and let agents choose", () => {
     const result = parseFactoryYaml(
-      `${PIPELINE}  notes:
+      `${OWN}  notes:
     on: { schedule: "0 3 * * *" }
     agent: developer
     model: fast
@@ -76,31 +80,50 @@ describe("the organization's fixed agents", () => {
         "implementation: { agent: developer, prompt: repo://u.md, gate: auto }",
         "implementation: { agent: developer, model: anthropic/claude-haiku-5-5, prompt: repo://u.md, gate: auto, agentReview: { agent: reviewer, model: fast } }",
       ),
-      { minimum: { fixedAgents: true } },
+      { minimum: { fixedAgents: true }, models: company },
     );
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.errors.map(({ path, line }) => [path, line])).toEqual([
-      ["stages.implementation.model", 6],
-      ["stages.implementation.agentReview.model", 6],
-      ["tasks.notes.model", 14],
+      ["stages.implementation.model", 5],
+      ["stages.implementation.agentReview.model", 5],
+      ["tasks.notes.model", 13],
     ]);
     expect(result.errors[0]?.message).toContain("sets the model through the agent");
     // The risk rating too.
     const rated = parseFactoryYaml(
-      PIPELINE.replace(
+      OWN.replace(
         "risk: { autoApprove: medium, autoMerge: true }",
         "risk: { autoApprove: medium, autoMerge: true, assess: { agent: developer, model: fast } }",
       ),
-      { minimum: { fixedAgents: true } },
+      { minimum: { fixedAgents: true }, models: company },
     );
     expect(rated.ok ? [] : rated.errors.map(({ path }) => path)).toEqual(["risk.assess.model"]);
-    // Without a model of their own, the agent's counts.
-    const config = parse(PIPELINE, {
+    // Without a model of their own, the agent's counts, else the company's default.
+    const config = parse(OWN, {
       minimum: { fixedAgents: true },
-      agentModels: { developer: "anthropic/claude-haiku-5-5" },
+      models: company,
+      agentModels: { developer: "fast" },
     });
     expect(config.stages[0]).toMatchObject({ model: "anthropic/claude-haiku-5-5" });
+    expect(parse(OWN, { minimum: { fixedAgents: true }, models: company }).stages[0]).toMatchObject(
+      { model: "anthropic/claude-opus-5-5" },
+    );
+  });
+
+  it("refuse the project's own models, which would change what the agents run", () => {
+    // Such as `fast`, which an agent's model names, or the default.
+    const result = parseFactoryYaml(PIPELINE, {
+      minimum: { fixedAgents: true },
+      models: company,
+      agentModels: { developer: "fast" },
+    });
+    expect(result.ok ? [] : result.errors.map(({ path, line }) => [path, line])).toEqual([
+      ["models", 3],
+    ]);
+    expect(result.ok ? "" : result.errors[0]?.message).toContain("Admin → Library → Models");
+    // Without the lock, a project's own aliases count, as before.
+    expect(parse(PIPELINE, { models: company }).models.default).toBe("anthropic/claude-opus-5-5");
   });
 });
 

@@ -63,6 +63,37 @@ describe("the company's models", () => {
     expect(limited.ok && limited.config.stages[0]).toMatchObject({ model: "openai/gpt-a" });
   });
 
+  it("give the risk rating its agent's model, the project's or the company's", () => {
+    const rated = (risk: string, companyRisk?: { assess: { agent: string } }) => {
+      const result = parseFactoryYaml(
+        `version: 1\n${risk}stages:\n  build: { agent: developer }\n`,
+        {
+          models: company,
+          agentModels: { reviewer: "fast" },
+          ...(companyRisk && { risk: companyRisk }),
+        },
+      );
+      return result.ok ? result.config.risk?.assess : result.errors;
+    };
+    // By its agent's alias, as the company has it.
+    expect(rated("risk: { assess: { agent: reviewer } }\n")).toEqual({
+      agent: "reviewer",
+      model: "openai/gpt-mini",
+    });
+    // Its own model comes first.
+    expect(rated("risk: { assess: { agent: reviewer, model: openai/gpt-a } }\n")).toEqual({
+      agent: "reviewer",
+      model: "openai/gpt-a",
+    });
+    // An agent without a model: the stage's, as before.
+    expect(rated("risk: { assess: { agent: developer } }\n")).toEqual({ agent: "developer" });
+    // The company's risk rating, too.
+    expect(rated("", { assess: { agent: "reviewer" } })).toEqual({
+      agent: "reviewer",
+      model: "openai/gpt-mini",
+    });
+  });
+
   it("limit what a project uses: outside them, its default, and a note", () => {
     const text =
       "version: 1\nmodels: { default: openai/gpt-a }\nrisk: { assess: { model: anthropic/claude-haiku-5-5 } }\nstages:\n  build: { agent: developer, model: anthropic/claude-fable-5-2, agentReview: { model: openai/gpt-a } }\n";

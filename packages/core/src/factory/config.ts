@@ -458,17 +458,22 @@ function normalizeRisk(
   project: ValidRisk = {},
   company: ValidRisk = {},
   models: Record<string, string> = {},
+  agentModels: Readonly<Record<string, string>> = {},
 ): RiskRules {
   const input = { ...company, ...project };
   const assess =
     input.assess === "agent" ? {} : input.assess === "rules" ? undefined : input.assess;
+  const modelOf = (model: string | undefined) => model && (models[model] ?? model);
+  const agentModelOf = (agent: string | undefined) =>
+    agent !== undefined && Object.hasOwn(agentModels, agent) ? agentModels[agent] : undefined;
   return {
     ...DEFAULT_RISK,
     ...optional(
       "assess",
       assess && {
         ...optional("agent", assess.agent),
-        ...optional("model", assess.model && (models[assess.model] ?? assess.model)),
+        // Its own model, else its agent's, as for stages; without either, the stage's.
+        ...optional("model", modelOf(assess.model ?? agentModelOf(assess.agent))),
         ...optional("prompt", assess.prompt),
       },
     ),
@@ -535,7 +540,9 @@ function normalizeOwn(input: ValidInput, defaults: FactoryDefaults): FactoryConf
         network: list(input.sandbox.network),
       },
     ),
-    ...(hasRisk && { risk: normalizeRisk(input.risk, defaults.risk, input.models) }),
+    ...(hasRisk && {
+      risk: normalizeRisk(input.risk, defaults.risk, input.models, defaults.agentModels),
+    }),
     ...optional(
       "architecture",
       input.architecture && {

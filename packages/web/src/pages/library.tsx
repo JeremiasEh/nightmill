@@ -686,9 +686,9 @@ function MinimumSection({
               />
               <span>
                 Stages choose only their agent. A <code>factory.yaml</code> picks an agent of Admin
-                → Agents for each stage, but names no <code>model</code> of its own: the agent's
-                model counts, and the project's <code>default</code> for an agent without one.
-                Projects can still add MCP servers and skills they may use.
+                → Agents for each stage, but names no <code>model</code> and no <code>models</code>{" "}
+                of its own: the agent's model counts, and the company's <code>default</code> for an
+                agent without one. Projects can still add MCP servers and skills they may use.
               </span>
             </label>
             <fieldset className="space-y-2">
