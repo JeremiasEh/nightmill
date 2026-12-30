@@ -1463,6 +1463,31 @@ describe("shell", () => {
     expect(document.activeElement).toBe(account);
   });
 
+  it("offers the Mac app on a Mac, but not in the app's own window", async () => {
+    const platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+    const menu = async () => {
+      cleanup();
+      open("/board");
+      await userEvent.click(await screen.findByRole("button", { name: "Account: Jo" }));
+      return screen.queryByRole("link", { name: "Download the Mac app" });
+    };
+    try {
+      const download = await menu();
+      expect(download?.getAttribute("href")).toBe(
+        "https://github.com/JeremiasEh/nightmill/releases/latest/download/nightmill-macos.dmg",
+      );
+      expect(screen.getByRole("link", { name: "How to install the Mac app" })).toBeTruthy();
+      (window as { nightmillApp?: boolean }).nightmillApp = true;
+      expect(await menu()).toBeNull();
+      delete (window as { nightmillApp?: boolean }).nightmillApp;
+      platform.mockReturnValue("Linux x86_64");
+      expect(await menu()).toBeNull();
+    } finally {
+      platform.mockRestore();
+      delete (window as { nightmillApp?: boolean }).nightmillApp;
+    }
+  });
+
   it("shows a section's pages as tabs, and the sidebar in a drawer on small screens", async () => {
     open("/quality");
     const user = userEvent.setup();

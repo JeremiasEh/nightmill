@@ -14,7 +14,7 @@ It is for macOS 12 or later, on Apple silicon and Intel.
 
 ## Install
 
-Download `nightmill-macos.dmg` from [nightmill.io](https://nightmill.io/#mac-app) or from the [latest release](https://github.com/JeremiasEh/nightmill/releases/latest), open it, and drag **nightmill** to **Applications**.
+Download `nightmill-macos.dmg` from [nightmill.io](https://nightmill.io/#mac-app), from the [latest release](https://github.com/JeremiasEh/nightmill/releases/latest), or in the web interface from the menu under your name (**Download the Mac app**), open it, and drag **nightmill** to **Applications**.
 
 The app is not signed by Apple: nightmill has no paid Apple Developer account. It is signed only by its build ("ad hoc"), so macOS cannot say who made it, and asks once before it opens it. Before you allow it, check that your download is the one GitHub built.
 

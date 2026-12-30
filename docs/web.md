@@ -31,7 +31,7 @@ The sidebar on the left has everything, in two parts. On a small screen, the men
 
 A page with more than one part shows them as tabs at the top, such as Delivery, Quality and Costs under Reports. Each page says in a line what it is for; **Learn more** opens its part of this documentation.
 
-Your name at the bottom of the sidebar opens [your account](#account), the appearance (the system's, light or dark; kept in this browser), the documentation, the [API reference](#api) and **Sign out**. While the guided setup is not finished, administrators see **Finish the setup** above the pages.
+Your name at the bottom of the sidebar opens [your account](#account), the appearance (the system's, light or dark; kept in this browser), the documentation, the [API reference](#api), on a Mac **Download the Mac app** (with how to install it; not in the [app](macos-app.md) itself) and **Sign out**. While the guided setup is not finished, administrators see **Finish the setup** above the pages.
 
 ## Search
 
