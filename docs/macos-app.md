@@ -97,7 +97,7 @@ xcrun stapler staple nightmill.app
 
 ## Sign in
 
-The first time, the panel asks for the address of your nightmill, such as `nightmill.example.com` or `http://localhost:7080` for one on this Mac. Plain `http` is allowed only for this computer. Choose **Sign in**: the app's nightmill window opens the page with a code, the same as the panel shows. Log in there, with your password or your company's sign-in, and confirm the code. That is the only login: the window stays logged in, so **Open nightmill** shows the web interface right away, and **Go on to nightmill** on the confirmed page does too. With **Open the web interface in the browser** set, the page opens in your browser instead, and that is where you stay logged in.
+The first time, the panel asks for the address of your nightmill, such as `nightmill.example.com` or `http://localhost:7080` for one on this Mac. Plain `http` is allowed only for this computer. Choose **Sign in**: the app's nightmill window opens the page with a code, the same as the panel shows. Sign in there, with your password or your company's sign-in, and confirm the code. That is the only login: the window stays signed in, so **Open nightmill** shows the web interface right away, and **Go on to nightmill** on the confirmed page does too. With **Open the web interface in the browser** set, the page opens in your browser instead, and that is where you stay signed in.
 
 The app then holds a personal token that acts as you, with your roles. It is in the macOS Keychain, not in a file, and only the app's native side uses it: the panel's page never sees it. It is listed under **Your account** in the web interface, named after your Mac, where you can revoke it. **Sign out** in the app's settings revokes it too.
 
@@ -142,7 +142,7 @@ The gear in the panel:
 | ------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
 | nightmill                             | The instances you are signed in to: **Use**, **Sign out**, **Add a nightmill…**                                  |
 | Notify me                             | Desktop notifications when something new waits for you, and of emergency stops; on by default                    |
-| Open at login                         | Starts the app when you log in                                                                                   |
+| Open at login                         | Starts the app when you sign in                                                                                  |
 | Open the web interface in the browser | Instead of a window of the app; the app's window keeps the instance's pages, links elsewhere open in the browser |
 | Tell me when a newer app is out       | Asks the latest release once a day; the panel then offers to install it, or links to it ([Updates](#updates))    |
 | Open checkouts in                     | The editor for taking over                                                                                       |

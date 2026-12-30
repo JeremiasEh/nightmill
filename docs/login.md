@@ -1,6 +1,6 @@
 # Accounts and login
 
-People log in to the [web interface](web.md) with an account on this nightmill, through your organization's login service, or both.
+People sign in to the [web interface](web.md) with an account on this nightmill, through your organization's sign-in service, or both.
 
 ## Roles
 
@@ -96,7 +96,7 @@ nightmill picks the password and shows it once. `--role` takes a [role](#roles) 
 
 nightmill works with providers that speak OpenID Connect, such as Keycloak, Entra ID, Okta or Google.
 
-**In the web interface:** under Setup → Sign-in, an administrator enters the provider, the client and the groups. nightmill checks that the provider answers, keeps the client secret encrypted in its [secret store](deployment.md#secrets-stored-in-nightmill), stores the rest in its [settings](deployment.md#settings-stored-in-nightmill) and restarts. This works unless `nightmill.yaml` sets `login` as [configuration as code](deployment.md#configuration-as-code). **By hand:**
+**In the web interface:** under Settings → Setup checklist → Sign-in, an administrator enters the provider, the client and the groups. nightmill checks that the provider answers, keeps the client secret encrypted in its [secret store](deployment.md#secrets-stored-in-nightmill), stores the rest in its [settings](deployment.md#settings-stored-in-nightmill) and restarts. This works unless `nightmill.yaml` sets `login` as [configuration as code](deployment.md#configuration-as-code). **By hand:**
 
 1. At the provider, create a client (also called application) for the authorization code flow. Its redirect address is your [`http.publicUrl`](api.md#reaching-it) followed by `/api/v1/login/oidc/callback`, such as `https://nightmill.example.com/api/v1/login/oidc/callback`. Let the provider put the person's groups into the ID token or the userinfo answer.
 2. Store the client's secret as `secrets/server/oidc_client_secret`.
@@ -130,11 +130,11 @@ nightmill works with providers that speak OpenID Connect, such as Keycloak, Entr
 
 - **`everyone` is everyone the provider lets in.** With a public one such as Google, that can be anybody with an account there, unless you limit the application to your organization.
 - **Nobody gets in without a role.** The server then logs the groups the provider sent, which helps to set this up. Keycloak, for one, may send `/developers` instead of `developers`, and Entra ID sends ids instead of names.
-- **The provider decides about the roles** on every login. A session lasts one day, so someone who leaves a group loses the role after a day at the latest. `nightmill user remove` ends a session at once, but the person can log in again as long as the provider says so.
+- **The provider decides about the roles** on every login. A session lasts one day, so someone who leaves a group loses the role after a day at the latest. `nightmill user remove` ends a session at once, but the person can sign in again as long as the provider says so.
 - **E-mail addresses** decide who is an approver, so the provider has to call them verified. Entra ID does not say. Set `trustEmail: true` there, but only if people cannot change their address themselves.
 - **If there is an account with a password** for the same address, both lead to the same account, and it keeps the role it got on the command line. An address that moves on to another person does not give them the old account: remove that one first.
 - **Keep an account with a password** for the day the provider is down.
-- **Logging out** ends the session in nightmill, not at the provider.
+- **Signing out** ends the session in nightmill, not at the provider.
 
 ## Provisioning with SCIM
 
@@ -142,7 +142,7 @@ With SCIM, the identity provider keeps nightmill's accounts itself: Entra ID, Ok
 
 It needs [login through OpenID Connect](#login-through-openid-connect): SCIM says who has an account and in which groups, the login who is at the keyboard.
 
-1. Make a long random token (at least 32 characters), such as `openssl rand -hex 32`, and store it as `secrets/server/scim_token` (or as the stored secret `scim_token`, under Setup → Secrets). It counts at once.
+1. Make a long random token (at least 32 characters), such as `openssl rand -hex 32`, and store it as `secrets/server/scim_token` (or as the stored secret `scim_token`, under Settings → Secrets). It counts at once.
 2. At the provider, set up provisioning with the tenant URL `<publicUrl>/scim/v2`, such as `https://nightmill.example.com/scim/v2`, and the token as its secret token (bearer).
 3. Assign the people and groups. The groups are what `login.oidc.roles` names as `group:<name>`: SCIM's group names, as the provider sends them.
 

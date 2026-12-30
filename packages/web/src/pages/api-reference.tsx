@@ -57,7 +57,7 @@ export function ApiReferencePage() {
       />
       <p className="-mt-2 mb-6 max-w-3xl text-muted-foreground text-sm">
         Routes marked <Badge tone="success">token</Badge> also take an API token, sent as{" "}
-        <code>Authorization: Bearer nmt_…</code>; the others need someone logged in. The OpenAPI 3.1
+        <code>Authorization: Bearer nmt_…</code>; the others need someone signed in. The OpenAPI 3.1
         description works with tools such as Swagger UI, Postman or a client generator.
       </p>
       {spec.isError && <Message error>Cannot load the API: {spec.error.message}</Message>}

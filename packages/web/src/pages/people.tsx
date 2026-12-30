@@ -368,7 +368,7 @@ function Row({
                   variant="outline"
                   onClick={() => password.mutate()}
                   disabled={password.isPending}
-                  title="Logs the account out everywhere"
+                  title="Signs the account out everywhere"
                 >
                   New password
                 </Button>

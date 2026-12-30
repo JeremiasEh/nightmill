@@ -35,7 +35,7 @@ const CREDENTIALS: Record<string, Record<string, { label: string; hint: string }
     },
     oauth_token: {
       label: "Claude subscription token",
-      hint: "Made with claude setup-token on a computer where you are logged in to Claude.",
+      hint: "Made with claude setup-token on a computer where you are signed in to Claude.",
     },
   },
   openai: {

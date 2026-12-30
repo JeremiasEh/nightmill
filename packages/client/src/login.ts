@@ -49,7 +49,7 @@ export async function signIn(options: {
   }>("/cli/logins", { name: options.name ?? hostname() });
   const { paint, out } = options;
   out(`Your code: ${paint.bold(started.code)}`);
-  out(`Confirm it in the browser, logged in to nightmill: ${started.url}`);
+  out(`Confirm it in the browser, signed in to nightmill: ${started.url}`);
   options.open?.(started.url);
   const until = Date.now() + started.expiresIn * 1000;
   while (Date.now() < until) {

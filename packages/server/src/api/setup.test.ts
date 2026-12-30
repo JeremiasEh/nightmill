@@ -103,7 +103,7 @@ describe.skipIf(!databaseUrl)("setting up the first administrator", () => {
     expect(await accounts.authenticate(cookie.split("=")[1] as string)).toMatchObject({
       role: "admin",
     });
-    // Logging in works with the chosen password.
+    // Signing in works with the chosen password.
     expect(await accounts.login(admin.email, admin.password)).toEqual(expect.any(String));
 
     expect((await call("GET", "/login")).json()).toEqual({ oidc: null, setup: false });

@@ -317,7 +317,7 @@ function Layout() {
       loggingOut={leave.isPending}
     >
       <CommandPalette open={searching} onClose={() => setSearching(false)} admin={admin} />
-      {leave.isError && <Message error>Cannot log out: {leave.error.message}</Message>}
+      {leave.isError && <Message error>Cannot sign out: {leave.error.message}</Message>}
       <StopBanner admin={admin} />
       {admin && <GuideOpener />}
       <Outlet />

@@ -15,7 +15,7 @@ projects:
 
 ## The token
 
-nightmill uses one access token, stored as the plugin secret `token`: the file `bitbucket_token` in the [deployment](deployment.md), or entered under **Setup → Your code → Bitbucket**, which stores it [in nightmill](deployment.md#secrets-stored-in-nightmill) and sets `scm.bitbucket` in the stored settings.
+nightmill uses one access token, stored as the plugin secret `token`: the file `bitbucket_token` in the [deployment](deployment.md), or entered under **Settings → Setup checklist → Your code → Bitbucket**, which stores it [in nightmill](deployment.md#secrets-stored-in-nightmill) and sets `scm.bitbucket` in the stored settings.
 
 Use a **repository access token** (or a project or workspace access token, with Premium, for several repositories): its user is a bot that belongs to them only. Give it the scopes **Repositories: Write**, **Pull requests: Write** and **Pipelines: Read**; **Pipelines: Write** too to start [custom pipelines](factory-yaml.md#deploying-with-your-cicd) for deployments and releases.
 

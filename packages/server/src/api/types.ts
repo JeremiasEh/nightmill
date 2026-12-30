@@ -51,11 +51,11 @@ export interface SessionView {
   answers: boolean;
   /** Projects where the account has more than `role`, by slug. */
   projectRoles: Record<string, Role>;
-  /** Without one, the account only logs in through the OpenID Connect provider. */
+  /** Without one, the account only signs in through the OpenID Connect provider. */
   hasPassword: boolean;
 }
 
-/** How one can log in, besides e-mail address and password. */
+/** How one can sign in, besides e-mail address and password. */
 export interface LoginView {
   oidc: { name: string } | null;
   /** Nobody is administrator yet: the first one is set up with the code from the server's log. */
@@ -381,7 +381,7 @@ export interface UserView {
   role: Role | null;
   /** Its roles, by name. */
   roles: string[];
-  /** `password`: made here; `provider`: logs in through OpenID Connect, which decides the role. */
+  /** `password`: made here; `provider`: signs in through OpenID Connect, which decides the role. */
   login: "password" | "provider";
   lastSeenAt: string | null;
 }

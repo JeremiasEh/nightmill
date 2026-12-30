@@ -5,9 +5,9 @@ import { native, reason, type SignIn } from "./native.js";
 
 /**
  * Signs in as the command line does: nightmill shows a code, the person
- * confirms it logged in, in the app's window (in the browser if the web
+ * confirms it signed in, in the app's window (in the browser if the web
  * interface opens there), and the app gets a personal token that acts as
- * them. It goes into the Keychain; the window stays logged in, so that
+ * them. It goes into the Keychain; the window stays signed in, so that
  * "Open nightmill" needs no second login.
  */
 export function Connect({ onDone, onCancel }: { onDone: () => void; onCancel?: () => void }) {
@@ -63,8 +63,8 @@ export function Connect({ onDone, onCancel }: { onDone: () => void; onCancel?: (
             )}
           </div>
           <p className="text-muted-foreground text-xs">
-            You log in to nightmill once, in its window, and confirm the sign-in there. The app then
-            holds a personal token that acts as you, kept in the Keychain; you see it, and can
+            You sign in to nightmill once, in its window, and confirm the sign-in there. The app
+            then holds a personal token that acts as you, kept in the Keychain; you see it, and can
             revoke it, under Your account.
           </p>
         </form>
@@ -72,8 +72,8 @@ export function Connect({ onDone, onCancel }: { onDone: () => void; onCancel?: (
         <div className="space-y-3" role="status">
           <p className="text-sm">
             {started.inApp
-              ? "Log in in the nightmill window, and confirm this code there:"
-              : "Confirm this code in your browser, logged in to nightmill:"}
+              ? "Sign in in the nightmill window, and confirm this code there:"
+              : "Confirm this code in your browser, signed in to nightmill:"}
           </p>
           <p className="font-mono font-semibold text-2xl tracking-widest">{started.code}</p>
           <div className="flex gap-2">

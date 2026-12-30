@@ -142,7 +142,7 @@ export class ScimDirectory {
     await this.getUser(id);
     await this.#transaction(async (client) => {
       try {
-        // Not the address someone logs in with by password: whoever has the SCIM token could take it.
+        // Not the address someone signs in with by password: whoever has the SCIM token could take it.
         if (!(await this.#hasPassword(client, id))) {
           await client.query(
             "update users set email = $2, display_name = $3, updated_at = now() where id = $1",

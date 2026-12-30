@@ -50,7 +50,7 @@ command line. If a command needs something the server lacks, the server's error 
 nightmill login nightmill.example.com
 ```
 
-It prints a code and opens nightmill's page in the browser. There, logged in as yourself, you
+It prints a code and opens nightmill's page in the browser. There, signed in as yourself, you
 compare the code and allow the sign-in. nightmill then gives this computer a **personal token**
 (see [API: Personal tokens](api.md#personal-tokens)). The token acts as you, with your roles as
 they are, and is valid for 90 days. Without a browser on this computer, pass `--no-browser` and open
