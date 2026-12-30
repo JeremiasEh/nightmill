@@ -1,4 +1,5 @@
 import type { PipelineStepView, TicketDetailView } from "@nightmill/server/api";
+import { Check } from "lucide-react";
 import { cn } from "../lib/utils.js";
 
 type Place = "done" | "current" | "next";
@@ -48,7 +49,7 @@ function Step({
     >
       {place === "done" && (
         <>
-          <span aria-hidden="true">✓ </span>
+          <Check aria-hidden="true" className="mr-1 inline size-3.5 align-[-2px] text-success" />
           <span className="sr-only">done: </span>
         </>
       )}
@@ -66,7 +67,15 @@ function Step({
                   place === "current" && index > at && "text-muted-foreground",
                 )}
               >
-                {(place === "done" || (place === "current" && index < at)) && "✓ "}
+                {(place === "done" || (place === "current" && index < at)) && (
+                  <>
+                    <Check
+                      aria-hidden="true"
+                      className="mr-0.5 inline size-3.5 align-[-2px] text-success"
+                    />
+                    <span className="sr-only">done: </span>
+                  </>
+                )}
                 {environment}
               </span>
             </span>
