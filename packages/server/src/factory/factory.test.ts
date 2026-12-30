@@ -2966,6 +2966,37 @@ stages:
     expect(t.runner.specs).toHaveLength(2);
   });
 
+  it("holds runs beyond an agent's limit of runs at once, in all projects", async () => {
+    const t = await setUp(commitFile("a.txt", "a\n"));
+    const stage = t.project.config.stages[0] as { agent: string };
+    Object.assign(t.project, { agentRunLimits: { [stage.agent]: 1 } });
+    const add = (externalId: string) =>
+      t.tracker.tickets.push({ externalId, title: externalId, body: "", labels: [] });
+    add("AG-1");
+    await t.poll();
+    await until(
+      () => t.state("AG-1"),
+      (s) => s.phase === "gate",
+    );
+    const first = await t.ticketId("AG-1");
+    await db.pool.query("update tickets set status = 'running' where id = $1", [first]);
+    await db.pool.query("update runs set status = 'running' where ticket_id = $1", [first]);
+    add("AG-2");
+    await t.poll();
+    const held = await until(
+      () => t.state("AG-2"),
+      (s) => s.held === true,
+    );
+    expect(held.reason).toBe(`waits for a free run: agent ${stage.agent} runs at most 1 at a time`);
+    await db.pool.query("update tickets set status = 'waiting' where id = $1", [first]);
+    await db.pool.query("update runs set status = 'succeeded' where ticket_id = $1", [first]);
+    await t.poll();
+    await until(
+      () => t.state("AG-2"),
+      (s) => s.phase === "gate",
+    );
+  });
+
   it("holds runs once the budget is used up, and goes on when there is budget again", async () => {
     // Only what this test spends counts.
     await db.pool.query(

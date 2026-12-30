@@ -58,7 +58,7 @@ Further fields:
 | `gate`        | all but deploy    | `auto`, `review` or `manual`. Default: `review`.                              |
 | `approvers`   | all but deploy    | Who may decide a `review` or `manual` gate: `role:`, `group:` or `user:`.     |
 | `gateKind`    | documents, manual | What its gate decides about, for who may decide it; see [below](#gate-kinds). |
-| `model`       | agent             | A model alias or `<provider>/<model>`. Default: `models.default`.             |
+| `model`       | agent             | Alias or `<provider>/<model>`. Default: the agent's, else `models.default`.   |
 | `prompt`      | agent             | Prompt file in the repository, `repo://<path>`.                               |
 | `autoApprove` | agent             | `false`: a human approves, however low the [risk](#risk).                     |
 | `agentReview` | agent             | A second agent reviews the work first; see [below](#agent-review).            |

@@ -1534,6 +1534,8 @@ describe("people", () => {
         credential: "oauth",
         maxBudgetUsd: 5,
         otherModels: null,
+        model: null,
+        maxRuns: 2,
         settings: ["smallModel"],
         projects: ["shop"],
       },
@@ -1543,6 +1545,8 @@ describe("people", () => {
         credential: null,
         maxBudgetUsd: null,
         otherModels: null,
+        model: "ollama/qwen3-coder",
+        maxRuns: null,
         settings: [],
         projects: [],
       },
@@ -1577,6 +1581,8 @@ describe("people", () => {
     expect(developer.textContent).toContain("Signs in withClaude subscription");
     expect(developer.textContent).toContain("not run: Claude models only");
     expect(developer.textContent).toContain("stops at $5");
+    expect(developer.textContent).toContain("Modelthe project's default");
+    expect(developer.textContent).toContain("At onceat most 2 runs");
     expect(developer.textContent).toContain("shop");
     // Used by a project: it stays.
     expect(within(developer).getByRole("button", { name: "Remove" })).toHaveProperty(
@@ -1611,6 +1617,13 @@ describe("people", () => {
     await user.type(name, "reviewer");
     await user.click(screen.getByText("Limit per run (optional)"));
     await user.type(screen.getByLabelText("Stops a run at (USD)"), "2");
+    // The models set up under Model access, and the company's aliases.
+    const model = screen.getByLabelText<HTMLSelectElement>("Model");
+    const offered = [...model.options].map((option) => option.value);
+    expect(offered[0]).toBe("");
+    const picked = offered.find((value) => value.includes("/")) as string;
+    await user.selectOptions(model, picked);
+    await user.type(screen.getByLabelText("At most at once"), "3");
     await user.click(screen.getByRole("button", { name: "Add" }));
     await screen.findByText(/reviewer added/);
     // Codex, whose image setup.sh has yet to build: named after it, and nothing more to set.
@@ -1633,15 +1646,29 @@ describe("people", () => {
     expect(sent).toEqual([
       {
         name: "developer",
-        body: { plugin: "claude-code", credential: "oauth", maxBudgetUsd: null, otherModels: true },
+        body: {
+          plugin: "claude-code",
+          credential: "oauth",
+          maxBudgetUsd: null,
+          otherModels: true,
+          model: null,
+          maxRuns: 2,
+        },
       },
       {
         name: "reviewer",
         // An API key while nobody chose; other models with OpenCode, as OpenAI is set up.
-        body: { plugin: "claude-code", credential: "api-key", maxBudgetUsd: 2, otherModels: true },
+        body: {
+          plugin: "claude-code",
+          credential: "api-key",
+          maxBudgetUsd: 2,
+          otherModels: true,
+          model: expect.stringContaining("/"),
+          maxRuns: 3,
+        },
       },
-      { name: "codex", body: { plugin: "codex" } },
-      { name: "gemini", body: { plugin: "gemini-cli" } },
+      { name: "codex", body: { plugin: "codex", model: null, maxRuns: null } },
+      { name: "gemini", body: { plugin: "gemini-cli", model: null, maxRuns: null } },
     ]);
 
     vi.spyOn(window, "confirm").mockReturnValue(true);
@@ -1687,6 +1714,8 @@ describe("people", () => {
       credential: "oauth",
       maxBudgetUsd: null,
       otherModels: false,
+      model: null,
+      maxRuns: null,
     });
   });
 

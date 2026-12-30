@@ -277,7 +277,8 @@ export const StageInput = z
       description: "The agent role that does this stage, e.g. `developer` or `architect`.",
     }),
     model: ModelRef.optional().meta({
-      description: "Model for the agent. Default: `models.default`.",
+      description:
+        "Model for the agent. Default: the agent's model, as the company sets it, else `models.default`.",
     }),
     prompt: z
       .string()

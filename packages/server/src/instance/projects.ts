@@ -564,6 +564,11 @@ export class ConfiguredProjects implements Projects {
         const runs = runRulesFor(config, project.slug);
         return { runLimits: runs.limits, priority: runs.priority };
       })(),
+      agentRunLimits: Object.fromEntries(
+        Object.entries(config.agents).flatMap(([name, agent]) =>
+          agent.maxRuns === undefined ? [] : [[name, agent.maxRuns]],
+        ),
+      ),
       organizationPrinciples: organizationPrinciples(factory.config, library.principles).map(
         (name) => ({ name, text: library.principles[name]?.text ?? "" }),
       ),
@@ -621,6 +626,11 @@ export function factoryOptions(config: InstanceConfig, slug: string) {
     minimum: minimumOf(library.minimum),
     models: models.aliases,
     modelLimits: { allowed: models.allowed },
+    agentModels: Object.fromEntries(
+      Object.entries(config.agents).flatMap(([name, agent]) =>
+        agent.model === undefined ? [] : [[name, agent.model]],
+      ),
+    ),
   };
 }
 

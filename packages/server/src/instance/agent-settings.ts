@@ -45,6 +45,22 @@ export const AgentChange = z.strictObject({
   maxBudgetUsd: z.number().positive().max(10_000).nullable().optional(),
   /** Claude Code: OpenCode runs the models it cannot, such as OpenAI's. */
   otherModels: z.boolean().optional(),
+  /**
+   * The model of its stages that name none: `<provider>/<model>` or an alias
+   * of the company's models; null for the project's `default`.
+   */
+  model: z
+    .string()
+    .trim()
+    .max(200)
+    .regex(
+      /^([a-z0-9][a-z0-9-]*\/\S+|[a-z][a-z0-9]*(-[a-z0-9]+)*)$/,
+      "use `<provider>/<model>` or an alias",
+    )
+    .nullable()
+    .optional(),
+  /** How many of its runs go on at once, in all projects together; null for no limit. */
+  maxRuns: z.int().min(1).max(100).nullable().optional(),
 });
 export type AgentChange = z.infer<typeof AgentChange>;
 
@@ -55,6 +71,10 @@ export interface AgentView {
   maxBudgetUsd: number | null;
   /** The plugin for the models its own cannot run. */
   otherModels: string | null;
+  /** The model of its stages that name none, or null for the project's `default`. */
+  model: string | null;
+  /** How many of its runs go on at once, or null for no limit of its own. */
+  maxRuns: number | null;
   /** Its other settings, by name only: they are changed in the settings. */
   settings: string[];
   /** The projects whose factory.yaml names it. */
@@ -110,6 +130,8 @@ export function agentsView(
         agent.plugin === "claude-code" ? (credential === "oauth" ? "oauth" : "api-key") : null,
       maxBudgetUsd: typeof budget === "number" ? budget : null,
       otherModels: agent.otherModels?.plugin ?? null,
+      model: agent.model ?? null,
+      maxRuns: agent.maxRuns ?? null,
       settings: Object.keys(settings).filter((key) => !SHOWN.has(key)),
       projects: used
         .filter((project) => project.agents.includes(name))
@@ -165,6 +187,13 @@ export function changeAgent(stored: unknown, name: string, change: AgentChange):
     );
   }
   if (other !== undefined) agent.otherModels = other;
+  // Kept as they were unless the change says otherwise; null takes them away.
+  const keep = (key: "model" | "maxRuns") => {
+    const value = change[key] === undefined ? before[key] : change[key];
+    if (value !== null && value !== undefined && value !== "") agent[key] = value;
+  };
+  keep("model");
+  keep("maxRuns");
   agents[name] = agent;
   return agents;
 }

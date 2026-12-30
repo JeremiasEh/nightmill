@@ -52,7 +52,10 @@ export function parseFactoryYaml(text: string, defaults?: FactoryDefaults): Fact
     };
   }
 
-  const input = withCompanyModels(doc.toJS() ?? {}, defaults?.models);
+  const input = withAgentModels(
+    withCompanyModels(doc.toJS() ?? {}, defaults?.models),
+    defaults?.agentModels,
+  );
   const result = FactoryInput.safeParse(input);
   if (result.success) {
     const config = normalizeFactory(result.data, defaults);
@@ -75,6 +78,43 @@ function withCompanyModels(input: unknown, models: Readonly<Record<string, strin
     return input; // the schema says what is wrong with it
   }
   return { ...input, models: { ...models, ...(own as object | undefined) } };
+}
+
+/**
+ * A stage, task or agent review that names an agent but no model gets the
+ * agent's model, as if the file said it: aliases and the models the project
+ * may use then apply to it as to any.
+ */
+function withAgentModels(input: unknown, models: Readonly<Record<string, string>> | undefined) {
+  if (models === undefined || Object.keys(models).length === 0) return input;
+  if (!isObject(input)) return input;
+  const modelOf = (agent: unknown) =>
+    typeof agent === "string" && Object.hasOwn(models, agent) ? models[agent] : undefined;
+  const withModel = (stage: unknown): unknown => {
+    if (!isObject(stage)) return stage;
+    const own = stage.model === undefined ? modelOf(stage.agent) : undefined;
+    const next: Record<string, unknown> = own === undefined ? stage : { ...stage, model: own };
+    const review = next.agentReview;
+    // A review by another agent takes that agent's model; by the same one, the stage's.
+    if (isObject(review) && review.model === undefined && review.agent !== next.agent) {
+      const theirs = modelOf(review.agent);
+      if (theirs !== undefined) next.agentReview = { ...review, model: theirs };
+    }
+    return next;
+  };
+  const each = (section: unknown) =>
+    isObject(section)
+      ? Object.fromEntries(Object.entries(section).map(([name, stage]) => [name, withModel(stage)]))
+      : section;
+  return {
+    ...input,
+    ...(input.stages !== undefined && { stages: each(input.stages) }),
+    ...(input.tasks !== undefined && { tasks: each(input.tasks) }),
+  };
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 type Position = (offset: number | undefined) => { line?: number; column?: number };

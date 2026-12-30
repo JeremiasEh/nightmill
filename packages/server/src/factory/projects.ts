@@ -55,6 +55,8 @@ export interface Project {
   modelFallbacks?: Readonly<Record<string, readonly string[]>>;
   /** Limits of runs at once its runs have to fit in: its own, and its groups'. */
   runLimits?: readonly { scope: string; max: number; projects: readonly string[] }[];
+  /** How many runs each agent may have at once, in all projects together, by its name. */
+  agentRunLimits?: Readonly<Record<string, number>>;
   /** The budgets above it that its runs count against: its groups', and that of all projects. */
   sharedBudgets?: readonly SharedBudget[];
   /**

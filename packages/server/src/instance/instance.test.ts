@@ -18,7 +18,7 @@ import {
 } from "./config.js";
 import { openPool, withAdvisoryLock } from "./instance.js";
 import { joinServers, NotSharedError } from "./presence.js";
-import { builtinPlugins, ConfiguredProjects, trackerHost } from "./projects.js";
+import { builtinPlugins, ConfiguredProjects, factoryOptions, trackerHost } from "./projects.js";
 
 const project = { slug: "shop", repository: "example.com/acme/shop" };
 
@@ -233,6 +233,23 @@ describe("InstanceConfig", () => {
       priority: "normal",
     });
     expect(() => InstanceConfig.parse({ library: { runs: { max: 0 } } })).toThrow();
+  });
+
+  it("reads a factory.yaml with the models of the company's agents", () => {
+    const config = InstanceConfig.parse({
+      scm: { github: {} },
+      projects: [project],
+      agents: {
+        developer: { plugin: "claude-code", model: "anthropic/claude-opus-5-5", maxRuns: 2 },
+        reviewer: { plugin: "claude-code", model: "fast" },
+        local: { plugin: "opencode" },
+      },
+      library: { models: { aliases: { fast: "anthropic/claude-haiku-5-5" } } },
+    });
+    expect(factoryOptions(config, "shop").agentModels).toEqual({
+      developer: "anthropic/claude-opus-5-5",
+      reviewer: "fast",
+    });
   });
 
   it("gives each project the budgets above it: its groups', and that of all projects", () => {

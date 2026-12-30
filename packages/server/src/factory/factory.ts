@@ -922,7 +922,12 @@ export class Factory {
     const { pool } = this.#options;
     if (await this.#holdIfStopped(context, project, run.id, ref)) return;
     // Reviews and risk ratings are not held: a held one would fall to a human.
-    if (about === undefined && (await this.#holdIfFull(context, project, run.id, ref))) return;
+    if (
+      about === undefined &&
+      (await this.#holdIfFull(context, project, run.id, ref, agentOf(stage)))
+    ) {
+      return;
+    }
     const usedUp = agent && (await this.#budgetUsedUp(project));
     if (usedUp !== undefined) {
       await pool.query(
@@ -1903,9 +1908,27 @@ export class Factory {
     project: Project,
     runId: string,
     ref: RunRef,
+    /** The run's agent, whose own limit counts too, over all projects. */
+    agent: string | undefined,
   ): Promise<boolean> {
-    for (const limit of project.runLimits ?? []) {
-      const active = await this.#activeRuns(limit.projects, runId);
+    const agentMax = agent === undefined ? undefined : project.agentRunLimits?.[agent];
+    const limits = [
+      ...(project.runLimits ?? []).map((limit) => ({
+        ...limit,
+        count: () => this.#activeRuns(limit.projects, runId),
+      })),
+      ...(agent !== undefined && agentMax !== undefined
+        ? [
+            {
+              scope: `agent ${agent}`,
+              max: agentMax,
+              count: () => this.#activeAgentRuns(agent, runId),
+            },
+          ]
+        : []),
+    ];
+    for (const limit of limits) {
+      const active = await limit.count();
       if (active < limit.max) continue;
       const reason = `waits for a free run: ${limit.scope} runs at most ${limit.max} at a time`;
       await this.#options.pool.query(
@@ -1934,6 +1957,19 @@ export class Factory {
        where p.slug = any($1) and r.status in ('queued', 'running') and t.status = 'running'
          and ($2::uuid is null or (r.id <> own.id and (r.created_at, r.id) < (own.created_at, own.id)))`,
       [projects, before ?? null],
+    );
+    return rows[0]?.count ?? 0;
+  }
+
+  /** The same for an agent's runs, in all projects: those that began before `before`. */
+  async #activeAgentRuns(agent: string, before: string): Promise<number> {
+    const { rows } = await this.#options.pool.query<{ count: number }>(
+      `select count(*)::int as count from runs r
+       join tickets t on t.id = r.ticket_id
+       join runs own on own.id = $2
+       where r.agent_runtime = $1 and r.status in ('queued', 'running') and t.status = 'running'
+         and r.id <> own.id and (r.created_at, r.id) < (own.created_at, own.id)`,
+      [agent, before],
     );
     return rows[0]?.count ?? 0;
   }
@@ -3153,4 +3189,9 @@ function checkOutRelated(related: readonly { name: string; tag: string }[]): str
       ({ name, tag }) => `git worktree add --quiet --detach .git/repos/${name} ${tag} >/dev/null\n`,
     )
     .join("");
+}
+
+/** The agent of a stage's runs, if an agent does it. */
+function agentOf(stage: { kind: string; agent?: string }): string | undefined {
+  return stage.kind === "agent" ? stage.agent : undefined;
 }

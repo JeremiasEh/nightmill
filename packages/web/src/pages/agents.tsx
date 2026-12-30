@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 import { BrandMark } from "../components/brand.js";
 import { Message } from "../components/message.js";
+import { ModelSelect } from "../components/model-select.js";
 import { Picker } from "../components/picker.js";
 import { Button } from "../components/ui/button.js";
 import { Card } from "../components/ui/card.js";
@@ -296,6 +297,12 @@ function AgentCard({
                 </dd>
               </>
             )}
+            <dt className="text-muted-foreground">Model</dt>
+            <dd>{agent.model ?? "the project's default"}</dd>
+            <dt className="text-muted-foreground">At once</dt>
+            <dd>
+              {agent.maxRuns === null ? "no limit of its own" : `at most ${agent.maxRuns} runs`}
+            </dd>
             <dt className="text-muted-foreground">Projects</dt>
             <dd>{agent.projects.length > 0 ? agent.projects.join(", ") : "none yet"}</dd>
             {agent.settings.length > 0 && (
@@ -399,15 +406,22 @@ function AgentForm({
       return;
     }
     setProblem(undefined);
+    const data = new FormData(event.currentTarget);
+    const text = (field: string) => String(data.get(field) ?? "").trim();
+    const shared = {
+      model: text("model") || null,
+      maxRuns: text("maxRuns") === "" ? null : Number(text("maxRuns")),
+    };
     if (plugin !== "claude-code") {
-      save.mutate({ name: trimmed, change: { plugin } });
+      save.mutate({ name: trimmed, change: { plugin, ...shared } });
       return;
     }
-    const budget = String(new FormData(event.currentTarget).get("maxBudgetUsd") ?? "").trim();
+    const budget = text("maxBudgetUsd");
     save.mutate({
       name: trimmed,
       change: {
         plugin: "claude-code",
+        ...shared,
         credential: signsIn,
         maxBudgetUsd: budget === "" ? null : Number(budget),
         otherModels: passesOn,
@@ -566,6 +580,45 @@ function AgentForm({
           )}
         </>
       )}
+      <fieldset className="space-y-3">
+        <legend className="mb-1 font-medium">Model and runs at once</legend>
+        <div className="grid items-center gap-2 sm:grid-cols-[10rem_1fr]">
+          <label htmlFor={id("model")}>Model</label>
+          <div>
+            <ModelSelect
+              id={id("model")}
+              name="model"
+              defaultValue={agent?.model ?? ""}
+              empty="The project's default"
+              aria-describedby={id("model-hint")}
+            />
+            <p id={id("model-hint")} className="mt-1 text-muted-foreground text-xs">
+              For its stages whose <code>factory.yaml</code> names no model of their own. The models
+              a project may use still limit it.
+            </p>
+          </div>
+        </div>
+        <div className="grid items-center gap-2 sm:grid-cols-[10rem_1fr]">
+          <label htmlFor={id("maxRuns")}>At most at once</label>
+          <div>
+            <Input
+              id={id("maxRuns")}
+              name="maxRuns"
+              type="number"
+              min={1}
+              max={100}
+              defaultValue={agent?.maxRuns ?? ""}
+              placeholder="no limit of its own"
+              aria-describedby={id("maxRuns-hint")}
+              className="w-40"
+            />
+            <p id={id("maxRuns-hint")} className="mt-1 text-muted-foreground text-xs">
+              Its runs in all projects together, such as for a subscription's rate limits. More
+              wait, and start once one is free.
+            </p>
+          </div>
+        </div>
+      </fieldset>
       {missingImages.includes(plugin) && agent?.plugin !== plugin && (
         <p className="text-muted-foreground">
           This deployment has no image for {HARNESSES[plugin].label} yet. After saving, run{" "}

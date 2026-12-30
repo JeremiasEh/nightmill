@@ -29,6 +29,40 @@ describe("the company's models", () => {
     expect(parseFactoryYaml("version: 1\nstages:\n  build: { agent: developer }\n").ok).toBe(false);
   });
 
+  it("give a stage its agent's model where it names none, before the default", () => {
+    const text = [
+      "version: 1",
+      "stages:",
+      "  story: { agent: analyst }",
+      "  build: { agent: developer, agentReview: { agent: reviewer } }",
+      "  check: { agent: reviewer, model: openai/gpt-a, agentReview: true }",
+      "tasks:",
+      "  nightly: { agent: reviewer, prompt: repo://prompts/nightly.md, on: { schedule: '0 3 * * *' } }",
+    ].join("\n");
+    const result = parseFactoryYaml(text, {
+      models: company,
+      agentModels: { developer: "anthropic/claude-opus-5-5", reviewer: "fast" },
+    });
+    expect(result.ok ? [] : result.errors).toEqual([]);
+    if (!result.ok) return;
+    expect(result.config.stages.map((stage) => "model" in stage && stage.model)).toEqual([
+      "openai/gpt-a", // the analyst has no model: the default
+      "anthropic/claude-opus-5-5",
+      "openai/gpt-a", // the stage's own comes first
+    ]);
+    // A review by another agent: that agent's model, by the company's alias.
+    expect(result.config.stages[1]).toMatchObject({ agentReview: { model: "openai/gpt-mini" } });
+    expect(result.config.stages[2]).toMatchObject({ agentReview: { model: "openai/gpt-a" } });
+    expect(result.config.tasks?.[0]?.stage).toMatchObject({ model: "openai/gpt-mini" });
+    // Not allowed for the project: its default instead, with a note, as for any stage.
+    const limited = parseFactoryYaml("version: 1\nstages:\n  build: { agent: developer }\n", {
+      models: company,
+      agentModels: { developer: "anthropic/claude-opus-5-5" },
+      modelLimits: { allowed: [["openai/*"]] },
+    });
+    expect(limited.ok && limited.config.stages[0]).toMatchObject({ model: "openai/gpt-a" });
+  });
+
   it("limit what a project uses: outside them, its default, and a note", () => {
     const text =
       "version: 1\nmodels: { default: openai/gpt-a }\nrisk: { assess: { model: anthropic/claude-haiku-5-5 } }\nstages:\n  build: { agent: developer, model: anthropic/claude-fable-5-2, agentReview: { model: openai/gpt-a } }\n";

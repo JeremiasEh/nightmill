@@ -509,6 +509,11 @@ export interface FactoryDefaults {
   models?: Readonly<Record<string, string>>;
   /** The models the project may use; outside them, it uses its default. */
   modelLimits?: ModelLimits;
+  /**
+   * The model of each agent, by its name: what its stages use when they name
+   * none of their own, before `default`. An alias or `<provider>/<model>`.
+   */
+  agentModels?: Readonly<Record<string, string>>;
 }
 
 /** Turns input that passed `FactoryInput` validation into a `FactoryConfig`. */
