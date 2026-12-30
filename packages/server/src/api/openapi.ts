@@ -201,7 +201,7 @@ export function openApiOf({
       title: "nightmill",
       version,
       description:
-        "The HTTP API of nightmill's server: tickets, runs, gates, projects and their setup. It is not stable yet. See docs/api.md.",
+        "The HTTP API of nightmill's server: tickets, runs, gates, projects and their setup. Stable within v1 from nightmill 1.0: see Stability in docs/api.md.",
       license: { name: "Apache-2.0", identifier: "Apache-2.0" },
     },
     servers: [{ url: server }],

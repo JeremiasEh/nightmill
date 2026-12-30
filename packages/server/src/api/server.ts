@@ -4240,7 +4240,7 @@ export const ROUTE_DOCS: Readonly<Record<string, RouteDoc>> = {
     description:
       "Waiting tickets have `may`: whether the account may decide their gate or answer their agent now.",
     query: TicketQuery,
-    answer: "`{ tickets: TicketView[] }`",
+    answer: "`{ tickets: TicketView[], more: boolean }`: `more` when `limit` left some out",
   },
   "GET /api/v1/tickets/:id": {
     summary: "A ticket with its pull request, runs, history and pipeline",

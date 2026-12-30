@@ -212,7 +212,7 @@ time  nightmill: the run ended: exit code 1
     expect(output).toContain("npm test");
   });
 
-  it("approves, rejects with a reason, and cancels", async () => {
+  it("approves, requests changes with what to change, and cancels", async () => {
     const approved = await ticket("b-1");
     await toGate(approved);
     await nightmill("approve", "b-1");
@@ -225,8 +225,8 @@ time  nightmill: the run ended: exit code 1
 
     const rejected = await ticket("b-2");
     await toGate(rejected);
-    await expect(nightmill("reject", "b-2")).rejects.toThrow(/say why/);
-    await nightmill("reject", "b-2", "Use", "204.");
+    await expect(nightmill("request-changes", "b-2")).rejects.toThrow(/say what to change/);
+    await nightmill("request-changes", "b-2", "Use", "204.");
     expect((await engine.store.history(rejected)).at(-1)).toMatchObject({
       actorId: "cli",
       event: { feedback: [{ author: "operator", body: "Use 204." }] },

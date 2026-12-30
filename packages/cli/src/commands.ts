@@ -20,7 +20,8 @@ export const USAGE = `usage: nightmill <command>
   tasks                     tasks of all projects, and when they are due
   start <project>/<task>    start a task now
   approve <ticket>          approve the stage the ticket waits at
-  reject <ticket> <reason>  send the stage back with a comment
+  request-changes <ticket> <what to change>
+                            send the stage back to the agent, with what to change
   answer <ticket> <answers> answer what the agent asks, in one text
   retry <ticket>            run a blocked stage again
   cancel <ticket>           stop working on a ticket
@@ -455,9 +456,13 @@ export async function runTicketCommand(args: string[], env: CommandEnvironment):
         decision: "approved",
         feedback: [],
       }));
+    // `reject` is its name from before 1.0, as the web interface and the client say it now.
+    case "request-changes":
     case "reject": {
       const body = reason.join(" ").trim();
-      if (body === "") throw new UsageError("say why: nightmill reject <ticket> <reason>");
+      if (body === "") {
+        throw new UsageError("say what to change: nightmill request-changes <ticket> <what>");
+      }
       return act(env, ticket, (stage) => ({
         type: "gate.decided",
         stage,
