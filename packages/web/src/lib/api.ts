@@ -281,6 +281,10 @@ export interface AgentChange {
   credential?: "api-key" | "oauth";
   maxBudgetUsd?: number | null;
   otherModels?: boolean;
+  /** The model of its stages that name none: an alias or `<provider>/<model>`; null: the default. */
+  model?: string | null;
+  /** How many of its runs go on at once, in all projects; null: no limit of its own. */
+  maxRuns?: number | null;
 }
 export const changeAgent = (name: string, change: AgentChange) =>
   request<{ version: number; restart: true }>("PUT", `/agents/${encodeURIComponent(name)}`, {

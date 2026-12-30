@@ -709,6 +709,14 @@ export const InstanceConfig = z
           otherModels: z
             .strictObject({ plugin: z.string(), with: PluginSettings.default({}) })
             .optional(),
+          /**
+           * The model of a stage with this agent that names none of its own:
+           * `<provider>/<model>`, or an alias of the company's models, such as
+           * `fast`. Left out: the project's `default`.
+           */
+          model: z.union([ModelId, Name]).optional(),
+          /** How many of its runs go on at once, in all projects together; more wait. */
+          maxRuns: z.int().min(1).max(100).optional(),
         }),
       )
       // As a new installation starts: Claude Code, and OpenCode for other models.
@@ -869,6 +877,16 @@ export const InstanceConfig = z
       }
       if (assess.agent !== undefined && !(assess.agent in config.agents)) {
         issue(["risk", "assess", "agent"], "name one of the agents under `agents`");
+      }
+    }
+    // An agent's model by alias needs the company's alias: projects may have none of their own.
+    for (const [name, agent] of Object.entries(config.agents)) {
+      if (agent.model === undefined || agent.model.includes("/")) continue;
+      if (!Object.hasOwn(config.library.models.aliases, agent.model)) {
+        issue(
+          ["agents", name, "model"],
+          `there is no model alias \`${agent.model}\` under \`library.models.aliases\`: use one, or \`<provider>/<model>\``,
+        );
       }
     }
     // Who gets a role names one that exists, or nobody would get it.

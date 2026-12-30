@@ -134,6 +134,30 @@
                   },
                   "otherModels": {
                     "type": "boolean"
+                  },
+                  "model": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 200,
+                        "pattern": "^([a-z0-9][a-z0-9-]*\\/\\S+|[a-z][a-z0-9]*(-[a-z0-9]+)*)$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "maxRuns": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 100
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": ["plugin"],

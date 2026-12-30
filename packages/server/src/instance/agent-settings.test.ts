@@ -15,7 +15,7 @@ const STORED = {
     with: { credential: "oauth", maxBudgetUsd: 5, smallModel: "claude-haiku-5-5" },
     otherModels: { plugin: "opencode", with: { limits: { context: 64000, output: 8000 } } },
   },
-  local: { plugin: "opencode" },
+  local: { plugin: "opencode", model: "ollama/qwen3-coder", maxRuns: 1 },
 };
 
 describe("the company's agents", () => {
@@ -33,6 +33,8 @@ describe("the company's agents", () => {
         credential: "oauth",
         maxBudgetUsd: 5,
         otherModels: "opencode",
+        model: null,
+        maxRuns: null,
         settings: ["smallModel"],
         projects: ["blog", "shop"],
       },
@@ -42,6 +44,8 @@ describe("the company's agents", () => {
         credential: null,
         maxBudgetUsd: null,
         otherModels: null,
+        model: "ollama/qwen3-coder",
+        maxRuns: 1,
         settings: [],
         projects: ["blog"],
       },
@@ -68,8 +72,22 @@ describe("the company's agents", () => {
     ).toEqual({
       plugin: "claude-code",
       otherModels: { plugin: "opencode" },
+      model: "ollama/qwen3-coder",
+      maxRuns: 1,
+    });
+    // Its model and limit of runs stay unless changed; null takes them away.
+    expect(
+      changeAgent(STORED, "local", { plugin: "opencode", model: "fast", maxRuns: null }).local,
+    ).toEqual({ plugin: "opencode", model: "fast" });
+    expect(changeAgent(STORED, "local", { plugin: "opencode", model: null }).local).toEqual({
+      plugin: "opencode",
+      maxRuns: 1,
     });
     // Another runtime: only what both take stays.
+    expect(changeAgent(STORED, "developer", { plugin: "opencode", maxRuns: 3 }).developer).toEqual({
+      plugin: "opencode",
+      maxRuns: 3,
+    });
     expect(changeAgent(STORED, "developer", { plugin: "opencode" }).developer).toEqual({
       plugin: "opencode",
     });
@@ -79,6 +97,19 @@ describe("the company's agents", () => {
     expect(changeAgent({}, "reviewer", { plugin: "claude-code", maxBudgetUsd: 2 })).toEqual({
       reviewer: { plugin: "claude-code", with: { maxBudgetUsd: 2 } },
     });
+  });
+
+  it("needs the company's alias for an agent's model by alias", () => {
+    const agents = { developer: { plugin: "claude-code", model: "fast" } };
+    expect(InstanceConfig.safeParse({ agents }).error?.issues[0]).toMatchObject({
+      path: ["agents", "developer", "model"],
+      message: expect.stringContaining("no model alias `fast`"),
+    });
+    const library = { models: { aliases: { fast: "anthropic/claude-haiku-5-5" } } };
+    expect(InstanceConfig.safeParse({ agents, library }).success).toBe(true);
+    expect(
+      InstanceConfig.safeParse({ agents: { developer: { plugin: "x", maxRuns: 0 } } }).success,
+    ).toBe(false);
   });
 
   it("refuses what the runtime would not take", () => {

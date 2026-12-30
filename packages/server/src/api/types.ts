@@ -696,6 +696,10 @@ export interface AgentView {
   credential: "api-key" | "oauth" | null;
   maxBudgetUsd: number | null;
   otherModels: string | null;
+  /** The model of its stages that name none, or null for the project's `default`. */
+  model: string | null;
+  /** How many of its runs go on at once, in all projects together, or null for no limit. */
+  maxRuns: number | null;
   settings: string[];
   projects: string[];
 }
