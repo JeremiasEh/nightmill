@@ -12,7 +12,7 @@ import { useNow } from "../lib/use-now.js";
 const COLUMNS: { title: string; status: TicketView["status"][]; empty: string }[] = [
   { title: "Waiting for you", status: ["waiting"], empty: "Nothing needs you." },
   { title: "In progress", status: ["running"], empty: "No agent is working." },
-  { title: "Open", status: ["open"], empty: "No tickets in the queue." },
+  { title: "Not started", status: ["open"], empty: "Nothing waits to start." },
   { title: "Recently finished", status: ["done", "cancelled"], empty: "Nothing finished yet." },
 ];
 const ACTIVE_LIMIT = 200;
@@ -40,6 +40,9 @@ export function BoardPage() {
   // A ticket that has just finished can be in both answers.
   const ids = new Set(ended.map(({ id }) => id));
   const tickets = [...(active.data?.tickets ?? []).filter(({ id }) => !ids.has(id)), ...ended];
+  // On the cards, the project by its name, and only if the board shows several.
+  const names = new Map(all.map(({ slug, name }) => [slug, name]));
+  const projectOf = (slug: string) => (project === undefined ? (names.get(slug) ?? slug) : null);
 
   return (
     <>
@@ -49,7 +52,12 @@ export function BoardPage() {
         docs="web.md#tickets"
         actions={
           projects.data && (
-            <span className="text-muted-foreground text-sm">{formatCost(cost)} so far</span>
+            <Link
+              to="/costs"
+              className="text-muted-foreground text-sm underline-offset-4 hover:text-foreground hover:underline"
+            >
+              {formatCost(cost)} spent in all
+            </Link>
           )
         }
       />
@@ -104,7 +112,7 @@ export function BoardPage() {
               <ul className="space-y-2">
                 {column.map((ticket) => (
                   <li key={ticket.id}>
-                    <TicketCard ticket={ticket} now={now} />
+                    <TicketCard ticket={ticket} project={projectOf(ticket.project)} now={now} />
                   </li>
                 ))}
               </ul>
@@ -121,7 +129,16 @@ export function BoardPage() {
   );
 }
 
-function TicketCard({ ticket, now }: { ticket: TicketView; now: number }) {
+function TicketCard({
+  ticket,
+  project,
+  now,
+}: {
+  ticket: TicketView;
+  /** Left out when the board shows one project. */
+  project: string | null;
+  now: number;
+}) {
   return (
     <Link to="/tickets/$id" params={{ id: ticket.id }} className="block rounded-lg">
       <Card className="space-y-2 p-3 hover:border-primary/50">
@@ -133,7 +150,8 @@ function TicketCard({ ticket, now }: { ticket: TicketView; now: number }) {
           <p className="line-clamp-2 break-words text-muted-foreground text-xs">{ticket.reason}</p>
         )}
         <p className="flex flex-wrap gap-x-2 text-muted-foreground text-xs">
-          <span>{ticket.project}</span>
+          <span className="font-mono">{ticket.externalId}</span>
+          {project !== null && <span>· {project}</span>}
           {ticket.stage && (
             <span>
               · {ticket.stage}

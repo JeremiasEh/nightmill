@@ -14,7 +14,7 @@ const PHASES: Record<NonNullable<TicketView["phase"]>, [Tone, string]> = {
   taken: ["info", "Taken over"],
 };
 const STATUSES: Record<TicketView["status"], [Tone, string]> = {
-  open: ["neutral", "Open"],
+  open: ["neutral", "Not started"],
   running: ["info", "Working"],
   waiting: ["warning", "Needs you"],
   done: ["success", "Done"],

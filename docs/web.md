@@ -66,8 +66,10 @@ All tickets, or those of one project, in four columns. The project you choose st
 | ----------------- | ------------------------------------------------------------------------- |
 | Waiting for you   | Work to review, stages a human does, and tickets that are stuck, with why |
 | In progress       | An agent works on it, or its result is being published                    |
-| Open              | Not started yet                                                           |
+| Not started       | In the queue: nightmill has not started on it yet                         |
 | Recently finished | The last 20 that are done or cancelled                                    |
+
+Each card has the ticket's id in its tracker, such as `SHOP-12` (the [command line](cli.md) takes it too), its project when the board shows several, the stage, its cost and how long it has been like that. Above the columns, what the project, or all of them, has cost since the start leads to [Costs](#costs).
 
 ## Ticket page
 

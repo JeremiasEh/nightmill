@@ -15,13 +15,13 @@ import { type AppState, api, native, reason, type Update } from "./native.js";
 
 const host = (url: string) => url.replace(/^https?:\/\//, "");
 
-/** What the phase asks of the person. */
+/** What the phase asks of the person, in the web interface's words, and at which stage. */
 function waitsFor(ticket: TicketView): string {
-  const stage = ticket.stage ?? "";
-  if (ticket.phase === "gate") return `Decision at ${stage}`;
-  if (ticket.phase === "question") return `Question at ${stage}`;
-  if (ticket.phase === "taken") return `Taken over at ${stage}`;
-  return `${ticket.phase ?? ticket.status} at ${stage}`;
+  const at = ticket.stage ? ` · ${ticket.stage}` : "";
+  if (ticket.phase === "gate") return `Ready for your review${at}`;
+  if (ticket.phase === "question") return `The agent asks${at}`;
+  if (ticket.phase === "taken") return `Taken over${at}`;
+  return `${ticket.phase ?? ticket.status}${at}`;
 }
 
 /** Runs an action, and keeps what went wrong to show it. */
