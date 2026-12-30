@@ -215,7 +215,7 @@ describe.skipIf(!databaseUrl)("API", () => {
       expect((await call("GET", "/unknown")).statusCode).toBe(404);
     });
 
-    it("logs in, says who it is, and logs out", async () => {
+    it("signs in, says who it is, and signs out", async () => {
       const { response, cookie: mine } = await login("JO@example.com", password);
       expect(response.json()).toMatchObject({ user: { email: "Jo@example.com", name: "Jo" } });
       const set = String(response.headers["set-cookie"]);
@@ -2244,7 +2244,7 @@ describe.skipIf(!databaseUrl)("API", () => {
         });
       expect((await poll()).statusCode).toBe(202);
       expect((await poll("not the secret")).statusCode).toBe(404);
-      // Only someone logged in sees and confirms it.
+      // Only someone signed in sees and confirms it.
       expect(
         (await call("GET", `/cli/logins/${code}`, { headers: { cookie: "" } })).statusCode,
       ).toBe(401);

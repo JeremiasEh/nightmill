@@ -246,7 +246,7 @@ function UpdateDot() {
 
 const THEME_LABELS: Record<Theme, string> = { system: "System", light: "Light", dark: "Dark" };
 
-/** Who is signed in, and what belongs to them: the account, the look, help, logging out. */
+/** Who is signed in, and what belongs to them: the account, the look, help, signing out. */
 function AccountMenu({
   session,
   onLogout,
@@ -336,7 +336,7 @@ function AccountMenu({
           <div className="my-1 border-t" />
           <button type="button" className={item} onClick={onLogout} disabled={loggingOut}>
             <LogOut aria-hidden="true" className="size-4" />
-            {loggingOut ? "Logging out…" : "Log out"}
+            {loggingOut ? "Signing out…" : "Sign out"}
           </button>
         </div>
       )}

@@ -125,7 +125,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("the menu bar panel", () => {
-  it("connects to a nightmill with a code confirmed in its window, which stays logged in", async () => {
+  it("connects to a nightmill with a code confirmed in its window, which stays signed in", async () => {
     let signedIn = false;
     handlers.state = () => (signedIn ? appState() : appState({ current: null, instances: [] }));
     let confirm: () => void = () => {};

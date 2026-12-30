@@ -646,7 +646,7 @@ Each entry of the audit log (Audit log) has a number and a hash: SHA-256 over th
 
 - **Check it:** `docker compose exec server nightmill audit verify` says whether the chain is whole, and gives the last entry's number and hash. It exits with 1 if the chain is broken, and names the first entry where it breaks. Audit log has the same as `GET /api/v1/audit/verify`, signed with the instance's [evidence key](orchestrator.md#evidence-packages).
 - **Keep its head elsewhere:** someone who can write to the database could also make every hash after a change anew. A number and hash written down outside nightmill, or entries already in a SIEM, show that: the chain from there on no longer leads to them.
-- **To a SIEM:** `nightmill audit export` prints the entries as JSON lines, oldest first: `seq`, `hash`, `at`, `actor`, `action`, `subject`, `details`. `--after <n>` starts after entry `n`, and `-f` keeps going with new entries every ten seconds. For syslog: `docker compose exec -T server nightmill audit export -f | logger -t nightmill-audit`. `GET /api/v1/audit/export?after=<n>` gives the same to an administrator logged in, and to an [audit token](#audit-tokens).
+- **To a SIEM:** `nightmill audit export` prints the entries as JSON lines, oldest first: `seq`, `hash`, `at`, `actor`, `action`, `subject`, `details`. `--after <n>` starts after entry `n`, and `-f` keeps going with new entries every ten seconds. For syslog: `docker compose exec -T server nightmill audit export -f | logger -t nightmill-audit`. `GET /api/v1/audit/export?after=<n>` gives the same to an administrator signed in, and to an [audit token](#audit-tokens).
 
 #### Sending it to a SIEM
 
@@ -683,7 +683,7 @@ A token with the role `audit` is for a SIEM or a log shipper: it reaches only `G
 
 **Updating:** on the host, as the user who installed nightmill, `deploy/update.sh` in the directory nightmill is installed in (`~/nightmill` by default). If a newer release is out, it backs up the database, then downloads that release's installer, which checks its download against its checksum and keeps the configuration and the secrets. Read [Upgrading](upgrading.md) first: it says what a release changes for you.
 
-**By itself every night:** `deploy/update.sh --nightly` adds a line to your crontab that runs the update at 04:30, after the night's backup; `deploy/update.sh --off` removes it. Each run is logged in `update.log` next to `deploy/`. The installer offers this once, on the first install.
+**By itself every night:** `deploy/update.sh --nightly` adds a line to your crontab that runs the update at 04:30, after the night's backup; `deploy/update.sh --off` removes it. Each run is signed in `update.log` next to `deploy/`. The installer offers this once, on the first install.
 
 Why updates do not run from the web interface: nightmill would need control of Docker on the host to replace itself, which is control of the host. The server never has it; the update runs on the host, with the rights of the user who installed nightmill. On Kubernetes, update with `helm upgrade` as usual, or let your GitOps tooling do it.
 
@@ -713,14 +713,14 @@ The `backup` service backs up the database every day at 03:00 UTC into `backups/
 - **Now:** `docker compose run --rm backup now`.
 - **Restore:** `docker compose stop server backup`, then `docker compose run --rm backup restore nightmill-<time>.dump`, then `docker compose start server backup`. The database is backed up first, as `backups/before-restore-<time>.dump`, and replaced only if the backup restores in full. A backup of an older version is migrated when the server starts.
 - **Elsewhere:** let nightmill copy the backups to S3-compatible storage (below), or copy `backups/` to another disk or host yourself. Either way, keep `config/` and `secrets/` elsewhere too: the database alone is not enough, as `secrets/` holds the keys of what it keeps encrypted, and the passwords of the services. Keep these copies as safe as the secrets themselves.
-- **Download the secrets:** under Setup → Backups, **Download the secrets** gives what a new host needs from `secrets/server/` and cannot make again: `secrets_key`, the GitHub App's key, and other secrets kept as files there. See [below](#downloading-the-secrets).
+- **Download the secrets:** under Settings → Setup checklist → Backups, **Download the secrets** gives what a new host needs from `secrets/server/` and cannot make again: `secrets_key`, the GitHub App's key, and other secrets kept as files there. See [below](#downloading-the-secrets).
 - **Not in the backup:** the model credential set in the web interface, which only the egress proxy holds (the `egress-state` volume): after a move to another host, set it again under Setup. The run logs (the `logs` volume; copy it if you need them), and the git copies, which are fetched again; with them, the [recordings](#recordings) kept on this server.
 
 On Kubernetes, see [Backups](kubernetes.md#backups) there.
 
 ### Downloading the secrets
 
-A backup is of no use without `secrets_key`, and keeping a copy of `secrets/` elsewhere is easy to forget. Under Setup → Backups, **Download the secrets** gives them as one file:
+A backup is of no use without `secrets_key`, and keeping a copy of `secrets/` elsewhere is easy to forget. Under Settings → Setup checklist → Backups, **Download the secrets** gives them as one file:
 
 - **Only on request, by an administrator who gives their password again.** Accounts that only sign in through the identity provider, and API tokens, cannot; copy `secrets/` on the host instead. Each download is in the audit log, with the names of the files, and the server log.
 - **Encrypted with a passphrase you choose**, of at least 16 characters and not your password. nightmill does not keep it: without it, nobody can open the file. The key comes from the passphrase through scrypt (N = 2¹⁷, r = 8, p = 1), the files are sealed with AES-256-GCM, and the rest of the file is bound to them, so that nothing in it changes unnoticed.

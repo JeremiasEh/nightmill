@@ -168,7 +168,7 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
     title: "People",
     page: "People",
     to: "/people",
-    keywords: "users team members accounts roles invite password reset log out",
+    keywords: "users team members accounts roles invite password reset sign out",
   },
   {
     title: "Add someone",

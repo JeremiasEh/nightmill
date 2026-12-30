@@ -41,7 +41,7 @@ const normalized = (code: string) =>
 /**
  * Signing in a command line through the browser, as a device would: the
  * command line asks for a code, the person confirms it on nightmill's own
- * page while logged in, and the command line picks up a personal token with
+ * page while signed in, and the command line picks up a personal token with
  * the secret only it has. Kept in the database, so that any server may answer
  * each step; the token is made only when the command line picks it up.
  */

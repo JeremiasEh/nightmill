@@ -62,7 +62,7 @@ describe("web interface", () => {
     for (const url of ["/api/v1/projects", "/api/v1/nothing", "/api/"]) {
       const response = await get(url);
       expect(response.statusCode, url).toBe(401);
-      expect(response.json()).toEqual({ error: "log in first" });
+      expect(response.json()).toEqual({ error: "sign in first" });
     }
   });
 

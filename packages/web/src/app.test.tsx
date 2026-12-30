@@ -190,7 +190,7 @@ afterEach(() => {
 
 describe("login", () => {
   it("asks for a login, explains a failure, and then shows the page that was asked for", async () => {
-    answers["GET /session"] = () => [401, { error: "log in first" }];
+    answers["GET /session"] = () => [401, { error: "sign in first" }];
     answers["GET /tickets/t1"] = () => [200, detail()];
     answers["GET /runs/r1/log"] = () => [200, log([])];
     answers["POST /session"] = ({ body }) =>
@@ -201,7 +201,7 @@ describe("login", () => {
     const user = userEvent.setup();
     await user.type(await screen.findByLabelText("E-mail address"), "jo@example.com");
     await user.type(screen.getByLabelText("Password"), "wrong");
-    await user.click(screen.getByRole("button", { name: "Log in" }));
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
     expect((await screen.findByRole("alert")).textContent).toBe("wrong e-mail address or password");
 
     await user.clear(screen.getByLabelText("Password"));
@@ -214,23 +214,23 @@ describe("login", () => {
   });
 
   it("offers the login of a provider, and says why it did not work", async () => {
-    answers["GET /session"] = () => [401, { error: "log in first" }];
+    answers["GET /session"] = () => [401, { error: "sign in first" }];
     answers["GET /login"] = () => [200, { oidc: { name: "Keycloak" } }];
     window.history.replaceState(null, "", "/?login=role");
     open("/");
-    const link = await screen.findByRole("link", { name: "Log in with Keycloak" });
+    const link = await screen.findByRole("link", { name: "Sign in with Keycloak" });
     expect(link.getAttribute("href")).toBe("/api/v1/login/oidc");
     expect(screen.getByRole("alert").textContent).toContain("You have no access");
     cleanup();
     window.history.replaceState(null, "", "/?login=toString");
     open("/");
-    await screen.findByRole("link", { name: "Log in with Keycloak" });
+    await screen.findByRole("link", { name: "Sign in with Keycloak" });
     expect(screen.queryByRole("alert")).toBeNull();
     window.history.replaceState(null, "", "/");
   });
 
   it("sets up the first administrator with the code from the link in the log", async () => {
-    answers["GET /session"] = () => [401, { error: "log in first" }];
+    answers["GET /session"] = () => [401, { error: "sign in first" }];
     answers["GET /login"] = () => [200, { oidc: null, setup: true }];
     const sent: unknown[] = [];
     answers["POST /setup"] = ({ body }) => {
@@ -265,7 +265,7 @@ describe("login", () => {
   });
 
   it("asks for the setup code if the address does not have it", async () => {
-    answers["GET /session"] = () => [401, { error: "log in first" }];
+    answers["GET /session"] = () => [401, { error: "sign in first" }];
     answers["GET /login"] = () => [200, { oidc: null, setup: true }];
     open("/");
     expect(await screen.findByLabelText("Setup code")).toBeTruthy();
@@ -760,7 +760,7 @@ describe("login", () => {
     );
     cleanup();
 
-    // The Mac app, in its own window: that window stays logged in, and goes on into nightmill.
+    // The Mac app, in its own window: that window stays signed in, and goes on into nightmill.
     answers["GET /cli/logins/MACA-PP12"] = () => [
       200,
       {
@@ -1394,7 +1394,7 @@ describe("login", () => {
   });
 
   it("asks again when the session has ended", async () => {
-    answers["GET /tickets"] = () => [401, { error: "log in first" }];
+    answers["GET /tickets"] = () => [401, { error: "sign in first" }];
     open("/");
     await screen.findByLabelText("Password");
   });
@@ -1408,7 +1408,7 @@ describe("login", () => {
     const { client } = open("/");
     await screen.findByText("Add a cart");
     await userEvent.click(screen.getByRole("button", { name: "Account: Jo" }));
-    await userEvent.click(screen.getByRole("button", { name: "Log out" }));
+    await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
     await screen.findByLabelText("Password");
     const kept = client.getQueryCache().getAll();
     expect(kept.map(({ queryKey }) => queryKey)).toEqual([["session"], ["login"]]);
@@ -1857,8 +1857,9 @@ describe("people", () => {
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: /Add an agent/ }));
     expect(
-      screen.getByText(/the one set up under Setup → Model access/).parentElement?.textContent,
-    ).toBe("Claude subscription: the one set up under Setup → Model access.");
+      screen.getByText(/the one set up under Settings → Setup checklist → Model access/)
+        .parentElement?.textContent,
+    ).toBe("Claude subscription: the one set up under Settings → Setup checklist → Model access.");
     expect(screen.queryByRole("radio")).toBeNull();
     // Nothing needs OpenCode: it is off.
     expect(screen.getByLabelText<HTMLInputElement>("Run other models with OpenCode").checked).toBe(
@@ -4634,7 +4635,7 @@ describe("review", () => {
         { author: "agent", path: "src/login.ts", line: 5, body: "Odd name." },
         { author: "agent", body: "In general fine." },
       ],
-      criteria: [{ text: "Users can log in", met: "no", evidence: "No test." }],
+      criteria: [{ text: "Users can sign in", met: "no", evidence: "No test." }],
     },
     architecture: null,
     related: [],
@@ -4958,10 +4959,10 @@ describe("review", () => {
           verification: true,
           criteria: [
             {
-              text: "Users can log in",
+              text: "Users can sign in",
               met: "yes",
               evidence: "Tried it.",
-              tests: ["src/login.test.ts: logs in"],
+              tests: ["src/login.test.ts: signs in"],
             },
             { text: "Errors are friendly", met: "yes", evidence: "Read it." },
           ],
@@ -4969,7 +4970,7 @@ describe("review", () => {
       }),
     ];
     open("/tickets/t1/review");
-    expect(await screen.findByText("src/login.test.ts: logs in")).toBeTruthy();
+    expect(await screen.findByText("src/login.test.ts: signs in")).toBeTruthy();
     expect(screen.getByText("No test checks it.")).toBeTruthy();
   });
 

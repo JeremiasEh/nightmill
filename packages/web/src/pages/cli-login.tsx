@@ -19,7 +19,7 @@ export function CliLoginPage() {
   });
   const decide = useMutation({ mutationFn: (approve: boolean) => decideCliLogin(code, approve) });
 
-  // The Mac app signs in the same way, in a window of its own that stays logged in.
+  // The Mac app signs in the same way, in a window of its own that stays signed in.
   const app = /^(cli-)?nightmill-app\b/.test(waiting.data?.name ?? "");
   const what = app ? "The nightmill app" : "The command line";
   let body: React.ReactNode;

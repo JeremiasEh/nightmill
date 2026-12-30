@@ -36,7 +36,7 @@ const HOST = "localhost:7080";
 const CLIENT = { id: "nightmill", secret: "s3cret&/+" };
 const keys = () => generateKeyPairSync("rsa", { modulusLength: 2048 });
 
-/** An identity provider that logs in whoever `person` says. */
+/** An identity provider that signs in whoever `person` says. */
 class FakeProvider {
   readonly #server: Server;
   readonly #key = keys();
@@ -72,7 +72,7 @@ class FakeProvider {
   stop() {
     this.#server.close();
   }
-  /** What a person's browser does at the provider: logs in and is sent back. */
+  /** What a person's browser does at the provider: signs in and is sent back. */
   authorize(address: string): string {
     const query = new URL(address).searchParams;
     const code = `code-${this.#logins.size}`;

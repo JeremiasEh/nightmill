@@ -116,7 +116,7 @@ export function AccountPage() {
       <CommandLines />
       {session?.hasPassword === false ? (
         <p className="max-w-xl text-muted-foreground text-sm">
-          You log in through your organization's login service. Your password and your role are
+          You sign in through your company's identity provider. Your password and your roles are
           managed there.
         </p>
       ) : (
@@ -143,7 +143,7 @@ export function AccountPage() {
             )}
             {change.isSuccess && !different && (
               <p role="status" className="text-sm">
-                Your password is changed. Everywhere else you were logged in, you are logged out.
+                Your password is changed. Everywhere else you were signed in, you are signed out.
               </p>
             )}
             <Button type="submit" disabled={change.isPending}>

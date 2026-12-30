@@ -1042,13 +1042,13 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
         throw new ApiError(403, "an audit token only reads the audit log");
       }
       if (!TOKEN_ROUTES.has(route)) {
-        throw new ApiError(403, "API tokens cannot do this; log in to the web interface");
+        throw new ApiError(403, "API tokens cannot do this; sign in to the web interface");
       }
     } else {
       const token = request.cookies[cookieName];
       request.account = token ? ((await accounts.authenticate(token)) ?? null) : null;
     }
-    if (request.account === null) throw new ApiError(401, "log in first");
+    if (request.account === null) throw new ApiError(401, "sign in first");
     const { role, inProject } = request.routeOptions.config;
     if (role === undefined || includesRole(request.account.role, role)) return;
     const project = inProject ? await projectOfRoute(request) : undefined;
@@ -1077,7 +1077,7 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
   });
 
   const accountOf = (request: FastifyRequest): Account => {
-    if (request.account === null) throw new ApiError(401, "log in first");
+    if (request.account === null) throw new ApiError(401, "sign in first");
     return request.account;
   };
   /** For the audit log. */
@@ -1298,7 +1298,7 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
   app.post("/api/v1/setup", { config: { public: true } }, async (request, reply) => {
     const body = parse(FirstAdmin, request.body);
     if (!(await needsSetup())) {
-      throw new ApiError(409, "nightmill has an administrator already; log in");
+      throw new ApiError(409, "nightmill has an administrator already; sign in");
     }
     let token: string;
     try {
@@ -2072,10 +2072,10 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
 
   app.get("/api/v1/session", async (request) => session(accountOf(request)));
 
-  // API tokens: only administrators make them, and only while logged in, as
+  // API tokens: only administrators make them, and only while signed in, as
   // no token may make tokens (it is not among TOKEN_ROUTES).
   // Signing in a command line through the browser: the command line starts and polls,
-  // the person confirms on nightmill's page, logged in.
+  // the person confirms on nightmill's page, signed in.
   app.post("/api/v1/cli/logins", { config: { public: true } }, async (request, reply) => {
     const { name } = parse(CliLoginStart, request.body);
     try {
@@ -3874,7 +3874,7 @@ export const ROUTE_DOCS: Readonly<Record<string, RouteDoc>> = {
     answer: "SessionView",
   },
   "GET /api/v1/login": {
-    summary: "Whether one can log in at a provider, and whether setup is open",
+    summary: "Whether one can sign in at a provider, and whether setup is open",
     answer: "LoginView",
   },
   "GET /api/v1/login/oidc": {
@@ -3885,7 +3885,7 @@ export const ROUTE_DOCS: Readonly<Record<string, RouteDoc>> = {
     summary: "Where the identity provider sends the browser back",
     status: 303,
   },
-  "GET /api/v1/session": { summary: "Who is logged in, and their role", answer: "SessionView" },
+  "GET /api/v1/session": { summary: "Who is signed in, and their role", answer: "SessionView" },
   "DELETE /api/v1/session": { summary: "Logs out", status: 204 },
   "POST /api/v1/password": {
     summary: "Changes one's password, and ends one's other sessions",
@@ -3939,7 +3939,7 @@ export const ROUTE_DOCS: Readonly<Record<string, RouteDoc>> = {
   "POST /api/v1/setup/backups/secrets": {
     summary: "Downloads the secrets a new host needs, encrypted with a passphrase",
     description:
-      "Only with a session of an account with a password, given again. The passphrase has at least 16 characters. Logged in the audit log. Decrypt with `nightmill secret decrypt`.",
+      "Only with a session of an account with a password, given again. The passphrase has at least 16 characters. Signed in the audit log. Decrypt with `nightmill secret decrypt`.",
     body: SecretsDownload,
     answer: "A file, `nightmill-secrets-<time>.json`",
   },
@@ -3985,7 +3985,7 @@ export const ROUTE_DOCS: Readonly<Record<string, RouteDoc>> = {
   "POST /api/v1/cli/logins": {
     summary: "Starts signing in a command line through the browser",
     description:
-      "For the `nightmill` command line. Answers the `code` the person confirms at `url`, logged in, and the `id` and `secret` to pick up the token with; it waits 10 minutes.",
+      "For the `nightmill` command line. Answers the `code` the person confirms at `url`, signed in, and the `id` and `secret` to pick up the token with; it waits 10 minutes.",
     body: CliLoginStart,
     answer: "`{ id, secret, code, url, expiresIn, interval }`",
     status: 201,

@@ -642,7 +642,7 @@ export const sessionQuery = queryOptions({
   staleTime: Number.POSITIVE_INFINITY,
 });
 
-/** Where the browser goes to log in at the provider. */
+/** Where the browser goes to sign in at the provider. */
 export const OIDC_LOGIN = "/api/v1/login/oidc";
 export const loginQuery = queryOptions({
   queryKey: ["login"],

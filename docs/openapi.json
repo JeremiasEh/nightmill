@@ -428,7 +428,7 @@
         "operationId": "postCliLogins",
         "tags": ["Other"],
         "summary": "Starts signing in a command line through the browser",
-        "description": "For the `nightmill` command line. Answers the `code` the person confirms at `url`, logged in, and the `id` and `secret` to pick up the token with; it waits 10 minutes.\n\nNeeds no login.\n\nAnswers `{ id, secret, code, url, expiresIn, interval }`.",
+        "description": "For the `nightmill` command line. Answers the `code` the person confirms at `url`, signed in, and the `id` and `secret` to pick up the token with; it waits 10 minutes.\n\nNeeds no login.\n\nAnswers `{ id, secret, code, url, expiresIn, interval }`.",
         "x-nightmill-role": null,
         "x-nightmill-token": false,
         "security": [],
@@ -1003,7 +1003,7 @@
       "get": {
         "operationId": "getLogin",
         "tags": ["Login"],
-        "summary": "Whether one can log in at a provider, and whether setup is open",
+        "summary": "Whether one can sign in at a provider, and whether setup is open",
         "description": "Needs no login.\n\nAnswers LoginView.",
         "x-nightmill-role": null,
         "x-nightmill-token": false,
@@ -4685,7 +4685,7 @@
       "get": {
         "operationId": "getSession",
         "tags": ["Login"],
-        "summary": "Who is logged in, and their role",
+        "summary": "Who is signed in, and their role",
         "description": "Needs the role viewer; an API token reaches it too.\n\nAnswers SessionView.",
         "x-nightmill-role": "viewer",
         "x-nightmill-token": true,
@@ -5253,7 +5253,7 @@
         "operationId": "postSetupBackupsSecrets",
         "tags": ["Setup"],
         "summary": "Downloads the secrets a new host needs, encrypted with a passphrase",
-        "description": "Only with a session of an account with a password, given again. The passphrase has at least 16 characters. Logged in the audit log. Decrypt with `nightmill secret decrypt`.\n\nNeeds the role admin.\n\nAnswers A file, `nightmill-secrets-<time>.json`.",
+        "description": "Only with a session of an account with a password, given again. The passphrase has at least 16 characters. Signed in the audit log. Decrypt with `nightmill secret decrypt`.\n\nNeeds the role admin.\n\nAnswers A file, `nightmill-secrets-<time>.json`.",
         "x-nightmill-role": "admin",
         "x-nightmill-token": false,
         "security": [
@@ -7594,7 +7594,7 @@
         "type": "apiKey",
         "in": "cookie",
         "name": "__Host-nightmill",
-        "description": "After logging in."
+        "description": "After signing in."
       },
       "token": {
         "type": "http",

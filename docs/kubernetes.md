@@ -280,7 +280,7 @@ them off, for instance where your provider backs up the database.
   it as above.
 - **Secrets:** a backup is of no use without `secrets_key` in the Secret
   `<release>-internal`. Keep a copy of that Secret elsewhere, or download the
-  secrets under Setup → Backups, as in
+  secrets under Settings → Setup checklist → Backups, as in
   [Downloading the secrets](deployment.md#downloading-the-secrets). On a new
   cluster, after `helm install`, decrypt the download and put `secrets_key`
   back; the other files go into your `serverSecret`:

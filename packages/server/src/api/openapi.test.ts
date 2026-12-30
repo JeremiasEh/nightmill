@@ -144,7 +144,7 @@ describe.skipIf(!databaseUrl)("the API reference", () => {
     expect(byKey["POST /api/v1/hooks/{scm}"]?.requestBody?.content).toHaveProperty("*/*");
   });
 
-  it("is only for those logged in", async () => {
+  it("is only for those signed in", async () => {
     const response = await app.inject({
       method: "GET",
       url: "/api/v1/openapi.json",

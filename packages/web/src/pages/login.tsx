@@ -9,8 +9,8 @@ import { SetupPage } from "./setup.js";
 
 const PROBLEMS: Record<LoginProblem, string> = {
   failed: "That login did not work. Try again.",
-  unavailable: "The login service cannot be reached right now.",
-  email: "The login service does not confirm your e-mail address. Ask who runs it.",
+  unavailable: "The sign-in service cannot be reached right now.",
+  email: "The sign-in service does not confirm your e-mail address. Ask who runs it.",
   role: "You have no access to this nightmill. Ask its administrator for a role.",
   taken: "Your e-mail address belongs to another account here. Ask the administrator.",
 };
@@ -42,7 +42,7 @@ function PasswordLogin({ provider }: { provider: { name: string } | null }) {
   };
   return (
     <main className="grid min-h-dvh place-items-center p-4">
-      <title>Log in · nightmill</title>
+      <title>Sign in · nightmill</title>
       <Card className="w-full max-w-sm p-6">
         <h1 className="mb-4 font-semibold text-xl">nightmill</h1>
         {problem && (
@@ -53,7 +53,7 @@ function PasswordLogin({ provider }: { provider: { name: string } | null }) {
         {provider && (
           <div className="mb-4 space-y-4">
             <a href={OIDC_LOGIN} className={buttonClass("default", "w-full")}>
-              Log in with {provider.name}
+              Sign in with {provider.name}
             </a>
             <p className="text-center text-muted-foreground text-xs">or with a password</p>
           </div>
@@ -95,7 +95,7 @@ function PasswordLogin({ provider }: { provider: { name: string } | null }) {
             className="w-full"
             disabled={attempt.isPending}
           >
-            Log in
+            Sign in
           </Button>
         </form>
         <p className="mt-4 text-muted-foreground text-xs">

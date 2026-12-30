@@ -881,7 +881,7 @@ export const InstanceConfig = z
       context.addIssue({
         code: "custom",
         path: ["secretsKey", "kms"],
-        message: "the key is in Vault: set `vault` with its address and how nightmill logs in",
+        message: "the key is in Vault: set `vault` with its address and how nightmill signs in",
       });
     }
     const issue = (path: (string | number)[], message: string) =>

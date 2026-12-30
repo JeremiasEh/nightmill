@@ -209,7 +209,7 @@ export function openApiOf({
     paths,
     components: {
       securitySchemes: {
-        session: { type: "apiKey", in: "cookie", name: cookie, description: "After logging in." },
+        session: { type: "apiKey", in: "cookie", name: cookie, description: "After signing in." },
         token: {
           type: "http",
           scheme: "bearer",

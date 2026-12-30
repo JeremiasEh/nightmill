@@ -48,7 +48,7 @@ export interface SignIn {
   code: string;
   confirm: string;
   expiresIn: number;
-  /** Confirmed in the app's window, which then stays logged in; else in the browser. */
+  /** Confirmed in the app's window, which then stays signed in; else in the browser. */
   inApp: boolean;
 }
 

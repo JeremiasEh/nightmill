@@ -4,7 +4,7 @@ import { type Actor, audit, COMMAND_LINE, IDENTITY_PROVIDER } from "./audit.js";
 import { generatePassword, hashPassword, verifyPassword } from "./passwords.js";
 import { type Permissions, type Role, RoleCatalog, weakest } from "./roles.js";
 
-/** Someone who is logged in. */
+/** Someone who is signed in. */
 export interface Account {
   id: string;
   email: string;
@@ -173,7 +173,7 @@ export class Accounts {
         this.#roles.adminRoles(),
       ]);
       if ((admins.rowCount ?? 0) > 0) {
-        throw new AccountError("nightmill has an administrator already; log in");
+        throw new AccountError("nightmill has an administrator already; sign in");
       }
       const orgId = await this.#organization(client);
       const user = await client.query<{ id: string }>(
@@ -282,7 +282,7 @@ export class Accounts {
     if (!user?.local && !user?.elsewhere) throw new AccountError(`no account ${email}`);
     if (local && !user.local) {
       throw new AccountError(
-        `${email} logs in through your OpenID Connect provider; change it there`,
+        `${email} signs in through your OpenID Connect provider; change it there`,
       );
     }
     return user.id;
