@@ -23,6 +23,9 @@ const ROW = { same: "", added: "bg-success/12", deleted: "bg-destructive/12" };
 const SIGN = { same: " ", added: "+", deleted: "-" };
 
 /** A file of a change, with what the agent review and the person in front of it say. */
+/** The id of a file's diff on the page, for the list of files to lead to. */
+export const fileAnchor = (path: string) => `file-${encodeURIComponent(path)}`;
+
 export function FileDiff({
   file,
   remarks,
@@ -83,7 +86,7 @@ export function FileDiff({
   const general = [remarks.filter(isGeneral), mine.filter(isGeneral)] as const;
 
   return (
-    <Card className="overflow-hidden">
+    <Card id={fileAnchor(path)} tabIndex={-1} className="scroll-mt-4 overflow-hidden outline-none">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b bg-muted/50 px-3 py-2 text-sm">
         <h3 className="min-w-0 font-mono text-xs">
           <button

@@ -77,7 +77,7 @@ Costs are what the agent reports. With a subscription they are an estimate, not 
 
 ## Review
 
-**Review the changes**, in the inbox and on the ticket's page, shows what an agent changed, in the order that matters:
+**Review the changes**, on Home and on the ticket's page, shows what an agent changed, in the order that matters:
 
 1. **In short**, to read in half a minute: what the agent says it did, in one sentence; how many files and lines changed, and how many are not worth a look; the risk and its main reason; how the stages so far ended; how many acceptance criteria are met and how many no test checks; and links to the [previews](factory-yaml.md#deploy) it was deployed to.
 2. Why the change is risky, what the agent says it did, and what the [agent review](factory-yaml.md#agent-review) found. If that review went through the ticket's requirements, you see for each whether it is done and how the review knows. An agent says so, and it can be wrong.
@@ -92,7 +92,7 @@ If the agent has worked on the ticket more than once, choose to see only what is
 
 To comment, click a line's number, or **Comment on file**. Comments stay in your browser until you request changes, and then go to the agent together. If you approve, nobody gets them.
 
-If newer work comes in while you read, nightmill says so and lets you decide only once you have loaded it. Very large changes are cut, with a note; the pull request has everything.
+With more than one file, **Files** lists them with how much changed, each leading to its diff. The buttons to decide stay at the bottom of the window while you read, with how many of your comments go to the agent. If newer work comes in while you read, nightmill says so and lets you decide only once you have loaded it. Very large changes are cut, with a note; the pull request has everything.
 
 ## Scheduled tasks
 

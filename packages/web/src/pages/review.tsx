@@ -5,7 +5,7 @@ import { useState } from "react";
 import { Architecture } from "../components/architecture.js";
 import { Brief } from "../components/brief.js";
 import { ExternalLink } from "../components/external-link.js";
-import { FileDiff } from "../components/file-diff.js";
+import { FileDiff, fileAnchor } from "../components/file-diff.js";
 import { Message } from "../components/message.js";
 import { RiskBadge, RiskReasons } from "../components/risk.js";
 import { TicketStatus } from "../components/status.js";
@@ -45,7 +45,7 @@ function Review({ ticket, error }: { ticket: TicketDetailView; error: Error | nu
           params={{ id: ticket.id }}
           className="text-muted-foreground hover:underline"
         >
-          ← Ticket
+          ← Back to the ticket
         </Link>
       </nav>
       <div className="flex flex-wrap items-center gap-3">
@@ -259,6 +259,7 @@ function Work({
           )}
         </div>
         <Rounds changes={changes} ticketId={ticket.id} />
+        {files.length > 1 && <FileList files={[...seen, ...quiet]} />}
         {files.length === 0 && <Message>Nothing has changed.</Message>}
         {list(seen)}
         {quiet.length > 0 && (
@@ -285,14 +286,59 @@ function Work({
         </Card>
       )}
       {(!outdated || deciding) && (
-        <TicketActions
-          ticket={ticket}
-          comments={drafts.drafts}
-          onDecided={drafts.clear}
-          onStarted={setDeciding}
-        />
+        // Stays in view while one reads the changes: the decision is what the page is for.
+        <section
+          aria-label="Decision"
+          className="sticky bottom-0 z-10 -mx-4 max-h-[60vh] overflow-y-auto border-t bg-background/95 px-4 py-3 backdrop-blur sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8"
+        >
+          {decides && drafts.drafts.length > 0 && (
+            <p className="mb-2 text-muted-foreground text-sm">
+              {drafts.drafts.length} {drafts.drafts.length === 1 ? "comment goes" : "comments go"}{" "}
+              to the agent if you request changes.
+            </p>
+          )}
+          <TicketActions
+            ticket={ticket}
+            comments={drafts.drafts}
+            onDecided={drafts.clear}
+            onStarted={setDeciding}
+          />
+        </section>
       )}
     </div>
+  );
+}
+
+/** The changed files, each leading to its diff below, with how much changed. */
+function FileList({ files }: { files: Changes["files"] }) {
+  return (
+    <details className="rounded-lg border bg-card text-sm" open={files.length <= 12}>
+      <summary className="cursor-pointer px-3 py-2 text-muted-foreground hover:text-foreground">
+        Files
+      </summary>
+      <ul className="border-t px-3 py-2">
+        {files.map(({ path, added, deleted, quiet }) => (
+          <li key={path} className="flex items-baseline justify-between gap-3 py-0.5">
+            <a
+              href={`#${fileAnchor(path)}`}
+              onClick={(event) => {
+                event.preventDefault();
+                const target = document.getElementById(fileAnchor(path));
+                target?.scrollIntoView?.({ block: "start", behavior: "smooth" });
+                target?.focus({ preventScroll: true });
+              }}
+              className={`min-w-0 break-all font-mono text-xs hover:underline ${quiet === null ? "" : "text-muted-foreground"}`}
+            >
+              {path}
+            </a>
+            <span className="shrink-0 text-muted-foreground text-xs tabular-nums">
+              <span className="text-success">+{added}</span>{" "}
+              <span className="text-destructive">−{deleted}</span>
+            </span>
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }
 
