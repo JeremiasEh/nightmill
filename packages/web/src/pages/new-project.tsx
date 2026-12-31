@@ -6,6 +6,7 @@ import { Button } from "../components/ui/button.js";
 import { Input } from "../components/ui/input.js";
 import { addProject, type NewProjectInput, repositoriesQuery } from "../lib/api.js";
 import { useDocs } from "../lib/docs.js";
+import { type PresetName, PRESETS as WAYS } from "../lib/presets.js";
 import { cn } from "../lib/utils.js";
 import {
   isOwnTracker,
@@ -37,19 +38,12 @@ const PRESETS: { value: NewProjectInput["preset"]; title: string; text: string }
   },
 ];
 
-const AUTONOMY: { value: NewProjectInput["autonomy"]; title: string; text: string }[] = [
-  { value: "none", title: "Every change waits for me", text: "Nothing is merged without a human." },
-  {
-    value: "low",
-    title: "Small changes merge by themselves",
-    text: "A model rates each change; low risk is merged once the checks pass.",
-  },
-  {
-    value: "medium",
-    title: "Low and medium risk merge by themselves",
-    text: "Only high risk, such as changes to logins or secrets, waits for a human.",
-  },
-];
+/** The same ways of working that a project's settings offer later. */
+const AUTONOMY = (Object.keys(WAYS) as PresetName[]).map((value) => ({
+  value,
+  title: WAYS[value].name,
+  text: WAYS[value].text,
+}));
 
 /** From this many repositories on, a search field narrows the list. */
 const SEARCH_FROM = 10;

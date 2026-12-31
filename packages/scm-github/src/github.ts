@@ -295,7 +295,7 @@ export class GitHubAppHost implements ScmHost {
   async listReviews(repo: RepoRef, id: string): Promise<Review[]> {
     const { owner, name } = this.#app.repo(repo);
     const number = this.#number(id);
-    const [reviews, comments] = await Promise.all([
+    const [reviews, comments, conversation] = await Promise.all([
       this.#app.list<{
         id: number;
         user: { login: string } | null;
@@ -313,11 +313,25 @@ export class GitHubAppHost implements ScmHost {
         original_line: number | null;
         html_url: string;
       }>(repo, `/repos/${owner}/${name}/pulls/${number}/comments`),
+      // The conversation's own comments, which are no review: for `/nightmill` and the like.
+      this.#app.list<{
+        id: number;
+        user: { login: string; type?: string } | null;
+        body: string | null;
+        created_at: string;
+      }>(repo, `/repos/${owner}/${name}/issues/${number}/comments`),
     ]);
     const submitted = reviews.filter(
       (review) => VERDICTS[review.state] !== undefined && review.submitted_at !== null,
     );
-    const logins = [...new Set(submitted.flatMap((review) => review.user?.login ?? []))];
+    // Not nightmill's own, nor other apps'.
+    const said = conversation.filter(({ user }) => user !== null && user.type !== "Bot");
+    const logins = [
+      ...new Set([
+        ...submitted.flatMap((review) => review.user?.login ?? []),
+        ...said.flatMap(({ user }) => user?.login ?? []),
+      ]),
+    ];
     const writers = new Set<string>();
     for (const login of logins) if (await this.#app.canWrite(repo, login)) writers.add(login);
     return submitted
@@ -342,6 +356,19 @@ export class GitHubAppHost implements ScmHost {
             };
           }),
       }))
+      .concat(
+        said.map(({ id: commentId, user, body, created_at }) => ({
+          id: `comment-${commentId}`,
+          author: user?.login ?? "ghost",
+          canWrite: user !== null && writers.has(user.login),
+          verdict: "commented" as const,
+          body: body ?? "",
+          // Not about a commit: it never decides a gate, only says something.
+          commitSha: "",
+          submittedAt: new Date(created_at),
+          comments: [],
+        })),
+      )
       .sort((a, b) => a.submittedAt.getTime() - b.submittedAt.getTime());
   }
 

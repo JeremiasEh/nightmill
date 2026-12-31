@@ -251,6 +251,8 @@ export interface FactoryConfig {
   history?: number;
   /** `comment`: the evidence package goes to the change request once the ticket is done. */
   evidence?: { comment?: true };
+  /** What sends the work back besides reviews, while the pull request waits. */
+  pullRequest?: { failedChecks?: true; comments?: true };
 }
 
 /** Whether `path` is one no agent may change in this project. */
@@ -573,6 +575,12 @@ function normalizeOwn(input: ValidInput, defaults: FactoryDefaults): FactoryConf
     ...optional("protected", input.protected),
     ...optional("history", input.history),
     ...(input.evidence?.comment && { evidence: { comment: true as const } }),
+    ...((input.pullRequest?.failedChecks || input.pullRequest?.comments) && {
+      pullRequest: {
+        ...(input.pullRequest?.failedChecks && { failedChecks: true as const }),
+        ...(input.pullRequest?.comments && { comments: true as const }),
+      },
+    }),
   };
 }
 

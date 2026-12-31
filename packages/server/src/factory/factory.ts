@@ -119,7 +119,12 @@ import type { Project, Projects } from "./projects.js";
 import { parseQuestions, QUESTIONS_NOTE, questionsMarkdown } from "./questions.js";
 import { Recordings } from "./recordings.js";
 import { repoPath, resolveApprovers, resolveHosts, resolvePrinciples } from "./resolve.js";
-import { decideFromReviews, type ReviewDecision } from "./reviews.js";
+import {
+  checksFeedback,
+  commentCommands,
+  decideFromReviews,
+  type ReviewDecision,
+} from "./reviews.js";
 import { riskNote } from "./risk.js";
 import type { RunLogs } from "./run-logs.js";
 import { type Stop, type Stops, stopReason } from "./stops.js";
@@ -211,6 +216,8 @@ const FINISHED_RUN = `id, ticket_id as "ticketId", stage, attempt, status, model
     as project,
   (select t.external_id from tickets t where t.id = runs.ticket_id) as "externalId"`;
 const SYSTEM: Actor = { type: "system", id: "factory" };
+/** Failed checks on its pull request, when they send the work back. */
+const CHECKS: Actor = { type: "system", id: "checks" };
 
 const DEFAULT_PROMPT = [
   "Implement the ticket above in this repository.",
@@ -3038,6 +3045,48 @@ export class Factory {
       await this.#merge(store, project, row, published);
       return;
     }
+    // Besides reviews, what the project lets send the work back while it waits.
+    const follow = config.pullRequest;
+    const waits = row.phase === "gate" || row.phase === "merge";
+    // A review that decides comes first; waiting to be merged, approvals count no more.
+    const undecided =
+      decision === undefined || (row.phase === "merge" && decision.decision !== "rejected");
+    if (undecided && follow && waits && stage?.kind === "agent") {
+      const sent = await this.#sentBack(row.ticketId);
+      const since = sent.at !== null && sent.at > row.since ? sent.at : row.since;
+      const command = follow.comments
+        ? commentCommands(reviews, { since, ...(approvers ? { approvers } : {}) })
+        : undefined;
+      if (command !== undefined) {
+        await store.submit(
+          row.ticketId,
+          {
+            type: "gate.decided",
+            stage: row.stage,
+            decision: "rejected",
+            feedback: command.feedback,
+          },
+          { type: "user", id: command.by },
+        );
+        return;
+      }
+      if (follow.failedChecks && !sent.checks) {
+        const checks = await project.scm.checks(project.repo, published.sha);
+        if (checks.state === "failed") {
+          await store.submit(
+            row.ticketId,
+            {
+              type: "gate.decided",
+              stage: row.stage,
+              decision: "rejected",
+              feedback: checksFeedback(checks.failures),
+            },
+            CHECKS,
+          );
+          return;
+        }
+      }
+    }
     // Waiting for a person to merge it: only a request for changes still counts.
     if (decision === undefined || (row.phase === "merge" && decision.decision !== "rejected"))
       return;
@@ -3051,6 +3100,23 @@ export class Factory {
       },
       { type: "user", id: decision.by },
     );
+  }
+
+  /**
+   * What sent the work back since it was last published: when last, and
+   * whether failed checks did. Then a person decides: the same failure or
+   * comment does not send it back again.
+   */
+  async #sentBack(ticketId: string): Promise<{ at: Date | null; checks: boolean }> {
+    const { rows } = await this.#options.pool.query<{ at: Date | null; checks: boolean }>(
+      `select max(e.created_at) as at, coalesce(bool_or(e.actor_id = $2), false) as checks
+         from ticket_events e
+        where e.ticket_id = $1 and e.type = 'gate.decided' and e.payload->'event'->>'decision' = 'rejected'
+          and e.id > coalesce((select max(p.id) from ticket_events p
+                               where p.ticket_id = $1 and p.type = 'change.published'), 0)`,
+      [ticketId, CHECKS.id],
+    );
+    return { at: rows[0]?.at ?? null, checks: rows[0]?.checks === true };
   }
 
   /**

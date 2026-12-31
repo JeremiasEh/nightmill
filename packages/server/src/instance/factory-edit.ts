@@ -28,6 +28,12 @@ export const FactoryChange = z.strictObject({
       autoMerge: z.boolean().optional(),
     })
     .optional(),
+  pullRequest: z
+    .strictObject({
+      failedChecks: z.boolean().optional(),
+      comments: z.boolean().optional(),
+    })
+    .optional(),
 });
 export type FactoryChange = z.infer<typeof FactoryChange>;
 
@@ -87,6 +93,21 @@ export function editFactory(
   }
   if (autoMerge !== undefined) {
     set(["risk", "autoMerge"], autoMerge, autoMerge ? "merges by itself" : "a person merges");
+  }
+  const { failedChecks, comments } = change.pullRequest ?? {};
+  if (failedChecks !== undefined) {
+    set(
+      ["pullRequest", "failedChecks"],
+      failedChecks,
+      failedChecks ? "failed checks send the work back" : "failed checks wait for a person",
+    );
+  }
+  if (comments !== undefined) {
+    set(
+      ["pullRequest", "comments"],
+      comments,
+      comments ? "/nightmill comments send the work back" : "comments do not send the work back",
+    );
   }
   return { text: changes.length === 0 ? text : doc.toString(), changes };
 }

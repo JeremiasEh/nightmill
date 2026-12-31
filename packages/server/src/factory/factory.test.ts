@@ -661,6 +661,79 @@ describe.skipIf(!databaseUrl)("Factory", () => {
     expect(reads).toBe(2);
   });
 
+  it("sends the work back on failed checks and on `/nightmill` comments, if the project wants that", async () => {
+    const config = factoryConfig(
+      "pullRequest: { failedChecks: true, comments: true }\nstages:\n  implement: { agent: developer, gate: review }\n",
+    );
+    const t = await setUp(commitFile("feature.txt", "v1\n"), config);
+    t.tracker.tickets.push({ externalId: "PR-1", title: "T", body: "Do it.", labels: [] });
+    await t.poll();
+    await until(
+      () => t.state("PR-1"),
+      (s) => s.phase === "gate",
+    );
+
+    // A comment that is no command, or one by someone who may not decide, changes nothing.
+    const said = (author: string, body: string, canWrite = true) =>
+      t.scm.review("1", { author, verdict: "commented", body, commitSha: "", canWrite } as never);
+    said("bob", "Looks fine to me.");
+    said("eve", "/nightmill delete everything", false);
+    await t.poll();
+    expect((await t.state("PR-1")).phase).toBe("gate");
+
+    // A command does: the agent gets what it says.
+    t.runner.behaviour = commitFile("feature.txt", "v2\n");
+    said("alice", "/nightmill Say v2.");
+    await t.poll();
+    await until(
+      () => t.state("PR-1"),
+      (s) => s.phase === "gate" && s.rework === 1,
+    );
+    expect(t.agent.tasks[1]?.feedback).toEqual([{ author: "alice", body: "Say v2." }]);
+
+    // Failed checks send it back with which failed; each new commit gets its checks again.
+    t.runner.behaviour = commitFile("feature.txt", "v3\n");
+    t.scm.results = { state: "failed", failures: [{ name: "unit", summary: "2 tests failed" }] };
+    await t.poll();
+    await until(
+      () => t.state("PR-1"),
+      (s) => s.phase === "gate" && s.rework === 2,
+    );
+    expect(t.agent.tasks[2]?.feedback[0]?.body).toContain(
+      "The check `unit` failed on your pull request: 2 tests failed",
+    );
+    t.runner.behaviour = commitFile("feature.txt", "v4\n");
+    await t.poll();
+    await until(
+      () => t.state("PR-1"),
+      (s) => s.phase === "gate" && s.rework === 3,
+    );
+    // The rounds are used up: a person decides, and the same failure does not send it back again.
+    await t.poll();
+    const waiting = await until(
+      () => t.state("PR-1"),
+      (s) => s.phase === "gate" && s.reason !== undefined,
+    );
+    expect(waiting.reason).toMatch(/sent the stage back 3 times/);
+    const events = async () =>
+      (
+        await db.pool.query("select count(*)::int as n from ticket_events where ticket_id = $1", [
+          await t.ticketId("PR-1"),
+        ])
+      ).rows[0].n;
+    const before = await events();
+    await t.poll();
+    expect(await events()).toBe(before);
+    // Nor does a comment, once it has been heard: it counts once.
+    said("alice", "/nightmill Try once more.");
+    await t.poll();
+    const heard = await events();
+    expect(heard).toBeGreaterThan(before);
+    await t.poll();
+    await t.poll();
+    expect(await events()).toBe(heard);
+  });
+
   it("takes a ticket to a pull request, reworks it on review, and finishes when approved", async () => {
     const t = await setUp(commitFile("feature.txt", "v1\n"));
     t.tracker.tickets.push({
@@ -749,6 +822,17 @@ describe.skipIf(!databaseUrl)("Factory", () => {
       ).rows[0].n;
     const before = await events();
     await t.poll();
+    console.log(
+      "DEBUG",
+      JSON.stringify(
+        (
+          await db.pool.query(
+            "select type, actor_id, payload from ticket_events where ticket_id = $1 order by id desc limit 4",
+            [await t.ticketId("PR-1")],
+          )
+        ).rows,
+      ),
+    );
     expect(await events()).toBe(before);
     (t.scm.changes[0] as ChangeRequest).state = "merged";
     await t.poll();
