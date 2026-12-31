@@ -63,7 +63,7 @@ describe.skipIf(!databaseUrl)("Engine", () => {
     };
   }
 
-  function newEngine(handlers: CommandHandlers, config = phase1) {
+  function newEngine(handlers: CommandHandlers, config = phase1, leaseSeconds?: number) {
     return new Engine({
       pool: db.pool,
       configFor: async () => config,
@@ -71,6 +71,7 @@ describe.skipIf(!databaseUrl)("Engine", () => {
       logger: silent,
       pollIntervalMs: 100,
       maxAttempts: { "start-run": 2, publish: 1 },
+      ...(leaseSeconds === undefined ? {} : { leaseSeconds }),
     });
   }
 
@@ -427,6 +428,27 @@ describe.skipIf(!databaseUrl)("Engine", () => {
     );
     expect(mine.rows[0]?.n).toBeGreaterThan(0);
     await db.pool.query("delete from server_workers where worker_id like 'other-%'");
+  });
+
+  it("leaves a job that takes longer than the lease to the worker doing it", async () => {
+    // Such as building a project's sandbox image, which takes minutes.
+    const started: string[] = [];
+    const handlers = happyHandlers({
+      "start-run": async (_command, context) => {
+        started.push(context.ticketId);
+        await new Promise((resolve) => setTimeout(resolve, 4000));
+      },
+    });
+    engine = newEngine(handlers, phase1, 1);
+    await engine.start({ recover: true });
+    const { ticketId } = await importTicket(engine);
+    await until(
+      async () => started,
+      (list) => list.includes(ticketId),
+    );
+    // Lease and checks, several times over.
+    await new Promise((resolve) => setTimeout(resolve, 3500));
+    expect(started.filter((id) => id === ticketId)).toHaveLength(1);
   });
 
   it("gives what it held to others at once after stopping on purpose", async () => {

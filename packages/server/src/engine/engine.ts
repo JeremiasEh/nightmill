@@ -87,7 +87,10 @@ export class Engine {
   readonly store: TicketStore;
   readonly #options: EngineOptions;
   #runner: Runner | undefined;
-  /** This process's workers, which it keeps alive. */
+  /**
+   * This process's workers, which it keeps alive, and their pool: graphile
+   * worker locks a job with the pool's id, not the worker's.
+   */
   readonly #workers = new Set<string>();
   #timers: NodeJS.Timeout[] = [];
   /** The heartbeat being written, which `stop` waits for. */
@@ -125,6 +128,13 @@ export class Engine {
     });
     events.on("worker:release", ({ worker }: { worker: { workerId: string } }) => {
       this.#workers.delete(worker.workerId);
+    });
+    events.on("pool:create", ({ workerPool }: { workerPool: { id: string } }) => {
+      this.#workers.add(workerPool.id);
+      void this.#beat();
+    });
+    events.on("pool:release", ({ workerPool }: { workerPool: { id: string } }) => {
+      this.#workers.delete(workerPool.id);
     });
     if (options.recover) {
       const lease = this.#leaseMs();
