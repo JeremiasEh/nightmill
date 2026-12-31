@@ -7,9 +7,15 @@ its output.
 
 ## The run
 
-- **Image:** built from [`images/agent-claude-code`](../images/agent-claude-code/Dockerfile):
-  Node, Claude Code at a pinned version, git, ripgrep. Configure it pinned by
-  digest.
+- **Image:** built from
+  [`images/agent-claude-code`](../images/agent-claude-code/Dockerfile) on the
+  [agent base image](custom-agents.md#building-on-the-base-image) (Node, git,
+  ripgrep and `nightmill-harness`): Claude Code at a pinned version. Configure
+  it pinned by digest.
+- **Started by** `nightmill-harness claude-code` in the image, by the
+  [agent contract](custom-agents.md): nightmill writes the task into the run,
+  and the harness writes Claude Code's files below, starts it as follows, and turns
+  its output into nightmill's events.
 - **Command:** `claude -p --output-format stream-json --verbose --model <model>
   --permission-mode bypassPermissions --no-session-persistence`, with the
   prompt on standard input from a file. Claude Code may do anything inside the

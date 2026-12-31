@@ -12,7 +12,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { SECRET_PLACEHOLDER } from "@nightmill/sdk";
 import { describe, expect, it } from "vitest";
-import { CodexRuntime } from "./runtime.js";
+import { CodexCli } from "./cli.js";
 
 const runtime = process.env.NIGHTMILL_TEST_RUNTIME;
 const image = process.env.NIGHTMILL_TEST_CODEX_IMAGE;
@@ -62,7 +62,7 @@ describe.skipIf(!enabled)("agent image", () => {
   it("runs an invocation: the command, the files, and what Codex reports", {
     timeout: 150_000,
   }, () => {
-    const codex = new CodexRuntime({ image: `sha256:${"0".repeat(64)}` });
+    const codex = new CodexCli({ image: `sha256:${"0".repeat(64)}` });
     const invocation = codex.invocation({
       runId: "run-1",
       stage: "implement",

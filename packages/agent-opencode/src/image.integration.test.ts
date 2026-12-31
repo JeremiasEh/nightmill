@@ -10,7 +10,7 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { OpenCodeRuntime } from "./runtime.js";
+import { OpenCodeCli } from "./cli.js";
 
 const runtime = process.env.NIGHTMILL_TEST_RUNTIME;
 const image = process.env.NIGHTMILL_TEST_OPENCODE_IMAGE;
@@ -54,7 +54,7 @@ describe.skipIf(!enabled)("agent image", () => {
   });
 
   it("starts the command of an invocation", () => {
-    const invocation = new OpenCodeRuntime({ image: `sha256:${"0".repeat(64)}` }).invocation({
+    const invocation = new OpenCodeCli({ image: `sha256:${"0".repeat(64)}` }).invocation({
       runId: "run-1",
       stage: "implement",
       model: "ollama/qwen3",

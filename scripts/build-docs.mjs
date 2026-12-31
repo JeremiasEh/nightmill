@@ -42,6 +42,7 @@ const SECTIONS = [
       "agent-codex",
       "agent-gemini-cli",
       "agent-opencode",
+      "custom-agents",
       "scm-github",
       "scm-gitlab",
       "scm-bitbucket",

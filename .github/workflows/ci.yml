@@ -61,6 +61,9 @@ jobs:
         run: echo "NIGHTMILL_TEST_HELPER_IMAGE=$(docker build --quiet images/git-helper)" >> "$GITHUB_ENV"
       - name: Build the image builder
         run: echo "NIGHTMILL_TEST_BUILDER_IMAGE=$(docker build --quiet images/image-builder)" >> "$GITHUB_ENV"
+      # Every agent image is built on it, by its local name (images/agent-*/Dockerfile).
+      - name: Build the agent base image
+        run: docker build --quiet --tag nightmill/agent-base:local --file images/agent-base/Dockerfile .
       - name: Build the Claude Code agent image
         run: echo "NIGHTMILL_TEST_AGENT_IMAGE=$(docker build --quiet images/agent-claude-code)" >> "$GITHUB_ENV"
       - name: Build the OpenCode agent image
@@ -169,6 +172,9 @@ jobs:
         run: echo "NIGHTMILL_TEST_HELPER_IMAGE=$(docker build --quiet images/git-helper)" >> "$GITHUB_ENV"
       - name: Build the image builder
         run: echo "NIGHTMILL_TEST_BUILDER_IMAGE=$(docker build --quiet images/image-builder)" >> "$GITHUB_ENV"
+      # Every agent image is built on it, by its local name (images/agent-*/Dockerfile).
+      - name: Build the agent base image
+        run: docker build --quiet --tag nightmill/agent-base:local --file images/agent-base/Dockerfile .
       - name: Build the Claude Code agent image
         run: echo "NIGHTMILL_TEST_AGENT_IMAGE=$(docker build --quiet images/agent-claude-code)" >> "$GITHUB_ENV"
       - name: Build the OpenCode agent image
@@ -178,7 +184,7 @@ jobs:
       - name: Build the Gemini CLI agent image
         run: echo "NIGHTMILL_TEST_GEMINI_CLI_IMAGE=$(docker build --quiet images/agent-gemini-cli)" >> "$GITHUB_ENV"
       - name: Run the sandbox tests
-        run: pnpm exec vitest run --project runner --project agent-opencode --project agent-codex --project agent-gemini-cli
+        run: pnpm exec vitest run --project runner --project harness --project agent-opencode --project agent-codex --project agent-gemini-cli
       - name: Start the deployment
         run: scripts/smoke-deployment.sh
 

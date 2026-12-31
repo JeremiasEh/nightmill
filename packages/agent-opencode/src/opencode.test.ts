@@ -1,9 +1,9 @@
 import { readFileSync } from "node:fs";
 import { type AgentTask, checkRunSpec, type RunSpec, SECRET_PLACEHOLDER } from "@nightmill/sdk";
 import { describe, expect, it } from "vitest";
+import { OpenCodeCli } from "./cli.js";
 import { EventReader } from "./events.js";
 import openCode from "./plugin.js";
-import { OpenCodeRuntime } from "./runtime.js";
 
 const image = `nightmill/agent-opencode@sha256:${"d".repeat(64)}`;
 
@@ -25,7 +25,7 @@ const file = (invocation: { files: { path: string; content: string }[] }, path: 
   invocation.files.find((each) => each.path === path)?.content;
 
 describe("OpenCode's invocation", () => {
-  const runtime = new OpenCodeRuntime({ image });
+  const runtime = new OpenCodeCli({ image });
 
   it("runs any model with a provider", () => {
     expect(runtime.supports("openai/gpt-x")).toBe(true);
@@ -110,7 +110,7 @@ describe("OpenCode's invocation", () => {
   });
 
   it("speaks Anthropic's and OpenAI's own APIs to them, and as told to others", () => {
-    const provider = (runtime: OpenCodeRuntime, model: string) => {
+    const provider = (runtime: OpenCodeCli, model: string) => {
       const [name] = model.split("/");
       const invocation = runtime.invocation({
         ...task,
@@ -129,7 +129,7 @@ describe("OpenCode's invocation", () => {
       npm: "@ai-sdk/openai",
       options: { baseURL: "http://nightmill-egress:3128/model/openai" },
     });
-    const told = new OpenCodeRuntime({ image, apis: { gateway: "anthropic" } });
+    const told = new OpenCodeCli({ image, apis: { gateway: "anthropic" } });
     expect(provider(told, "gateway/claude-opus-5-5").npm).toBe("@ai-sdk/anthropic");
     // A model may have slashes of its own.
     expect(Object.keys(provider(runtime, "router/meta/llama-4").models)).toEqual(["meta/llama-4"]);
@@ -155,9 +155,7 @@ describe("OpenCode's invocation", () => {
   });
 
   it("needs a pinned image and a provider", async () => {
-    expect(() => new OpenCodeRuntime({ image: "nightmill/agent-opencode:latest" })).toThrow(
-      "digest",
-    );
+    expect(() => new OpenCodeCli({ image: "nightmill/agent-opencode:latest" })).toThrow("digest");
     expect(() => runtime.invocation({ ...task, model: "qwen3" })).toThrow("<provider>/<model>");
     expect((await openCode.create({ image }, {} as never)).image).toBe(image);
   });

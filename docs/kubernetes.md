@@ -39,12 +39,19 @@ the server pod, and the database away from all but the server.
 ## Setting it up
 
 Build the agent's image and push it to your registry: it contains Claude Code,
-which only Anthropic may distribute.
+which only Anthropic may distribute. It is built on the release's agent base
+image, which `deploy/release.env` names as `NIGHTMILL_AGENT_BASE_IMAGE`:
 
 ```sh
-docker build -t registry.example.com/nightmill/agent-claude-code:1 images/agent-claude-code
+. deploy/release.env
+docker build -t registry.example.com/nightmill/agent-claude-code:1 \
+  --build-arg BASE_IMAGE="$NIGHTMILL_AGENT_BASE_IMAGE" images/agent-claude-code
 docker push registry.example.com/nightmill/agent-claude-code:1
 ```
+
+Build it anew with each release: the server and the agent images keep to the
+same [agent contract](custom-agents.md). A [custom agent](custom-agents.md)'s
+image from a private registry is pulled with the runner's `imagePullSecrets`.
 
 nightmill's own images are those of a [release](https://github.com/JeremiasEh/nightmill/releases):
 `deploy/release.env` in its archive names them by digest. Then write your values:

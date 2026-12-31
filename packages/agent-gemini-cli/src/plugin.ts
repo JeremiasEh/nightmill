@@ -1,5 +1,6 @@
 import { type AgentRuntime, definePlugin, SDK_VERSION } from "@nightmill/sdk";
-import { GeminiCliRuntime, GeminiCliSettings } from "./runtime.js";
+import { GeminiCliSettings } from "./cli.js";
+import { GeminiCliRuntime } from "./runtime.js";
 
 /** The `gemini-cli` agent runtime. */
 export default definePlugin({

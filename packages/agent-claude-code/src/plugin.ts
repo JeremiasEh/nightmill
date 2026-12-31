@@ -1,5 +1,6 @@
 import { type AgentRuntime, definePlugin, SDK_VERSION } from "@nightmill/sdk";
-import { ClaudeCodeRuntime, ClaudeCodeSettings } from "./runtime.js";
+import { ClaudeCodeSettings } from "./cli.js";
+import { ClaudeCodeRuntime } from "./runtime.js";
 
 /** The `claude-code` agent runtime. */
 export default definePlugin({

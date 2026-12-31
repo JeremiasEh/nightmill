@@ -1,5 +1,6 @@
 import { ClaudeCodeSettings } from "@nightmill/agent-claude-code";
 import { CodexSettings } from "@nightmill/agent-codex";
+import { CustomSettings } from "@nightmill/agent-custom";
 import { GeminiCliSettings } from "@nightmill/agent-gemini-cli";
 import { OpenCodeSettings } from "@nightmill/agent-opencode";
 import { z } from "zod";
@@ -8,6 +9,11 @@ import type { InstanceConfig } from "./config.js";
 /** The agent runtimes nightmill brings. */
 export const AGENT_PLUGINS = ["claude-code", "opencode", "codex", "gemini-cli"] as const;
 export type AgentPlugin = (typeof AGENT_PLUGINS)[number];
+/** An image of the company's own, or of others, that keeps to the agent contract. */
+export const CUSTOM_PLUGIN = "custom";
+/** What an agent can be built on, in the web interface. */
+export const AGENT_KINDS = [...AGENT_PLUGINS, CUSTOM_PLUGIN] as const;
+type AgentKind = (typeof AGENT_KINDS)[number];
 
 /**
  * The harness versions this release of nightmill pins in its agent images
@@ -38,7 +44,29 @@ export const missingImages = (env: Record<string, string | undefined> = process.
  * as the APIs of Bedrock or a model's limits, stay as they are.
  */
 export const AgentChange = z.strictObject({
-  plugin: z.enum(AGENT_PLUGINS),
+  plugin: z.enum(AGENT_KINDS),
+  /** A custom agent: its image, pinned by digest. */
+  image: z
+    .string()
+    .trim()
+    .max(500)
+    .regex(
+      /^[^\s@]+@sha256:[0-9a-f]{64}$/,
+      "name the image with its digest: `registry.example.com/agents/x@sha256:<digest>`",
+    )
+    .optional(),
+  /** A custom agent: what starts it in the image; empty for `nightmill-agent`. */
+  command: z.array(z.string().min(1).max(1000)).max(50).optional(),
+  /** A custom agent: the providers whose API it speaks. */
+  providers: z
+    .array(
+      z
+        .string()
+        .regex(/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/)
+        .max(63),
+    )
+    .max(50)
+    .optional(),
   /** Claude Code: an API key or a subscription; as the egress proxy has it. */
   credential: z.enum(["api-key", "oauth"]).optional(),
   /** Claude Code: a run stops when it has spent this much; null for no limit. */
@@ -89,6 +117,8 @@ export type AgentChange = z.infer<typeof AgentChange>;
 export interface AgentView {
   name: string;
   plugin: string;
+  /** A custom agent: its image, command and providers; null for nightmill's own. */
+  custom: { image: string; command: string[]; providers: string[] } | null;
   credential: "api-key" | "oauth" | null;
   maxBudgetUsd: number | null;
   /** The plugin for the models its own cannot run. */
@@ -119,19 +149,21 @@ export class AgentSettingsError extends Error {
 }
 
 type Stored = Record<string, unknown>;
-const TITLES: Record<AgentPlugin, string> = {
+const TITLES: Record<AgentKind, string> = {
   "claude-code": "Claude Code",
   opencode: "OpenCode",
   codex: "Codex",
   "gemini-cli": "Gemini CLI",
+  custom: "A custom agent",
 };
 const SCHEMAS = {
   "claude-code": ClaudeCodeSettings,
   opencode: OpenCodeSettings,
   codex: CodexSettings,
   "gemini-cli": GeminiCliSettings,
+  custom: CustomSettings,
 };
-const SHOWN = new Set(["credential", "maxBudgetUsd"]);
+const SHOWN = new Set(["credential", "maxBudgetUsd", "image", "command", "providers"]);
 /** What all runtimes take, and so stays when an agent changes its runtime. */
 const SHARED = ["home", "gitAuthor"];
 /** Only to check the settings: the deployment passes the real image. */
@@ -151,9 +183,19 @@ export function agentsView(
     const settings = record(agent.with);
     const credential = settings.credential;
     const budget = settings.maxBudgetUsd;
+    const strings = (value: unknown) =>
+      Array.isArray(value) ? value.filter((each) => typeof each === "string") : [];
     return {
       name,
       plugin: agent.plugin,
+      custom:
+        agent.plugin === CUSTOM_PLUGIN
+          ? {
+              image: typeof settings.image === "string" ? settings.image : "",
+              command: strings(settings.command),
+              providers: strings(settings.providers),
+            }
+          : null,
       credential:
         agent.plugin === "claude-code" ? (credential === "oauth" ? "oauth" : "api-key") : null,
       maxBudgetUsd: typeof budget === "number" ? budget : null,
@@ -180,7 +222,10 @@ export function changeAgent(stored: unknown, name: string, change: AgentChange):
   const settings = same
     ? record(before.with)
     : Object.fromEntries(
-        Object.entries(record(before.with)).filter(([key]) => SHARED.includes(key)),
+        Object.entries(record(before.with)).filter(
+          // A custom agent makes its own commits.
+          ([key]) => SHARED.includes(key) && (change.plugin !== CUSTOM_PLUGIN || key === "home"),
+        ),
       );
   const agent: Stored = { plugin: change.plugin };
   if (change.plugin === "claude-code") {
@@ -193,8 +238,27 @@ export function changeAgent(stored: unknown, name: string, change: AgentChange):
       "invalid",
     );
   }
+  const custom = change.plugin === CUSTOM_PLUGIN;
+  if (custom) {
+    if (change.image !== undefined) settings.image = change.image;
+    if (change.command !== undefined) {
+      if (change.command.length > 0) settings.command = change.command;
+      else delete settings.command;
+    }
+    if (change.providers !== undefined) settings.providers = change.providers;
+  } else if (
+    change.image !== undefined ||
+    change.command !== undefined ||
+    change.providers !== undefined
+  ) {
+    throw new AgentSettingsError(
+      `${TITLES[change.plugin]} comes with nightmill: the deployment brings its image, and it knows its models`,
+      "invalid",
+    );
+  }
   const schema = SCHEMAS[change.plugin];
-  const checked = schema.safeParse({ ...settings, image: IMAGE });
+  // nightmill's own get their image from the deployment; a custom agent names its own.
+  const checked = schema.safeParse(custom ? settings : { ...settings, image: IMAGE });
   if (!checked.success) {
     const problem = checked.error.issues[0];
     throw new AgentSettingsError(

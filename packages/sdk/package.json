@@ -21,9 +21,13 @@
     "dist"
   ],
   "dependencies": {
-    "@nightmill/core": "workspace:*"
+    "@nightmill/core": "workspace:*",
+    "zod": "^4.6.7"
   },
   "scripts": {
     "build": "tsc --build"
+  },
+  "devDependencies": {
+    "ajv": "^8.20.0"
   }
 }

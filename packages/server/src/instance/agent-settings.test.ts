@@ -42,6 +42,7 @@ describe("the company's agents", () => {
       {
         name: "developer",
         plugin: "claude-code",
+        custom: null,
         credential: "oauth",
         maxBudgetUsd: 5,
         otherModels: "opencode",
@@ -56,6 +57,7 @@ describe("the company's agents", () => {
       {
         name: "local",
         plugin: "opencode",
+        custom: null,
         credential: null,
         maxBudgetUsd: null,
         otherModels: null,
@@ -210,6 +212,57 @@ describe("the company's agents", () => {
       "nightmill needs at least one agent",
     );
     expect(() => removeAgent(STORED, "nobody", none)).toThrow("there is no agent nobody");
+  });
+});
+
+describe("custom agents", () => {
+  const image = `registry.example.com/agents/aider@sha256:${"d".repeat(64)}`;
+
+  it("take an image by digest, its command and the providers it speaks", () => {
+    const agents = changeAgent(STORED, "aider", {
+      plugin: "custom",
+      image,
+      command: ["aider-agent", "--quiet"],
+      providers: ["openai"],
+      maxRuns: 2,
+    });
+    expect(agents.aider).toEqual({
+      plugin: "custom",
+      with: { image, command: ["aider-agent", "--quiet"], providers: ["openai"] },
+      maxRuns: 2,
+    });
+    const config = InstanceConfig.parse({ agents, policies: POLICIES });
+    expect(agentsView(config, []).find(({ name }) => name === "aider")).toMatchObject({
+      plugin: "custom",
+      custom: { image, command: ["aider-agent", "--quiet"], providers: ["openai"] },
+      credential: null,
+      settings: [],
+    });
+    // An empty command is the image's `nightmill-agent`.
+    expect(changeAgent(agents, "aider", { plugin: "custom", command: [] }).aider).toEqual({
+      plugin: "custom",
+      with: { image, providers: ["openai"] },
+      maxRuns: 2,
+    });
+  });
+
+  it("need an image and providers; nightmill's own take neither", () => {
+    expect(() => changeAgent(STORED, "x", { plugin: "custom", providers: ["openai"] })).toThrow(
+      /image/,
+    );
+    expect(() => changeAgent(STORED, "x", { plugin: "custom", image })).toThrow(/providers/);
+    expect(() =>
+      changeAgent(STORED, "developer", { plugin: "codex", image, providers: ["openai"] }),
+    ).toThrow("Codex comes with nightmill");
+  });
+
+  it("keep no commit author of the agent they replace", () => {
+    const stored = {
+      dev: { plugin: "codex", with: { home: "/home/x", gitAuthor: { name: "a", email: "a@b" } } },
+    };
+    expect(
+      changeAgent(stored, "dev", { plugin: "custom", image, providers: ["openai"] }).dev,
+    ).toEqual({ plugin: "custom", with: { home: "/home/x", image, providers: ["openai"] } });
   });
 });
 

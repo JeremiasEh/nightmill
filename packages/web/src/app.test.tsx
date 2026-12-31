@@ -5404,3 +5404,89 @@ describe("review", () => {
     expect(screen.queryByRole("button", { name: "Approve…" })).toBeNull();
   });
 });
+
+describe("an agent of the company's own image", () => {
+  it("is added with its image, command and providers, and shown with them", async () => {
+    const image = `registry.example.com/agents/aider@sha256:${"e".repeat(64)}`;
+    const agents = [
+      {
+        name: "developer",
+        plugin: "claude-code",
+        custom: null,
+        credential: "api-key",
+        maxBudgetUsd: null,
+        otherModels: null,
+        model: null,
+        maxRuns: null,
+        instructions: null,
+        mcp: [],
+        skills: [],
+        settings: [],
+        projects: ["shop"],
+      },
+      {
+        name: "aider",
+        plugin: "custom",
+        custom: { image, command: [], providers: ["openai"] },
+        credential: null,
+        maxBudgetUsd: null,
+        otherModels: null,
+        model: null,
+        maxRuns: null,
+        instructions: null,
+        mcp: [],
+        skills: [],
+        settings: [],
+        projects: [],
+      },
+    ];
+    answers["GET /agents"] = () => [
+      200,
+      {
+        agents,
+        plugins: ["claude-code", "opencode", "codex", "gemini-cli", "custom"],
+        missingImages: [],
+        versions: { "claude-code": "2.1.341" },
+        changeable: true,
+        source: "store",
+      },
+    ];
+    answers["GET /setup/model"] = () => [200, MODEL_ACCESS];
+    const sent: unknown[] = [];
+    answers["PUT /agents/agent"] = ({ body }) => {
+      sent.push(body);
+      return [200, { version: 3, restart: true }];
+    };
+    open("/agents");
+    const user = userEvent.setup();
+    const aider = await screen.findByRole("region", { name: "aider" });
+    expect(aider.textContent).toContain("Agent harnessYour own image");
+    expect(aider.textContent).toContain(`Image${image}`);
+    expect(aider.textContent).toContain("Startsnightmill-agent");
+    expect(aider.textContent).toContain("Models ofopenai");
+
+    await user.click(screen.getByRole("button", { name: /Add an agent/ }));
+    await user.click(screen.getByRole("button", { name: /^Your own image/ }));
+    expect(screen.getByLabelText<HTMLInputElement>("Name").value).toBe("agent");
+    expect(screen.getByRole("link", { name: "the agent contract" }).getAttribute("href")).toContain(
+      "custom-agents.html",
+    );
+    // Without the providers it speaks, it cannot run anything.
+    await user.type(screen.getByLabelText("Image"), image);
+    await user.click(screen.getByRole("button", { name: "Add" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("Choose the providers");
+    await user.type(screen.getByLabelText("Command"), "aider-agent  --quiet");
+    await user.click(await screen.findByLabelText("openai"));
+    await user.type(screen.getByLabelText("Others"), "ollama");
+    await user.click(screen.getByRole("button", { name: "Add" }));
+    await screen.findByText(/agent added/);
+    expect(sent).toEqual([
+      expect.objectContaining({
+        plugin: "custom",
+        image,
+        command: ["aider-agent", "--quiet"],
+        providers: ["openai", "ollama"],
+      }),
+    ]);
+  });
+});

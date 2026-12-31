@@ -21,7 +21,7 @@
     "db:generate": "pnpm --filter @nightmill/db db:generate",
     "db:generate:custom": "pnpm --filter @nightmill/db db:generate:custom",
     "db:check": "scripts/check-migrations.sh",
-    "schema:update": "vitest run --project core --update src/factory"
+    "schema:update": "vitest run --project core --update src/factory && vitest run --project sdk --update src/harness.test.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.12",

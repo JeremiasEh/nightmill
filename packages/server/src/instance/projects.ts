@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { claudeCodePlugin } from "@nightmill/agent-claude-code";
 import { codexPlugin } from "@nightmill/agent-codex";
+import { customAgentPlugin } from "@nightmill/agent-custom";
 import { geminiCliPlugin } from "@nightmill/agent-gemini-cli";
 import { openCodePlugin } from "@nightmill/agent-opencode";
 import {
@@ -74,6 +75,7 @@ export function builtinPlugins(): PluginRegistry {
   plugins.register(openCodePlugin);
   plugins.register(codexPlugin);
   plugins.register(geminiCliPlugin);
+  plugins.register(customAgentPlugin);
   plugins.register(githubPlugin);
   plugins.register(gitTrackerPlugin);
   plugins.register(githubIssuesPlugin);

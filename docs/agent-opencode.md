@@ -9,15 +9,20 @@ Anthropic's models too.
 
 ## The run
 
-- **Image:** from [`images/agent-opencode`](../images/agent-opencode/Dockerfile):
-  Node, the OpenCode binary at a pinned version, checked against npm's
-  integrity, git, ripgrep, and OpenCode's MIT licence. A release publishes it
-  as `ghcr.io/jeremiaseh/nightmill-agent-opencode`, and its `release.env`
-  names it by digest; `setup.sh` fetches it (in a git checkout: builds it) if
-  an agent has `plugin: opencode`, as nightmill's first agent does for other
-  models (see Agents); after adding such an agent there,
-  run `./setup.sh` and `docker compose up -d` again. On Kubernetes, set
-  `images.agentOpenCode` to it.
+- **Image:** from
+  [`images/agent-opencode`](../images/agent-opencode/Dockerfile) on the [agent
+base image](custom-agents.md#building-on-the-base-image) (Node, git, ripgrep
+  and `nightmill-harness`): the OpenCode binary at a pinned version, checked
+  against npm's integrity, and OpenCode's MIT licence. A release publishes it as
+  `ghcr.io/jeremiaseh/nightmill-agent-opencode`, and its `release.env` names it
+  by digest; `setup.sh` fetches it (in a git checkout: builds it) if an agent
+  has `plugin: opencode`, as nightmill's first agent does for other models (see
+  Agents); after adding such an agent there, run `./setup.sh` and `docker
+  compose up -d` again. On Kubernetes, set `images.agentOpenCode` to it.
+- **Started by** `nightmill-harness opencode` in the image, by the
+  [agent contract](custom-agents.md): nightmill writes the task into the run,
+  and the harness writes OpenCode's files below, starts it as follows, and turns
+  its output into nightmill's events.
 - **Command:** `opencode run --pure --format json --auto --model <model>`,
   with the prompt on standard input from a file. `--auto` lets it do anything
   inside the sandbox, which is the boundary.

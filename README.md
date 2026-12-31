@@ -47,6 +47,8 @@ installer yet; [Deployment](docs/deployment.md) has the same steps by hand.
 | `packages/agent-opencode`    | Agent runtime for OpenCode, for models of any provider               |
 | `packages/agent-codex`       | Agent runtime for Codex CLI, for Responses API models                |
 | `packages/agent-gemini-cli`  | Agent runtime for Gemini CLI, for Gemini on Vertex AI                |
+| `packages/agent-custom`      | Custom agents: any image that keeps to the agent contract            |
+| `packages/harness`           | `nightmill-harness`, which runs nightmill's agents in their images   |
 | `packages/tracker-git`       | Git tracker: tickets as Markdown in the repository                   |
 | `packages/tracker-jira`      | Jira tracker: issues with a label, Cloud and Data Center             |
 | `packages/tracker-linear`    | Linear tracker: issues of a team with a label                        |
@@ -101,6 +103,7 @@ Also on the website, easier to read: [nightmill.io/docs](https://nightmill.io/do
 - [OpenCode](docs/agent-opencode.md) — models of other providers, such as a local one
 - [Codex](docs/agent-codex.md) — OpenAI's Codex CLI, for OpenAI's models and others with the Responses API
 - [Gemini CLI](docs/agent-gemini-cli.md) — Google's Gemini CLI, for Gemini models on Vertex AI
+- [Your own](docs/custom-agents.md) — any agent in an image that keeps to nightmill's agent contract
 - [Git tracker](docs/tracker-git.md) — tickets as Markdown files in the repository
 - [GitHub Issues](docs/tracker-github.md) — issues with a label as tickets, and whose count
 - [Jira](docs/tracker-jira.md) — Jira issues with a label as tickets, Cloud and Data Center

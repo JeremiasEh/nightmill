@@ -4194,7 +4194,7 @@ describe.skipIf(!databaseUrl)("API", () => {
       // As a new installation starts.
       expect(await view()).toMatchObject({
         agents: [{ name: "developer", plugin: "claude-code", otherModels: "opencode" }],
-        plugins: ["claude-code", "opencode", "codex", "gemini-cli"],
+        plugins: ["claude-code", "opencode", "codex", "gemini-cli", "custom"],
         missingImages: expect.arrayContaining(["codex", "gemini-cli"]),
       });
       const put = (name: string, body: unknown) => call("PUT", `/agents/${name}`, { body }, api);
@@ -4215,6 +4215,30 @@ describe.skipIf(!databaseUrl)("API", () => {
       expect((await settingsStore.history()).map((version) => version.comment).slice(0, 3)).toEqual(
         ["agents: local removed", "agents: local added", "agents: developer changed"],
       );
+
+      // An agent of the company's own image, pinned by its digest.
+      const image = `registry.example.com/agents/ours@sha256:${"c".repeat(64)}`;
+      expect(
+        (
+          await put("ours", {
+            plugin: "custom",
+            image: "registry.example.com/agents/ours:1",
+            providers: ["openai"],
+          })
+        ).statusCode,
+      ).toBe(400);
+      expect(
+        (await put("ours", { plugin: "custom", image, providers: ["openai"] })).statusCode,
+      ).toBe(200);
+      expect((await view()).agents).toContainEqual(
+        expect.objectContaining({
+          name: "ours",
+          plugin: "custom",
+          custom: { image, command: [], providers: ["openai"] },
+        }),
+      );
+      expect((await put("developer", { plugin: "claude-code", image })).statusCode).toBe(400);
+      expect((await call("DELETE", "/agents/ours", {}, api)).statusCode).toBe(200);
 
       // Set in nightmill.yaml: only there.
       // Only administrators.

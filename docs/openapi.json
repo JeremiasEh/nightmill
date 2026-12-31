@@ -114,7 +114,30 @@
                 "properties": {
                   "plugin": {
                     "type": "string",
-                    "enum": ["claude-code", "opencode", "codex", "gemini-cli"]
+                    "enum": ["claude-code", "opencode", "codex", "gemini-cli", "custom"]
+                  },
+                  "image": {
+                    "type": "string",
+                    "maxLength": 500,
+                    "pattern": "^[^\\s@]+@sha256:[0-9a-f]{64}$"
+                  },
+                  "command": {
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 1000
+                    }
+                  },
+                  "providers": {
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 63,
+                      "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"
+                    }
                   },
                   "credential": {
                     "type": "string",

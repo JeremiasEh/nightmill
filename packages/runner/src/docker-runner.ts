@@ -171,6 +171,9 @@ export class DockerRunner implements Runner, ImageBuilder {
   async #executeBuild(spec: ImageBuildSpec, run: ActiveRun): Promise<void> {
     let end: Extract<RunnerEvent, { type: "end" }>;
     try {
+      await this.#pull(spec.base, (stream, line) =>
+        run.events.push({ type: "output", stream, line }),
+      );
       const base = await this.#docker.inspectImage(spec.base);
       const key = imageKey(spec, base.Id);
       const build = this.#lastBuild.then(async () => {
@@ -361,6 +364,18 @@ export class DockerRunner implements Runner, ImageBuilder {
     return removed;
   }
 
+  /**
+   * An image named by digest that Docker does not have yet, such as a custom
+   * agent's from its registry, is pulled once. The digest pins it: what comes
+   * is what the administrator named, or nothing.
+   */
+  async #pull(image: string, emit: (stream: OutputStream, line: string) => void): Promise<void> {
+    if (!/^[^\s@]+@sha256:[0-9a-f]{64}$/.test(image)) return;
+    if (await this.#docker.hasImage(image)) return;
+    emit("stderr", `nightmill: pulling ${image}`);
+    await this.#docker.pullImage(image);
+  }
+
   /** Marks a Docker object as this instance's. */
   #own<T extends Labelled>(body: T): T {
     return { ...body, Labels: { ...body.Labels, [LABEL_INSTANCE]: this.#settings.instance } };
@@ -392,6 +407,7 @@ export class DockerRunner implements Runner, ImageBuilder {
 
     let end: Extract<RunnerEvent, { type: "end" }>;
     try {
+      await this.#pull(spec.image, emit);
       for (const name of Object.values(volumes)) {
         created.volumes.push(
           await this.#docker.createVolume(this.#own(volumeBody(spec.runId, name))),

@@ -283,6 +283,25 @@ export class DockerClient {
     return status !== 404;
   }
 
+  /**
+   * Pulls an image named by digest, such as a custom agent's, with the
+   * daemon's network. Only public images, or those the daemon may already
+   * read: it sends no registry credentials.
+   */
+  async pullImage(reference: string): Promise<void> {
+    const at = reference.lastIndexOf("@");
+    const { body } = await this.#request("POST", "/images/create", {
+      query: { fromImage: reference.slice(0, at), tag: reference.slice(at + 1) },
+    });
+    // The answer is a stream of JSON lines; a failure after its start is in there.
+    const lines = (await readAll(body)).toString("utf8").trim().split(/\r?\n/);
+    for (const line of lines) {
+      if (line === "") continue;
+      const message = JSON.parse(line) as { error?: string };
+      if (message.error !== undefined) throw new DockerError(500, message.error);
+    }
+  }
+
   /** Does nothing if the image is gone or in use. */
   async removeImage(id: string): Promise<void> {
     await this.#json("DELETE", `/images/${encodeURIComponent(id)}`, { accept: [404, 409] });

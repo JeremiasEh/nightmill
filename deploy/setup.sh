@@ -55,15 +55,20 @@ if [ -e release.env ]; then
   image=$(docker image inspect --format '{{.Id}}' "$NIGHTMILL_IMAGE")
   helper=$(docker image inspect --format '{{.Id}}' "$NIGHTMILL_HELPER_IMAGE")
   builder=$(docker image inspect --format '{{.Id}}' "$NIGHTMILL_BUILDER_IMAGE")
+  # What the agent images are built on, as the release published it.
+  base=$NIGHTMILL_AGENT_BASE_IMAGE
 else
   echo "building the images; the first time takes a few minutes"
   image=$(docker build --quiet --file ../images/nightmill/Dockerfile ..)
   helper=$(docker build --quiet ../images/git-helper)
   builder=$(docker build --quiet ../images/image-builder)
+  # What every agent image is built on: the tools, and nightmill-harness.
+  docker tag "$(docker build --quiet --file ../images/agent-base/Dockerfile ..)" nightmill/agent-base:local
+  base=nightmill/agent-base:local
 fi
 # Always built here: it contains Claude Code, which only Anthropic may distribute.
 echo "building the agent's image"
-agent=$(docker build --quiet ../images/agent-claude-code)
+agent=$(docker build --quiet --build-arg "BASE_IMAGE=$base" ../images/agent-claude-code)
 # Named as well, so that `docker image prune` keeps them.
 docker tag "$image" nightmill/nightmill:local
 docker tag "$helper" nightmill/git-helper:local
@@ -91,7 +96,7 @@ if uses_plugin opencode yes; then
     opencode=$(docker image inspect --format '{{.Id}}' "$NIGHTMILL_OPENCODE_RELEASE_IMAGE")
   else
     echo "building OpenCode's image"
-    opencode=$(docker build --quiet ../images/agent-opencode)
+    opencode=$(docker build --quiet --build-arg "BASE_IMAGE=$base" ../images/agent-opencode)
   fi
   docker tag "$opencode" nightmill/agent-opencode:local
 fi
@@ -105,7 +110,7 @@ if uses_plugin codex; then
     codex=$(docker image inspect --format '{{.Id}}' "$NIGHTMILL_CODEX_RELEASE_IMAGE")
   else
     echo "building Codex's image"
-    codex=$(docker build --quiet ../images/agent-codex)
+    codex=$(docker build --quiet --build-arg "BASE_IMAGE=$base" ../images/agent-codex)
   fi
   docker tag "$codex" nightmill/agent-codex:local
 fi
@@ -118,7 +123,7 @@ if uses_plugin gemini-cli; then
     gemini_cli=$(docker image inspect --format '{{.Id}}' "$NIGHTMILL_GEMINI_CLI_RELEASE_IMAGE")
   else
     echo "building Gemini CLI's image"
-    gemini_cli=$(docker build --quiet ../images/agent-gemini-cli)
+    gemini_cli=$(docker build --quiet --build-arg "BASE_IMAGE=$base" ../images/agent-gemini-cli)
   fi
   docker tag "$gemini_cli" nightmill/agent-gemini-cli:local
 fi

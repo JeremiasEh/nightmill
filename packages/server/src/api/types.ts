@@ -699,6 +699,8 @@ export interface PricesView {
 export interface AgentView {
   name: string;
   plugin: string;
+  /** A custom agent: its image, the command that starts it and the providers it speaks; null for nightmill's own. */
+  custom: { image: string; command: string[]; providers: string[] } | null;
   credential: "api-key" | "oauth" | null;
   maxBudgetUsd: number | null;
   otherModels: string | null;

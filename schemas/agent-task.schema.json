@@ -1,0 +1,246 @@
+{
+  "$id": "https://nightmill.io/schemas/agent-task.schema.json",
+  "title": "nightmill agent task, contract 1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "contract": {
+      "type": "number",
+      "const": 1,
+      "description": "The contract's version"
+    },
+    "agent": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "description": "The kind of agent the run is for: the plugin, such as `claude-code`, or `custom`"
+    },
+    "home": {
+      "type": "string",
+      "format": "starts_with",
+      "pattern": "^\\/.*",
+      "description": "The run's home directory, which it may write"
+    },
+    "settings": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {},
+      "description": "The agent's settings, as the administrator set them in nightmill"
+    },
+    "brief": {
+      "type": "string",
+      "maxLength": 1000000,
+      "description": "The whole prompt, as nightmill's own agents read it: the instructions, the task, the principles, the review feedback, the other repositories and how to work"
+    },
+    "task": {
+      "type": "object",
+      "properties": {
+        "runId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "The run's id"
+        },
+        "stage": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "The pipeline stage the run is for"
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "`<provider>/<model>`, as the project's factory.yaml resolves it"
+        },
+        "modelEndpoint": {
+          "type": "string",
+          "description": "The base URL for the model's API: nightmill's egress proxy, which adds the credential"
+        },
+        "prompt": {
+          "type": "string",
+          "maxLength": 1000000,
+          "description": "The run's instructions, from the stage's prompt and the ticket"
+        },
+        "instructions": {
+          "description": "What the agent is for and how it works, as the organization defines it",
+          "type": "string",
+          "maxLength": 1000000
+        },
+        "readOnly": {
+          "description": "The run only looks and answers, such as a review: what it changes is dropped",
+          "type": "boolean",
+          "const": true
+        },
+        "principles": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Principles to follow, as paths in the workspace"
+        },
+        "organizationPrinciples": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "text": {
+                "type": "string",
+                "maxLength": 1000000
+              }
+            },
+            "required": [
+              "name",
+              "text"
+            ]
+          },
+          "description": "The organization's principles that are not in the repository"
+        },
+        "organizationSkills": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "description": {
+                "type": "string",
+                "maxLength": 1000000
+              },
+              "text": {
+                "type": "string",
+                "maxLength": 1000000
+              }
+            },
+            "required": [
+              "name",
+              "description",
+              "text"
+            ]
+          },
+          "description": "Skills the agent may use, each with when to use it"
+        },
+        "feedback": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "author": {
+                "type": "string"
+              },
+              "body": {
+                "type": "string",
+                "maxLength": 1000000
+              },
+              "path": {
+                "type": "string"
+              },
+              "line": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "author",
+              "body"
+            ]
+          },
+          "description": "Review comments to address, when the stage runs again"
+        },
+        "mcpServers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "url"
+            ]
+          },
+          "description": "MCP servers, each reached through nightmill's MCP proxy"
+        },
+        "workspace": {
+          "type": "string",
+          "description": "The git working copy's absolute path"
+        },
+        "repositories": {
+          "description": "The project's other repositories, as tags in the working copy's git",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "repository": {
+                "type": "string"
+              },
+              "tag": {
+                "type": "string"
+              },
+              "write": {
+                "type": "boolean"
+              },
+              "base": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "repository",
+              "tag"
+            ]
+          }
+        }
+      },
+      "required": [
+        "runId",
+        "stage",
+        "model",
+        "modelEndpoint",
+        "prompt",
+        "principles",
+        "organizationPrinciples",
+        "organizationSkills",
+        "feedback",
+        "mcpServers",
+        "workspace"
+      ],
+      "description": "Everything an agent needs for one run"
+    }
+  },
+  "required": [
+    "contract",
+    "agent",
+    "home",
+    "settings",
+    "brief",
+    "task"
+  ],
+  "description": "What nightmill gives an agent's container for one run (`$NIGHTMILL_TASK`)"
+}

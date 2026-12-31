@@ -17,6 +17,10 @@ rules) and refuses anything else.
 | agent   | run image  | the run's internal network | Does the work                                                        |
 | collect | git helper | none                       | Commits what is left uncommitted, bundles the branch                 |
 
+- **The run image** is the agent's, started by the [agent contract](custom-agents.md):
+  the run's files hold the task, and its output nightmill's events. An image
+  named by digest that Docker does not have yet, such as a custom agent's, is
+  pulled first, without registry credentials; the digest pins what comes.
 - **Copies, not mounts.** The repository arrives as a git bundle and leaves as one.
   Workspace, home and transfer area are Docker volumes of this run; nothing from
   the host is mounted.

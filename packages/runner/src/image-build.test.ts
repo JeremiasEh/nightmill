@@ -177,3 +177,43 @@ describe("image builds and the disk", () => {
     expect(seen().builds).toBe(0);
   });
 });
+
+describe("an agent image from a registry", () => {
+  const named = `registry.example.com/agents/aider@sha256:${"c".repeat(64)}`;
+
+  it("is pulled once, by its digest, before the project's image is built on it", async () => {
+    const pulled: string[] = [];
+    const docker = {
+      hasImage: async (id: string) => pulled.includes(id),
+      pullImage: async (reference: string) => void pulled.push(reference),
+      inspectImage: async () => {
+        throw new Error("stop here");
+      },
+    };
+    const runner = new DockerRunner(
+      { helperImage: image, builderImage: image },
+      {
+        bundles: {
+          read: () => Promise.reject(new Error("unused")),
+          write: () => Promise.reject(new Error("unused")),
+          freeBytes: async () => 1e12,
+        },
+        docker: docker as unknown as DockerClient,
+        egress: {
+          attach: async () => ({ env: {}, hosts: {} }),
+          close: async () => [],
+          detach: async () => {},
+        },
+      },
+    );
+    const lines: string[] = [];
+    for (const buildId of ["image-1", "image-2"]) {
+      const handle = await runner.buildImage({ ...spec, buildId, base: named });
+      for await (const event of handle.events()) {
+        if (event.type === "output") lines.push(event.line);
+      }
+    }
+    expect(pulled).toEqual([named]);
+    expect(lines).toEqual([`nightmill: pulling ${named}`]);
+  });
+});
