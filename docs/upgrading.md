@@ -20,6 +20,10 @@ Before any update, back up: `docker compose run --rm backup now` (see [Backups](
 
 **A ticket is done once its pull request is merged:** after its last stage, a ticket whose pull request nightmill does not merge itself waits as **Ready to merge** (phase `merge`, status `waiting`) instead of being done at once. It shows among what waits for people, is done when someone merges the pull request, and is cancelled if the pull request is closed; a review that requests changes still sends it back. So the tracker hears "done" only once the work is merged. Tickets that were done before the update stay done, and tickets that published their pull request before it end as before.
 
+**Messages on people's phones:** under Your account, everyone can turn on push messages for their phone or browser, and gets one when a ticket waits for them. nightmill can be added to a phone's home screen for that. It needs `http.publicUrl` with `https://` and the secrets key, and the server must reach the browsers' push services; see [Push messages](deployment.md#push-messages). The database gets two small tables by itself.
+
+**Needs you, grouped, and later:** Needs you groups what waits by what it waits for, and **Later…** puts a ticket aside for you until a time, or until it waits for something else.
+
 **Projects show how they work as steps:** a sentence, then a card per stage and one for the merge, in plain words, instead of a line of settings per stage.
 
 **The ticket page shows every step:** done, in progress, to come, skipped, failed or not reached, with a last step for the merge, and the evidence package and failure reports under **Records** at its end.

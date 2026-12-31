@@ -105,9 +105,12 @@ export async function readMetrics(
     http,
     version,
     auditForwarding,
+    push,
   }: {
     http: HttpMetrics;
     version: string;
+    /** Push messages to people's browsers since the start, when they are on. */
+    push?: { sent: number; failed: number };
     /** Where the audit log goes, and how far each got. */
     auditForwarding?: { name: string; behind: number; error: string | null }[];
   },
@@ -115,6 +118,15 @@ export async function readMetrics(
   const out = new Exposition();
   out.family("nightmill_build_info", "gauge", "Always 1; the version is a label.");
   out.sample("nightmill_build_info", { version }, 1);
+  if (push !== undefined) {
+    out.family(
+      "nightmill_push_messages_total",
+      "counter",
+      "Push messages to people's browsers and phones since the start, by whether they were sent.",
+    );
+    out.sample("nightmill_push_messages_total", { outcome: "sent" }, push.sent);
+    out.sample("nightmill_push_messages_total", { outcome: "failed" }, push.failed);
+  }
   if (auditForwarding !== undefined && auditForwarding.length > 0) {
     out.family(
       "nightmill_audit_forward_behind",

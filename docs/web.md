@@ -41,7 +41,7 @@ Your name at the bottom of the sidebar opens [your account](#account), the appea
 
 What needs you, and what is going on. On top, how many tickets wait for you, and how many agents are at work, how many tickets finished this week and what this month cost so far (the cost links to [Costs](#costs)): in all projects for administrators, in your projects for everyone else, as each figure says. You see the projects you are a [member](login.md#roles-in-a-project) of. Beside the list of decisions, the tickets in progress and those finished last, with a link to all tickets. A project whose tickets nightmill cannot read says so here, as on [Tickets](#tickets). The number next to **Home** in the sidebar is how many tickets wait for a decision.
 
-**Needs you** lists everything that waits for a human, longest first, with the pull request, why it waits, how [risky](factory-yaml.md#risk) the change is and what the agent says it did.
+**Needs you** lists everything that waits for a human, grouped by what it waits for (**To decide**, **To answer**, **Blocked**, **Ready to merge**), longest first in each group, with the pull request, why it waits, how [risky](factory-yaml.md#risk) the change is and what the agent says it did.
 
 | Action          | Does                                                                                                                                                      |
 | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -55,6 +55,8 @@ What needs you, and what is going on. On top, how many tickets wait for you, and
 You decide about the run you saw: if the ticket has moved on in the meantime, nightmill refuses. Reviews in the pull request and the [command line](deployment.md#command-line) work as before. It also lists gates that only other [approvers](login.md#roles) or other roles decide, such as code for a product owner: they have no buttons for you.
 
 The same actions are on the ticket's page. You only see those your [roles](login.md#roles) allow at the gate the ticket waits at.
+
+**Later…** puts a ticket aside for you: for an hour, until tomorrow at 9 or until next Monday at 9, by your clock. It goes to **Put aside for later** at the end of the list, and is back when the time is up, or at once when it waits for something else, such as after a rework round. **Show now** brings it back before. Only for you: everyone else still sees it, and it still counts as waiting.
 
 **Approve together:** if two or more changes that are rated low [risk](factory-yaml.md#risk) wait at a gate you may decide, Needs you lists them on top, to approve at once. Uncheck those you want to look at first. Each is decided as you saw it, with the comment "Approved together with other low-risk changes."; one that has moved on in the meantime is refused and named, the others are approved. Medium and high risk are never offered.
 
@@ -119,6 +121,8 @@ What finished runs cost today, this month or in total, by project, stage and mod
 ## Account
 
 Click your name at the bottom of the sidebar, then **Your account**, to see your roles, what they decide, and to change your password. It needs at least 15 characters; a sentence or a password manager works well. Everywhere else you are signed in, the session ends. **Command line** lists the computers whose command line you signed in, when each was last used, and signs them out; see [Command line](cli.md).
+
+**On your phone:** nightmill tells you in your phone's or computer's browser when a ticket waits for you: at a gate you may decide or ready to merge, with a question you may answer, or blocked, if you are an administrator. Tapping the message opens the ticket, where you decide. **Turn on on this device** asks the browser for permission; it lists your devices, sends a test message, and removes a device. On an iPhone or iPad, add nightmill to the home screen first (Share → **Add to Home Screen**) and turn it on from there; on Android, Chrome and Firefox can do it in the browser, and offer to install nightmill as an app too. The Mac app tells you in its own way. The message names the ticket and its project; what you decide stays in nightmill. See [Push messages](deployment.md#push-messages) for what the instance needs.
 
 `/cli-login` is where a command line's sign-in is confirmed: compare the code with the one your terminal shows, then **Allow** or **Refuse**.
 

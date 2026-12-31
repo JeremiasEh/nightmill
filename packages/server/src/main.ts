@@ -10,6 +10,7 @@ import { Accounts } from "./api/accounts.js";
 import { AuditForwarder } from "./api/audit-forward.js";
 import { Oidc } from "./api/oidc.js";
 import { readPages } from "./api/pages.js";
+import { WebPush } from "./api/push.js";
 import { RoleCatalog } from "./api/roles.js";
 import { ScimDirectory } from "./api/scim-directory.js";
 import { createApi, OIDC_CALLBACK } from "./api/server.js";
@@ -103,6 +104,13 @@ async function main(): Promise<void> {
     logger,
     service: { name: "nightmill", version: process.env.NIGHTMILL_VERSION ?? "dev" },
   });
+  // Web Push to people's browsers: the server's key follows from the secrets key, as the evidence key does.
+  const push = new WebPush({
+    pool,
+    seed: secrets.derive("web push key"),
+    publicUrl: config.http.publicUrl ?? "",
+    logger,
+  });
   const seed = secrets.derive("evidence signing key");
   const signer = seed === undefined ? undefined : new EvidenceSigner(seed);
 
@@ -169,6 +177,7 @@ async function main(): Promise<void> {
     evidence: { ...(signer && { signer }), version: process.env.NIGHTMILL_VERSION ?? "dev" },
     stops,
     notifier,
+    push,
   });
   const engine: Engine = new Engine({
     pool,
@@ -291,6 +300,7 @@ async function main(): Promise<void> {
             (scope === "project" && project.slug === name),
         ),
     },
+    push,
     notifications: {
       channels: () =>
         Object.entries(config.notifications).map(([name, channel]) => ({ name, ...channel })),

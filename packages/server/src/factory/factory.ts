@@ -112,7 +112,7 @@ import { scanReverts } from "./failures.js";
 import { LEARN_PROMPT, learningNotes } from "./learning.js";
 import { FactoryMarks } from "./marks.js";
 import { type MergeResult, mergeApproved, type RelatedTarget } from "./merging.js";
-import { type Notifier, waitingOf } from "./notify.js";
+import { type Notifier, type Waiting, waitingOf } from "./notify.js";
 import { HostPauses } from "./pauses.js";
 import { costOf, type Prices } from "./prices.js";
 import type { Project, Projects } from "./projects.js";
@@ -155,6 +155,8 @@ export interface FactoryOptions {
   stops?: Stops;
   /** Tells chats and webhooks when a ticket waits for a person. */
   notifier?: Notifier;
+  /** Tells the people themselves, on their phones and browsers. */
+  push?: { waiting(waiting: Waiting): Promise<void> };
   /** Signs evidence packages, which then name this version of nightmill. */
   evidence?: { signer?: EvidenceSigner; version: string };
   /** Sends a span for each finished run, if traces are sent anywhere. */
@@ -2020,8 +2022,8 @@ export class Factory {
 
   /** Tells the channels that a ticket waits for a person. Never keeps the report from going on. */
   async #notify(project: Project, ticket: TicketRow, context: CommandContext): Promise<void> {
-    const { notifier, pool, publicUrl } = this.#options;
-    if (notifier === undefined || !notifier.any) return;
+    const { notifier, push, pool, publicUrl } = this.#options;
+    if ((notifier === undefined || !notifier.any) && push === undefined) return;
     try {
       const { rows } = await pool.query<{ state: TicketState }>(
         `select payload->'state' as state from ticket_events
@@ -2032,7 +2034,7 @@ export class Factory {
       if (state === undefined) return;
       const waiting = waitingOf(this.#pipeline(project, ticket), state);
       if (waiting === undefined) return;
-      await notifier.send({
+      const message: Waiting = {
         project: project.slug,
         ticket: {
           id: context.ticketId,
@@ -2043,7 +2045,11 @@ export class Factory {
         stage: state.stage ?? null,
         ...waiting,
         link: publicUrl ? new URL(`/tickets/${context.ticketId}`, publicUrl).href : null,
-      });
+      };
+      await Promise.all([
+        notifier?.any ? notifier.send(message) : undefined,
+        push?.waiting(message),
+      ]);
     } catch (error) {
       context.logger.warn("cannot tell that the ticket waits", {
         ticketId: context.ticketId,

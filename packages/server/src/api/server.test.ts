@@ -1,4 +1,4 @@
-import { createHmac, randomBytes, randomUUID } from "node:crypto";
+import { createECDH, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -22,6 +22,7 @@ import { SettingsError, SettingsStore } from "../instance/settings.js";
 import type { SpanRecord, Tracer } from "../telemetry.js";
 import { Accounts } from "./accounts.js";
 import { LoginError } from "./oidc.js";
+import { WebPush } from "./push.js";
 import { ScimDirectory } from "./scim-directory.js";
 import { type ApiOptions, createApi } from "./server.js";
 import type { RunLogView, TicketDetailView, TicketView } from "./types.js";
@@ -2582,6 +2583,123 @@ describe.skipIf(!databaseUrl)("API", () => {
       expect(delivery.scopes.map(({ name }: { name: string }) => name)).toEqual(["your projects"]);
       // Metrics count every project: only for administrators and the organization's tokens.
       expect((await call("GET", "/metrics", member, api)).statusCode).toBe(403);
+      await api.close();
+    });
+
+    it("get push messages about what waits for them, and put tickets aside", async () => {
+      const added = await call("POST", "/users", {
+        body: { email: "pusher@example.com", role: "reviewer" },
+      });
+      const person = {
+        headers: {
+          cookie: (await login("pusher@example.com", added.json().password as string)).cookie,
+        },
+      };
+      const sent: string[] = [];
+      const push = new WebPush({
+        pool: db.pool,
+        seed: randomBytes(32),
+        publicUrl: "https://nightmill.example.com",
+        logger: { info: () => {}, warn: () => {} },
+        fetch: (async (url: string) => {
+          sent.push(url);
+          return new Response(null, { status: url.endsWith("gone") ? 410 : 201 });
+        }) as unknown as typeof fetch,
+      });
+      const api = await createApi({ ...options, push });
+      const browser = createECDH("prime256v1");
+      browser.generateKeys();
+      const subscription = (endpoint: string) => ({
+        body: {
+          endpoint,
+          keys: {
+            p256dh: browser.getPublicKey().toString("base64url"),
+            auth: randomBytes(16).toString("base64url"),
+          },
+          label: "Phone · Safari",
+        },
+        ...person,
+      });
+      expect((await call("GET", "/push", person, api)).json().publicKey).toBe(push.publicKey);
+      // Only the browsers' push services: nightmill sends nowhere else.
+      const elsewhere = await call(
+        "POST",
+        "/push/subscriptions",
+        subscription("https://10.0.0.1/hook"),
+        api,
+      );
+      expect(elsewhere.statusCode).toBe(400);
+      const phone = await call(
+        "POST",
+        "/push/subscriptions",
+        subscription("https://web.push.apple.com/phone"),
+        api,
+      );
+      expect(phone.statusCode).toBe(201);
+      await call(
+        "POST",
+        "/push/subscriptions",
+        subscription("https://web.push.apple.com/gone"),
+        api,
+      );
+      expect((await call("POST", "/push/test", person, api)).json()).toEqual({
+        sent: 1,
+        failed: 1,
+      });
+      // The browser that is gone is no longer there.
+      const listed = (await call("GET", "/push", person, api)).json().subscriptions;
+      expect(listed.map(({ label }: { label: string }) => label)).toEqual(["Phone · Safari"]);
+
+      // A ticket at a gate this reviewer decides: a message; one that is blocked, for administrators: none.
+      const id = await ticket();
+      await toGate(id);
+      sent.length = 0;
+      const waiting = {
+        project: "shop",
+        ticket: { id, externalId: "SHOP-9", title: "T", url: null },
+        stage: "implement",
+        text: "waits for a decision at `implement`",
+        approvers: [],
+        link: null,
+      };
+      await push.waiting({ ...waiting, for: "gate" });
+      expect(sent).toEqual(["https://web.push.apple.com/phone"]);
+      await push.waiting({ ...waiting, for: "blocked" });
+      expect(sent).toHaveLength(1);
+      // Nor for one in a project the person does not see.
+      const hidden = await createApi({ ...options, push, projectRoles: () => ({}) });
+      await push.waiting({ ...waiting, for: "gate" });
+      expect(sent).toHaveLength(1);
+      await hidden.close();
+      // Someone else's browser is not theirs to remove.
+      expect(
+        (await call("DELETE", `/push/subscriptions/${phone.json().id}`, {}, api)).statusCode,
+      ).toBe(404);
+      expect(
+        (await call("DELETE", `/push/subscriptions/${phone.json().id}`, person, api)).statusCode,
+      ).toBe(204);
+
+      // Put aside until a time; for this person only.
+      const later = new Date(Date.now() + 3600_000).toISOString();
+      expect(
+        (await call("PUT", `/tickets/${id}/snooze`, { body: { until: later }, ...person }, api))
+          .statusCode,
+      ).toBe(204);
+      const snoozes = (await call("GET", "/snoozes", person, api)).json().snoozes;
+      expect(snoozes).toEqual([{ ticketId: id, since: expect.any(String), until: later }]);
+      expect((await call("GET", "/snoozes", {}, api)).json().snoozes).toEqual([]);
+      expect(
+        (
+          await call(
+            "PUT",
+            `/tickets/${id}/snooze`,
+            { body: { until: new Date(Date.now() + 40 * 86_400_000).toISOString() }, ...person },
+            api,
+          )
+        ).statusCode,
+      ).toBe(400);
+      await call("DELETE", `/tickets/${id}/snooze`, person, api);
+      expect((await call("GET", "/snoozes", person, api)).json().snoozes).toEqual([]);
       await api.close();
     });
 
