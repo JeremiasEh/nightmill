@@ -49,6 +49,12 @@ export function Pipeline({ ticket }: { ticket: TicketDetailView }) {
       {steps.map((step, index) => (
         <li
           key={step.name}
+          aria-label={step.kind === "merge" ? "Merge" : step.name}
+          aria-current={
+            step.state === "working" || step.state === "waiting" || step.state === "failed"
+              ? "step"
+              : undefined
+          }
           className="flex flex-col items-stretch gap-1 sm:flex-row sm:items-center"
         >
           {index > 0 && <Arrow after={steps[index - 1] as Step} />}
@@ -89,9 +95,6 @@ function StepCard({
   const faint = step.state === "next" || step.state === "skipped" || step.state === "unreached";
   return (
     <div
-      aria-current={now ? "step" : undefined}
-      aria-label={step.kind === "merge" ? "Merge" : step.name}
-      role="group"
       className={cn(
         "relative rounded-lg border bg-card p-3 text-sm sm:w-44 sm:self-stretch",
         now && step.state === "failed" && "border-destructive/60",

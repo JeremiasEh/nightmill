@@ -191,6 +191,7 @@ function ProjectSearch({
   onChoose: (slug: string | undefined) => void;
 }) {
   const list = useId();
+  const field = useId();
   const nameOf = (slug: string | undefined) =>
     projects.find((each) => each.slug === slug)?.name ?? slug ?? "";
   const [text, setText] = useState(nameOf(project));
@@ -211,9 +212,10 @@ function ProjectSearch({
   };
   const matching = projects.filter(({ slug, name }) => matchesSearch([slug, name], text));
   return (
-    <label className="flex items-center gap-2 text-sm">
-      Project
+    <div className="flex items-center gap-2 text-sm">
+      <label htmlFor={field}>Project</label>
       <Input
+        id={field}
         type="search"
         list={list}
         value={text}
@@ -233,6 +235,6 @@ function ProjectSearch({
           {matching.length === 0 ? "no project matches" : `${matching.length} match`}
         </span>
       )}
-    </label>
+    </div>
   );
 }
