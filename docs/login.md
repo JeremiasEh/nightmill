@@ -19,7 +19,7 @@ These are the defaults. **People → Roles** renames them, changes what they dec
 
 | Access     | May                                                                                                           |
 | ---------- | ------------------------------------------------------------------------------------------------------------- |
-| `viewer`   | See everything: tickets, run logs, costs                                                                      |
+| `viewer`   | See the projects one is a [member](#roles-in-a-project) of (administrators: all): tickets, run logs, costs    |
 | `reviewer` | Also decide the gates of its roles' kinds and answer agents                                                   |
 | `admin`    | Also retry and cancel tickets, start [tasks](tasks.md), [repeat runs](quality.md), change people and settings |
 
@@ -53,7 +53,9 @@ roles:
 
 ### Roles in a project
 
-A project's settings can give more in it than elsewhere: who reviews or administers one project need not do so everywhere.
+A project's roles say who its **members** are, and what they may do there. Only its members and the administrators see a project at all: its tickets, runs, logs, costs, tasks and figures, on Home and in the reports too. Anyone else gets "no such project" or "no such ticket". A role that gives nothing more than one's own, such as `stakeholder` or `viewer`, makes someone a member who only looks; `viewer: [everyone]` opens the project to all. A project with no roles is seen by administrators only.
+
+They can also give more in the project than elsewhere: who reviews or administers one project need not do so everywhere.
 
 ```yaml
 projects:
@@ -67,7 +69,8 @@ projects:
 - Rules are written as under `login.oidc.roles`: `group:<name>` (the identity provider's groups, as they were at login), `user:<e-mail address>` or `everyone`.
 - They name roles as above, the built-in ones or your own, and **only give more**: an account keeps its own roles everywhere, and has those of the project there too. So everyone needs a role of their own, such as `stakeholder: [everyone]` for the provider.
 - They count for what is done with a project's tickets and tasks: deciding gates and answering agents, retrying and cancelling tickets, starting tasks and repeating runs (`admin`). Settings, people and setup stay with administrators of nightmill.
-- Gates that name `approvers` still decide alone who may decide them.
+- Gates that name `approvers` still decide alone who may decide them. To decide in the web interface, an approver has to be a member too.
+- The organization's [API tokens](api.md#api-tokens) see every project; a personal token sees what its person sees.
 - [API tokens](api.md#api-tokens) have only their own role.
 
 Roles are about the web interface and its [API](api.md). Who may review on GitHub is decided there, and whoever may use Docker on the host may use the whole command line.

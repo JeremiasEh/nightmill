@@ -138,7 +138,9 @@ describe.skipIf(!databaseUrl)("company roles in the API", () => {
       publicUrl: `http://${HOST}`,
       logger: silent,
       // A stakeholder is a developer in this project.
-      projectRoles: () => ({ shop: { developer: ["user:sam@example.com"] } }),
+      projectRoles: () => ({
+        shop: { developer: ["user:sam@example.com"], viewer: ["everyone"] },
+      }),
     };
     app = await createApi(options);
     for (const [who, role] of [

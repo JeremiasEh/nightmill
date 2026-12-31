@@ -146,6 +146,8 @@ describe.skipIf(!databaseUrl)("API", () => {
       agent: async (name) => (name === "developer" ? agent : undefined),
       approvers: { "role:architect": ["octocat", "Ada@example.com"] },
       isConfigured: (slug) => slug === "shop",
+      // Everyone is a member of these: who sees which project is tested on its own.
+      projectRoles: () => ({ shop: { viewer: ["everyone"] }, work: { viewer: ["everyone"] } }),
       startEval: async (_project, { stage }) => {
         if (stage !== "implement")
           throw new EvalRefusedError(`there is no agent stage \`${stage}\``);
@@ -2510,9 +2512,10 @@ describe.skipIf(!databaseUrl)("API", () => {
       ).toBe(403);
       // Not elsewhere, and not for what is not a project's.
       expect((await call("GET", "/users", as(dev), api)).statusCode).toBe(403);
+      // A project whose roles do not name them, they do not even see.
       expect(
         (await call("POST", "/projects/other/evals", { body: {}, ...as(dev) }, api)).statusCode,
-      ).toBe(403);
+      ).toBe(404);
       // They never take away: a project that gives less leaves the account's own role.
       rules = { shop: { viewer: ["everyone"] } };
       expect((await call("GET", "/session", {}, api)).json().projectRoles).toEqual({});
@@ -2520,6 +2523,65 @@ describe.skipIf(!databaseUrl)("API", () => {
       expect((await call("POST", `/tickets/${other}/cancel`, {}, api)).statusCode).toBe(200);
       // Without the rule, the viewer is a viewer again, at once.
       expect((await call("GET", "/session", as(pv), api)).json().projectRoles).toEqual({});
+      await api.close();
+    });
+
+    it("decide who sees a project: its members and administrators, also in the figures", async () => {
+      const added = await call("POST", "/users", {
+        body: { email: "member@example.com", role: "viewer" },
+      });
+      const member = {
+        headers: {
+          cookie: (await login("member@example.com", added.json().password as string)).cookie,
+        },
+      };
+      const other = await call("POST", "/users", {
+        body: { email: "outsider@example.com", role: "reviewer" },
+      });
+      const outsider = {
+        headers: {
+          cookie: (await login("outsider@example.com", other.json().password as string)).cookie,
+        },
+      };
+      const api = await createApi({
+        ...options,
+        projectRoles: () => ({ shop: { stakeholder: ["user:member@example.com"] } }),
+      });
+      const id = await ticket();
+      await db.pool.query(
+        `insert into runs (org_id, ticket_id, stage, attempt, status, model, started_at, finished_at, cost_microusd)
+         values ($1, $2, 'implement', 9, 'succeeded', 'm', now(), now(), 1000000)`,
+        [ids.org, id],
+      );
+      const slugs = async (who: object) =>
+        (await call("GET", "/projects", who, api))
+          .json()
+          .projects.map(({ slug }: { slug: string }) => slug);
+      // The administrator sees every project, the member theirs, the outsider none.
+      expect(await slugs({})).toContain("shop");
+      expect(await slugs(member)).toEqual(["shop"]);
+      expect(await slugs(outsider)).toEqual([]);
+      // Not their tickets either, nor what they cost.
+      const tickets = async (who: object) =>
+        (await call("GET", "/tickets?status=open,running,waiting", who, api)).json().tickets.length;
+      expect(await tickets(member)).toBeGreaterThan(0);
+      expect(await tickets(outsider)).toBe(0);
+      expect((await call("GET", `/tickets/${id}`, outsider, api)).statusCode).toBe(404);
+      expect((await call("GET", `/tickets/${id}`, member, api)).statusCode).toBe(200);
+      expect(
+        (
+          await call("POST", `/tickets/${id}/failure`, { body: { reason: "x" }, ...outsider }, api)
+        ).json().error,
+      ).toBe("no such ticket");
+      expect((await call("GET", "/costs?period=all", outsider, api)).json().costs).toEqual([]);
+      expect(
+        (await call("GET", "/costs?period=all", member, api)).json().costs.length,
+      ).toBeGreaterThan(0);
+      expect((await call("GET", "/tasks", outsider, api)).json().tasks).toEqual([]);
+      const delivery = (await call("GET", "/delivery", outsider, api)).json();
+      expect(delivery.scopes.map(({ name }: { name: string }) => name)).toEqual(["your projects"]);
+      // Metrics count every project: only for administrators and the organization's tokens.
+      expect((await call("GET", "/metrics", member, api)).statusCode).toBe(403);
       await api.close();
     });
 

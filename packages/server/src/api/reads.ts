@@ -29,12 +29,17 @@ import type {
 const MAX_INPUT = 4000;
 
 // Every query takes the organizations of whoever asks, and returns only what belongs to them.
+// Most also take the projects they may see: null for all of them (administrators).
+
+/** The projects someone may see, by slug; null for all of them. */
+export type Visible = readonly string[] | null;
 
 export async function readProjects(
   pool: Pool,
   orgIds: string[],
   budgetOf: (slug: string) => Budget | undefined,
   isConfigured: (slug: string) => boolean = () => true,
+  visible: Visible = null,
 ): Promise<ProjectView[]> {
   const { rows } = await pool.query<
     Omit<ProjectView, "budgets"> & { spent: Record<BudgetPeriod, number> }
@@ -52,8 +57,9 @@ export async function readProjects(
          as spent,
        (select jsonb_build_object('reason', pp.reason, 'since', pp.since) from project_problems pp
         where pp.project_id = p.id and pp.last_at > now() - interval '1 hour') as problem
-     from projects p where p.org_id = any($1) order by p.slug`,
-    [orgIds],
+     from projects p where p.org_id = any($1) and ($2::text[] is null or p.slug = any($2))
+     order by p.slug`,
+    [orgIds, visible],
   );
   return rows.map(({ spent, problem, ...project }) => ({
     ...project,
@@ -81,6 +87,7 @@ export async function readTasks(
   pool: Pool,
   orgIds: string[],
   tasks: readonly ProjectTask[],
+  visible: Visible = null,
 ): Promise<TaskView[]> {
   const { rows } = await pool.query<{
     id: string;
@@ -97,8 +104,9 @@ export async function readTasks(
      ) as lasts,
      (select coalesce(jsonb_object_agg(k.name, k.problem), '{}') from tasks k
       where k.project_id = p.id and k.problem is not null) as problems
-     from projects p where p.org_id = any($1) order by p.slug`,
-    [orgIds],
+     from projects p where p.org_id = any($1) and ($2::text[] is null or p.slug = any($2))
+     order by p.slug`,
+    [orgIds, visible],
   );
   const now = new Date();
   return rows.flatMap(({ id, slug, lasts, problems }) =>
@@ -123,6 +131,7 @@ export async function readCosts(
   pool: Pool,
   orgIds: string[],
   period: BudgetPeriod | "all",
+  visible: Visible = null,
 ): Promise<CostView[]> {
   const { rows } = await pool.query<CostView>(
     `select p.slug as project, r.stage, r.model, count(*)::int as runs,
@@ -135,10 +144,11 @@ export async function readCosts(
      -- Without a start: held or cancelled before there was anything to pay for.
      -- Commands have no model, and cost nothing.
      where p.org_id = any($1) and r.started_at is not null and r.model is not null
+       and ($2::text[] is null or p.slug = any($2))
        and ${period === "all" ? "r.finished_at is not null" : `r.finished_at >= ${periodStart(period)}`}
      group by 1, 2, 3
      order by 1, "costMicroUsd" desc, 2, 3`,
-    [orgIds],
+    [orgIds, visible],
   );
   return rows;
 }
@@ -149,6 +159,7 @@ export async function readCostRows(
   orgIds: string[],
   from: string,
   to: string,
+  visible: Visible = null,
 ): Promise<
   {
     day: string;
@@ -172,9 +183,10 @@ export async function readCostRows(
      where p.org_id = any($1) and r.started_at is not null and r.model is not null
        and r.finished_at >= ($2::date at time zone 'UTC')
        and r.finished_at < (($3::date + 1) at time zone 'UTC')
+       and ($4::text[] is null or p.slug = any($4))
      group by 1, 2, 3, 4
      order by 1, 2, 3, 4`,
-    [orgIds, from, to],
+    [orgIds, from, to, visible],
   );
   return rows;
 }
@@ -248,12 +260,14 @@ export async function readTickets(
     limit: number;
     after?: TicketCursor | undefined;
   },
+  visible: Visible = null,
 ) {
   const { rows } = await pool.query(
     `${TICKETS}
      where t.org_id = any($1) and t.replay is null and t.status::text = any($2) and ($3::text is null or p.slug = $3)
        and ($5::timestamptz is null
             or (date_trunc('milliseconds', t.updated_at), t.id) < ($5::timestamptz, $6::uuid))
+       and ($7::text[] is null or p.slug = any($7))
      order by date_trunc('milliseconds', t.updated_at) desc, t.id desc limit $4`,
     [
       orgIds,
@@ -262,6 +276,7 @@ export async function readTickets(
       filter.limit + 1,
       filter.after?.at ?? null,
       filter.after?.id ?? null,
+      visible,
     ],
   );
   const tickets = rows.slice(0, filter.limit);
@@ -272,11 +287,16 @@ export async function readTickets(
   return { tickets, more, next };
 }
 
-export async function readTicket(pool: Pool, orgIds: string[], id: string) {
-  const { rows } = await pool.query(`${TICKETS} where t.org_id = any($1) and t.id = $2`, [
-    orgIds,
-    id,
-  ]);
+export async function readTicket(
+  pool: Pool,
+  orgIds: string[],
+  id: string,
+  visible: Visible = null,
+) {
+  const { rows } = await pool.query(
+    `${TICKETS} where t.org_id = any($1) and t.id = $2 and ($3::text[] is null or p.slug = any($3))`,
+    [orgIds, id, visible],
+  );
   if (rows.length === 0) return undefined;
   const runs = await pool.query(
     `select id, stage, attempt, status, agent_runtime as agent, model,
@@ -341,6 +361,7 @@ export async function readRunLog(
   orgIds: string[],
   runId: string,
   after: number,
+  visible: Visible = null,
 ): Promise<RunLogView | undefined> {
   // Before the log: if the run was over by now, the log is complete.
   const { rows } = await pool.query<{
@@ -349,9 +370,11 @@ export async function readRunLog(
     location: string | null;
     ended: boolean;
   }>(
-    `select agent_runtime as agent, model, log_uri as location, finished_at is not null as ended
-     from runs where id = $1 and org_id = any($2)`,
-    [runId, orgIds],
+    `select r.agent_runtime as agent, r.model, r.log_uri as location,
+       r.finished_at is not null as ended
+     from runs r join tickets t on t.id = r.ticket_id join projects p on p.id = t.project_id
+     where r.id = $1 and r.org_id = any($2) and ($3::text[] is null or p.slug = any($3))`,
+    [runId, orgIds, visible],
   );
   const run = rows[0];
   if (run === undefined) return undefined;

@@ -947,6 +947,23 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
     const given = rolesFor(rules, { email: account.email, groups: account.groups ?? [] });
     return together(account.permissions, accounts.roles.permissionsOf(given));
   };
+  /**
+   * The projects the account may see, by slug: all of them (null) for
+   * administrators and the organization's API tokens, otherwise those whose
+   * `roles` name it, by e-mail address, group or `everyone`.
+   */
+  const visibleOf = (account: Account): string[] | null => {
+    if (includesRole(account.role, "admin")) return null;
+    if (account.token !== undefined && !account.token.personal) return null;
+    const who = { email: account.email, groups: account.groups ?? [] };
+    return Object.entries(options.projectRoles?.() ?? {})
+      .filter(([, rules]) => rolesFor(rules, who).length > 0)
+      .map(([slug]) => slug);
+  };
+  const sees = (account: Account, slug: string) => {
+    const visible = visibleOf(account);
+    return visible === null || visible.includes(slug);
+  };
   /** The account's role in a project: never less than its own. */
   const roleIn = (account: Account, slug: string): Role =>
     permissionsIn(account, slug).access ?? account.role;
@@ -1064,8 +1081,13 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
     }
     if (request.account === null) throw new ApiError(401, "sign in first");
     const { role, inProject } = request.routeOptions.config;
-    if (role === undefined || includesRole(request.account.role, role)) return;
     const project = inProject ? await projectOfRoute(request) : undefined;
+    // A project one may not see is one that is not there.
+    if (project !== undefined && !sees(request.account, project)) {
+      const about = (request.params as { id?: unknown } | undefined)?.id;
+      throw new ApiError(404, about === undefined ? "no such project" : "no such ticket");
+    }
+    if (role === undefined || includesRole(request.account.role, role)) return;
     const here = project === undefined ? request.account.role : roleIn(request.account, project);
     if (!includesRole(here, role)) {
       throw new ApiError(403, `this takes the role ${role}; yours is ${here}`);
@@ -1141,15 +1163,22 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
     http.observe(request.method, route, reply.statusCode, reply.elapsedTime / 1000);
   });
   /** For Prometheus, with an API token as its bearer credential. */
-  app.get("/api/v1/metrics", async (request, reply) =>
-    reply.type("text/plain; version=0.0.4; charset=utf-8").send(
+  app.get("/api/v1/metrics", async (request, reply) => {
+    // They count every project: for those who see them all.
+    if (visibleOf(accountOf(request)) !== null) {
+      throw new ApiError(
+        403,
+        "the metrics take an administrator or an API token of the organization",
+      );
+    }
+    return reply.type("text/plain; version=0.0.4; charset=utf-8").send(
       await readMetrics(pool, accountOf(request).orgIds, {
         http,
         version: process.env.NIGHTMILL_VERSION ?? "dev",
         ...(options.auditForwarding && { auditForwarding: await options.auditForwarding() }),
       }),
-    ),
-  );
+    );
+  });
 
   /** Starts the project's alert tasks, a ticket for each problem that has none open. */
   const startAlerts = async (slug: string, orgIds: string[] | undefined, alerts: Alert[]) => {
@@ -1400,9 +1429,15 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       }
       return name;
     };
-    app.get("/api/v1/stops", async () => ({
-      stops: (await emergency.stops.list()).map((stop) => ({ ...stop, at: stop.at.toISOString() })),
-    }));
+    app.get("/api/v1/stops", async (request) => {
+      const account = accountOf(request);
+      return {
+        stops: (await emergency.stops.list())
+          // A project's stop only to those who see the project.
+          .filter((stop) => stop.scope !== "project" || sees(account, stop.name ?? ""))
+          .map((stop) => ({ ...stop, at: stop.at.toISOString() })),
+      };
+    });
     app.put("/api/v1/stops", { config: { role: "admin" } }, async (request) => {
       const { scope, name, reason } = parse(StopInput, request.body);
       const at = target(scope, name);
@@ -1445,10 +1480,12 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
   if (compliance !== undefined) {
     app.get("/api/v1/compliance", async (request): Promise<{ projects: ComplianceView[] }> => {
       const { orgIds } = accountOf(request);
+      const visible = visibleOf(accountOf(request));
       const all = await compliance();
       return {
         projects: all
           .filter(({ orgId }) => orgIds.includes(orgId))
+          .filter(({ slug }) => visible === null || visible.includes(slug))
           .map(({ orgId: _, slug, ...rest }) => ({ project: slug, ...rest })),
       };
     });
@@ -2306,7 +2343,13 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
   app.get("/api/v1/projects", async (request) => {
     const admin = accountOf(request).role === "admin";
     const projects = (
-      await readProjects(pool, accountOf(request).orgIds, options.budgetOf, options.isConfigured)
+      await readProjects(
+        pool,
+        accountOf(request).orgIds,
+        options.budgetOf,
+        options.isConfigured,
+        visibleOf(accountOf(request)),
+      )
     ).map((project) =>
       admin || project.problem === null
         ? project
@@ -2328,7 +2371,8 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
     };
   });
   /** The project's row, if the account may see it and it is still configured. */
-  const visibleProject = async (slug: string, orgIds: string[]) => {
+  const visibleProject = async (slug: string, orgIds: string[], account?: Account) => {
+    if (account !== undefined && !sees(account, slug)) throw new ApiError(404, "no such project");
     const { rows } = await pool.query<{ id: string; orgId: string }>(
       `select id, org_id as "orgId" from projects where slug = $1 and org_id = any($2)`,
       [slug, orgIds],
@@ -2358,7 +2402,7 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
     { config: { role: "reviewer", inProject: true } },
     async (request) => {
       const { slug } = parse(Slug, request.params);
-      await visibleProject(slug, accountOf(request).orgIds);
+      await visibleProject(slug, accountOf(request).orgIds, accountOf(request));
       return { readiness: await readinessOf(slug) };
     },
   );
@@ -2448,10 +2492,16 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
   app.get("/api/v1/costs", async (request) => {
     const { period } = parse(CostQuery, request.query);
     const { orgIds } = accountOf(request);
+    const visible = visibleOf(accountOf(request));
     const shared = options.settings ? allSharedBudgets((await options.settings.load()).config) : [];
     const budgets: SharedBudgetView[] = [];
     for (const { scope, budget, projects } of shared) {
       // Only to those who may see every project it adds up.
+      if (
+        visible !== null &&
+        (projects === null || !projects.every((slug) => visible.includes(slug)))
+      )
+        continue;
       const { rows } = await pool.query<{ visible: boolean }>(
         `select coalesce(bool_and(org_id = any($2)), true) as visible from projects
          where $1::text[] is null or slug = any($1)`,
@@ -2460,11 +2510,17 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       if (rows[0]?.visible !== true) continue;
       budgets.push({ scope, budgets: budgetStatus(budget, await spentBy(pool, projects)) });
     }
-    return { costs: await readCosts(pool, orgIds, period), budgets };
+    return { costs: await readCosts(pool, orgIds, period, visible), budgets };
   });
   app.get("/api/v1/costs/export", async (request, reply) => {
     const { from, to } = parse(CostExportQuery, request.query);
-    const rows = await readCostRows(pool, accountOf(request).orgIds, from, to);
+    const rows = await readCostRows(
+      pool,
+      accountOf(request).orgIds,
+      from,
+      to,
+      visibleOf(accountOf(request)),
+    );
     const header = "day,project,stage,model,runs,input_tokens,output_tokens,cost_usd";
     const lines = rows.map((row) =>
       [
@@ -2486,7 +2542,12 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       .send(`${[header, ...lines].join("\r\n")}\r\n`);
   });
   app.get("/api/v1/tasks", async (request) => ({
-    tasks: await readTasks(pool, accountOf(request).orgIds, await options.tasks()),
+    tasks: await readTasks(
+      pool,
+      accountOf(request).orgIds,
+      await options.tasks(),
+      visibleOf(accountOf(request)),
+    ),
   }));
   app.post(
     "/api/v1/projects/:slug/tasks/:name/start",
@@ -2527,9 +2588,10 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
   app.get("/api/v1/delivery", async (request): Promise<DeliveryView> => {
     const { weeks } = parse(DeliveryQuery, request.query);
     const { orgIds } = accountOf(request);
+    const visible = visibleOf(accountOf(request));
     const { rows } = await pool.query<{ slug: string }>(
-      "select slug from projects where org_id = any($1) order by slug",
-      [orgIds],
+      "select slug from projects where org_id = any($1) and ($2::text[] is null or slug = any($2)) order by slug",
+      [orgIds, visible],
     );
     const slugs = rows.map(({ slug }) => slug);
     const groups = options.settings
@@ -2542,7 +2604,11 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
           .sort((a, b) => a.name.localeCompare(b.name))
       : [];
     const scopes: DeliveryView["scopes"] = [
-      { kind: "all", name: "all projects", weeks: await readDelivery(pool, orgIds, null, weeks) },
+      {
+        kind: "all",
+        name: visible === null ? "all projects" : "your projects",
+        weeks: await readDelivery(pool, orgIds, visible, weeks),
+      },
     ];
     for (const group of groups) {
       scopes.push({
@@ -2562,11 +2628,14 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
   });
   app.get("/api/v1/quality", async (request) => {
     const { orgIds } = accountOf(request);
+    const visible = visibleOf(accountOf(request));
     const [quality, evals] = await Promise.all([
       readQuality(pool, orgIds),
       readEvals(pool, { orgIds }),
     ]);
-    return { quality, evals };
+    const shown = ({ project }: { project: string }) =>
+      visible === null || visible.includes(project);
+    return { quality: quality.filter(shown), evals: evals.filter(shown) };
   });
   // Repeating runs costs money.
   app.post(
@@ -3406,7 +3475,12 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
 
   app.get("/api/v1/tickets", async (request) => {
     const account = accountOf(request);
-    const read = await readTickets(pool, account.orgIds, parse(TicketQuery, request.query));
+    const read = await readTickets(
+      pool,
+      account.orgIds,
+      parse(TicketQuery, request.query),
+      visibleOf(account),
+    );
     // The inbox shows what one may do: for waiting tickets only, which are few.
     const tickets = await Promise.all(
       read.tickets.map(async (ticket: TicketView) =>
@@ -3420,7 +3494,8 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
 
   const ticketOf = async (request: FastifyRequest) => {
     const { id } = parse(Id, request.params);
-    const ticket = await readTicket(pool, accountOf(request).orgIds, id);
+    const account = accountOf(request);
+    const ticket = await readTicket(pool, account.orgIds, id, visibleOf(account));
     if (ticket === undefined) throw new ApiError(404, "no such ticket");
     return ticket;
   };
@@ -3558,7 +3633,13 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
   app.get("/api/v1/runs/:id/log", async (request) => {
     const { id } = parse(Id, request.params);
     const { after } = parse(LogQuery, request.query);
-    const log = await readRunLog({ pool, logs, agent }, accountOf(request).orgIds, id, after);
+    const log = await readRunLog(
+      { pool, logs, agent },
+      accountOf(request).orgIds,
+      id,
+      after,
+      visibleOf(accountOf(request)),
+    );
     if (log === undefined) throw new ApiError(404, "no such run");
     return log;
   });
