@@ -4206,6 +4206,27 @@ describe("deciding", () => {
   };
   const button = (name: string) => screen.getByRole("button", { name });
 
+  it("says what is left for a ticket ready to merge, and lets it be sent back", async () => {
+    const { posted } = serve(
+      [
+        gate({
+          phase: "merge",
+          change: { id: "7", url: "https://example.com/pull/7", sha: "a".repeat(40) },
+        }),
+      ],
+      { phase: "running" },
+    );
+    open("/");
+    expect(await screen.findByText(/Every stage passed\. Merge the pull request/)).toBeTruthy();
+    expect(screen.getByText("Ready to merge")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Approve…" })).toBeNull();
+    await userEvent.click(button("Request changes…"));
+    await userEvent.type(screen.getByRole("textbox"), "Rename it");
+    await userEvent.click(button("Request changes"));
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0]?.body).toMatchObject({ decision: "rejected", comment: "Rename it" });
+  });
+
   it("lists what waits, longest first, and counts it", async () => {
     serve([
       gate({ since: "2026-01-02T12:00:00.000Z" }),
