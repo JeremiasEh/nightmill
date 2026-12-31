@@ -238,13 +238,13 @@ function ProjectCard({
           </dd>
           <dt className="text-muted-foreground">Budget</dt>
           <dd>{budget.length > 0 ? budget.join(", ") : "no limit"}</dd>
-          <dt className="text-muted-foreground">Roles here</dt>
+          <dt className="text-muted-foreground">Members</dt>
           <dd>
             {projectRoles.length > 0
               ? projectRoles
                   .map(([name, rules]) => `${titleOf(roles, name)}: ${rules.join(", ")}`)
                   .join("; ")
-              : "only everyone's own"}
+              : "none: only administrators see it"}
           </dd>
           <dt className="text-muted-foreground">Code host</dt>
           <dd>{project.scm}</dd>
@@ -965,8 +965,10 @@ function ProjectForm({
         />
       </div>
       <fieldset className="space-y-2 sm:col-span-2">
-        <legend className="mb-1">Roles in this project, besides everyone's own</legend>
+        <legend className="mb-1">Members: roles in this project, besides everyone's own</legend>
         <p className="text-muted-foreground text-xs">
+          Only those named here, and administrators, see the project and its tickets and costs. A
+          role that gives nothing more, such as <code>stakeholder</code>, only lets them see it.{" "}
           Separated by commas: <code>group:</code> with a group of your identity provider,{" "}
           <code>user:</code> with an e-mail address, or <code>everyone</code>.{" "}
           <ExternalLink href={docs("login.md#roles-in-a-project")}>More about it</ExternalLink>

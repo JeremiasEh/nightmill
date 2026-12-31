@@ -39,6 +39,13 @@ export function HomePage() {
   const doneShown = finished.data?.more && done === recent.length ? `${done}+` : done;
   const spent = costs.data?.costs.reduce((sum, { costMicroUsd }) => sum + costMicroUsd, 0);
   const first = session?.user.name.split(/\s+/)[0];
+  // Administrators see every project; everyone else the projects they are members of.
+  const scope =
+    session === undefined
+      ? undefined
+      : session?.role === "admin"
+        ? "all projects"
+        : "your projects";
 
   return (
     <>
@@ -66,16 +73,16 @@ export function HomePage() {
 
       <ul aria-label="At a glance" className="mb-8 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Waiting for you" value={decisions} to="#needs-you" accent={!!decisions} />
-        <Stat label="Agents at work" scope value={running?.tickets.length} to="/board" />
+        <Stat label="Agents at work" scope={scope} value={running?.tickets.length} to="/board" />
         <Stat
           label="Finished this week"
-          scope
+          scope={scope}
           value={finished.data ? doneShown : undefined}
           to="/board"
         />
         <Stat
           label="Spent this month"
-          scope
+          scope={scope}
           value={spent === undefined ? undefined : formatCost(spent)}
           to="/costs"
           unavailable={costs.isError}
@@ -123,11 +130,11 @@ function Stat({
   to,
   accent = false,
   unavailable = false,
-  scope = false,
+  scope,
 }: {
   label: string;
-  /** It counts the whole organization, not only what concerns the person. */
-  scope?: boolean;
+  /** What it counts: all projects (administrators) or the person's own. */
+  scope?: string | undefined;
   value: number | string | undefined;
   to: "#needs-you" | "/board" | "/costs";
   accent?: boolean;
@@ -137,7 +144,7 @@ function Stat({
     <>
       <span className="block text-muted-foreground text-sm">
         {label}
-        {scope && <span className="text-xs"> · all projects</span>}
+        {scope && <span className="text-xs"> · {scope}</span>}
       </span>
       <span
         className={`mt-1 block font-semibold text-2xl tabular-nums ${accent ? "text-primary" : ""}`}

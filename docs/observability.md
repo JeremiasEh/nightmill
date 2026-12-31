@@ -2,7 +2,7 @@
 
 ## Prometheus
 
-`GET /api/v1/metrics` answers in Prometheus' text format. It needs a login like the rest of the [API](api.md): make an [API token](api.md#api-tokens) with the role `viewer` for Prometheus.
+`GET /api/v1/metrics` answers in Prometheus' text format. It needs a login like the rest of the [API](api.md): make an [API token](api.md#api-tokens) of the organization with the role `viewer` for Prometheus. Since the metrics count every project, only administrators and the organization's tokens may read them, not a person's own token or session.
 
 ```yaml
 # prometheus.yml

@@ -16,6 +16,8 @@ Before any update, back up: `docker compose run --rm backup now` (see [Backups](
 
 **Agents with a model and a limit:** under Agents, an agent gets a **Model** for its stages whose `factory.yaml` names none (before the project's `default`), and **At most at once** for its runs in all projects (`agents.<name>.model`, `agents.<name>.maxRuns`). Without them, everything works as before.
 
+**Only members see a project:** a project is now seen by the administrators and by those its roles name (Projects → Change → Members, or `projects[].roles`), not by everyone. That goes for its tickets, costs, tasks and figures too, on Home and in the reports. **Before you update**, give each project its members, or `viewer: [everyone]` to keep it open to all, or people who are not administrators will see none. `GET /api/v1/metrics` now takes an administrator or an API token of the organization.
+
 **A ticket is done once its pull request is merged:** after its last stage, a ticket whose pull request nightmill does not merge itself waits as **Ready to merge** (phase `merge`, status `waiting`) instead of being done at once. It shows among what waits for people, is done when someone merges the pull request, and is cancelled if the pull request is closed; a review that requests changes still sends it back. So the tracker hears "done" only once the work is merged. Tickets that were done before the update stay done, and tickets that published their pull request before it end as before.
 
 **Projects show how they work as steps:** a sentence, then a card per stage and one for the merge, in plain words, instead of a line of settings per stage.

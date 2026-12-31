@@ -4206,6 +4206,18 @@ describe("deciding", () => {
   };
   const button = (name: string) => screen.getByRole("button", { name });
 
+  it("says what Home's figures count: all projects for administrators, else one's own", async () => {
+    serve([]);
+    open("/");
+    const glance = await screen.findByRole("list", { name: "At a glance" });
+    await waitFor(() => expect(glance.textContent).toContain("Agents at work · all projects"));
+    cleanup();
+    answers["GET /session"] = () => [200, { ...USER, role: "viewer", roles: ["viewer"] }];
+    open("/");
+    const mine = await screen.findByRole("list", { name: "At a glance" });
+    await waitFor(() => expect(mine.textContent).toContain("Spent this month · your projects"));
+  });
+
   it("says what is left for a ticket ready to merge, and lets it be sent back", async () => {
     const { posted } = serve(
       [

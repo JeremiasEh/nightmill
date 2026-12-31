@@ -77,6 +77,10 @@ async function check(config: InstanceConfig, pool: Pool, secrets: SecretStore): 
         for (const note of project.config.limited ?? []) {
           write(`        minimum gates: ${note}\n`);
         }
+        const roles = config.projects.find((each) => each.slug === slug)?.roles ?? {};
+        if (!Object.values(roles).some((rules) => (rules?.length ?? 0) > 0)) {
+          write("        no members: only administrators see it (Projects → Change → Members)\n");
+        }
       } catch (error) {
         failed++;
         write(`failed  ${slug}: ${error instanceof Error ? error.message : error}\n`);
