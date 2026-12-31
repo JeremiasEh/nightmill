@@ -1248,7 +1248,11 @@ describe.skipIf(!databaseUrl)("API", () => {
         (await call("POST", url, { headers, body })).statusCode;
       const decide = () => post(`/tickets/${id}/decision`, approve("implement").body);
 
-      expect(as.response.json()).toMatchObject({ role: "viewer", hasPassword: true });
+      expect(as.response.json()).toMatchObject({
+        role: "viewer",
+        hasPassword: true,
+        version: "dev",
+      });
       expect((await call("GET", `/tickets/${id}`, { headers })).statusCode).toBe(200);
       expect(await decide()).toBe(403);
       // Counts at once, without a new login.

@@ -1139,6 +1139,7 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       answers: permissions.answers,
       projectRoles,
       hasPassword,
+      version: process.env.NIGHTMILL_VERSION ?? "dev",
     };
   };
 

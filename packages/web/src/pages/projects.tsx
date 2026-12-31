@@ -4,6 +4,7 @@ import { Link } from "@tanstack/react-router";
 import { Bot, FlaskConical, GitMerge, Hand, type LucideIcon, Rocket } from "lucide-react";
 import { type FormEvent, useRef, useState } from "react";
 import { ExternalLink } from "../components/external-link.js";
+import { Flow, FlowStep, StepNumber } from "../components/flow.js";
 import { Message } from "../components/message.js";
 import { ModelSelect } from "../components/model-select.js";
 import { PageHeader } from "../components/page-header.js";
@@ -484,25 +485,27 @@ function Pipeline({ project }: { project: ProjectSettingsView }) {
           <p className="mb-3">
             <span className="font-medium">{wayOf(pipeline)}.</span> {summaryOf(pipeline)}
           </p>
-          <ol
-            aria-label={`How ${project.name ?? project.slug} works`}
-            className="grid grid-cols-[repeat(auto-fill,minmax(13rem,1fr))] gap-2"
-          >
+          <Flow label={`How ${project.name ?? project.slug} works`}>
             {pipeline.stages.map((stage, index) => (
-              <StageCard key={stage.name} stage={stage} number={index + 1} />
+              <FlowStep key={stage.name} first={index === 0} label={stage.name}>
+                <StageCard stage={stage} number={index + 1} />
+              </FlowStep>
             ))}
-            <li className="rounded-lg border border-dashed p-3">
-              <p className="flex items-center gap-2 font-medium">
-                <GitMerge aria-hidden="true" className="size-4 text-muted-foreground" />
-                Merge
-              </p>
-              <p className="mt-1">
-                {pipeline.autoMerge
-                  ? "nightmill merges the pull request once the checks pass, if no person had to approve. Otherwise a person merges."
-                  : "A person merges the pull request. Then the ticket is done."}
-              </p>
-            </li>
-          </ol>
+            <FlowStep first={pipeline.stages.length === 0} label="Merge">
+              <div className="rounded-lg border border-dashed p-3 sm:w-48 sm:self-stretch">
+                <p className="flex items-center gap-2 font-medium">
+                  <StepNumber number={pipeline.stages.length + 1} />
+                  <GitMerge aria-hidden="true" className="size-4 text-muted-foreground" />
+                  Merge
+                </p>
+                <p className="mt-1">
+                  {pipeline.autoMerge
+                    ? "nightmill merges the pull request once the checks pass, if no person had to approve. Otherwise a person merges."
+                    : "A person merges the pull request. Then the ticket is done."}
+                </p>
+              </div>
+            </FlowStep>
+          </Flow>
           {followOf(pipeline) && <p className="mt-3">{followOf(pipeline)}</p>}
           {pipeline.tasks.length > 0 && (
             <p className="mt-3 text-muted-foreground">
@@ -848,10 +851,10 @@ function StageCard({ stage, number }: { stage: StageView; number: number }) {
     stage.gate === "manual" ||
     stage.environments.some(({ gate }) => gate !== "auto");
   return (
-    <li aria-label={stage.name} className="rounded-lg border bg-card p-3">
-      <p className="flex items-baseline gap-2 font-medium">
-        <span className="text-muted-foreground text-xs tabular-nums">{number}</span>
-        <span className="break-words">{stage.name}</span>
+    <div className="rounded-lg border bg-card p-3 sm:w-48 sm:self-stretch">
+      <p className="flex items-center gap-2 font-medium">
+        <StepNumber number={number} />
+        <span className="min-w-0 break-words">{stage.name}</span>
       </p>
       <p className="mt-1 flex items-start gap-2">
         <doer.icon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
@@ -876,11 +879,10 @@ function StageCard({ stage, number }: { stage: StageView; number: number }) {
       {needsPerson && (
         <p className="mt-1 pl-6 text-muted-foreground text-xs">{approvedBy(stage)}</p>
       )}
-    </li>
+    </div>
   );
 }
 
-/** The whole way in a sentence or two: how many steps, where people decide, how much goes in alone. */
 /** The way of working, by its preset's name. */
 function wayOf(pipeline: PipelineView): string {
   const preset = presetOf(pipeline);
@@ -898,6 +900,7 @@ function followOf(pipeline: PipelineView): string | undefined {
   return `While its pull request waits, ${what.join(" and ")} send the work back to the agent.`;
 }
 
+/** The whole way in a sentence or two: how many steps, where people decide, how much goes in alone. */
 function summaryOf(pipeline: PipelineView): string {
   const stages = pipeline.stages.length;
   const people = pipeline.stages.filter(

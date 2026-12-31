@@ -18,6 +18,7 @@ import { useDocs } from "../lib/docs.js";
 import { NAVIGATION, type NavItem, navItemOf } from "../lib/navigation.js";
 import { setTheme, THEMES, type Theme, useTheme } from "../lib/theme.js";
 import { cn } from "../lib/utils.js";
+import { versionsOf } from "../lib/version.js";
 import { CommandButton } from "./command-palette.js";
 import { SectionTabs } from "./page-header.js";
 
@@ -270,6 +271,33 @@ function UpdateDot() {
 const THEME_LABELS: Record<Theme, string> = { system: "System", light: "Light", dark: "Dark" };
 
 /** Who is signed in, and what belongs to them: the account, the look, help, signing out. */
+/** Which nightmill this is: the server, and the web interface or the Mac app where they differ. */
+function Versions({ server }: { server: string | undefined }) {
+  const versions = versionsOf(server);
+  if (versions.server === undefined) return null;
+  return (
+    <section
+      aria-label="Versions"
+      className="space-y-0.5 px-2.5 pt-1 pb-1 text-muted-foreground text-xs"
+    >
+      <p>nightmill {versions.server}</p>
+      {versions.web !== undefined && (
+        <p>
+          This page: {versions.web} ·{" "}
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="cursor-pointer text-primary underline underline-offset-4"
+          >
+            Reload
+          </button>
+        </p>
+      )}
+      {versions.app !== undefined && <p>Mac app {versions.app}</p>}
+    </section>
+  );
+}
+
 function AccountMenu({
   session,
   onLogout,
@@ -378,6 +406,7 @@ function AccountMenu({
             <LogOut aria-hidden="true" className="size-4" />
             {loggingOut ? "Signing out…" : "Sign out"}
           </button>
+          <Versions server={session.version} />
         </div>
       )}
       <button

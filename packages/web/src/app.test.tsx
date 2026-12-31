@@ -31,6 +31,7 @@ const USER: SessionView = {
   answers: true,
   projectRoles: {},
   hasPassword: true,
+  version: "dev",
 };
 const AT = "2026-01-02T12:00:00.000Z";
 
@@ -1493,6 +1494,24 @@ describe("shell", () => {
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("radio", { name: "Dark" })).toBeNull();
     expect(document.activeElement).toBe(account);
+  });
+
+  it("says which version this is, and offers a reload when the page is older than the server", async () => {
+    const versions = async () => {
+      cleanup();
+      open("/board");
+      await userEvent.click(await screen.findByRole("button", { name: "Account: Jo" }));
+      return screen.getByLabelText("Versions");
+    };
+    expect((await versions()).textContent).toBe("nightmill dev");
+    answers["GET /session"] = () => [200, { ...USER, version: "1.2.0" }];
+    const newer = await versions();
+    expect(newer.textContent).toContain("nightmill 1.2.0");
+    expect(within(newer).getByRole("button", { name: "Reload" })).toBeTruthy();
+    // In the Mac app, its own version too.
+    window.nightmillAppVersion = "1.1.0";
+    expect((await versions()).textContent).toContain("Mac app 1.1.0");
+    delete window.nightmillAppVersion;
   });
 
   it("offers the Mac app on a Mac, but not in the app's own window", async () => {
