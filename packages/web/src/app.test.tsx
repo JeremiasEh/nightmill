@@ -16,6 +16,8 @@ import { cleanup, render, screen, waitFor, within } from "@testing-library/react
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App, createAppState } from "./app.js";
+import { laterOf } from "./components/needs-you.js";
+import { deviceLabel } from "./lib/push.js";
 
 type Answer = (request: { url: URL; body: unknown }) => [status: number, body?: unknown];
 /** What the server answers, by `METHOD path`. */
@@ -1582,6 +1584,78 @@ describe("account", () => {
     await screen.findByText(/Your password is changed/);
     expect(sent.at(-1)).toEqual({ current: "right", password: "a long sentence of mine" });
     expect(screen.getByLabelText<HTMLInputElement>("New password").value).toBe("");
+  });
+});
+
+describe("push messages", () => {
+  it("lists the person's devices, tries them and removes one", async () => {
+    let subscriptions = [
+      {
+        id: "p1",
+        label: "iPhone · Safari",
+        createdAt: "2026-12-01T10:00:00.000Z",
+        lastSentAt: null,
+      },
+    ];
+    const removed: string[] = [];
+    answers["GET /push"] = () => [200, { publicKey: "BKey", subscriptions }];
+    answers["POST /push/test"] = () => [200, { sent: 1, failed: 0 }];
+    answers["DELETE /push/subscriptions/p1"] = () => {
+      removed.push("p1");
+      subscriptions = [];
+      return [204, undefined];
+    };
+    open("/account");
+    const section = await screen.findByRole("region", { name: "On your phone" });
+    // This browser (jsdom) has no push: it says so, and the phone can still be tried and removed.
+    expect(section.textContent).toContain("This browser cannot get push messages.");
+    const devices = within(section).getByRole("list", { name: "Your devices" });
+    expect(devices.textContent).toContain("iPhone · Safari");
+    await userEvent.click(within(section).getByRole("button", { name: "Send a test message" }));
+    expect((await within(section).findByRole("status")).textContent).toBe("Sent to your device.");
+    await userEvent.click(within(devices).getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(removed).toEqual(["p1"]));
+    await waitFor(() =>
+      expect(within(section).queryByRole("list", { name: "Your devices" })).toBeNull(),
+    );
+  });
+
+  it("says when the instance cannot send them, and what an iPhone needs", async () => {
+    answers["GET /push"] = () => [200, { publicKey: null, subscriptions: [] }];
+    open("/account");
+    expect((await screen.findByRole("region", { name: "On your phone" })).textContent).toContain(
+      "Push messages are off on this instance",
+    );
+    cleanup();
+    answers["GET /push"] = () => [200, { publicKey: "BKey", subscriptions: [] }];
+    const agent = vi
+      .spyOn(navigator, "userAgent", "get")
+      .mockReturnValue(
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1",
+      );
+    open("/account");
+    expect((await screen.findByRole("region", { name: "On your phone" })).textContent).toContain(
+      "Add to Home Screen",
+    );
+    agent.mockRestore();
+  });
+
+  it("names devices plainly, and puts tickets aside until a time people expect", () => {
+    expect(
+      deviceLabel(
+        "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36",
+      ),
+    ).toBe("Android · Chrome");
+    expect(
+      deviceLabel("Mozilla/5.0 (Macintosh; Intel Mac OS X 15_2) Version/18.2 Safari/605.1.15"),
+    ).toBe("Mac · Safari");
+    // A Wednesday afternoon: in an hour, Thursday at 9, Monday at 9.
+    const wednesday = new Date(2026, 11, 30, 15, 30);
+    expect(laterOf("hour", wednesday)).toEqual(new Date(2026, 11, 30, 16, 30));
+    expect(laterOf("tomorrow", wednesday)).toEqual(new Date(2026, 11, 31, 9));
+    expect(laterOf("monday", wednesday)).toEqual(new Date(2027, 0, 4, 9));
+    // On a Monday, next Monday.
+    expect(laterOf("monday", new Date(2027, 0, 4, 8))).toEqual(new Date(2027, 0, 11, 9));
   });
 });
 
@@ -4326,6 +4400,53 @@ describe("deciding", () => {
     await waitFor(() => expect(mine.textContent).toContain("Spent this month · your projects"));
   });
 
+  it("puts a ticket aside for later, until it waits for something else", async () => {
+    serve([
+      gate({ id: "t1", since: "2026-01-02T12:00:00.000Z" }),
+      gate({ id: "t2", title: "Other" }),
+    ]);
+    let snoozes: { ticketId: string; since: string; until: string }[] = [];
+    const put: unknown[] = [];
+    answers["GET /snoozes"] = () => [200, { snoozes }];
+    answers["PUT /tickets/t1/snooze"] = ({ body }) => {
+      put.push(body);
+      const { until } = body as { until: string };
+      snoozes = [{ ticketId: "t1", since: "2026-01-02T12:00:00.000Z", until }];
+      return [204, undefined];
+    };
+    answers["DELETE /tickets/t1/snooze"] = () => {
+      snoozes = [];
+      return [204, undefined];
+    };
+    const { client } = open("/");
+    await userEvent.selectOptions(
+      await screen.findByRole("combobox", { name: "Put Add a cart aside" }),
+      "tomorrow",
+    );
+    const aside = await screen.findByRole("list", { name: "Put aside" });
+    expect(aside.textContent).toContain("Add a cart");
+    expect(new Date((put[0] as { until: string }).until).getHours()).toBe(9);
+    const needs = screen.getByRole("region", { name: "To decide" });
+    expect(within(needs).queryByText("Add a cart")).toBeNull();
+    expect(within(needs).getByText("Other")).toBeTruthy();
+    // Once it waits anew, such as after a rework, it shows again.
+    snoozes = [{ ...(snoozes[0] as (typeof snoozes)[number]), since: "2026-01-01T00:00:00.000Z" }];
+    await client.invalidateQueries();
+    await waitFor(() => expect(screen.queryByRole("list", { name: "Put aside" })).toBeNull());
+    // Or at once, by hand.
+    snoozes = [
+      { ticketId: "t1", since: "2026-01-02T12:00:00.000Z", until: "2099-01-01T00:00:00.000Z" },
+    ];
+    await client.invalidateQueries();
+    await userEvent.click(await screen.findByText(/Put aside for later: 1/));
+    await userEvent.click(
+      within(screen.getByRole("list", { name: "Put aside" })).getByRole("button", {
+        name: "Show now",
+      }),
+    );
+    await waitFor(() => expect(screen.queryByRole("list", { name: "Put aside" })).toBeNull());
+  });
+
   it("says what is left for a ticket ready to merge, and lets it be sent back", async () => {
     const { posted } = serve(
       [
@@ -4338,7 +4459,9 @@ describe("deciding", () => {
     );
     open("/");
     expect(await screen.findByText(/Every stage passed\. Merge the pull request/)).toBeTruthy();
-    expect(screen.getByText("Ready to merge")).toBeTruthy();
+    // In a group of its own, with its status.
+    const group = screen.getByRole("region", { name: "Ready to merge" });
+    expect(within(group).getByText("Ready to merge", { selector: "span" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Approve…" })).toBeNull();
     await userEvent.click(button("Request changes…"));
     await userEvent.type(screen.getByRole("textbox"), "Rename it");
@@ -4364,10 +4487,11 @@ describe("deciding", () => {
     await screen.findByText("Stuck");
     // The inbox is the first part of Home now.
     const needs = screen.getByRole("region", { name: "Needs you" });
+    // Grouped by what each waits for; in a group, longest first.
     const titles = within(needs)
       .getAllByRole("heading", { level: 3 })
       .map((e) => e.textContent);
-    expect(titles).toEqual(["Stuck", "Add a cart"]);
+    expect(titles).toEqual(["To decide 1", "Add a cart", "Blocked 1", "Stuck"]);
     expect(screen.getByRole("link", { name: "Home, 2 waiting for a decision" })).toBeTruthy();
     expect(screen.getByText("2 tickets wait for your decision.")).toBeTruthy();
     expect(screen.getByText("Added the cart.")).toBeTruthy();

@@ -18,25 +18,26 @@ scrape_configs:
 
 nightmill answers only to its own address (`http.publicUrl`), against DNS rebinding: scrape that address, or `localhost` on the host itself. In [Kubernetes](kubernetes.md), the server's network policy lets in anything on its web port; scrape the service, with `Host` set as the ingress has it.
 
-| Metric                                                                                          | Type      | Labels                                |
-| ----------------------------------------------------------------------------------------------- | --------- | ------------------------------------- |
-| `nightmill_tickets`                                                                             | gauge     | `project`, `status`                   |
-| `nightmill_runs_total`: finished runs                                                           | counter   | `project`, `stage`, `model`, `status` |
-| `nightmill_runs_active`: queued or going on                                                     | gauge     | `project`, `stage`, `status`          |
-| `nightmill_model_failovers_total`: runs on a fallback model                                     | counter   | `project`, `from`, `to`               |
-| `nightmill_change_failures_total`: merged changes failed afterwards                             | counter   | `project`, `source`                   |
-| `nightmill_project_autonomy_tightened`: 1 while nightmill tightened it                          | gauge     | `project`                             |
-| `nightmill_host_paused_seconds`: until a code host or tracker that asked to wait is asked again | gauge     | `host`                                |
-| `nightmill_server_workers`: job workers of each server with a recent sign of life               | gauge     | `instance`                            |
-| `nightmill_audit_forward_behind`: audit entries a target has yet to get                         | gauge     | `target`                              |
-| `nightmill_audit_forward_failing`: 1 while sending to a target fails                            | gauge     | `target`                              |
-| `nightmill_model_tokens_total`                                                                  | counter   | `project`, `model`, `direction`       |
-| `nightmill_model_cost_usd_total`                                                                | counter   | `project`, `model`                    |
-| `nightmill_run_duration_seconds` (`_sum`, `_count`)                                             | summary   | `project`, `stage`                    |
-| `nightmill_http_requests_total`                                                                 | counter   | `method`, `route`, `status`           |
-| `nightmill_http_request_duration_seconds`                                                       | histogram | `method`, `route`                     |
-| `nightmill_process_resident_memory_bytes`, `nightmill_process_uptime_seconds`                   | gauge     |                                       |
-| `nightmill_build_info`                                                                          | gauge     | `version`                             |
+| Metric                                                                                           | Type      | Labels                                |
+| ------------------------------------------------------------------------------------------------ | --------- | ------------------------------------- |
+| `nightmill_tickets`                                                                              | gauge     | `project`, `status`                   |
+| `nightmill_runs_total`: finished runs                                                            | counter   | `project`, `stage`, `model`, `status` |
+| `nightmill_runs_active`: queued or going on                                                      | gauge     | `project`, `stage`, `status`          |
+| `nightmill_model_failovers_total`: runs on a fallback model                                      | counter   | `project`, `from`, `to`               |
+| `nightmill_change_failures_total`: merged changes failed afterwards                              | counter   | `project`, `source`                   |
+| `nightmill_project_autonomy_tightened`: 1 while nightmill tightened it                           | gauge     | `project`                             |
+| `nightmill_host_paused_seconds`: until a code host or tracker that asked to wait is asked again  | gauge     | `host`                                |
+| `nightmill_server_workers`: job workers of each server with a recent sign of life                | gauge     | `instance`                            |
+| `nightmill_audit_forward_behind`: audit entries a target has yet to get                          | gauge     | `target`                              |
+| `nightmill_push_messages_total`: push messages to people's browsers and phones, when they are on | counter   | `outcome`: `sent` or `failed`         |
+| `nightmill_audit_forward_failing`: 1 while sending to a target fails                             | gauge     | `target`                              |
+| `nightmill_model_tokens_total`                                                                   | counter   | `project`, `model`, `direction`       |
+| `nightmill_model_cost_usd_total`                                                                 | counter   | `project`, `model`                    |
+| `nightmill_run_duration_seconds` (`_sum`, `_count`)                                              | summary   | `project`, `stage`                    |
+| `nightmill_http_requests_total`                                                                  | counter   | `method`, `route`, `status`           |
+| `nightmill_http_request_duration_seconds`                                                        | histogram | `method`, `route`                     |
+| `nightmill_process_resident_memory_bytes`, `nightmill_process_uptime_seconds`                    | gauge     |                                       |
+| `nightmill_build_info`                                                                           | gauge     | `version`                             |
 
 Tickets, runs, tokens and cost are counted from the database at each scrape, so they survive restarts; requests are counted since the server started. A token sees the numbers of its organization only; paused hosts (named by the code host's name in the settings, or a tracker's plugin with a hash) and servers are the installation's.
 

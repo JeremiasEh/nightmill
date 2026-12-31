@@ -415,6 +415,8 @@ describe.skipIf(!databaseUrl)("Factory", () => {
   /** Where the factory's notifier sends; none unless a test adds one. */
   const channels: Channel[] = [];
   const notified: unknown[] = [];
+  /** What the factory gave push messages to send. */
+  const pushed: { for: string; ticket: { externalId: string } }[] = [];
 
   async function setUp(
     behaviour: Behaviour,
@@ -495,6 +497,11 @@ describe.skipIf(!databaseUrl)("Factory", () => {
       pipelinePollMs: 20,
       projects: { get: async () => project, list: async () => [project] },
       stops: new Stops(db.pool),
+      push: {
+        waiting: async (waiting) => {
+          pushed.push(waiting);
+        },
+      },
       notifier: new Notifier({
         channels,
         secret: async () => new Secret("https://hooks.example.com/nightmill"),
@@ -2479,6 +2486,21 @@ stages:
     } finally {
       channels.length = 0;
     }
+  });
+
+  it("tells the people themselves when a ticket waits, also without channels", async () => {
+    const t = await setUp(commitFile("feature.txt", "v1\n"));
+    t.tracker.tickets.push({ externalId: "PUSH-1", title: "Push it", body: "", labels: [] });
+    await t.poll();
+    await until(
+      async () => pushed.filter(({ ticket }) => ticket.externalId === "PUSH-1"),
+      (found) => found.length === 1,
+    );
+    expect(pushed.find(({ ticket }) => ticket.externalId === "PUSH-1")).toMatchObject({
+      for: "gate",
+      project: "shop",
+      text: "waits for a decision at `implement` (low risk)",
+    });
   });
 
   it("tells the channels when a ticket waits for a person", async () => {

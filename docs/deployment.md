@@ -450,6 +450,15 @@ notifications:
 - **Tightened autonomy** (`events: [autonomy]`): when nightmill takes away some of a project's [autonomy](quality.md#earned-autonomy) for its failures or rework. A webhook gets `event: project.autonomy_tightened`, `project`, `text` and `link` (the Projects page).
 - Settings lists the channels, with **Send a test message** for each, and adds, changes and removes them; removing one also removes its stored address.
 
+### Push messages
+
+People can also have nightmill tell them themselves, on their phones and in their browsers, when a ticket waits for them; each turns it on under [Your account](web.md#account). Only those who may act get a message: who may decide the gate (its approvers, or the roles that decide its kind), who may answer the agent, and administrators for blocked tickets; and only about projects they are a [member](login.md#roles-in-a-project) of.
+
+- **What it needs:** `http.publicUrl` with `https://`, and the [secrets key](#secrets-stored-in-nightmill), from which nightmill derives its own key for push messages (VAPID). Without either, they are off and Your account says so. A new secrets key means a new push key: everyone turns them on again.
+- **What the server reaches:** the push service of each person's browser, over HTTPS: `fcm.googleapis.com` (Chrome, Android), `updates.push.services.mozilla.com` (Firefox), `web.push.apple.com` (Safari, iPhone, iPad) and `*.notify.windows.com` (Edge on Windows). nightmill sends to no other address, whatever a browser claims. Behind a firewall, allow those hosts for the server.
+- **What goes there:** the message is encrypted for the person's browser (RFC 8291); the push service sees only where it goes and when. It says the ticket's key, what it waits for, its project and title.
+- **A browser that no longer takes messages** is removed when its push service says so. Failed messages are in the server log, with the push service's host only, and in the metric `nightmill_push_messages_total`.
+
 ## Secrets stored in nightmill
 
 Secrets of plugins, such as the GitHub App's key (`github_private_key`) the OpenID Connect client secret (`oidc_client_secret`) or the [SCIM](login.md#provisioning-with-scim) token (`scim_token`), can also be stored in nightmill instead of a file in `secrets/server/`. This is how nightmill's own setup will store them.

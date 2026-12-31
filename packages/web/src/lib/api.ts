@@ -26,6 +26,7 @@ import type {
   ProjectSettingsView,
   ProjectsSettingsView,
   ProjectView,
+  PushView,
   Quality,
   RecordingsSetupView,
   RepositoryChoiceView,
@@ -36,6 +37,7 @@ import type {
   SettingsVersionView,
   SettingsView,
   SharedBudgetView,
+  SnoozeView,
   StopView,
   TaskView,
   TicketDetailView,
@@ -150,6 +152,28 @@ export const personalTokensQuery = queryOptions({
 });
 export const revokePersonalToken = (id: string) =>
   request<void>("DELETE", `/session/tokens/${encodeURIComponent(id)}`);
+export const pushQuery = queryOptions({
+  queryKey: ["push"],
+  queryFn: ({ signal }) => request<PushView>("GET", "/push", { signal }),
+});
+export const addPushSubscription = (subscription: {
+  endpoint: string;
+  keys: { p256dh: string; auth: string };
+  label: string;
+}) => request<{ id: string }>("POST", "/push/subscriptions", { body: subscription });
+export const removePushSubscription = (id: string) =>
+  request<void>("DELETE", `/push/subscriptions/${encodeURIComponent(id)}`);
+export const testPush = () => request<{ sent: number; failed: number }>("POST", "/push/test");
+export const snoozesQuery = queryOptions({
+  queryKey: ["snoozes"],
+  queryFn: ({ signal }) => request<{ snoozes: SnoozeView[] }>("GET", "/snoozes", { signal }),
+});
+export const snooze = (ticketId: string, until: Date) =>
+  request<void>("PUT", `/tickets/${encodeURIComponent(ticketId)}/snooze`, {
+    body: { until: until.toISOString() },
+  });
+export const wake = (ticketId: string) =>
+  request<void>("DELETE", `/tickets/${encodeURIComponent(ticketId)}/snooze`);
 export const onboardingQuery = queryOptions({
   queryKey: ["onboarding"],
   queryFn: ({ signal }) => request<OnboardingView>("GET", "/onboarding", { signal }),

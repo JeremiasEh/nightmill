@@ -7,13 +7,18 @@ import { Card } from "../components/ui/card.js";
 import { Input } from "../components/ui/input.js";
 import {
   ApiError,
+  addPushSubscription,
   changePassword,
   personalTokensQuery,
+  pushQuery,
+  removePushSubscription,
   revokePersonalToken,
   rolesQuery,
   sessionQuery,
+  testPush,
 } from "../lib/api.js";
 import { formatDateTime } from "../lib/format.js";
+import { pushSupport, thisDevice, turnOff, turnOn } from "../lib/push.js";
 import { decidesText, titleOf } from "./roles-editor.js";
 
 /** The server checks this too. */
@@ -60,6 +65,128 @@ function CommandLines() {
         </ul>
       )}
       {revoke.isError && <p className="text-destructive">{revoke.error.message}</p>}
+    </section>
+  );
+}
+
+/** Push messages on the person's phones and browsers. */
+function PushMessages() {
+  const client = useQueryClient();
+  const { data } = useQuery(pushQuery);
+  const support = pushSupport();
+  const [device, setDevice] = useState(thisDevice);
+  const refresh = () => client.invalidateQueries({ queryKey: pushQuery.queryKey });
+  const on = useMutation({
+    mutationFn: (publicKey: string) => turnOn(publicKey, addPushSubscription),
+    onSettled: () => {
+      setDevice(thisDevice());
+      void refresh();
+    },
+  });
+  const off = useMutation({
+    mutationFn: () => turnOff(removePushSubscription),
+    onSettled: () => {
+      setDevice(thisDevice());
+      void refresh();
+    },
+  });
+  const remove = useMutation({ mutationFn: removePushSubscription, onSettled: refresh });
+  const test = useMutation({ mutationFn: testPush });
+  if (data === undefined) return null;
+  const subscriptions = data.subscriptions;
+  const here = device !== null && subscriptions.some(({ id }) => id === device);
+  const error = on.error ?? off.error ?? remove.error ?? test.error;
+
+  return (
+    <section aria-labelledby="push" className="mb-6 max-w-xl space-y-2 text-sm">
+      <h2 id="push" className="font-medium">
+        On your phone
+      </h2>
+      <p className="text-muted-foreground">
+        nightmill can tell you on your phone or in your browser when a ticket waits for you: a
+        decision, an agent's question, or, for administrators, a ticket that is blocked. The message
+        opens the ticket, where you decide.
+      </p>
+      {data.publicKey === null ? (
+        <p className="text-muted-foreground">
+          Push messages are off on this instance: they need its address to be https, and the secrets
+          key.
+        </p>
+      ) : support === "app" ? (
+        <p className="text-muted-foreground">
+          The Mac app tells you itself, in its menu bar panel. Turn them on here in your phone's
+          browser.
+        </p>
+      ) : support === "install" ? (
+        <p>
+          On an iPhone or iPad, add nightmill to your home screen first: Share, then{" "}
+          <span className="font-medium">Add to Home Screen</span>. Open it from there and turn the
+          messages on on this page.
+        </p>
+      ) : support === "unsupported" ? (
+        <p className="text-muted-foreground">This browser cannot get push messages.</p>
+      ) : null}
+      {data.publicKey !== null && (support === "ready" || subscriptions.length > 0) && (
+        <div className="flex flex-wrap gap-2">
+          {support === "ready" &&
+            (here ? (
+              <Button variant="outline" disabled={off.isPending} onClick={() => off.mutate()}>
+                Turn off on this device
+              </Button>
+            ) : (
+              <Button
+                disabled={on.isPending}
+                onClick={() => data.publicKey !== null && on.mutate(data.publicKey)}
+              >
+                {on.isPending ? "Turning on…" : "Turn on on this device"}
+              </Button>
+            ))}
+          {subscriptions.length > 0 && (
+            <Button variant="outline" disabled={test.isPending} onClick={() => test.mutate()}>
+              Send a test message
+            </Button>
+          )}
+        </div>
+      )}
+      {test.data && (
+        <p role="status">
+          {test.data.failed === 0
+            ? `Sent to ${test.data.sent === 1 ? "your device" : `your ${test.data.sent} devices`}.`
+            : `Sent to ${test.data.sent}; ${test.data.failed} could not be reached.`}
+        </p>
+      )}
+      {error && (
+        <p role="alert" className="text-destructive">
+          {error.message}
+        </p>
+      )}
+      {subscriptions.length > 0 && (
+        <ul aria-label="Your devices" className="divide-y rounded-md border">
+          {subscriptions.map((subscription) => (
+            <li key={subscription.id} className="flex items-center justify-between gap-3 p-2">
+              <span>
+                {subscription.label}
+                {subscription.id === device && (
+                  <span className="text-muted-foreground"> (this device)</span>
+                )}
+                <span className="block text-muted-foreground text-xs">
+                  Since {formatDateTime(subscription.createdAt)}
+                  {subscription.lastSentAt
+                    ? `, last message ${formatDateTime(subscription.lastSentAt)}`
+                    : ""}
+                </span>
+              </span>
+              <Button
+                variant="outline"
+                disabled={remove.isPending}
+                onClick={() => remove.mutate(subscription.id)}
+              >
+                Remove
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
     </section>
   );
 }
@@ -113,6 +240,7 @@ export function AccountPage() {
         </Link>
         .
       </p>
+      <PushMessages />
       <CommandLines />
       {session?.hasPassword === false ? (
         <p className="max-w-xl text-muted-foreground text-sm">

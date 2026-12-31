@@ -4229,6 +4229,151 @@
         }
       }
     },
+    "/api/v1/push": {
+      "get": {
+        "operationId": "getPush",
+        "tags": ["Other"],
+        "summary": "Push messages to your browsers: the server's key to subscribe with, null when they are off, and your browsers",
+        "description": "Needs the role viewer.\n\nAnswers `{ publicKey: string | null, subscriptions: PushSubscriptionView[] }`.",
+        "x-nightmill-role": "viewer",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ publicKey: string | null, subscriptions: PushSubscriptionView[] }`",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/push/subscriptions": {
+      "post": {
+        "operationId": "postPushSubscriptions",
+        "tags": ["Other"],
+        "summary": "Adds a browser of yours, as its PushSubscription gives it: `{ endpoint, keys: { p256dh, auth }, label }`. Only the browsers' push services are accepted",
+        "description": "Needs the role viewer.\n\nAnswers `{ id }`.",
+        "x-nightmill-role": "viewer",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "`{ id }`",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/push/subscriptions/{id}": {
+      "delete": {
+        "operationId": "deletePushSubscriptionsId",
+        "tags": ["Other"],
+        "summary": "Removes one of your browsers: it gets no more messages",
+        "description": "Needs the role viewer.",
+        "x-nightmill-role": "viewer",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Done."
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/push/test": {
+      "post": {
+        "operationId": "postPushTest",
+        "tags": ["Other"],
+        "summary": "Sends a message to all of your browsers, to try them",
+        "description": "Needs the role viewer.\n\nAnswers `{ sent, failed }`.",
+        "x-nightmill-role": "viewer",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ sent, failed }`",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/quality": {
       "get": {
         "operationId": "getQuality",
@@ -6299,6 +6444,41 @@
         }
       }
     },
+    "/api/v1/snoozes": {
+      "get": {
+        "operationId": "getSnoozes",
+        "tags": ["Other"],
+        "summary": "The tickets you put aside in Needs you, until when",
+        "description": "Needs the role viewer.\n\nAnswers `{ snoozes: { ticketId, since, until }[] }`.",
+        "x-nightmill-role": "viewer",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ snoozes: { ticketId, since, until }[] }`",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/stops": {
       "get": {
         "operationId": "getStops",
@@ -7172,6 +7352,84 @@
                 "schema": {}
               }
             }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tickets/{id}/snooze": {
+      "put": {
+        "operationId": "putTicketsIdSnooze",
+        "tags": ["Tickets"],
+        "summary": "Puts a ticket that waits aside for you, `{ until }` at most 31 days ahead: Needs you shows it again then, or once it waits for something else",
+        "description": "Needs the role viewer in the project.",
+        "x-nightmill-role": "viewer",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Done."
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteTicketsIdSnooze",
+        "tags": ["Tickets"],
+        "summary": "Shows a ticket you put aside again",
+        "description": "Needs the role viewer in the project.",
+        "x-nightmill-role": "viewer",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Done."
           },
           "4XX": {
             "description": "Refused: `{ error }` says why.",

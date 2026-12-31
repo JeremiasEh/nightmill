@@ -120,6 +120,7 @@ import { LoginError, Oidc, type OidcSettings } from "./oidc.js";
 import { Onboarding, OnboardingUpdate } from "./onboarding.js";
 import { collectRoutes, openApiOf, type RouteDoc } from "./openapi.js";
 import { type Pages, servePages } from "./pages.js";
+import type { WebPush } from "./push.js";
 import {
   type AgentOf,
   csvField,
@@ -253,6 +254,8 @@ export interface ApiOptions {
     /** Stops what runs now where a stop covers; how many it stopped. */
     stopRuns: (scope: StopScope, name: string) => Promise<number>;
   };
+  /** Web Push to people's own browsers and phones; none without. */
+  push?: WebPush;
   /** Where nightmill tells that tickets wait, and a test message to one. */
   notifications?: {
     channels: () => NotificationChannelView[];
@@ -1176,6 +1179,7 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
         http,
         version: process.env.NIGHTMILL_VERSION ?? "dev",
         ...(options.auditForwarding && { auditForwarding: await options.auditForwarding() }),
+        ...(options.push?.publicKey !== undefined && { push: options.push.counts }),
       }),
     );
   });
@@ -2191,6 +2195,119 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       return reply.code(204).send();
     },
   );
+  // Push messages to the person's own browsers and phones.
+  const PushSubscription = z.strictObject({
+    endpoint: z.url().max(1000),
+    keys: z.strictObject({
+      p256dh: z.base64url().length(87),
+      auth: z.base64url().length(22),
+    }),
+    label: z.string().trim().min(1).max(100),
+  });
+  const pushOf = () => {
+    if (options.push?.publicKey === undefined) {
+      throw new ApiError(
+        409,
+        "push messages are off: they need the secrets key and an https address",
+      );
+    }
+    return options.push;
+  };
+  app.get("/api/v1/push", { config: { role: "viewer" } }, async (request) => ({
+    publicKey: options.push?.publicKey ?? null,
+    subscriptions: options.push ? await options.push.list(accountOf(request).id) : [],
+  }));
+  app.post("/api/v1/push/subscriptions", { config: { role: "viewer" } }, async (request, reply) => {
+    const { endpoint, keys, label } = parse(PushSubscription, request.body);
+    const id = await pushOf()
+      .subscribe(accountOf(request).id, { endpoint, ...keys, label })
+      .catch((error: unknown) => {
+        throw new ApiError(400, error instanceof Error ? error.message : String(error));
+      });
+    return reply.code(201).send({ id });
+  });
+  app.delete(
+    "/api/v1/push/subscriptions/:id",
+    { config: { role: "viewer" } },
+    async (request, reply) => {
+      const { id } = parse(Id, request.params);
+      if (!(await pushOf().unsubscribe(accountOf(request).id, id))) {
+        throw new ApiError(404, "no such browser of yours");
+      }
+      return reply.code(204).send();
+    },
+  );
+  app.post("/api/v1/push/test", { config: { role: "viewer" } }, async (request) =>
+    pushOf().test(accountOf(request).id),
+  );
+  /** Whom a push about a ticket that waits goes to: those who may do what it waits for. */
+  options.push?.setAudience(async (waiting, userIds) => {
+    const { rows } = await pool.query<{ user_id: string; groups: string[] }>(
+      `select u.id as user_id, coalesce((select s.groups from sessions s where s.user_id = u.id
+                                order by s.last_seen_at desc limit 1), '{}') as groups
+         from users u where u.id = any($1)`,
+      [userIds],
+    );
+    const people: string[] = [];
+    for (const { user_id, groups } of rows) {
+      const account = await accounts.byUser(user_id, groups);
+      if (account === undefined || !sees(account, waiting.project)) continue;
+      if (waiting.for === "blocked") {
+        // Only administrators start a blocked ticket again.
+        if (includesRole(account.role, "admin")) people.push(user_id);
+        continue;
+      }
+      const may = await mayView(account, { id: waiting.ticket.id, project: waiting.project }).catch(
+        () => NOTHING_MAY,
+      );
+      if (waiting.for === "question" ? may.answer : may.decide) people.push(user_id);
+    }
+    return people;
+  });
+
+  // Tickets a person put aside in Needs you, until a time.
+  app.get("/api/v1/snoozes", { config: { role: "viewer" } }, async (request) => {
+    const { rows } = await pool.query<{ ticket_id: string; since: Date; until: Date }>(
+      `select ticket_id, since, until from ticket_snoozes where user_id = $1 and until > now()`,
+      [accountOf(request).id],
+    );
+    return {
+      snoozes: rows.map((row) => ({
+        ticketId: row.ticket_id,
+        since: row.since.toISOString(),
+        until: row.until.toISOString(),
+      })),
+    };
+  });
+  const Snooze = z.strictObject({ until: z.iso.datetime({ offset: true }) });
+  const ticketViewer = { config: { role: "viewer", inProject: true } } as const;
+  app.put("/api/v1/tickets/:id/snooze", ticketViewer, async (request, reply) => {
+    const until = new Date(parse(Snooze, request.body).until);
+    const ahead = until.getTime() - Date.now();
+    if (ahead <= 0 || ahead > 31 * 24 * 3600 * 1000) {
+      throw new ApiError(400, "until must be in the next 31 days");
+    }
+    const ticket = await ticketOf(request);
+    if (ticket.status !== "waiting")
+      throw new ApiError(409, "only a ticket that waits is put aside");
+    await pool.query(
+      `insert into ticket_snoozes (user_id, ticket_id, since, until) values ($1, $2, $3, $4)
+       on conflict (user_id, ticket_id) do update set since = $3, until = $4`,
+      [accountOf(request).id, ticket.id, ticket.since, until],
+    );
+    // Those that are over go too, now and then.
+    await pool.query("delete from ticket_snoozes where until < now() - interval '1 day'");
+    return reply.code(204).send();
+  });
+  app.delete("/api/v1/tickets/:id/snooze", ticketViewer, async (request, reply) => {
+    const ticket = await ticketOf(request);
+    await pool.query("delete from ticket_snoozes where user_id = $1 and ticket_id = $2", [
+      accountOf(request).id,
+      ticket.id,
+    ]);
+    return reply.code(204).send();
+  });
+
   // Signing out a command line: its token, with itself.
   app.delete("/api/v1/session/token", { config: { role: "viewer" } }, async (request, reply) => {
     const account = accountOf(request);
@@ -4116,6 +4233,38 @@ export const ROUTE_DOCS: Readonly<Record<string, RouteDoc>> = {
   },
   "DELETE /api/v1/session/tokens/:id": {
     summary: "Signs out one of your command lines: revokes its token",
+    status: 204,
+  },
+  "GET /api/v1/push": {
+    summary:
+      "Push messages to your browsers: the server's key to subscribe with, null when they are off, and your browsers",
+    answer: "`{ publicKey: string | null, subscriptions: PushSubscriptionView[] }`",
+  },
+  "POST /api/v1/push/subscriptions": {
+    summary:
+      "Adds a browser of yours, as its PushSubscription gives it: `{ endpoint, keys: { p256dh, auth }, label }`. Only the browsers' push services are accepted",
+    answer: "`{ id }`",
+    status: 201,
+  },
+  "DELETE /api/v1/push/subscriptions/:id": {
+    summary: "Removes one of your browsers: it gets no more messages",
+    status: 204,
+  },
+  "POST /api/v1/push/test": {
+    summary: "Sends a message to all of your browsers, to try them",
+    answer: "`{ sent, failed }`",
+  },
+  "GET /api/v1/snoozes": {
+    summary: "The tickets you put aside in Needs you, until when",
+    answer: "`{ snoozes: { ticketId, since, until }[] }`",
+  },
+  "PUT /api/v1/tickets/:id/snooze": {
+    summary:
+      "Puts a ticket that waits aside for you, `{ until }` at most 31 days ahead: Needs you shows it again then, or once it waits for something else",
+    status: 204,
+  },
+  "DELETE /api/v1/tickets/:id/snooze": {
+    summary: "Shows a ticket you put aside again",
     status: 204,
   },
   "DELETE /api/v1/session/token": {
