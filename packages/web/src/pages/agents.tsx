@@ -19,6 +19,7 @@ import {
   removeAgent,
   sessionQuery,
 } from "../lib/api.js";
+import { useDocs } from "../lib/docs.js";
 import { SettingInFile } from "./new-project.js";
 
 type Harness = AgentChange["plugin"];
@@ -51,6 +52,12 @@ const HARNESSES: Record<
     models: "Google's Gemini models on Vertex AI.",
     brand: "google",
     name: "gemini",
+  },
+  custom: {
+    label: "Your own image",
+    models: "Any agent, in an image that keeps to nightmill's agent contract.",
+    initials: "+",
+    name: "agent",
   },
 };
 
@@ -96,6 +103,12 @@ function otherProviders(view: ModelAccessView): string[] {
         : !CLAUDE_KINDS.has(kind);
     })
     .sort();
+}
+
+/** Every provider set up under Model access, for a custom agent to speak. */
+function allProviders(view: ModelAccessView): string[] {
+  const names = new Set([...Object.keys(view.credentials), ...Object.keys(view.managed ?? {})]);
+  return [...names].filter((name) => view.credentials[name]?.source !== "missing").sort();
 }
 
 /** The providers on Vertex AI, whose Google models Gemini CLI runs. */
@@ -279,6 +292,25 @@ function AgentCard({
           <dl className="mt-3 grid flex-1 grid-cols-[7rem_1fr] content-start gap-x-3 gap-y-1">
             <dt className="text-muted-foreground">Agent harness</dt>
             <dd>{harness?.label ?? agent.plugin}</dd>
+            {agent.custom && (
+              <>
+                <dt className="text-muted-foreground">Image</dt>
+                <dd className="break-all font-mono text-xs" title={agent.custom.image}>
+                  {agent.custom.image}
+                </dd>
+                <dt className="text-muted-foreground">Starts</dt>
+                <dd>
+                  <code>
+                    {(agent.custom.command.length > 0
+                      ? agent.custom.command
+                      : ["nightmill-agent"]
+                    ).join(" ")}
+                  </code>
+                </dd>
+                <dt className="text-muted-foreground">Models of</dt>
+                <dd>{agent.custom.providers.join(", ")}</dd>
+              </>
+            )}
             {agent.credential && (
               <>
                 <dt className="text-muted-foreground">Signs in with</dt>
@@ -365,6 +397,110 @@ function AgentCard({
   );
 }
 
+/** A custom agent's image, what starts it, and the providers whose models it runs. */
+function CustomFields({
+  id,
+  agent,
+  providers,
+  docs,
+}: {
+  id: (field: string) => string;
+  agent: AgentView | undefined;
+  providers: string[];
+  docs: string;
+}) {
+  const custom = agent?.custom ?? undefined;
+  const unknown = (custom?.providers ?? []).filter((each) => !providers.includes(each));
+  return (
+    <fieldset className="space-y-3">
+      <legend className="mb-1 font-medium">Its image</legend>
+      <p className="text-muted-foreground">
+        Any program in an image built on nightmill's agent base image, or any other, that reads the
+        run's task and writes nightmill's events, as{" "}
+        <a href={docs} target="_blank" rel="noreferrer" className="text-primary underline">
+          the agent contract
+        </a>{" "}
+        says. It runs in the same sandbox as every agent: no credentials, and the network only
+        through the egress proxy.
+      </p>
+      <div className="grid gap-2 sm:grid-cols-[10rem_1fr]">
+        <label htmlFor={id("image")} className="pt-2">
+          Image
+        </label>
+        <div>
+          <Input
+            id={id("image")}
+            name="image"
+            defaultValue={custom?.image ?? ""}
+            placeholder="registry.example.com/agents/my-agent@sha256:…"
+            aria-describedby={id("image-hint")}
+            autoComplete="off"
+            required
+            className="font-mono"
+          />
+          <p id={id("image-hint")} className="mt-1 text-muted-foreground text-xs">
+            Named with its digest, so that every run gets exactly this image. nightmill pulls it
+            from its registry the first time.
+          </p>
+        </div>
+        <label htmlFor={id("command")} className="pt-2">
+          Command
+        </label>
+        <div>
+          <Input
+            id={id("command")}
+            name="command"
+            defaultValue={custom?.command.join(" ") ?? ""}
+            placeholder="nightmill-agent"
+            aria-describedby={id("command-hint")}
+            autoComplete="off"
+            className="font-mono"
+          />
+          <p id={id("command-hint")} className="mt-1 text-muted-foreground text-xs">
+            What starts it in the image, its words separated by spaces. Empty:{" "}
+            <code>nightmill-agent</code>.
+          </p>
+        </div>
+      </div>
+      <fieldset className="space-y-1">
+        <legend className="mb-1">Runs the models of</legend>
+        {providers.length > 0 ? (
+          <div className="flex flex-wrap gap-x-4 gap-y-1">
+            {providers.map((provider) => (
+              <label key={provider} className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  name={`provider-${provider}`}
+                  defaultChecked={custom?.providers.includes(provider) ?? false}
+                />
+                {provider}
+              </label>
+            ))}
+          </div>
+        ) : (
+          <p className="text-muted-foreground">No provider is set up under Model access yet.</p>
+        )}
+        <div className="grid items-center gap-2 pt-1 sm:grid-cols-[10rem_1fr]">
+          <label htmlFor={id("otherProviders")} className="text-muted-foreground">
+            Others
+          </label>
+          <Input
+            id={id("otherProviders")}
+            name="otherProviders"
+            defaultValue={unknown.join(" ")}
+            placeholder="such as openai"
+            autoComplete="off"
+          />
+        </div>
+        <p className="text-muted-foreground text-xs">
+          The providers whose API it speaks. A run gets their address at the egress proxy, which
+          adds the credential.
+        </p>
+      </fieldset>
+    </fieldset>
+  );
+}
+
 /**
  * Adds an agent, or changes one: its harness and, for Claude Code, how it
  * signs in, whether other models run with OpenCode, and a limit per run.
@@ -399,6 +535,8 @@ function AgentForm({
     agent ? agent.otherModels !== null : undefined,
   );
   const [problem, setProblem] = useState<string>();
+  const providers = access === undefined ? [] : allProviders(access);
+  const docs = useDocs();
   const save = useMutation({
     mutationFn: ({ name: saved, change }: { name: string; change: AgentChange }) =>
       changeAgent(saved, change),
@@ -447,6 +585,31 @@ function AgentForm({
         ),
       }),
     };
+    if (plugin === "custom") {
+      const speaks = [
+        ...new Set([
+          ...providers.filter((each) => data.get(`provider-${each}`) === "on"),
+          ...text("otherProviders")
+            .split(/[\s,]+/)
+            .filter(Boolean),
+        ]),
+      ];
+      if (speaks.length === 0) {
+        setProblem("Choose the providers whose models it runs.");
+        return;
+      }
+      save.mutate({
+        name: trimmed,
+        change: {
+          plugin,
+          ...shared,
+          image: text("image"),
+          command: text("command").split(/\s+/).filter(Boolean),
+          providers: speaks,
+        },
+      });
+      return;
+    }
     if (plugin !== "claude-code") {
       save.mutate({ name: trimmed, change: { plugin, ...shared } });
       return;
@@ -598,6 +761,8 @@ function AgentForm({
             </div>
           </details>
         </>
+      ) : plugin === "custom" ? (
+        <CustomFields id={id} agent={agent} providers={providers} docs={docs("custom-agents.md")} />
       ) : (
         <>
           <p className="text-muted-foreground">

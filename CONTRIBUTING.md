@@ -51,11 +51,18 @@ Without these variables the runner tests are skipped locally. In CI they always 
 The egress tests start the built proxy (`pnpm build` first) in a Node container
 and need internet access to `github.com`.
 
-The Claude Code adapter's image test needs the agent image as well:
+The agent images' tests need the images as well, built on the agent base image
+(images/agent-base), which carries `nightmill-harness`:
 
 ```sh
+docker build --quiet --tag nightmill/agent-base:local --file images/agent-base/Dockerfile .
 export NIGHTMILL_TEST_AGENT_IMAGE=$(docker build --quiet images/agent-claude-code)
 ```
+
+The harness's image test (`packages/harness`) wants all four:
+`NIGHTMILL_TEST_OPENCODE_IMAGE`, `NIGHTMILL_TEST_CODEX_IMAGE` and
+`NIGHTMILL_TEST_GEMINI_CLI_IMAGE` as well. After a change to `packages/harness`
+or to what it uses, build the base image again.
 
 ### Web interface
 

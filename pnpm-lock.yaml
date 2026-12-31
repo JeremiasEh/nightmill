@@ -219,6 +219,15 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
 
+  packages/agent-custom:
+    dependencies:
+      '@nightmill/sdk':
+        specifier: workspace:*
+        version: link:../sdk
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+
   packages/agent-gemini-cli:
     dependencies:
       '@nightmill/sdk':
@@ -383,6 +392,24 @@ importers:
         specifier: workspace:*
         version: link:../sdk
 
+  packages/harness:
+    dependencies:
+      '@nightmill/agent-claude-code':
+        specifier: workspace:*
+        version: link:../agent-claude-code
+      '@nightmill/agent-codex':
+        specifier: workspace:*
+        version: link:../agent-codex
+      '@nightmill/agent-gemini-cli':
+        specifier: workspace:*
+        version: link:../agent-gemini-cli
+      '@nightmill/agent-opencode':
+        specifier: workspace:*
+        version: link:../agent-opencode
+      '@nightmill/sdk':
+        specifier: workspace:*
+        version: link:../sdk
+
   packages/runner:
     dependencies:
       '@nightmill/core':
@@ -433,6 +460,13 @@ importers:
       '@nightmill/core':
         specifier: workspace:*
         version: link:../core
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      ajv:
+        specifier: ^8.20.0
+        version: 8.20.0
 
   packages/server:
     dependencies:
@@ -448,6 +482,9 @@ importers:
       '@nightmill/agent-codex':
         specifier: workspace:*
         version: link:../agent-codex
+      '@nightmill/agent-custom':
+        specifier: workspace:*
+        version: link:../agent-custom
       '@nightmill/agent-gemini-cli':
         specifier: workspace:*
         version: link:../agent-gemini-cli

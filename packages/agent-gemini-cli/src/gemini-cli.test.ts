@@ -1,9 +1,9 @@
 import { readFileSync } from "node:fs";
 import { type AgentTask, checkRunSpec, type RunSpec, SECRET_PLACEHOLDER } from "@nightmill/sdk";
 import { describe, expect, it } from "vitest";
+import { GeminiCliCli } from "./cli.js";
 import { EventReader } from "./events.js";
 import geminiCli from "./plugin.js";
-import { GeminiCliRuntime } from "./runtime.js";
 
 const image = `nightmill/agent-gemini-cli@sha256:${"d".repeat(64)}`;
 
@@ -26,7 +26,7 @@ const file = (invocation: { files: { path: string; content: string }[] }, path: 
 const SETTINGS = "/home/nightmill/.gemini/settings.json";
 
 describe("Gemini CLI's invocation", () => {
-  const runtime = new GeminiCliRuntime({ image });
+  const runtime = new GeminiCliCli({ image });
 
   it("runs Google's models on Vertex AI", () => {
     expect(runtime.supports("vertex/google/gemini-2.5-pro")).toBe(true);
@@ -36,7 +36,7 @@ describe("Gemini CLI's invocation", () => {
     expect(runtime.supports("vertex/claude-opus-5-5")).toBe(false);
     expect(runtime.supports("openai/gpt-5.5")).toBe(false);
     expect(runtime.supports("other/google/gemini-2.5-pro")).toBe(false);
-    const named = new GeminiCliRuntime({ image, providers: ["google-eu"] });
+    const named = new GeminiCliCli({ image, providers: ["google-eu"] });
     expect(named.supports("google-eu/google/gemini-2.5-pro")).toBe(true);
     expect(named.supports("vertex/google/gemini-2.5-pro")).toBe(false);
   });

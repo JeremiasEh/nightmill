@@ -76,11 +76,27 @@ jobs:
           provenance: mode=max
           tags: ${{ env.IMAGES }}/nightmill-image-builder:${{ env.VERSION }}
           labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+      # What every agent image is built on, nightmill's and anyone's: Node.js, git,
+      # the usual tools, and nightmill-harness (Apache-2.0, as nightmill).
+      - id: agent-base
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: images/agent-base/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          sbom: true
+          provenance: mode=max
+          tags: ${{ env.IMAGES }}/nightmill-agent-base:${{ env.VERSION }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.licenses=Apache-2.0
       # OpenCode is MIT-licensed, so its image can be published; its licence is in it.
       - id: opencode
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: images/agent-opencode
+          build-args: BASE_IMAGE=${{ env.IMAGES }}/nightmill-agent-base@${{ steps.agent-base.outputs.digest }}
           platforms: linux/amd64,linux/arm64
           push: true
           sbom: true
@@ -92,6 +108,7 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: images/agent-codex
+          build-args: BASE_IMAGE=${{ env.IMAGES }}/nightmill-agent-base@${{ steps.agent-base.outputs.digest }}
           platforms: linux/amd64,linux/arm64
           push: true
           sbom: true
@@ -103,6 +120,7 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: images/agent-gemini-cli
+          build-args: BASE_IMAGE=${{ env.IMAGES }}/nightmill-agent-base@${{ steps.agent-base.outputs.digest }}
           platforms: linux/amd64,linux/arm64
           push: true
           sbom: true
@@ -117,7 +135,8 @@ jobs:
             "$IMAGES/nightmill-image-builder@${{ steps.builder.outputs.digest }}" \
             "$IMAGES/nightmill-agent-opencode@${{ steps.opencode.outputs.digest }}" \
             "$IMAGES/nightmill-agent-codex@${{ steps.codex.outputs.digest }}" \
-            "$IMAGES/nightmill-agent-gemini-cli@${{ steps.gemini-cli.outputs.digest }}"
+            "$IMAGES/nightmill-agent-gemini-cli@${{ steps.gemini-cli.outputs.digest }}" \
+            "$IMAGES/nightmill-agent-base@${{ steps.agent-base.outputs.digest }}"
       - name: Write the installer
         run: scripts/package-installer.sh "$VERSION" nightmill.tar.gz install.sh
       - name: Install gVisor

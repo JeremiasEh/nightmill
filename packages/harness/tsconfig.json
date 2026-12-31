@@ -1,0 +1,16 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist"
+  },
+  "include": ["src"],
+  "exclude": ["src/**/*.test.ts"],
+  "references": [
+    { "path": "../sdk" },
+    { "path": "../agent-claude-code" },
+    { "path": "../agent-codex" },
+    { "path": "../agent-gemini-cli" },
+    { "path": "../agent-opencode" }
+  ]
+}

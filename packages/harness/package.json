@@ -1,0 +1,31 @@
+{
+  "name": "@nightmill/harness",
+  "version": "0.0.0",
+  "description": "nightmill-harness: runs nightmill's own agents' CLIs inside their images, by the agent contract.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "private": true,
+  "bin": {
+    "nightmill-harness": "./dist/main.js"
+  },
+  "exports": {
+    ".": {
+      "source": "./src/harness.ts",
+      "types": "./dist/harness.d.ts",
+      "default": "./dist/harness.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@nightmill/agent-claude-code": "workspace:*",
+    "@nightmill/agent-codex": "workspace:*",
+    "@nightmill/agent-gemini-cli": "workspace:*",
+    "@nightmill/agent-opencode": "workspace:*",
+    "@nightmill/sdk": "workspace:*"
+  },
+  "scripts": {
+    "build": "tsc --build"
+  }
+}

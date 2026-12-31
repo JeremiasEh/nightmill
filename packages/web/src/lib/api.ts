@@ -311,7 +311,13 @@ export const agentsQuery = queryOptions({
 export type { AgentView };
 /** What the web interface sets of an agent; see `AgentChange` on the server. */
 export interface AgentChange {
-  plugin: "claude-code" | "opencode" | "codex" | "gemini-cli";
+  plugin: "claude-code" | "opencode" | "codex" | "gemini-cli" | "custom";
+  /** A custom agent: its image, by digest. */
+  image?: string;
+  /** A custom agent: what starts it; empty for the image's `nightmill-agent`. */
+  command?: string[];
+  /** A custom agent: the providers whose API it speaks. */
+  providers?: string[];
   credential?: "api-key" | "oauth";
   maxBudgetUsd?: number | null;
   otherModels?: boolean;

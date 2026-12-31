@@ -12,7 +12,7 @@ Everything outside the core is a plugin with a fixed contract, defined in
 | `runner`        | `Runner`        | Executes a run in an isolated sandbox                           | Runner service |
 | `model`         | `ModelProvider` | Upstream URL and credentials of a model API                     | Egress proxy   |
 
-¹ The adapter only builds the invocation; the CLI itself runs inside the sandbox.
+¹ The adapter only says which image a run starts and which models it takes, and writes the task for it; the agent itself runs inside the sandbox, by the [agent contract](custom-agents.md). An agent of your own needs no plugin: `plugin: custom` runs any image that keeps to the contract.
 
 ## Writing a plugin
 

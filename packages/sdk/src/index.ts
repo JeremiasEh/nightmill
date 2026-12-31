@@ -2,6 +2,7 @@ export * from "./agent.js";
 export * from "./agent-prompt.js";
 export * from "./egress.js";
 export * from "./file-secrets.js";
+export * from "./harness.js";
 export * from "./image-build.js";
 export * from "./model.js";
 export * from "./plugin.js";

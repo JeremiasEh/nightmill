@@ -50,7 +50,7 @@ import { resolveApprovers } from "../factory/resolve.js";
 import type { RunLogs } from "../factory/run-logs.js";
 import type { StopScope, Stops } from "../factory/stops.js";
 import {
-  AGENT_PLUGINS,
+  AGENT_KINDS,
   AGENT_VERSIONS,
   AgentChange,
   AgentSettingsError,
@@ -2937,7 +2937,7 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       const current = await settings.load();
       return {
         agents: agentsView(current.config, (await options.agentsInUse?.()) ?? []),
-        plugins: [...AGENT_PLUGINS],
+        plugins: [...AGENT_KINDS],
         missingImages: missingImages(),
         versions: { ...AGENT_VERSIONS },
         changeable: !current.locked && current.sources.agents !== "file",

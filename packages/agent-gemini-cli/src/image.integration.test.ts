@@ -12,7 +12,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { SECRET_PLACEHOLDER } from "@nightmill/sdk";
 import { describe, expect, it } from "vitest";
-import { GeminiCliRuntime } from "./runtime.js";
+import { GeminiCliCli } from "./cli.js";
 
 const runtime = process.env.NIGHTMILL_TEST_RUNTIME;
 const image = process.env.NIGHTMILL_TEST_GEMINI_CLI_IMAGE;
@@ -64,7 +64,7 @@ describe.skipIf(!enabled)("agent image", () => {
   it("runs an invocation: the command, the files, and what Gemini CLI reports", {
     timeout: 180_000,
   }, () => {
-    const gemini = new GeminiCliRuntime({ image: `sha256:${"0".repeat(64)}` });
+    const gemini = new GeminiCliCli({ image: `sha256:${"0".repeat(64)}` });
     const invocation = gemini.invocation({
       runId: "run-1",
       stage: "implement",

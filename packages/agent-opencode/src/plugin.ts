@@ -1,5 +1,6 @@
 import { type AgentRuntime, definePlugin, SDK_VERSION } from "@nightmill/sdk";
-import { OpenCodeRuntime, OpenCodeSettings } from "./runtime.js";
+import { OpenCodeSettings } from "./cli.js";
+import { OpenCodeRuntime } from "./runtime.js";
 
 /** The `opencode` agent runtime. */
 export default definePlugin({

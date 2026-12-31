@@ -1,9 +1,9 @@
 import { readFileSync } from "node:fs";
 import { type AgentTask, checkRunSpec, type RunSpec, SECRET_PLACEHOLDER } from "@nightmill/sdk";
 import { describe, expect, it } from "vitest";
+import { CodexCli } from "./cli.js";
 import { EventReader } from "./events.js";
 import codex from "./plugin.js";
-import { CodexRuntime } from "./runtime.js";
 
 const image = `nightmill/agent-codex@sha256:${"d".repeat(64)}`;
 
@@ -26,14 +26,14 @@ const file = (invocation: { files: { path: string; content: string }[] }, path: 
 const CONFIG = "/home/nightmill/.codex/config.toml";
 
 describe("Codex's invocation", () => {
-  const runtime = new CodexRuntime({ image });
+  const runtime = new CodexCli({ image });
 
   it("runs models of providers with the Responses API, which Anthropic's lacks", () => {
     expect(runtime.supports("openai/gpt-5.5")).toBe(true);
     expect(runtime.supports("ollama/qwen3:8b")).toBe(true);
     expect(runtime.supports("anthropic/claude-opus-5-5")).toBe(false);
     expect(runtime.supports("gpt-5.5")).toBe(false);
-    const some = new CodexRuntime({ image, providers: ["openai"] });
+    const some = new CodexCli({ image, providers: ["openai"] });
     expect(some.supports("openai/gpt-5.5")).toBe(true);
     expect(some.supports("ollama/qwen3:8b")).toBe(false);
   });
@@ -93,7 +93,7 @@ describe("Codex's invocation", () => {
   it("tells Codex how much another provider's model holds, and quotes what it writes", () => {
     const config =
       file(
-        new CodexRuntime({ image, contextWindow: 32_000 }).invocation({
+        new CodexCli({ image, contextWindow: 32_000 }).invocation({
           ...task,
           model: 'ollama/qwen"3\n[evil]',
         }),

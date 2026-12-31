@@ -6,8 +6,9 @@ images:
   nightmill: ""
   # images/git-helper: prepares and collects each run's workspace.
   gitHelper: ""
-  # images/agent-claude-code, built and pushed by you: it contains Claude
-  # Code, which only Anthropic may distribute.
+  # images/agent-claude-code, built and pushed by you on the release's agent
+  # base image (NIGHTMILL_AGENT_BASE_IMAGE in deploy/release.env): it contains
+  # Claude Code, which only Anthropic may distribute.
   agentClaudeCode: ""
   # images/agent-opencode, as a release publishes it
   # (ghcr.io/jeremiaseh/nightmill-agent-opencode); for models Claude Code

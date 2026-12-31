@@ -1,5 +1,6 @@
 import { type AgentRuntime, definePlugin, SDK_VERSION } from "@nightmill/sdk";
-import { CodexRuntime, CodexSettings } from "./runtime.js";
+import { CodexSettings } from "./cli.js";
+import { CodexRuntime } from "./runtime.js";
 
 /** The `codex` agent runtime. */
 export default definePlugin({

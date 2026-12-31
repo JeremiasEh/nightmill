@@ -20,6 +20,12 @@
       "path": "packages/agent-gemini-cli"
     },
     {
+      "path": "packages/agent-custom"
+    },
+    {
+      "path": "packages/harness"
+    },
+    {
       "path": "packages/scm-bitbucket"
     },
     {

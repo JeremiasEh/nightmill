@@ -1,7 +1,12 @@
-# Agent image for the `codex` runtime: Codex CLI with git and the usual tools
-# for working on a repository. It runs as uid 1000 in the sandbox, with no
-# credentials and no network but the egress proxy.
-FROM node:24-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7
+# Agent image for the `codex` runtime: Codex CLI on the agent base image
+# (images/agent-base), which has git, the usual tools for working on a
+# repository and `nightmill-harness`, which starts Codex CLI by the agent
+# contract. A run starts it as uid 1000 in the sandbox, with no credentials and
+# no network but the egress proxy. setup.sh builds the base first and passes it;
+# a release passes the published one.
+ARG BASE_IMAGE=nightmill/agent-base:local
+FROM ${BASE_IMAGE}
+USER root
 
 # Pinned, with the integrity npm gives for each Linux package; update all deliberately.
 ARG CODEX_VERSION=0.180.0
@@ -10,7 +15,7 @@ ARG CODEX_INTEGRITY_ARM64=sha512-8biBqj5XLrjfB1PKB5/WlZjKUGhQ8koRBVi5CIRwg97ZXlc
 ARG TARGETARCH
 
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates curl openssl git ripgrep procps \
+ && apt-get install -y --no-install-recommends curl openssl \
  && rm -rf /var/lib/apt/lists/* \
  && case "${TARGETARCH:-$(dpkg --print-architecture)}" in \
       amd64) suffix=linux-x64; target=x86_64-unknown-linux-musl; integrity=$CODEX_INTEGRITY_AMD64 ;; \
@@ -25,9 +30,7 @@ RUN apt-get update \
  && install -m 0755 "/tmp/package/vendor/$target/bin/codex" /usr/local/bin/codex \
  && rm -rf /tmp/codex.tgz /tmp/package \
  && apt-get purge -y curl && apt-get autoremove -y \
- && codex --version \
- # Projects install packages on top of this image, through a proxy that allows HTTPS only.
- && sed -i 's|http://|https://|' /etc/apt/sources.list.d/*.sources
+ && codex --version
 
 # Codex's licence and notice, which go with every copy of it (from openai/codex, rust-v0.180.0).
 COPY LICENSE.codex /usr/share/doc/codex/LICENSE

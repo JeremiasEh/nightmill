@@ -31,14 +31,16 @@ push() { # <name> <docker build arguments...>: prints the image by digest
 nightmill=$(push nightmill --file images/nightmill/Dockerfile .)
 helper=$(push nightmill-git-helper images/git-helper)
 builder=$(push nightmill-image-builder images/image-builder)
-opencode=$(push nightmill-agent-opencode images/agent-opencode)
+base=$(push nightmill-agent-base --file images/agent-base/Dockerfile .)
+opencode=$(push nightmill-agent-opencode --build-arg "BASE_IMAGE=$base" images/agent-opencode)
 # Codex's and Gemini CLI's images are pulled only where an agent uses them, which none does here: stand-ins.
 codex=$helper gemini=$helper
-scripts/package-release.sh "$version" "$work/nightmill.tar.gz" "$nightmill" "$helper" "$builder" "$opencode" "$codex" "$gemini"
+scripts/package-release.sh "$version" "$work/nightmill.tar.gz" "$nightmill" "$helper" "$builder" "$opencode" "$codex" "$gemini" "$base"
 scripts/package-installer.sh "$version" "$work/nightmill.tar.gz" "$work/install.sh"
 # Only what the release names may be used: not the images built above.
 docker rmi "$registry/nightmill:$version" "$registry/nightmill-git-helper:$version" \
-  "$registry/nightmill-image-builder:$version" "$registry/nightmill-agent-opencode:$version" >/dev/null
+  "$registry/nightmill-image-builder:$version" "$registry/nightmill-agent-opencode:$version" \
+  "$registry/nightmill-agent-base:$version" >/dev/null
 
 install() {
   NIGHTMILL_HOME=$home NIGHTMILL_RELEASE_URL=file://$work/nightmill.tar.gz sh "$work/install.sh" "$@" </dev/null

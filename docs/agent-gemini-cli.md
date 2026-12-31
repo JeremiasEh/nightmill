@@ -10,16 +10,22 @@ OpenAI-compatible API.
 
 ## The run
 
-- **Image:** from [`images/agent-gemini-cli`](../images/agent-gemini-cli/Dockerfile):
-  Node, Gemini CLI at a pinned version from npm, checked against its
-  integrity, git, ripgrep, Gemini CLI's Apache licence and its third-party
+- **Image:** from
+  [`images/agent-gemini-cli`](../images/agent-gemini-cli/Dockerfile) on the
+  [agent base image](custom-agents.md#building-on-the-base-image) (Node, git,
+  ripgrep and `nightmill-harness`): Gemini CLI at a pinned version from npm,
+  checked against its integrity, Gemini CLI's Apache licence and its third-party
   notices, and nightmill's settings for it. Each release publishes it
   (`ghcr.io/jeremiaseh/nightmill-agent-gemini-cli`, named by digest in the
   release's `deploy/release.env`); `setup.sh` fetches it if an agent has
-  `plugin: gemini-cli`, and builds it in a checkout of the source. After
-  adding such an agent under Agents, run `./setup.sh` and
-  `docker compose up -d` again. Until then, the page says that the image is
-  missing. On Kubernetes, set `images.agentGeminiCli` to the release's image.
+  `plugin: gemini-cli`, and builds it in a checkout of the source. After adding
+  such an agent under Agents, run `./setup.sh` and `docker compose up -d` again.
+  Until then, the page says that the image is missing. On Kubernetes, set
+  `images.agentGeminiCli` to the release's image.
+- **Started by** `nightmill-harness gemini-cli` in the image, by the
+  [agent contract](custom-agents.md): nightmill writes the task into the run,
+  and the harness writes Gemini CLI's files below, starts it as follows, and turns
+  its output into nightmill's events.
 - **Command:** `gemini --output-format stream-json --approval-mode yolo
   --skip-trust --extensions none --model <model> --allowed-mcp-server-names
   <servers>`, in the workspace, with the prompt on standard input from a file.

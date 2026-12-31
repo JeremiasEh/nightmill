@@ -8,8 +8,8 @@ import {
   SECRET_PLACEHOLDER,
 } from "@nightmill/sdk";
 import { describe, expect, it } from "vitest";
+import { ClaudeCodeCli } from "./cli.js";
 import claudeCode from "./plugin.js";
-import { ClaudeCodeRuntime } from "./runtime.js";
 import { parseStreamLine } from "./stream.js";
 
 const image = `nightmill/agent-claude-code@sha256:${"c".repeat(64)}`;
@@ -29,7 +29,7 @@ const task: AgentTask = {
 };
 
 /** How the control plane turns an invocation into a run. */
-function runSpec(runtime: ClaudeCodeRuntime, changes: Partial<AgentTask> = {}): RunSpec {
+function runSpec(runtime: ClaudeCodeCli, changes: Partial<AgentTask> = {}): RunSpec {
   const invocation = runtime.invocation({ ...task, ...changes });
   return {
     runId: task.runId,
@@ -47,23 +47,21 @@ function runSpec(runtime: ClaudeCodeRuntime, changes: Partial<AgentTask> = {}): 
   };
 }
 
-describe("ClaudeCodeRuntime.invocation", () => {
-  const runtime = new ClaudeCodeRuntime({ image });
+describe("ClaudeCodeCli.invocation", () => {
+  const runtime = new ClaudeCodeCli({ image });
 
   it("says which models it can run, so that others go to another runtime", () => {
     expect(runtime.supports("anthropic/claude-opus-5-5")).toBe(true);
     expect(runtime.supports("bedrock/arn:aws:bedrock:eu-central-1::x/y")).toBe(true);
     expect(runtime.supports("openai/gpt-x")).toBe(false);
-    expect(
-      new ClaudeCodeRuntime({ image, apis: { gateway: "anthropic" } }).supports("gateway/m"),
-    ).toBe(true);
+    expect(new ClaudeCodeCli({ image, apis: { gateway: "anthropic" } }).supports("gateway/m")).toBe(
+      true,
+    );
   });
 
   it("passes the run checks: no credentials, pinned image", () => {
     expect(checkRunSpec(runSpec(runtime))).toEqual([]);
-    expect(checkRunSpec(runSpec(new ClaudeCodeRuntime({ image, credential: "oauth" })))).toEqual(
-      [],
-    );
+    expect(checkRunSpec(runSpec(new ClaudeCodeCli({ image, credential: "oauth" })))).toEqual([]);
   });
 
   it("runs claude headless with the prompt on standard input", () => {
@@ -100,7 +98,7 @@ describe("ClaudeCodeRuntime.invocation", () => {
       CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
       DISABLE_AUTOUPDATER: "1",
     });
-    const oauth = new ClaudeCodeRuntime({ image, credential: "oauth" }).invocation(task).env;
+    const oauth = new ClaudeCodeCli({ image, credential: "oauth" }).invocation(task).env;
     expect(oauth.CLAUDE_CODE_OAUTH_TOKEN).toBe(SECRET_PLACEHOLDER);
     expect(oauth.ANTHROPIC_API_KEY).toBeUndefined();
     expect(runtime.invocation(task).egress).toEqual([]);
@@ -111,7 +109,7 @@ describe("ClaudeCodeRuntime.invocation", () => {
     expect(config).toBe(
       '[user]\n\tname = "nightmill"\n\temail = "nightmill@users.noreply.localhost"\n[commit]\n\tgpgsign = false\n',
     );
-    const odd = new ClaudeCodeRuntime({
+    const odd = new ClaudeCodeCli({
       image,
       gitAuthor: { name: 'Bot "x"\n[core]', email: "bot@example.com" },
     });
@@ -119,7 +117,7 @@ describe("ClaudeCodeRuntime.invocation", () => {
   });
 
   it("adds MCP servers and a budget when given", () => {
-    const runtime = new ClaudeCodeRuntime({ image, maxBudgetUsd: 5 });
+    const runtime = new ClaudeCodeCli({ image, maxBudgetUsd: 5 });
     const { command, files } = runtime.invocation({
       ...task,
       mcpServers: [{ name: "docs", url: "http://nightmill-egress:3128/mcp/docs" }],
@@ -172,7 +170,7 @@ describe("ClaudeCodeRuntime.invocation", () => {
   it("reaches Claude on Bedrock and Vertex through the proxy, which logs in for it", () => {
     const run = (model: string, settings = {}) => {
       const [provider] = model.split("/");
-      const invocation = new ClaudeCodeRuntime({ image, ...settings }).invocation({
+      const invocation = new ClaudeCodeCli({ image, ...settings }).invocation({
         ...task,
         model,
         modelEndpoint: `http://nightmill-egress:3128/model/${provider}`,
@@ -225,7 +223,7 @@ describe("ClaudeCodeRuntime.invocation", () => {
   });
 
   it("refuses an image that is not pinned", () => {
-    expect(() => new ClaudeCodeRuntime({ image: "agent:latest" })).toThrow(/digest/);
+    expect(() => new ClaudeCodeCli({ image: "agent:latest" })).toThrow(/digest/);
   });
 });
 

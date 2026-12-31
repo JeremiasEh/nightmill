@@ -10,7 +10,7 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { ClaudeCodeRuntime } from "./runtime.js";
+import { ClaudeCodeCli } from "./cli.js";
 
 const runtime = process.env.NIGHTMILL_TEST_RUNTIME;
 const image = process.env.NIGHTMILL_TEST_AGENT_IMAGE;
@@ -54,7 +54,7 @@ describe.skipIf(!enabled)("agent image", () => {
   });
 
   it("starts the command of an invocation", () => {
-    const invocation = new ClaudeCodeRuntime({ image: `sha256:${"0".repeat(64)}` }).invocation({
+    const invocation = new ClaudeCodeCli({ image: `sha256:${"0".repeat(64)}` }).invocation({
       runId: "run-1",
       stage: "implement",
       model: "anthropic/claude-haiku-5-5",

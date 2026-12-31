@@ -25,6 +25,7 @@
     "@likec4/language-services": "1.62.0",
     "@nightmill/agent-claude-code": "workspace:*",
     "@nightmill/agent-codex": "workspace:*",
+    "@nightmill/agent-custom": "workspace:*",
     "@nightmill/agent-gemini-cli": "workspace:*",
     "@nightmill/agent-opencode": "workspace:*",
     "@nightmill/core": "workspace:*",
