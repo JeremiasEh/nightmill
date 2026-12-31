@@ -2,7 +2,7 @@ import type { ProjectView } from "@nightmill/server/api";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Bot, FlaskConical, GitMerge, Hand, type LucideIcon, Rocket } from "lucide-react";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useRef, useState } from "react";
 import { ExternalLink } from "../components/external-link.js";
 import { Message } from "../components/message.js";
 import { ModelSelect } from "../components/model-select.js";
@@ -15,6 +15,7 @@ import {
   changeProject,
   checkReadiness,
   type FactoryChange,
+  type PipelineView,
   type ProjectChange,
   type ProjectSettingsView,
   projectSettingsQuery,
@@ -30,6 +31,7 @@ import {
 } from "../lib/api.js";
 import { useDocs } from "../lib/docs.js";
 import { formatCost, formatDateTime } from "../lib/format.js";
+import { PRESETS, type PresetName, presetOf } from "../lib/presets.js";
 import { ProjectsInFile } from "./new-project.js";
 import { GATE_KINDS, titleOf } from "./roles-editor.js";
 import {
@@ -443,7 +445,9 @@ function Pipeline({ project }: { project: ProjectSettingsView }) {
         </p>
       ) : (
         <>
-          <p className="mb-3">{summaryOf(pipeline)}</p>
+          <p className="mb-3">
+            <span className="font-medium">{wayOf(pipeline)}.</span> {summaryOf(pipeline)}
+          </p>
           <ol
             aria-label={`How ${project.name ?? project.slug} works`}
             className="grid grid-cols-[repeat(auto-fill,minmax(13rem,1fr))] gap-2"
@@ -463,6 +467,7 @@ function Pipeline({ project }: { project: ProjectSettingsView }) {
               </p>
             </li>
           </ol>
+          {followOf(pipeline) && <p className="mt-3">{followOf(pipeline)}</p>}
           {pipeline.tasks.length > 0 && (
             <p className="mt-3 text-muted-foreground">
               It also starts work by itself:{" "}
@@ -520,7 +525,6 @@ function Pipeline({ project }: { project: ProjectSettingsView }) {
   );
 }
 
-type PipelineView = NonNullable<ProjectSettingsView["pipeline"]>;
 type GateMode = "auto" | "review" | "manual";
 
 /**
@@ -541,6 +545,34 @@ function FactoryForm({
     onSuccess: onDone,
   });
   const id = (...parts: string[]) => [project.slug, "factory", ...parts].join("-");
+  const form = useRef<HTMLFormElement>(null);
+  const [preset, setPreset] = useState<PresetName | undefined>(presetOf(pipeline));
+  /** The pipeline as the form has it now. */
+  const asFilled = (): PipelineView => {
+    const data = new FormData(form.current ?? undefined);
+    return {
+      ...pipeline,
+      stages: pipeline.stages.map((stage) => ({
+        ...stage,
+        gate: stage.gate === null ? null : (String(data.get(`gate-${stage.name}`)) as GateMode),
+      })),
+      autoApprove: String(data.get("autoApprove")),
+      autoMerge: data.get("autoMerge") === "on",
+    };
+  };
+  /** Sets the fields a preset sets; the others stay as they are. */
+  const choose = (name: PresetName) => {
+    const fields = form.current?.elements;
+    if (fields === undefined) return;
+    for (const stage of pipeline.stages) {
+      const select = fields.namedItem(`gate-${stage.name}`) as HTMLSelectElement | null;
+      if (select !== null && stage.gate !== null && select.value !== "manual")
+        select.value = "review";
+    }
+    (fields.namedItem("autoApprove") as HTMLSelectElement).value = name;
+    (fields.namedItem("autoMerge") as HTMLInputElement).checked = PRESETS[name].autoMerge;
+    setPreset(name);
+  };
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
@@ -567,9 +599,15 @@ function FactoryForm({
     if (autoApprove !== (pipeline.autoApprove ?? "none")) risk.autoApprove = autoApprove;
     const autoMerge = data.get("autoMerge") === "on";
     if (autoMerge !== pipeline.autoMerge) risk.autoMerge = autoMerge;
+    const pullRequest: NonNullable<FactoryChange["pullRequest"]> = {};
+    const failedChecks = data.get("failedChecks") === "on";
+    if (failedChecks !== pipeline.pullRequest.failedChecks) pullRequest.failedChecks = failedChecks;
+    const comments = data.get("comments") === "on";
+    if (comments !== pipeline.pullRequest.comments) pullRequest.comments = comments;
     propose.mutate({
       ...(Object.keys(stages).length > 0 && { stages }),
       ...(Object.keys(risk).length > 0 && { risk }),
+      ...(Object.keys(pullRequest).length > 0 && { pullRequest }),
     });
   };
   const gateSelect = (name: string, label: string, current: GateMode, manual: boolean) => (
@@ -589,11 +627,44 @@ function FactoryForm({
   );
 
   return (
-    <form onSubmit={submit} className="mt-3 space-y-3">
+    <form
+      ref={form}
+      onSubmit={submit}
+      onChange={() => setPreset(presetOf(asFilled()))}
+      className="mt-3 space-y-3"
+    >
       <p className="text-muted-foreground">
         nightmill proposes the change to <code>{project.factory}</code> as a pull request; the
         repository's people review it, and it counts once merged.
       </p>
+      <fieldset className="space-y-2 rounded-lg border bg-card p-3">
+        <legend className="px-1 font-medium">Way of working</legend>
+        <p className="text-muted-foreground">
+          Sets the gates, what nightmill approves and whether it merges. Manual stages and the gates
+          of deploys stay as they are. High risk always waits for a person.
+        </p>
+        {(Object.keys(PRESETS) as PresetName[]).map((name) => (
+          <label key={name} className="flex items-start gap-2">
+            <input
+              type="radio"
+              name="preset"
+              value={name}
+              checked={preset === name}
+              onChange={() => choose(name)}
+              className="mt-1"
+            />
+            <span>
+              <span className="font-medium">{PRESETS[name].name}</span>
+              <span className="block text-muted-foreground">{PRESETS[name].text}</span>
+            </span>
+          </label>
+        ))}
+        {preset === undefined && (
+          <p className="text-muted-foreground">
+            Now: its own settings, below. Choose a way above to set them all at once.
+          </p>
+        )}
+      </fieldset>
       <ol className="space-y-2">
         {pipeline.stages.map((stage, index) => (
           <li key={stage.name}>
@@ -653,6 +724,42 @@ function FactoryForm({
         <label className="inline-flex items-center gap-2">
           <input type="checkbox" name="autoMerge" defaultChecked={pipeline.autoMerge} />
           Merges by itself what passed its last gate
+        </label>
+      </fieldset>
+      <fieldset className="space-y-2 rounded-lg border bg-card p-3">
+        <legend className="px-1 font-medium">On the pull request</legend>
+        <p className="text-muted-foreground">
+          Reviews that request changes always send the work back. While the pull request waits, this
+          can too:
+        </p>
+        <label className="flex items-start gap-2">
+          <input
+            type="checkbox"
+            name="failedChecks"
+            defaultChecked={pipeline.pullRequest.failedChecks}
+            className="mt-1"
+          />
+          <span>
+            Failed checks
+            <span className="block text-muted-foreground">
+              The agent gets which checks failed, once for each commit it pushed.
+            </span>
+          </span>
+        </label>
+        <label className="flex items-start gap-2">
+          <input
+            type="checkbox"
+            name="comments"
+            defaultChecked={pipeline.pullRequest.comments}
+            className="mt-1"
+          />
+          <span>
+            Comments that start with <code>/nightmill</code>
+            <span className="block text-muted-foreground">
+              From someone who may approve, such as “/nightmill Return 204 here.” The agent gets the
+              rest of the comment.
+            </span>
+          </span>
         </label>
       </fieldset>
       {propose.isError && (
@@ -738,6 +845,23 @@ function StageCard({ stage, number }: { stage: StageView; number: number }) {
 }
 
 /** The whole way in a sentence or two: how many steps, where people decide, how much goes in alone. */
+/** The way of working, by its preset's name. */
+function wayOf(pipeline: PipelineView): string {
+  const preset = presetOf(pipeline);
+  return preset === undefined ? "Its own way of working" : PRESETS[preset].name;
+}
+
+/** What sends the work back while the pull request waits, besides reviews. */
+function followOf(pipeline: PipelineView): string | undefined {
+  const { failedChecks, comments } = pipeline.pullRequest;
+  if (!failedChecks && !comments) return undefined;
+  const what = [
+    failedChecks && "failed checks",
+    comments && "comments that start with /nightmill",
+  ].filter(Boolean);
+  return `While its pull request waits, ${what.join(" and ")} send the work back to the agent.`;
+}
+
 function summaryOf(pipeline: PipelineView): string {
   const stages = pipeline.stages.length;
   const people = pipeline.stages.filter(

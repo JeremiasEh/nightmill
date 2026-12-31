@@ -20,6 +20,10 @@ Before any update, back up: `docker compose run --rm backup now` (see [Backups](
 
 **A ticket is done once its pull request is merged:** after its last stage, a ticket whose pull request nightmill does not merge itself waits as **Ready to merge** (phase `merge`, status `waiting`) instead of being done at once. It shows among what waits for people, is done when someone merges the pull request, and is cancelled if the pull request is closed; a review that requests changes still sends it back. So the tracker hears "done" only once the work is merged. Tickets that were done before the update stay done, and tickets that published their pull request before it end as before.
 
+**Following the pull request, if you want it:** `pullRequest.failedChecks` and `pullRequest.comments` in `factory.yaml`, or Projects → Propose changes… → On the pull request, let failed checks and comments that start with `/nightmill` send the work back to the agent while its pull request waits. Both are off unless a project turns them on. With GitHub, nightmill now also reads the comments of its pull requests' conversation, one more request each time it looks at a waiting pull request; the GitHub App's permissions stay as they are.
+
+**Ways of working:** Projects → Propose changes… starts with three ways of working, the same a new project chooses from ("Every change waits for me", "Small changes merge by themselves", "Low and medium risk merge by themselves"), which set the gates, `risk.autoApprove` and `risk.autoMerge` at once. Each project's card says which it follows. Nothing changes in a project until such a pull request is merged.
+
 **Projects show how they work as steps:** a sentence, then a card per stage and one for the merge, in plain words, instead of a line of settings per stage.
 
 **The ticket page shows every step:** done, in progress, to come, skipped, failed or not reached, with a last step for the merge, and the evidence package and failure reports under **Records** at its end.

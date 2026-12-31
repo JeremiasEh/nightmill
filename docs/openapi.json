@@ -5985,7 +5985,7 @@
         "operationId": "postSetupProjectsSlugFactory",
         "tags": ["Setup"],
         "summary": "Proposes a change of a project's factory.yaml as a pull request",
-        "description": "Gates and models of the stages it defines itself, and risk.autoApprove and risk.autoMerge. Checked as nightmill reads the file; it takes effect once merged.\n\nNeeds the role admin.\n\nAnswers `{ pullRequest, changes }`.",
+        "description": "Gates and models of the stages it defines itself, risk.autoApprove and risk.autoMerge, and pullRequest.failedChecks and pullRequest.comments. Checked as nightmill reads the file; it takes effect once merged.\n\nNeeds the role admin.\n\nAnswers `{ pullRequest, changes }`.",
         "x-nightmill-role": "admin",
         "x-nightmill-token": false,
         "security": [
@@ -6058,6 +6058,18 @@
                         "enum": ["none", "low", "medium"]
                       },
                       "autoMerge": {
+                        "type": "boolean"
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "pullRequest": {
+                    "type": "object",
+                    "properties": {
+                      "failedChecks": {
+                        "type": "boolean"
+                      },
+                      "comments": {
                         "type": "boolean"
                       }
                     },

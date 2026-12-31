@@ -21,21 +21,22 @@ are only checked by nightmill itself.
 
 ## Top level
 
-| Field        | Required | Description                                                                                                                                     |
-| ------------ | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `version`    | yes      | Format version, currently `1`.                                                                                                                  |
-| `stages`     | yes      | The pipeline. Stages run in the order they are listed.                                                                                          |
-| `models`     | no       | Model aliases, e.g. `planner: anthropic/claude-opus`. `default` is the fallback. The company's [models](deployment.md#models) come with it.     |
-| `sandbox`    | no       | Tools for the agents' sandbox: `dockerfile` and the `network` its build may use. See [project images](project-images.md).                       |
-| `risk`       | no       | Who rates changes, and which ones need no human; see [Risk](#risk).                                                                             |
-| `tasks`      | no       | Work nightmill starts by itself, such as updating dependencies. See [tasks](tasks.md).                                                          |
-| `extends`    | no       | `org://defaults`: all principles and skills of the organization's [policies](#principles).                                                      |
-| `suites`     | no       | Test suites, each a shell script, that test stages run; see [Tests](#tests).                                                                    |
-| `principles` | no       | Guidelines for every agent: `repo://<path or glob>`, or `org://<name>` from the [policies](#principles).                                        |
-| `skills`     | no       | Skills of the organization's [policies](#skills) the agents may use: `org://<name>`.                                                            |
-| `protected`  | no       | Paths or globs no agent may change; see [protected acceptance tests](#protected-acceptance-tests).                                              |
-| `history`    | no       | How many commits of history each run gets, for large repositories; see [Large repositories](#large-repositories).                               |
-| `evidence`   | no       | `comment: true`: once a ticket is done, its signed [evidence package](orchestrator.md#evidence-packages) goes to its pull request as a comment. |
+| Field         | Required | Description                                                                                                                                            |
+| ------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `version`     | yes      | Format version, currently `1`.                                                                                                                         |
+| `stages`      | yes      | The pipeline. Stages run in the order they are listed.                                                                                                 |
+| `models`      | no       | Model aliases, e.g. `planner: anthropic/claude-opus`. `default` is the fallback. The company's [models](deployment.md#models) come with it.            |
+| `sandbox`     | no       | Tools for the agents' sandbox: `dockerfile` and the `network` its build may use. See [project images](project-images.md).                              |
+| `risk`        | no       | Who rates changes, and which ones need no human; see [Risk](#risk).                                                                                    |
+| `tasks`       | no       | Work nightmill starts by itself, such as updating dependencies. See [tasks](tasks.md).                                                                 |
+| `extends`     | no       | `org://defaults`: all principles and skills of the organization's [policies](#principles).                                                             |
+| `suites`      | no       | Test suites, each a shell script, that test stages run; see [Tests](#tests).                                                                           |
+| `principles`  | no       | Guidelines for every agent: `repo://<path or glob>`, or `org://<name>` from the [policies](#principles).                                               |
+| `skills`      | no       | Skills of the organization's [policies](#skills) the agents may use: `org://<name>`.                                                                   |
+| `protected`   | no       | Paths or globs no agent may change; see [protected acceptance tests](#protected-acceptance-tests).                                                     |
+| `history`     | no       | How many commits of history each run gets, for large repositories; see [Large repositories](#large-repositories).                                      |
+| `evidence`    | no       | `comment: true`: once a ticket is done, its signed [evidence package](orchestrator.md#evidence-packages) goes to its pull request as a comment.        |
+| `pullRequest` | no       | What else sends the work back while its pull request waits: `failedChecks`, `comments`. See [Following the pull request](#following-the-pull-request). |
 
 Names of stages, environments, agents, model aliases, MCP servers and network profiles use lower
 case letters, digits and single dashes, e.g. `code-review`.
@@ -508,6 +509,32 @@ With `autoMerge`, nightmill merges its own pull request once the last gate let i
 - **Otherwise a person merges.** Without `autoMerge`, or once a person approved, the ticket waits as **Ready to merge** after its last stage, and is done when its pull request is merged. Until then, changes requested in a review still send it back; a closed pull request cancels it.
 - **Pull requests of others**, which a [task](tasks.md#pull-requests) works on, are never merged.
 - The GitHub App needs [two more permissions](scm-github.md) to read checks.
+
+### Following the pull request
+
+A review that requests changes always sends the work back to the agent. While the pull request of an agent's stage waits, for a review or as **Ready to merge**, `pullRequest` lets two more things do that:
+
+```yaml
+pullRequest:
+  failedChecks: true # the agent gets which checks failed
+  comments: true # "/nightmill <what to change>" from someone who may approve
+```
+
+- **`failedChecks`:** once a check of the pull request fails, the agent gets which ones failed, with their summary and link, and fixes them. Once for each commit it pushed: if the new commit fails too, it goes back again, up to the stage's rework rounds; then a person decides.
+- **`comments`:** a comment on the pull request that starts with `/nightmill`, such as `/nightmill Return 204 here.`, sends the rest of the comment to the agent. Only from people who may approve the gate: its approvers, or, without them, everyone who may write to the repository. Other comments change nothing. Each comment counts once.
+- Both count as a rejection at the gate, as a review would, and as rework rounds.
+
+### Ways of working
+
+The project's settings in the web interface offer three ways of working, the same a [new project](web.md#projects) chooses from. Each sets the gates of its stages to `review` and these settings; manual stages and the gates of deploy environments stay as they are:
+
+| Way                                     | `risk.autoApprove` | `risk.autoMerge` |
+| --------------------------------------- | ------------------ | ---------------- |
+| Every change waits for me               | `none`             | `false`          |
+| Small changes merge by themselves       | `low`              | `true`           |
+| Low and medium risk merge by themselves | `medium`           | `true`           |
+
+Other settings are the project's own way, which the web interface shows as such.
 
 ## Principles
 
