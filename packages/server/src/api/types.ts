@@ -53,6 +53,8 @@ export interface SessionView {
   projectRoles: Record<string, Role>;
   /** Without one, the account only signs in through the OpenID Connect provider. */
   hasPassword: boolean;
+  /** This server's version; `dev` for a build that is not a release. */
+  version: string;
 }
 
 /** How one can sign in, besides e-mail address and password. */

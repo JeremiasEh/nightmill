@@ -6,7 +6,7 @@ The nightmill app lives in the menu bar of your Mac. It tells you when something
 - **Notifications:** a desktop notification when something new waits for you, and when an emergency stop begins.
 - **Take over:** one click takes a ticket over, switches your local checkout to its branch and opens it in your editor. **Give back** once you pushed, with what you did.
 - **At a glance:** what runs, emergency stops (administrators stop and resume from the panel), and this month's costs.
-- **The web interface** for everything else, in a window of the app or in your browser.
+- **The web interface** for everything else, in a window of the app or in your browser. In the app's window, the menu under your name shows the app's version below the server's.
 
 The app connects to any nightmill, local or on a server, and to several: switch between them at the top of the panel. It needs nothing on the server beyond nightmill itself. It does what the [command line](cli.md) does with a personal token, and nothing more: it cannot change settings, people or secrets.
 
