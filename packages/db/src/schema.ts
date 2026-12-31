@@ -829,3 +829,48 @@ export const factoryMarks = pgTable("factory_marks", {
   key: text("key").primaryKey(),
   at: timestamp("at", { withTimezone: true }).notNull(),
 });
+
+/**
+ * Where a person gets Web Push messages, such as on their phone: one row per
+ * browser that allowed them. The keys only encrypt what is sent; the push
+ * service of the browser's maker delivers it.
+ */
+export const pushSubscriptions = pgTable(
+  "push_subscriptions",
+  {
+    id: id(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** The push service's address for this browser; only well-known services are accepted. */
+    endpoint: text("endpoint").notNull(),
+    /** The browser's public key (P-256) and its secret, both base64url. */
+    p256dh: text("p256dh").notNull(),
+    auth: text("auth").notNull(),
+    /** What the person sees it as, such as "iPhone · Safari". */
+    label: text("label").notNull(),
+    createdAt: createdAt(),
+    lastSentAt: timestamp("last_sent_at", { withTimezone: true }),
+  },
+  (t) => [uniqueIndex("push_subscriptions_endpoint_key").on(t.endpoint)],
+);
+
+/**
+ * A ticket a person put aside in Needs you until a time: only while it waits
+ * as it did then, since `since`. Once it waits for something else, it shows again.
+ */
+export const ticketSnoozes = pgTable(
+  "ticket_snoozes",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    ticketId: uuid("ticket_id")
+      .notNull()
+      .references(() => tickets.id, { onDelete: "cascade" }),
+    /** Since when the ticket waited as it did when it was put aside. */
+    since: timestamp("since", { withTimezone: true }).notNull(),
+    until: timestamp("until", { withTimezone: true }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.ticketId] })],
+);

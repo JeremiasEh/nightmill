@@ -780,3 +780,17 @@ export interface PoliciesPreviewView {
 }
 
 export type { DeliveryWeek };
+
+/** `GET /push`: push messages to the person's browsers and phones. */
+export interface PushView {
+  /** The server's key to subscribe with; null when push messages are off. */
+  publicKey: string | null;
+  subscriptions: { id: string; label: string; createdAt: string; lastSentAt: string | null }[];
+}
+
+/** A ticket the person put aside in Needs you: while it waits as it did `since`, until `until`. */
+export interface SnoozeView {
+  ticketId: string;
+  since: string;
+  until: string;
+}
