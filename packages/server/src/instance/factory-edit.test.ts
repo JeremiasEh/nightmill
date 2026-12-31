@@ -45,6 +45,20 @@ describe("changing factory.yaml for a pull request", () => {
     expect(parseFactoryYaml(text)).toMatchObject({ ok: true });
   });
 
+  it("adds what to follow on the pull request, as a section of its own", () => {
+    const { text, changes } = editFactory(FILE, {
+      pullRequest: { failedChecks: true, comments: false },
+    });
+    expect(changes).toEqual([
+      "failed checks send the work back",
+      "comments do not send the work back",
+    ]);
+    expect(parseFactoryYaml(text)).toMatchObject({
+      ok: true,
+      config: { pullRequest: { failedChecks: true } },
+    });
+  });
+
   it("changes nothing where nothing differs", () => {
     expect(editFactory(FILE, { stages: { implementation: { gate: "auto" } } })).toEqual({
       text: FILE,

@@ -370,7 +370,10 @@ export interface FactoryChange {
     }
   >;
   risk?: { autoApprove?: "none" | "low" | "medium"; autoMerge?: boolean };
+  pullRequest?: { failedChecks?: boolean; comments?: boolean };
 }
+/** How a project works, as nightmill read its `factory.yaml` last. */
+export type PipelineView = NonNullable<ProjectSettingsView["pipeline"]>;
 export const proposeFactory = (slug: string, change: FactoryChange) =>
   request<{ pullRequest: string; changes: string[] }>(
     "POST",

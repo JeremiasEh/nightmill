@@ -503,13 +503,36 @@ describe("GitHubAppHost", () => {
         json(response, 200, { permission: value });
     routes["GET /repos/acme/shop/collaborators/alice/permission"] = permission("read");
     routes["GET /repos/acme/shop/collaborators/bob/permission"] = permission("write");
+    // The conversation: a person's comment counts, an app's (nightmill's own) does not.
+    routes["GET /repos/acme/shop/issues/5/comments"] = (_request, response) =>
+      json(response, 200, [
+        {
+          id: 7,
+          user: { login: "bob", type: "User" },
+          body: "/nightmill Use 204.",
+          created_at: "2026-12-11T10:00:00Z",
+        },
+        {
+          id: 8,
+          user: { login: "nightmill[bot]", type: "Bot" },
+          body: "Reworked.",
+          created_at: "2026-12-11T10:05:00Z",
+        },
+      ]);
 
     const reviews = await host().listReviews(repo, "5");
     expect(reviews.map((review) => [review.author, review.verdict])).toEqual([
       ["alice", "commented"],
       ["bob", "changes_requested"],
+      ["bob", "commented"],
     ]);
-    expect(reviews.map((review) => review.canWrite)).toEqual([false, true]);
+    expect(reviews.map((review) => review.canWrite)).toEqual([false, true, true]);
+    // Not about a commit, so it never decides a gate.
+    expect(reviews[2]).toMatchObject({
+      id: "comment-7",
+      body: "/nightmill Use 204.",
+      commitSha: "",
+    });
     expect(reviews[1]?.comments).toEqual([
       { author: "bob", body: "Return 204.", path: "src/a.ts", line: 3, url: "u1" },
       { author: "bob", body: "Outdated.", path: "src/b.ts", line: 9, url: "u2" },
@@ -521,6 +544,8 @@ describe("GitHubAppHost", () => {
     routes["GET /repos/acme/shop/pulls/5/reviews"] = (_request, response) =>
       json(response, 200, [], { link: '<https://evil.example/steal?page=2>; rel="next"' });
     routes["GET /repos/acme/shop/pulls/5/comments"] = (_request, response) =>
+      json(response, 200, []);
+    routes["GET /repos/acme/shop/issues/5/comments"] = (_request, response) =>
       json(response, 200, []);
     await expect(host().listReviews(repo, "5")).rejects.toThrow(/another host/);
   });

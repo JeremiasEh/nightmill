@@ -700,6 +700,29 @@ export const FactoryInput = z
       .strict()
       .optional()
       .meta({ description: "The record of how each change came to be, for audits." }),
+    pullRequest: z
+      .object({
+        failedChecks: z
+          .boolean()
+          .optional()
+          .meta({
+            description:
+              "While the pull request waits for a review or to be merged, failed checks on it send " +
+              "the work back to the agent, with which checks failed. Default: `false`.",
+          }),
+        comments: z
+          .boolean()
+          .optional()
+          .meta({
+            description:
+              "While the pull request waits, a comment that starts with `/nightmill` from someone " +
+              "who may decide sends the work back to the agent, with what the comment says. " +
+              "Default: `false`.",
+          }),
+      })
+      .strict()
+      .optional()
+      .meta({ description: "What nightmill follows on its pull requests besides reviews." }),
     protected: z
       .array(PathPattern)
       .min(1)

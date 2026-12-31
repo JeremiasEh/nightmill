@@ -142,6 +142,8 @@ export interface ProjectSettingsView {
     /** Up to which risk nightmill approves by itself; null without risk rules. */
     autoApprove: string | null;
     autoMerge: boolean;
+    /** What sends the work back while its pull request waits, besides reviews. */
+    pullRequest: { failedChecks: boolean; comments: boolean };
     tasks: string[];
     /** Whether a task works on the readiness check's findings: `on: { readiness: true }`. */
     readinessTask: boolean;

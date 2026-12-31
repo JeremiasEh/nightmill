@@ -4198,7 +4198,7 @@ export const ROUTE_DOCS: Readonly<Record<string, RouteDoc>> = {
   "POST /api/v1/setup/projects/:slug/factory": {
     summary: "Proposes a change of a project's factory.yaml as a pull request",
     description:
-      "Gates and models of the stages it defines itself, and risk.autoApprove and risk.autoMerge. Checked as nightmill reads the file; it takes effect once merged.",
+      "Gates and models of the stages it defines itself, risk.autoApprove and risk.autoMerge, and pullRequest.failedChecks and pullRequest.comments. Checked as nightmill reads the file; it takes effect once merged.",
     body: FactoryChange,
     answer: "`{ pullRequest, changes }`",
   },

@@ -610,6 +610,10 @@ function pipelineView(factory: FactoryConfig): NonNullable<ProjectSettingsView["
       })),
     autoApprove: factory.risk?.autoApprove ?? null,
     autoMerge: factory.risk?.autoMerge ?? false,
+    pullRequest: {
+      failedChecks: factory.pullRequest?.failedChecks === true,
+      comments: factory.pullRequest?.comments === true,
+    },
     tasks: factory.tasks.map(({ name }) => name),
     readinessTask: factory.tasks.some(({ on }) => on.type === "readiness"),
     limited: factory.limited ?? [],

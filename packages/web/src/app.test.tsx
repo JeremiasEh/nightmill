@@ -1979,6 +1979,7 @@ describe("people", () => {
         ],
         autoApprove: "low",
         autoMerge: false,
+        pullRequest: { failedChecks: false, comments: false },
         tasks: ["nightly"],
         limited: [],
       },
@@ -2136,6 +2137,34 @@ describe("people", () => {
         risk: { autoMerge: true },
       },
     ]);
+    // A way of working sets several of them at once; changing one by hand leaves it.
+    expect(shop.textContent).toContain("Its own way of working.");
+    await user.click(within(shop).getByRole("button", { name: "Propose changes…" }));
+    const way = within(shop).getByRole("group", { name: "Way of working" });
+    expect(
+      within(way)
+        .getAllByRole("radio")
+        .some((radio) => (radio as HTMLInputElement).checked),
+    ).toBe(false);
+    await user.click(within(way).getByLabelText(/Low and medium risk merge by themselves/));
+    expect(within(shop).getByLabelText(/Merges by itself/)).toHaveProperty("checked", true);
+    expect(within(shop).getByLabelText("nightmill approves")).toHaveProperty("value", "medium");
+    const storyGate = within(within(shop).getByRole("group", { name: "story" })).getByLabelText(
+      "Gate",
+    );
+    await user.selectOptions(storyGate, "auto");
+    expect(within(way).getByLabelText(/Low and medium risk/)).toHaveProperty("checked", false);
+    await user.selectOptions(storyGate, "review");
+    expect(within(way).getByLabelText(/Low and medium risk/)).toHaveProperty("checked", true);
+    // What else sends the work back while the pull request waits.
+    const follow = within(shop).getByRole("group", { name: "On the pull request" });
+    await user.click(within(follow).getByLabelText(/Failed checks/));
+    await user.click(within(shop).getByRole("button", { name: "Propose as a pull request" }));
+    await waitFor(() => expect(proposals).toHaveLength(2));
+    expect(proposals[1]).toEqual({
+      risk: { autoApprove: "medium", autoMerge: true },
+      pullRequest: { failedChecks: true },
+    });
 
     // Jira's settings are changed here, with its token kept when none is typed in.
     answers["GET /secrets/jira_api_token"] = () => [
@@ -2216,6 +2245,7 @@ describe("people", () => {
               stages: [],
               autoApprove: null,
               autoMerge: false,
+              pullRequest: { failedChecks: false, comments: false },
               tasks: ["readiness"],
               readinessTask: true,
               limited: [],
