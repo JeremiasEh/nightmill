@@ -1,5 +1,7 @@
 import type { TicketDetailView } from "@nightmill/server/api";
 import {
+  ArrowDown,
+  ArrowRight,
   Check,
   CircleDashed,
   CircleSlash,
@@ -40,29 +42,73 @@ export function Pipeline({ ticket }: { ticket: TicketDetailView }) {
   const steps = stepsOf(ticket);
   if (steps.length === 0) return null;
   return (
-    <ol aria-label="Steps" className="grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-2">
-      {steps.map((step) => (
-        <StepCard key={step.name} step={step} ticket={ticket} />
+    <ol
+      aria-label="Steps"
+      className="flex flex-col gap-1 sm:flex-row sm:flex-wrap sm:items-stretch"
+    >
+      {steps.map((step, index) => (
+        <li
+          key={step.name}
+          aria-label={step.kind === "merge" ? "Merge" : step.name}
+          aria-current={
+            step.state === "working" || step.state === "waiting" || step.state === "failed"
+              ? "step"
+              : undefined
+          }
+          className="flex flex-col items-stretch gap-1 sm:flex-row sm:items-center"
+        >
+          {index > 0 && <Arrow after={steps[index - 1] as Step} />}
+          <StepCard step={step} ticket={ticket} number={index + 1} />
+        </li>
       ))}
     </ol>
   );
 }
 
-function StepCard({ step, ticket }: { step: Step; ticket: TicketDetailView }) {
+/** Between two steps: one after the other; green once the one before is behind, red where it stuck. */
+function Arrow({ after }: { after: Step }) {
+  const tone =
+    after.state === "done" || after.state === "skipped"
+      ? "text-success"
+      : after.state === "failed"
+        ? "text-destructive"
+        : "text-muted-foreground/60";
+  return (
+    <span aria-hidden="true" className={cn("flex shrink-0 justify-center", tone)}>
+      <ArrowDown className="size-4 sm:hidden" />
+      <ArrowRight className="hidden size-4 sm:block" />
+    </span>
+  );
+}
+
+function StepCard({
+  step,
+  ticket,
+  number,
+}: {
+  step: Step;
+  ticket: TicketDetailView;
+  number: number;
+}) {
   const { icon: Icon, tone, label } = LOOK[step.state];
   const now = step.state === "working" || step.state === "waiting" || step.state === "failed";
   const faint = step.state === "next" || step.state === "skipped" || step.state === "unreached";
   return (
-    <li
-      aria-current={now ? "step" : undefined}
+    <div
       className={cn(
-        "relative rounded-lg border bg-card p-3 text-sm",
+        "relative rounded-lg border bg-card p-3 text-sm sm:w-44 sm:self-stretch",
         now && step.state === "failed" && "border-destructive/60",
         now && step.state !== "failed" && "border-primary/60",
         faint && "border-dashed bg-transparent",
       )}
     >
       <div className="flex items-center gap-2">
+        <span
+          aria-hidden="true"
+          className="flex size-5 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground text-xs"
+        >
+          {number}
+        </span>
         <Icon
           aria-hidden="true"
           className={cn("size-4 shrink-0", tone, step.state === "working" && "animate-spin")}
@@ -115,6 +161,6 @@ function StepCard({ step, ticket }: { step: Step; ticket: TicketDetailView }) {
       <p className="mt-1 text-muted-foreground text-xs">
         {[KIND[step.kind], ...step.details].join(" · ")}
       </p>
-    </li>
+    </div>
   );
 }

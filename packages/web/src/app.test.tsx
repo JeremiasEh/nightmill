@@ -1446,6 +1446,36 @@ describe("login", () => {
   });
 });
 
+describe("tickets of many projects", () => {
+  it("finds the project by typing, once there are too many for a list", async () => {
+    answers["GET /projects"] = () => [
+      200,
+      {
+        projects: Array.from({ length: 12 }, (_, index) => ({
+          slug: `p${index}`,
+          name: index === 7 ? "Payments API" : `Project ${index}`,
+          repositoryUrl: null,
+          tickets: { open: 0, running: 0, waiting: 0, done: 0 },
+          costMicroUsd: 0,
+          budgets: [],
+          removed: false,
+        })),
+      },
+    ];
+    const { router } = open("/board");
+    // A field to type in, not a list to scroll.
+    const field = await waitFor(() => {
+      const found = screen.getByRole("combobox", { name: "Project" });
+      expect(found.tagName).toBe("INPUT");
+      return found;
+    });
+    await userEvent.type(field, "payments api");
+    await waitFor(() => expect(router.state.location.search).toEqual({ project: "p7" }));
+    await userEvent.clear(field);
+    await waitFor(() => expect(router.state.location.search).toEqual({}));
+  });
+});
+
 describe("shell", () => {
   it("keeps the theme one chooses in the account menu, and closes it with Escape", async () => {
     open("/board");
@@ -2295,6 +2325,54 @@ describe("people", () => {
     await user.click(within(other).getByRole("button", { name: "Remove" }));
     expect(await within(other).findByText(/Removed.*restarts/)).toBeTruthy();
     expect(removed).toBe(true);
+  });
+
+  it("finds a project among many by its name, repository or member", async () => {
+    answers["GET /roles"] = () => [200, ROLES_VIEW];
+    answers["GET /projects"] = () => [200, { projects: [] }];
+    const names = ["Web shop", "Mobile app", "Payments API", "Search", "Billing", "Café portal"];
+    answers["GET /setup/projects"] = () => [
+      200,
+      {
+        projects: names.map((name, index) => ({
+          slug: `p${index}`,
+          name,
+          repository: `github.com/acme/repo-${index}`,
+          url: `https://github.com/acme/repo-${index}`,
+          scm: "github",
+          repositories: [],
+          tracker: { plugin: "github", settings: false, issues: "github", with: null },
+          factory: "factory.yaml",
+          budget: null,
+          roles: index === 4 ? { viewer: ["user:kim@acme.com"] } : {},
+          pipeline: null,
+          problem: null,
+        })),
+        changeable: true,
+        source: "store",
+      },
+    ];
+    open("/projects");
+    const search = await screen.findByRole("searchbox", { name: "Search the projects" });
+    const titles = () =>
+      screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent);
+    await userEvent.type(search, "cafe");
+    // Without its accent, and the count of what is left.
+    await waitFor(() =>
+      expect(titles().some((title) => title?.includes("Café portal"))).toBe(true),
+    );
+    expect(titles().some((title) => title?.includes("Web shop"))).toBe(false);
+    expect(screen.getByRole("status").textContent).toBe("1 of 6");
+    await userEvent.clear(search);
+    await userEvent.type(search, "kim@acme");
+    await waitFor(() => expect(titles().some((title) => title?.includes("Billing"))).toBe(true));
+    await userEvent.clear(search);
+    await userEvent.type(search, "repo-2");
+    await waitFor(() =>
+      expect(titles().some((title) => title?.includes("Payments API"))).toBe(true),
+    );
+    await userEvent.type(search, "x");
+    expect(await screen.findByText(/No project matches/)).toBeTruthy();
   });
 
   it("checks a project's readiness, and makes tickets of what is missing", async () => {

@@ -1,12 +1,15 @@
 import type { TicketView } from "@nightmill/server/api";
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
+import { useId, useState } from "react";
 import { Message } from "../components/message.js";
 import { PageHeader } from "../components/page-header.js";
 import { TicketStatus } from "../components/status.js";
 import { Card } from "../components/ui/card.js";
+import { Input } from "../components/ui/input.js";
 import { projectsQuery, ticketsQuery } from "../lib/api.js";
 import { formatAge, formatCost, formatDateTime } from "../lib/format.js";
+import { matchesSearch } from "../lib/project-search.js";
 import { useNow } from "../lib/use-now.js";
 
 const COLUMNS: { title: string; status: TicketView["status"][]; empty: string }[] = [
@@ -62,27 +65,35 @@ export function BoardPage() {
         }
       />
       <div className="mb-4 flex flex-wrap items-center gap-x-6 gap-y-2">
-        <label className="flex items-center gap-2 text-sm">
-          Project
-          <select
-            value={project ?? ""}
-            onChange={({ target }) =>
-              navigate({ search: target.value === "" ? {} : { project: target.value } })
-            }
-            className="h-9 rounded-md border bg-card px-2"
-          >
-            <option value="">All</option>
-            {/* Keeps the choice visible if the project is gone, or not loaded yet. */}
-            {project !== undefined && selected.length === 0 && (
-              <option value={project}>{project}</option>
-            )}
-            {all.map(({ slug, name, removed }) => (
-              <option key={slug} value={slug}>
-                {removed ? `${name} (removed)` : name}
-              </option>
-            ))}
-          </select>
-        </label>
+        {all.length > PICK_FROM ? (
+          <ProjectSearch
+            projects={all}
+            project={project}
+            onChoose={(slug) => navigate({ search: slug === undefined ? {} : { project: slug } })}
+          />
+        ) : (
+          <label className="flex items-center gap-2 text-sm">
+            Project
+            <select
+              value={project ?? ""}
+              onChange={({ target }) =>
+                navigate({ search: target.value === "" ? {} : { project: target.value } })
+              }
+              className="h-9 rounded-md border bg-card px-2"
+            >
+              <option value="">All</option>
+              {/* Keeps the choice visible if the project is gone, or not loaded yet. */}
+              {project !== undefined && selected.length === 0 && (
+                <option value={project}>{project}</option>
+              )}
+              {all.map(({ slug, name, removed }) => (
+                <option key={slug} value={slug}>
+                  {removed ? `${name} (removed)` : name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
       </div>
       {error && <Message error>Cannot load everything: {error.message}</Message>}
       {selected
@@ -163,5 +174,67 @@ function TicketCard({
         </p>
       </Card>
     </Link>
+  );
+}
+
+/** With more projects than this, the project is found by typing instead of picked from a list. */
+const PICK_FROM = 10;
+
+/** A project found by typing part of its name or slug; empty shows all projects. */
+function ProjectSearch({
+  projects,
+  project,
+  onChoose,
+}: {
+  projects: readonly { slug: string; name: string; removed: boolean }[];
+  project: string | undefined;
+  onChoose: (slug: string | undefined) => void;
+}) {
+  const list = useId();
+  const field = useId();
+  const nameOf = (slug: string | undefined) =>
+    projects.find((each) => each.slug === slug)?.name ?? slug ?? "";
+  const [text, setText] = useState(nameOf(project));
+  // Another project chosen elsewhere, such as by a link: the field follows.
+  const [shown, setShown] = useState(project);
+  if (shown !== project) {
+    setShown(project);
+    setText(nameOf(project));
+  }
+  const choose = (value: string) => {
+    setText(value);
+    if (value.trim() === "") return onChoose(undefined);
+    const found = projects.find(
+      ({ slug, name }) =>
+        name.toLowerCase() === value.trim().toLowerCase() || slug === value.trim(),
+    );
+    if (found !== undefined) onChoose(found.slug);
+  };
+  const matching = projects.filter(({ slug, name }) => matchesSearch([slug, name], text));
+  return (
+    <div className="flex items-center gap-2 text-sm">
+      <label htmlFor={field}>Project</label>
+      <Input
+        id={field}
+        type="search"
+        list={list}
+        value={text}
+        placeholder={`All ${projects.length} projects: type to find one`}
+        onChange={(event) => choose(event.target.value)}
+        className="h-9 w-72"
+      />
+      <datalist id={list}>
+        {projects.map(({ slug, name, removed }) => (
+          <option key={slug} value={name}>
+            {removed ? `${slug} (removed)` : slug}
+          </option>
+        ))}
+      </datalist>
+      {text.trim() !== "" && project === undefined && (
+        <span className="text-muted-foreground">
+          {matching.length === 0 ? "no project matches" : `${matching.length} match`}
+        </span>
+      )}
+    </div>
   );
 }
