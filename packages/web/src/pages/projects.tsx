@@ -32,6 +32,7 @@ import {
 import { useDocs } from "../lib/docs.js";
 import { formatCost, formatDateTime } from "../lib/format.js";
 import { PRESETS, type PresetName, presetOf } from "../lib/presets.js";
+import { matchesSearch, SEARCH_PROJECTS_FROM } from "../lib/project-search.js";
 import { ProjectsInFile } from "./new-project.js";
 import { GATE_KINDS, titleOf } from "./roles-editor.js";
 import {
@@ -69,10 +70,25 @@ export function ProjectsPage() {
   const { data: session } = useQuery(sessionQuery);
   const settings = useQuery({ ...projectSettingsQuery, enabled: session?.role === "admin" });
   const projects = useQuery(projectsQuery);
+  const [query, setQuery] = useState("");
   if (session?.role !== "admin") {
     return <Message>Only an administrator can set up projects.</Message>;
   }
   const activity = new Map(projects.data?.projects.map((project) => [project.slug, project]));
+  const all = settings.data?.projects ?? [];
+  const shown = all.filter((project) =>
+    matchesSearch(
+      [
+        project.name,
+        project.slug,
+        project.repository,
+        project.tracker.plugin,
+        ...project.repositories.map((each) => each.repository),
+        ...Object.values(project.roles).flat(),
+      ],
+      query,
+    ),
+  );
   return (
     <>
       <PageHeader
@@ -91,7 +107,27 @@ export function ProjectsPage() {
             </Card>
           )}
           {settings.data.projects.length === 0 && <p>No project yet.</p>}
-          {settings.data.projects.map((project) => (
+          {all.length >= SEARCH_PROJECTS_FROM && (
+            <div className="flex max-w-2xl flex-wrap items-center gap-3">
+              <Input
+                type="search"
+                aria-label="Search the projects"
+                placeholder="Search by name, repository or member"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                className="max-w-sm"
+              />
+              {query.trim() !== "" && (
+                <span role="status" className="text-muted-foreground text-sm">
+                  {shown.length} of {all.length}
+                </span>
+              )}
+            </div>
+          )}
+          {all.length > 0 && shown.length === 0 && (
+            <p className="text-muted-foreground text-sm">No project matches “{query.trim()}”.</p>
+          )}
+          {shown.map((project) => (
             <ProjectCard
               key={project.slug}
               project={project}
