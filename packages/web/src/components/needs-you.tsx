@@ -104,6 +104,12 @@ function Item({
           <span>{formatAge(ticket.since, now)}</span>
         </p>
       </div>
+      {ticket.phase === "merge" && (
+        <p className="text-sm">
+          Every stage passed. Merge the pull request in the repository: the ticket is done once it
+          is merged.
+        </p>
+      )}
       {reason && <p className="whitespace-pre-wrap break-words text-sm">{reason}</p>}
       {risk && <RiskReasons risk={risk} />}
       {summary && (

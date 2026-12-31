@@ -12,9 +12,11 @@ import { RiskBadge, RiskReasons } from "../components/risk.js";
 import { RunLog } from "../components/run-log.js";
 import { RunStatus, TicketStatus } from "../components/status.js";
 import { TicketActions } from "../components/ticket-actions.js";
+import { buttonClass } from "../components/ui/button.js";
 import { Card } from "../components/ui/card.js";
 import { ApiError, sessionQuery, ticketQuery } from "../lib/api.js";
 import { formatCost, formatCount, formatDateTime, formatDuration } from "../lib/format.js";
+import { stepsOf } from "../lib/steps.js";
 import { useNow } from "../lib/use-now.js";
 import { cn } from "../lib/utils.js";
 
@@ -23,6 +25,7 @@ const route = getRouteApi("/tickets/$id");
 /** What the person is asked for, by what the ticket waits at. */
 const WAITING: Record<string, string> = {
   gate: "Ready for your review",
+  merge: "Ready to merge",
   question: "The agent asks before it works",
   manual: "A step for a person",
   blocked: "Stuck: it needs a person",
@@ -66,42 +69,19 @@ function Ticket({ ticket, error }: { ticket: TicketDetailView; error: Error | nu
           {ticket.title}
         </h1>
         <TicketStatus ticket={ticket} />
-        {ticket.risk && <RiskBadge risk={ticket.risk} />}
       </div>
       <p className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-muted-foreground text-sm">
-        <span>{ticket.project}</span>
         {ticket.url ? (
           <ExternalLink href={ticket.url}>{ticket.externalId}</ExternalLink>
         ) : (
           <span>{ticket.externalId}</span>
         )}
-        {change && <ChangeLinks change={change} />}
-        {(change || (ticket.replay && ticket.status === "done")) && (
-          <Link
-            to="/tickets/$id/review"
-            params={{ id: ticket.id }}
-            className="text-primary underline underline-offset-4"
-          >
-            Review the changes
-          </Link>
+        <span>{ticket.project}</span>
+        {/* Without steps to show, the pull request is named here, else in its own step. */}
+        {change && !stepsOf(ticket).some(({ kind }) => kind === "merge") && (
+          <ChangeLinks change={change} />
         )}
-        {ticket.stage && (
-          <span>
-            Stage: {ticket.stage}
-            {ticket.environment && ` → ${ticket.environment}`}
-          </span>
-        )}
-        <span>{formatCost(ticket.costMicroUsd)}</span>
-        {!ticket.replay && (
-          <a
-            href={`/api/v1/tickets/${encodeURIComponent(ticket.id)}/evidence`}
-            download
-            className="text-primary underline underline-offset-4"
-            title="How the change came to be and who let it through, signed: a record for audits"
-          >
-            Evidence
-          </a>
-        )}
+        <span>{formatCost(ticket.costMicroUsd)} spent</span>
         {ticket.replay && (
           <Link
             to="/tickets/$id"
@@ -113,16 +93,6 @@ function Ticket({ ticket, error }: { ticket: TicketDetailView; error: Error | nu
           </Link>
         )}
       </p>
-      <Pipeline ticket={ticket} />
-      {(ticket.previews ?? []).length > 0 && (
-        <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
-          {(ticket.previews ?? []).map(({ environment, url }) => (
-            <ExternalLink key={environment} href={url}>
-              Preview on {environment}
-            </ExternalLink>
-          ))}
-        </p>
-      )}
       {error && <Message error>Not up to date: {error.message}</Message>}
       {ticket.status === "waiting" ? (
         // What a person has to do, in one place: why it waits, how risky it is, and the buttons.
@@ -136,36 +106,82 @@ function Ticket({ ticket, error }: { ticket: TicketDetailView; error: Error | nu
           >
             {WAITING[ticket.phase ?? ""] ?? "Waiting for a person"}
           </h2>
-          {ticket.reason && (
-            <p className="mt-2 whitespace-pre-wrap break-words text-sm">{ticket.reason}</p>
+          {ticket.phase === "merge" ? (
+            <p className="mt-2 text-sm">
+              Every stage passed. Merge the pull request
+              {change ? (
+                <>
+                  {" "}
+                  <ExternalLink href={change.url}>#{change.id}</ExternalLink>
+                </>
+              ) : null}{" "}
+              in the repository: the ticket is done once it is merged. nightmill does not merge what
+              people approved.
+            </p>
+          ) : (
+            ticket.reason && (
+              <p className="mt-2 whitespace-pre-wrap break-words text-sm">{ticket.reason}</p>
+            )
           )}
           {ticket.risk && ticket.risk.reasons.length > 0 && (
             <div className="mt-3">
               <RiskReasons risk={ticket.risk} />
             </div>
           )}
-          <div className="mt-3">
+          <div className="mt-3 flex flex-wrap items-start gap-2">
+            {ticket.phase === "gate" && change && (
+              <Link
+                to="/tickets/$id/review"
+                params={{ id: ticket.id }}
+                className={buttonClass("outline")}
+              >
+                Review the changes
+              </Link>
+            )}
             <TicketActions key={ticket.id} ticket={ticket} />
           </div>
         </section>
       ) : (
         <>
           {ticket.reason && (
-            <Card className="mt-4 whitespace-pre-wrap break-words p-3 text-sm">
+            <Card className="mt-4 max-w-4xl whitespace-pre-wrap break-words p-3 text-sm">
               {ticket.reason}
             </Card>
           )}
-          {ticket.risk && ticket.risk.reasons.length > 0 && (
-            <div className="mt-4 max-w-4xl">
-              <RiskReasons risk={ticket.risk} />
-            </div>
-          )}
-          <div className="mt-4 max-w-4xl">
+          <div className="mt-4 max-w-4xl empty:hidden">
             <TicketActions key={ticket.id} ticket={ticket} />
           </div>
         </>
       )}
-      <ChangeFailure key={`failure-${ticket.id}`} ticket={ticket} />
+      <section aria-labelledby="steps-title" className="mt-6">
+        <div className="mb-2 flex flex-wrap items-baseline gap-x-4 gap-y-1">
+          <h2 id="steps-title" className="font-medium">
+            Steps
+          </h2>
+          {ticket.risk && <RiskBadge risk={ticket.risk} />}
+          {(change || (ticket.replay && ticket.status === "done")) && (
+            <Link
+              to="/tickets/$id/review"
+              params={{ id: ticket.id }}
+              className="text-primary text-sm underline underline-offset-4"
+            >
+              See what changed
+            </Link>
+          )}
+          {(ticket.previews ?? []).map(({ environment, url }) => (
+            <span key={environment} className="text-sm">
+              <ExternalLink href={url}>Preview on {environment}</ExternalLink>
+            </span>
+          ))}
+        </div>
+        <Pipeline ticket={ticket} />
+        {ticket.status !== "waiting" && ticket.risk && ticket.risk.reasons.length > 0 && (
+          <div className="mt-3 max-w-4xl">
+            <RiskReasons risk={ticket.risk} />
+          </div>
+        )}
+      </section>
+      <ChangeFailure key={`failure-${ticket.id}`} ticket={ticket} part="notice" />
       <div className="mt-6 grid gap-6 2xl:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="min-w-0 space-y-6">
           <section>
@@ -201,10 +217,13 @@ function Ticket({ ticket, error }: { ticket: TicketDetailView; error: Error | nu
             </section>
           )}
         </div>
-        <section>
-          <h2 className="mb-2 font-medium">History</h2>
-          <History events={ticket.history} />
-        </section>
+        <div className="space-y-6">
+          <section>
+            <h2 className="mb-2 font-medium">History</h2>
+            <History events={ticket.history} />
+          </section>
+          <Records ticket={ticket} />
+        </div>
       </div>
     </>
   );
@@ -299,4 +318,29 @@ function RunTime({ run: { startedAt, finishedAt } }: { run: RunView }) {
   if (startedAt === null) return "–";
   const end = finishedAt === null ? now : Date.parse(finishedAt);
   return formatDuration(end - Date.parse(startedAt));
+}
+
+/** For later: the signed record for audits, and a failure of the change after its merge. */
+function Records({ ticket }: { ticket: TicketDetailView }) {
+  if (ticket.replay) return null;
+  return (
+    <section aria-labelledby="records-title" className="space-y-2 border-t pt-4 text-sm">
+      <h2 id="records-title" className="font-medium text-muted-foreground text-xs">
+        Records
+      </h2>
+      <p>
+        <a
+          href={`/api/v1/tickets/${encodeURIComponent(ticket.id)}/evidence`}
+          download
+          className="text-primary underline underline-offset-4"
+        >
+          Download the evidence
+        </a>
+        <span className="block text-muted-foreground text-xs">
+          A signed file for audits: how the change came to be and who let it through.
+        </span>
+      </p>
+      <ChangeFailure key={`report-${ticket.id}`} ticket={ticket} part="report" />
+    </section>
+  );
 }

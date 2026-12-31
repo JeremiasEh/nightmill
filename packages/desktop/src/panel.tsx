@@ -21,6 +21,7 @@ function waitsFor(ticket: TicketView): string {
   if (ticket.phase === "gate") return `Ready for your review${at}`;
   if (ticket.phase === "question") return `The agent asks${at}`;
   if (ticket.phase === "taken") return `Taken over${at}`;
+  if (ticket.phase === "merge") return "Ready to merge";
   return `${ticket.phase ?? ticket.status}${at}`;
 }
 

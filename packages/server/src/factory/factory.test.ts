@@ -732,6 +732,19 @@ describe.skipIf(!databaseUrl)("Factory", () => {
     expect((await t.state("SHOP-1")).phase).toBe("gate");
     t.scm.review("1", { author: "alice", verdict: "approved", body: "", commitSha: second });
     await t.poll();
+    // Approved, it waits for a person to merge it; another approval changes nothing.
+    expect((await t.state("SHOP-1")).phase).toBe("merge");
+    const events = async () =>
+      (
+        await db.pool.query("select count(*)::int as n from ticket_events where ticket_id = $1", [
+          await t.ticketId("SHOP-1"),
+        ])
+      ).rows[0].n;
+    const before = await events();
+    await t.poll();
+    expect(await events()).toBe(before);
+    (t.scm.changes[0] as ChangeRequest).state = "merged";
+    await t.poll();
     expect((await t.state("SHOP-1")).status).toBe("done");
 
     const runs = await db.pool.query(
@@ -1061,7 +1074,7 @@ stages:
       () => t.state("MULTI-4"),
       (s) => s.status !== "running" || s.phase === "blocked",
     );
-    expect(done).toMatchObject({ status: "done" });
+    expect(done).toMatchObject({ status: "waiting", phase: "merge" });
   });
 
   it("sends the work back when changes are asked for in another repository's pull request", async () => {
@@ -1319,7 +1332,7 @@ stages:
     expect(again.risk).toMatchObject({ level: "high", reasons });
     t.scm.review("1", { author: "alice", verdict: "approved", body: "", commitSha: head() });
     await t.poll();
-    expect((await t.state("SHOP-9")).status).toBe("done");
+    expect((await t.state("SHOP-9")).phase).toBe("merge");
   });
 
   const RISKY = "src/auth/text.ts";
@@ -1746,7 +1759,7 @@ principles: ["repo://docs/*.md"]
     expect((await t.state("R-1")).phase).toBe("gate");
     t.scm.review("1", { author: "alice", verdict: "approved", body: "", commitSha });
     await t.poll();
-    expect((await t.state("R-1")).status).toBe("done");
+    expect((await t.state("R-1")).phase).toBe("merge");
   });
 
   const sandbox = factoryConfig(`sandbox: { dockerfile: repo://box/Dockerfile, network: registry }
@@ -2156,6 +2169,7 @@ stages:
     ).toBeUndefined();
 
     // Once the ticket is done, its change request gets the package: a summary, and the record to check.
+    await t.submit(id, { type: "change.merged" });
     await until(
       () => t.state("EV-1"),
       (s) => s.status === "done",
@@ -2759,6 +2773,7 @@ stages:
       decision: "approved",
       feedback: [],
     });
+    await t.submit(ticketId, { type: "change.merged" });
 
     // Meanwhile main has moved on, and a branch tries other words.
     const seed = path.join(dir, "seed");
@@ -3466,9 +3481,9 @@ stages:
     await t.poll();
     const done = await until(
       () => t.state("TS-1"),
-      (s) => s.status === "done",
+      (s) => s.phase === "merge",
     );
-    expect(done.status).toBe("done");
+    expect(done.status).toBe("waiting");
     // The agent ran twice: the second time with what the tests said.
     const [first, second] = t.agent.tasks;
     expect(first?.feedback).toEqual([]);

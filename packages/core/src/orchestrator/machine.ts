@@ -55,6 +55,8 @@ export const STAGE_PHASES = [
   "assessing",
   "gate",
   "merging",
+  /** All stages passed, and nightmill does not merge: it waits until a person merges the change request. */
+  "merge",
   "question",
   "manual",
   "blocked",
@@ -95,6 +97,8 @@ export interface TicketState {
   risk?: Risk;
   /** The change request is someone else's: merging it is up to them. */
   theirs?: true;
+  /** The ticket has a change request of its own: it is done once that is merged. */
+  published?: true;
   /** Why the ticket waits or stopped, for humans. */
   reason?: string;
   /** In `blocked`: the phase that failed, which a retry repeats. */
@@ -389,6 +393,7 @@ const PHASE_STATUS: Record<StagePhase, TicketStatus> = {
   reviewing: "running",
   assessing: "running",
   merging: "running",
+  merge: "waiting",
   question: "waiting",
   gate: "waiting",
   manual: "waiting",
@@ -461,12 +466,14 @@ function round({
   tested,
   environment,
   approved,
+  published,
 }: TicketState): Partial<TicketState> {
   return {
     attempt,
     tries,
     rework,
     ...(approved && { approved }),
+    ...(published && { published }),
     ...(environment === undefined ? {} : { environment }),
     ...(attempts === undefined ? {} : { attempts }),
     ...(tested === undefined ? {} : { tested }),
@@ -496,11 +503,12 @@ function enter(
   feedback: Feedback[],
 ): Transition {
   // What holds for the whole ticket goes on from stage to stage.
-  const { attempts, tested, approved } = before;
+  const { attempts, tested, approved, published } = before;
   const ticketWide = {
     ...(attempts === undefined ? {} : { attempts }),
     ...(tested === undefined ? {} : { tested }),
     ...(approved && { approved }),
+    ...(published && { published }),
   };
   switch (stage.kind) {
     case "command":
@@ -586,11 +594,12 @@ function nextEnvironment(
 ): Transition {
   const index = stage.environments.findIndex(({ name }) => name === before.environment);
   if (index + 1 < stage.environments.length) {
-    const { attempts, tested, attempt, approved } = before;
+    const { attempts, tested, attempt, approved, published } = before;
     return deployTo(before, stage, index + 1, {
       ...(attempts === undefined ? {} : { attempts }),
       ...(tested === undefined ? {} : { tested }),
       ...(approved && { approved }),
+      ...(published && { published }),
       attempt,
     });
   }
@@ -607,7 +616,15 @@ function nextEnvironment(
 function advance(config: FactoryConfig, before: TicketState): Transition {
   const index = config.stages.findIndex((stage) => stage.name === before.stage);
   const next = config.stages[index + 1];
-  if (next === undefined) return to(before, { ...INITIAL_STATE, status: "done" }, []);
+  if (next === undefined) {
+    // Its change request is still open, and nightmill does not merge it: a person does,
+    // and until then the ticket is not done.
+    if (before.published && !before.theirs && !config.unattended) {
+      const { reason: _, environment: __, ...rest } = before;
+      return to(before, { ...rest, phase: "merge", status: "waiting" }, []);
+    }
+    return to(before, { ...INITIAL_STATE, status: "done" }, []);
+  }
   return enter(left(before), next, 0, []);
 }
 
@@ -1008,6 +1025,7 @@ export function decide(
         ...unapproved,
         ...(event.risk && { risk: event.risk }),
         ...(event.theirs && { theirs: true }),
+        ...(!event.theirs && { published: true }),
       };
       // A change that breaks the architecture rules goes no further by itself.
       if (event.breaches?.length && stage.kind === "agent") {
@@ -1031,7 +1049,8 @@ export function decide(
 
     case "gate.decided": {
       // Until it is merged, somebody may still object to what nightmill approved.
-      const objects = state.phase === "merging" && event.decision === "rejected";
+      const objects =
+        (state.phase === "merging" || state.phase === "merge") && event.decision === "rejected";
       const waits = state.phase === "gate" || state.phase === "manual" || objects;
       if (event.stage !== state.stage || !waits) {
         return ignore(state, "the stage is not waiting for a decision");

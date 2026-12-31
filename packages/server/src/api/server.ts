@@ -3438,7 +3438,10 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       }
     };
     return {
-      decide: (state.phase === "gate" || state.phase === "manual") && allowed("decide"),
+      // Ready to merge, it can still be sent back: only approving it is left to the repository.
+      decide:
+        (state.phase === "gate" || state.phase === "manual" || state.phase === "merge") &&
+        allowed("decide"),
       answer: state.phase === "question" && allowed("answer"),
     };
   };
@@ -3646,8 +3649,14 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
           ]
         : [];
     return act(request, { type: "gate.decided", stage, decision, feedback }, (state, config) => {
-      if (state.phase !== "gate" && state.phase !== "manual") {
-        throw new ApiError(409, "the ticket is not waiting for a decision");
+      const objects = state.phase === "merge" && decision === "rejected";
+      if (state.phase !== "gate" && state.phase !== "manual" && !objects) {
+        throw new ApiError(
+          409,
+          state.phase === "merge"
+            ? "the ticket waits for its pull request to be merged; it can only be sent back"
+            : "the ticket is not waiting for a decision",
+        );
       }
       if (state.stage !== stage || state.attempt !== attempt) {
         throw new ApiError(409, "the ticket has moved on; look at its current state first");

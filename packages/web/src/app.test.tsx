@@ -208,7 +208,7 @@ describe("login", () => {
     await user.type(screen.getByLabelText("Password"), "right{Enter}");
     await screen.findByRole("heading", { name: "Add a cart" });
     // Its record for audits, as a file.
-    expect(screen.getByRole("link", { name: "Evidence" }).getAttribute("href")).toBe(
+    expect(screen.getByRole("link", { name: "Download the evidence" }).getAttribute("href")).toBe(
       "/api/v1/tickets/t1/evidence",
     );
   });
@@ -2034,13 +2034,19 @@ describe("people", () => {
     );
     expect(shop.textContent).toContain("$50 a month");
     await waitFor(() => expect(shop.textContent).toContain("Developer: group:shop"));
+    // How it works: in a sentence, then a card for each stage and one for the merge.
     expect(shop.textContent).toContain(
-      "storydeveloper with anthropic/claude-opus-5-5; waits for a review",
+      "A ticket goes through 2 stages, then its pull request is merged. A person approves at each of them. nightmill approves changes up to low risk by itself.",
     );
-    expect(shop.textContent).toContain("production: a person does it");
-    expect(shop.textContent).toContain(
-      "nightmill approves changes up to low risk by itself. A person merges. Tasks: nightly.",
+    const flow = within(shop).getByRole("list", { name: "How shop works" });
+    expect(within(flow).getByRole("listitem", { name: "story" }).textContent).toBe(
+      "1storyThe agent developeranthropic/claude-opus-5-5Waits until a person approvesApproved by the roles that decide requirements",
     );
+    expect(within(flow).getByRole("listitem", { name: "deploy" }).textContent).toContain(
+      "production: a person does it and approves",
+    );
+    expect(flow.textContent).toContain("A person merges the pull request.");
+    expect(within(shop).getByRole("link", { name: "nightly" }).getAttribute("href")).toBe("/tasks");
     const other = screen.getByRole("region", { name: "blog" });
     expect(within(other).getByRole("alert").textContent).toBe(
       "nightmill cannot read it: factory.yaml does not exist on main",
@@ -3910,6 +3916,7 @@ describe("the pipeline of a ticket", () => {
         environment: "production",
         status: "waiting",
         phase: "gate",
+        runs: [run({ stage: "implement" }), run({ id: "r2", stage: "tests" })],
         pipeline: [
           { name: "implement", kind: "agent", environments: [], gate: "code" },
           { name: "tests", kind: "tests", environments: [], gate: "verification" },
@@ -3925,15 +3932,26 @@ describe("the pipeline of a ticket", () => {
     ];
     answers["GET /runs/r1/log"] = () => [200, log([])];
     open("/tickets/t1");
-    const pipeline = await screen.findByRole("list", { name: "Pipeline" });
-    expect(pipeline.textContent).toBe(
-      "done: implement→done: tests→deploy(done: staging, production)→sign-off",
-    );
-    const current = pipeline.querySelectorAll('[aria-current="step"]');
-    expect([...current].map((each) => each.textContent)).toEqual([
-      "deploy(done: staging, production)",
-      "production",
+    const steps = await screen.findByRole("list", { name: "Steps" });
+    const items = within(steps)
+      .getAllByRole("listitem")
+      .filter((item) => item.parentElement === steps);
+    expect(items.map((item) => item.querySelector(".font-medium")?.textContent)).toEqual([
+      "implement",
+      "tests",
+      "deploy",
+      "sign-off",
     ]);
+    expect(items[0]?.textContent).toContain("done: Passed");
+    expect(items[3]?.textContent).toContain("to come: Next");
+    const current = steps.querySelectorAll('[aria-current="step"]');
+    expect([...current].map((each) => each.textContent)).toEqual([
+      expect.stringContaining("waits for a person: Waits for a review"),
+      "waits for a person: production",
+    ]);
+    expect(within(steps).getByRole("list", { name: "Environments of deploy" }).textContent).toBe(
+      "done: stagingwaits for a person: production",
+    );
   });
 });
 
@@ -4188,6 +4206,27 @@ describe("deciding", () => {
   };
   const button = (name: string) => screen.getByRole("button", { name });
 
+  it("says what is left for a ticket ready to merge, and lets it be sent back", async () => {
+    const { posted } = serve(
+      [
+        gate({
+          phase: "merge",
+          change: { id: "7", url: "https://example.com/pull/7", sha: "a".repeat(40) },
+        }),
+      ],
+      { phase: "running" },
+    );
+    open("/");
+    expect(await screen.findByText(/Every stage passed\. Merge the pull request/)).toBeTruthy();
+    expect(screen.getByText("Ready to merge")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Approve…" })).toBeNull();
+    await userEvent.click(button("Request changes…"));
+    await userEvent.type(screen.getByRole("textbox"), "Rename it");
+    await userEvent.click(button("Request changes"));
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0]?.body).toMatchObject({ decision: "rejected", comment: "Rename it" });
+  });
+
   it("lists what waits, longest first, and counts it", async () => {
     serve([
       gate({ since: "2026-01-02T12:00:00.000Z" }),
@@ -4429,7 +4468,9 @@ describe("change failures", () => {
       { ...merged(), failure: { ...failure, dismissed: { by: "Jo", at: AT } } },
     ];
     open("/tickets/t1");
-    await userEvent.click(await screen.findByRole("button", { name: "Report a failure…" }));
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Report a failure after the merge…" }),
+    );
     await userEvent.type(
       screen.getByLabelText("What went wrong after the merge?"),
       "  Checkout broke ",
@@ -4438,12 +4479,12 @@ describe("change failures", () => {
     await waitFor(() => expect(posted).toEqual([{ reason: "Checkout broke" }]));
     expect(await screen.findByText("This change failed after it was merged")).toBeTruthy();
     expect(screen.getByText(/Reported by Jo/)).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Report a failure…" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Report a failure after the merge…" })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Not a failure" }));
     expect(await screen.findByText("Not counted as a failure")).toBeTruthy();
     expect(screen.getByText(/dismissed by Jo/)).toBeTruthy();
     // Dismissed, it may be reported again.
-    expect(screen.getByRole("button", { name: "Report a failure…" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Report a failure after the merge…" })).toBeTruthy();
   });
 
   it("shows a revert nightmill found, and offers viewers nothing", async () => {
@@ -4467,7 +4508,7 @@ describe("change failures", () => {
     expect(await screen.findByText("This change failed after it was merged")).toBeTruthy();
     expect(screen.getByText(/Found by nightmill/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Not a failure" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Report a failure…" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Report a failure after the merge…" })).toBeNull();
   });
 });
 

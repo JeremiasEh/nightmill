@@ -43,22 +43,50 @@ function run(config: FactoryConfig, events: TicketEvent[], start: TicketState = 
 const ref = (attempt: number, stage = "implement") => ({ stage, attempt });
 
 describe("the Phase 1 pipeline: ticket to pull request", () => {
-  it("runs, publishes and waits for the review, then is done when approved", () => {
-    const { state, commands, ignored } = run(phase1, [
+  it("runs, publishes and waits for the review, then for the merge, and is done once merged", () => {
+    const approved = run(phase1, [
       { type: "ticket.imported" },
       { type: "run.succeeded", ...ref(1) },
       { type: "change.published", ...ref(1) },
       { type: "gate.decided", stage: "implement", decision: "approved", feedback: [] },
     ]);
-    expect(ignored).toEqual([]);
-    expect(commands).toEqual([
+    expect(approved.ignored).toEqual([]);
+    expect(approved.commands).toEqual([
       { type: "start-run", ...ref(1), feedback: [] },
       { type: "report", status: "running", stage: "implement" },
       { type: "publish", ...ref(1) },
       { type: "report", status: "waiting", stage: "implement" },
-      { type: "report", status: "done" },
     ]);
+    // Approved, its pull request is still open: a person merges it.
+    expect(approved.state).toMatchObject({ status: "waiting", stage: "implement", phase: "merge" });
+    const { state, commands } = run(phase1, [{ type: "change.merged" }], approved.state);
+    expect(commands).toEqual([{ type: "report", status: "done" }]);
     expect(state).toEqual({ status: "done", attempt: 0, tries: 0, rework: 0 });
+  });
+
+  it("may still be sent back while it waits for the merge, and ends when it is closed", () => {
+    const ready = run(phase1, [
+      { type: "ticket.imported" },
+      { type: "run.succeeded", ...ref(1) },
+      { type: "change.published", ...ref(1) },
+      { type: "gate.decided", stage: "implement", decision: "approved", feedback: [] },
+    ]).state;
+    const decided = { type: "gate.decided" as const, stage: "implement", feedback: [] };
+    const again = run(phase1, [{ ...decided, decision: "approved" }], ready);
+    expect(again.ignored).toEqual(["gate.decided: the stage is not waiting for a decision"]);
+    expect(run(phase1, [{ ...decided, decision: "rejected" }], ready).state).toMatchObject({
+      phase: "running",
+      rework: 1,
+    });
+    expect(run(phase1, [{ type: "change.closed" }], ready).state.status).toBe("cancelled");
+  });
+
+  it("is done at once when there was nothing to publish", () => {
+    const { state } = run(phase1, [
+      { type: "ticket.imported" },
+      { type: "run.succeeded", ...ref(1), unchanged: true },
+    ]);
+    expect(state.status).toBe("done");
   });
 
   it("reworks the same stage with the review comments when changes are requested", () => {
@@ -345,7 +373,7 @@ describe("longer pipelines", () => {
       decision: "approved",
       feedback: [],
     });
-    expect(done.state.status).toBe("done");
+    expect(done.state.phase).toBe("merge");
   });
 });
 
@@ -433,7 +461,7 @@ stages:
       reason: "deployed to production",
     });
     const done = run(config, [decided("approved")], waiting.state);
-    expect(done.state).toEqual({ status: "done", attempt: 0, tries: 0, rework: 0 });
+    expect(done.state).toMatchObject({ status: "waiting", phase: "merge" });
   });
 
   it("stop for a human when a deployment fails, and deploy again on a retry", () => {
@@ -482,7 +510,7 @@ stages:
       [{ type: "run.succeeded", stage: "deploy.production", attempt: 1 }],
       atProduction,
     );
-    expect(end.state).toMatchObject({ status: "done" });
+    expect(end.state).toMatchObject({ status: "waiting", phase: "merge" });
   });
 
   it("merge after the last environment only if its gate is auto", () => {
@@ -529,7 +557,7 @@ stages:
         ...toTests,
         { type: "run.succeeded", ...ref(1, "tests"), unchanged: true },
       ]).state.status,
-    ).toBe("done");
+    ).toBe("waiting");
     expect(
       run(tested("review"), [
         ...toTests,
@@ -634,8 +662,8 @@ stages:
       ],
       atImplementGate,
     );
-    // Done, with the pull request for the human to merge.
-    expect(tested.state).toMatchObject({ status: "done" });
+    // Ready, with the pull request for the human to merge.
+    expect(tested.state).toMatchObject({ status: "waiting", phase: "merge" });
     expect(tested.commands).not.toContainEqual(expect.objectContaining({ phase: "merging" }));
   });
 
@@ -680,7 +708,7 @@ describe("verification stages", () => {
   });
 
   it("pass the gate when the criteria are met", () => {
-    expect(run(verified("auto"), [...toVerify, verdict(true)]).state.status).toBe("done");
+    expect(run(verified("auto"), [...toVerify, verdict(true)]).state.phase).toBe("merge");
     expect(run(verified("review"), [...toVerify, verdict(true)]).state).toMatchObject({
       stage: "verify",
       phase: "gate",
@@ -984,7 +1012,7 @@ describe("risk", () => {
 
   it("makes auto gates wait for a human if it is too high, or not known", () => {
     const config = pipeline("risk: {}\n");
-    expect(publish(config, "low").status).toBe("done");
+    expect(publish(config, "low").phase).toBe("merge");
     expect(publish(config, "medium")).toMatchObject({
       status: "waiting",
       phase: "gate",
@@ -993,7 +1021,7 @@ describe("risk", () => {
     });
     expect(publish(config)).toMatchObject({ phase: "gate" });
     const upToMedium = pipeline("risk: { autoApprove: medium }\n");
-    expect(publish(upToMedium, "medium").status).toBe("done");
+    expect(publish(upToMedium, "medium").phase).toBe("merge");
     expect(publish(upToMedium, "high").phase).toBe("gate");
   });
 
@@ -1002,7 +1030,7 @@ describe("risk", () => {
 
   it("approves at review gates too if the project wants that, but never high risk", () => {
     const config = reviewed("risk: { autoApprove: low }\n");
-    expect(publish(config, "low").status).toBe("done");
+    expect(publish(config, "low").phase).toBe("merge");
     expect(publish(config, "medium")).toMatchObject({ phase: "gate" });
     expect(publish(reviewed("risk: { autoApprove: medium }\n"), "high").phase).toBe("gate");
     expect(publish(config)).toMatchObject({ phase: "gate" });
@@ -1029,7 +1057,7 @@ describe("risk", () => {
     });
     // What a human approves is theirs to merge.
     const waiting = publish(config, "high");
-    expect(next({ ...decided, decision: "approved" }, waiting).status).toBe("done");
+    expect(next({ ...decided, decision: "approved" }, waiting).phase).toBe("merge");
     expect(next({ type: "change.merge_failed", reason }, waiting)).toEqual(waiting);
   });
 
@@ -1174,7 +1202,7 @@ describe("risk", () => {
     const rating = { ...ref(1, "implement.risk") };
     const rated = (level: "low" | "medium" | "high") =>
       next({ type: "run.succeeded", ...rating, risk: risk(level) }).state;
-    expect(rated("medium").status).toBe("done");
+    expect(rated("medium").phase).toBe("merge");
     expect(rated("high")).toMatchObject({ phase: "gate", risk: risk("high") });
     expect(next({ type: "run.succeeded", ...rating }).state.phase).toBe("gate");
     expect(next({ type: "run.failed", ...rating, reason: "x" }).state).toMatchObject({
@@ -1189,7 +1217,7 @@ describe("risk", () => {
   });
 
   it("changes nothing in a project that does not ask for it", () => {
-    expect(publish(pipeline(""), "high").status).toBe("done");
+    expect(publish(pipeline(""), "high").phase).toBe("merge");
   });
 
   it("counts after the agent review too, and is rated anew in each round", () => {
@@ -1207,7 +1235,7 @@ describe("risk", () => {
     expect(waiting).toMatchObject({ phase: "gate", reason: "this change is of high risk" });
     const decide = (decision: "approved" | "rejected") =>
       run(config, [{ type: "gate.decided", stage: "implement", decision, feedback: [] }], waiting);
-    expect(decide("approved").state.status).toBe("done");
+    expect(decide("approved").state.phase).toBe("merge");
     const again = decide("rejected").state;
     expect(again.phase).toBe("running");
     expect(again.risk).toBeUndefined();

@@ -13,19 +13,19 @@ tasks:
     gate: review
 ```
 
-| Field         | Required          | Description                                                                                                                               |
-| ------------- | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `on`          | yes               | What starts it, see [below](#what-starts-a-task)                                                                                          |
-| `agent`       | this or `command` | The agent that does it                                                                                                                    |
-| `prompt`      | with `agent`      | What to do, as `repo://<path>` of a file in the repository. Not needed with `learn`                                                       |
-| `learn`       | no                | `true`: improve the principles from feedback, see [below](#learning-from-feedback)                                                        |
-| `command`     | this or `agent`   | A shell script to run instead, see [below](#commands). Only `description`, `on` and `network` go with it                                  |
-| `description` | no                | A few words; becomes the title of the ticket and the pull request, with the date or event                                                 |
-| `model`       | no                | A model alias or `<provider>/<model>`. Default: `models.default`                                                                          |
-| `agentReview` | no                | A second agent [reviews](factory-yaml.md#agent-review) the pull request first                                                             |
-| `network`     | no                | Network profiles the agent or command may use                                                                                             |
-| `gate`        | no                | `review` (default): wait for approval. `auto`: done once there is a pull request. Merged only with [`autoMerge`](factory-yaml.md#merging) |
-| `approvers`   | no                | Who may approve                                                                                                                           |
+| Field         | Required          | Description                                                                                                                                                                                                            |
+| ------------- | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `on`          | yes               | What starts it, see [below](#what-starts-a-task)                                                                                                                                                                       |
+| `agent`       | this or `command` | The agent that does it                                                                                                                                                                                                 |
+| `prompt`      | with `agent`      | What to do, as `repo://<path>` of a file in the repository. Not needed with `learn`                                                                                                                                    |
+| `learn`       | no                | `true`: improve the principles from feedback, see [below](#learning-from-feedback)                                                                                                                                     |
+| `command`     | this or `agent`   | A shell script to run instead, see [below](#commands). Only `description`, `on` and `network` go with it                                                                                                               |
+| `description` | no                | A few words; becomes the title of the ticket and the pull request, with the date or event                                                                                                                              |
+| `model`       | no                | A model alias or `<provider>/<model>`. Default: `models.default`                                                                                                                                                       |
+| `agentReview` | no                | A second agent [reviews](factory-yaml.md#agent-review) the pull request first                                                                                                                                          |
+| `network`     | no                | Network profiles the agent or command may use                                                                                                                                                                          |
+| `gate`        | no                | `review` (default): wait for approval. `auto`: no approval, once there is a pull request. The ticket is done once the pull request is merged: by a person, or by nightmill with [`autoMerge`](factory-yaml.md#merging) |
+| `approvers`   | no                | Who may approve                                                                                                                                                                                                        |
 
 ## What starts a task
 

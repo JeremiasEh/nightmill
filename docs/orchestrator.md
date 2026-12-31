@@ -13,22 +13,23 @@ events (`replay`) after a crash.
 
 ## A stage
 
-| Phase        | Ticket status | Means                                                                            |
-| ------------ | ------------- | -------------------------------------------------------------------------------- |
-| `running`    | `running`     | A run of the stage is queued or executing                                        |
-| `publishing` | `running`     | The run's branch is pushed, its change request opened or updated                 |
-| `reviewing`  | `running`     | An agent reviews what was published, if the stage has `agentReview`              |
-| `assessing`  | `running`     | An agent rates the risk, if the project has `risk.assess`                        |
-| `gate`       | `waiting`     | Waiting for the gate; `auto` gates pass at once                                  |
-| `merging`    | `running`     | All gates passed without a human; nightmill merges once the checks have passed   |
-| `question`   | `waiting`     | The agent asked before it worked; waiting for answers                            |
-| `manual`     | `waiting`     | A human does the stage, then approves it                                         |
-| `blocked`    | `waiting`     | Something failed; a human retries or cancels                                     |
-| `taken`      | `waiting`     | A developer works on the branch by hand; nightmill waits until they give it back |
+| Phase        | Ticket status | Means                                                                                                                                                             |
+| ------------ | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `running`    | `running`     | A run of the stage is queued or executing                                                                                                                         |
+| `publishing` | `running`     | The run's branch is pushed, its change request opened or updated                                                                                                  |
+| `reviewing`  | `running`     | An agent reviews what was published, if the stage has `agentReview`                                                                                               |
+| `assessing`  | `running`     | An agent rates the risk, if the project has `risk.assess`                                                                                                         |
+| `gate`       | `waiting`     | Waiting for the gate; `auto` gates pass at once                                                                                                                   |
+| `merging`    | `running`     | All gates passed without a human; nightmill merges once the checks have passed                                                                                    |
+| `merge`      | `waiting`     | Every stage passed, and nightmill does not merge: a person merges the pull request, and the ticket is done then. Changes requested in a review still send it back |
+| `question`   | `waiting`     | The agent asked before it worked; waiting for answers                                                                                                             |
+| `manual`     | `waiting`     | A human does the stage, then approves it                                                                                                                          |
+| `blocked`    | `waiting`     | Something failed; a human retries or cancels                                                                                                                      |
+| `taken`      | `waiting`     | A developer works on the branch by hand; nightmill waits until they give it back                                                                                  |
 
 ```
             run.succeeded           change.published
-  running ───────────────▶ publishing ───────────────▶ gate ── approved ──▶ next stage / done
+  running ───────────────▶ publishing ───────────────▶ gate ── approved ──▶ next stage / merge
      ▲  │                                                │
      │  └─ run.failed: again, up to maxAttempts,         └─ rejected: the same stage again,
      │     then blocked                                     with the review comments

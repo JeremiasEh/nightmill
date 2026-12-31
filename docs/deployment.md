@@ -430,7 +430,7 @@ tasks:
 
 ## Notifications
 
-nightmill tells a chat or another service when a ticket waits for a person: at a gate, with a question the agent asks, or blocked. So nobody has to watch the inbox. It also tells when a [budget](#budgets) reaches one of its alerts.
+nightmill tells a chat or another service when a ticket waits for a person: at a gate or ready to merge (both are `gate` events), with a question the agent asks, or blocked. So nobody has to watch the inbox. It also tells when a [budget](#budgets) reaches one of its alerts.
 
 Channels are added, changed and removed under Settings → Notifications, with their address, or in the settings as below. They are [stored in nightmill](#settings-stored-in-nightmill) like the other settings.
 

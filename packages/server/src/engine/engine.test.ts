@@ -138,6 +138,7 @@ describe.skipIf(!databaseUrl)("Engine", () => {
       { type: "gate.decided", stage: "implement", decision: "approved", feedback: [] },
       { type: "user", id: "alice" },
     );
+    await engine.store.submit(ticketId, { type: "change.merged" }, { type: "system", id: "scm" });
     await until(
       async () => reports.some((report) => report.status === "done") && reporting === 0,
       (finished) => finished,
@@ -227,7 +228,7 @@ describe.skipIf(!databaseUrl)("Engine", () => {
     await db.pool.query("delete from graphile_worker._private_jobs");
   });
 
-  it("takes a ticket to its review gate, and to done when approved", async () => {
+  it("takes a ticket to its review gate, and to done once approved and merged", async () => {
     engine = newEngine(happyHandlers());
     await engine.start({ recover: false });
     const { ticketId, created } = await importTicket(engine);
@@ -255,7 +256,8 @@ describe.skipIf(!databaseUrl)("Engine", () => {
       "change.published",
       "gate.decided",
     ]);
-    expect(history.at(-1)?.state.status).toBe("done");
+    // Approved, it waits for a person to merge its pull request.
+    expect(history.at(-1)?.state).toMatchObject({ status: "waiting", phase: "merge" });
     expect(history.map((event) => event.actorType)).toEqual(["system", "agent", "system", "user"]);
     // The recorded history replays to the same state.
     expect(
@@ -264,6 +266,8 @@ describe.skipIf(!databaseUrl)("Engine", () => {
         history.map((event) => event.event),
       ),
     ).toEqual(history.at(-1)?.state);
+    // Once it is merged, it is done.
+    await engine.store.submit(ticketId, { type: "change.merged" }, { type: "system", id: "scm" });
     await until(
       async () => reports.filter((report) => report.ticketId === ticketId).at(-1)?.status,
       (status) => status === "done",

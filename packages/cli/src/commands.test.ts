@@ -216,7 +216,12 @@ time  nightmill: the run ended: exit code 1
     const approved = await ticket("b-1");
     await toGate(approved);
     await nightmill("approve", "b-1");
-    expect((await engine.store.state(approved)).status).toBe("done");
+    expect((await engine.store.state(approved)).phase).toBe("merge");
+    // Still open until its pull request is merged.
+    output = "";
+    await nightmill("status");
+    expect(output).toContain("b-1");
+    await engine.store.submit(approved, { type: "change.merged" }, { type: "system", id: "scm" });
     output = "";
     await nightmill("status");
     expect(output).not.toContain("b-1");
