@@ -28,7 +28,6 @@ RUN apt-get update \
  && tar -xzf /tmp/opencode.tgz -C /tmp package/bin/opencode \
  && install -m 0755 /tmp/package/bin/opencode /usr/local/bin/opencode \
  && rm -rf /tmp/opencode.tgz /tmp/package \
- && apt-get purge -y curl && apt-get autoremove -y \
  && opencode --version
 
 # OpenCode's licence, which goes with every copy of it (from the package opencode-ai).
