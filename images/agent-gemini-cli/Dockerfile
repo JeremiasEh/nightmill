@@ -25,7 +25,6 @@ RUN apt-get update \
  && ln -s /opt/gemini-cli/bundle/gemini.js /usr/local/bin/gemini \
  && ln -s /opt/gemini-cli/LICENSE /usr/share/doc/gemini-cli/LICENSE \
  && ln -s /opt/gemini-cli/bundle/bundled/third_party/THIRD_PARTY_NOTICES /usr/share/doc/gemini-cli/THIRD_PARTY_NOTICES \
- && apt-get purge -y curl && apt-get autoremove -y \
  && GEMINI_CLI_NO_RELAUNCH=true gemini --version
 
 # nightmill's settings, above those of the user and of the repository: Gemini

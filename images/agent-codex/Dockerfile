@@ -29,7 +29,6 @@ RUN apt-get update \
  && tar -xzf /tmp/codex.tgz -C /tmp "package/vendor/$target/bin/codex" \
  && install -m 0755 "/tmp/package/vendor/$target/bin/codex" /usr/local/bin/codex \
  && rm -rf /tmp/codex.tgz /tmp/package \
- && apt-get purge -y curl && apt-get autoremove -y \
  && codex --version
 
 # Codex's licence and notice, which go with every copy of it (from openai/codex, rust-v0.180.0).
