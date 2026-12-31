@@ -1,6 +1,7 @@
 import type { ProjectView } from "@nightmill/server/api";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { Bot, FlaskConical, GitMerge, Hand, type LucideIcon, Rocket } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { ExternalLink } from "../components/external-link.js";
 import { Message } from "../components/message.js";
@@ -442,25 +443,35 @@ function Pipeline({ project }: { project: ProjectSettingsView }) {
         </p>
       ) : (
         <>
-          <ol className="space-y-1">
+          <p className="mb-3">{summaryOf(pipeline)}</p>
+          <ol
+            aria-label={`How ${project.name ?? project.slug} works`}
+            className="grid grid-cols-[repeat(auto-fill,minmax(13rem,1fr))] gap-2"
+          >
             {pipeline.stages.map((stage, index) => (
-              <li key={stage.name} className="flex flex-wrap items-baseline gap-x-2">
-                <span className="text-muted-foreground">{index + 1}.</span>
-                <span className="font-medium">{stage.name}</span>
-                <span className="text-muted-foreground">{stageText(stage)}</span>
-                <Badge>
-                  {GATE_KINDS.find(({ kind }) => kind === stage.gateKind)?.label ?? stage.gateKind}
-                </Badge>
-              </li>
+              <StageCard key={stage.name} stage={stage} number={index + 1} />
             ))}
+            <li className="rounded-lg border border-dashed p-3">
+              <p className="flex items-center gap-2 font-medium">
+                <GitMerge aria-hidden="true" className="size-4 text-muted-foreground" />
+                Merge
+              </p>
+              <p className="mt-1">
+                {pipeline.autoMerge
+                  ? "nightmill merges the pull request once the checks pass, if no person had to approve. Otherwise a person merges."
+                  : "A person merges the pull request. Then the ticket is done."}
+              </p>
+            </li>
           </ol>
-          <p className="mt-2 text-muted-foreground">
-            {pipeline.autoApprove === null || pipeline.autoApprove === "none"
-              ? "A person approves every change."
-              : `nightmill approves changes up to ${pipeline.autoApprove} risk by itself.`}{" "}
-            {pipeline.autoMerge ? "It merges by itself." : "A person merges."}
-            {pipeline.tasks.length > 0 && ` Tasks: ${pipeline.tasks.join(", ")}.`}
-          </p>
+          {pipeline.tasks.length > 0 && (
+            <p className="mt-3 text-muted-foreground">
+              It also starts work by itself:{" "}
+              <Link to="/tasks" className="text-primary underline underline-offset-4">
+                {pipeline.tasks.join(", ")}
+              </Link>
+              .
+            </p>
+          )}
           {pipeline.limited.length > 0 && (
             <ul className="mt-1 list-disc pl-5 text-muted-foreground">
               {pipeline.limited.map((note) => (
@@ -661,22 +672,90 @@ function FactoryForm({
   );
 }
 
-function stageText(stage: NonNullable<ProjectSettingsView["pipeline"]>["stages"][number]) {
-  const who =
-    stage.kind === "agent"
-      ? `${stage.agent}${stage.model ? ` with ${stage.model}` : ""}`
-      : stage.kind === "tests"
-        ? "tests"
-        : stage.kind === "manual"
-          ? "by hand"
-          : "deploys";
-  const gate =
-    stage.kind === "deploy"
-      ? stage.environments.map(({ name, gate }) => `${name}: ${GATES[gate] ?? gate}`).join(", ")
-      : stage.gate
-        ? `${GATES[stage.gate] ?? stage.gate}${stage.approvers.length > 0 ? `, by ${stage.approvers.join(", ")}` : ""}`
-        : "";
-  return `${who}; ${gate}`;
+type StageView = PipelineView["stages"][number];
+
+const DOER: Record<StageView["kind"], { icon: LucideIcon; text: (stage: StageView) => string }> = {
+  agent: {
+    icon: Bot,
+    text: ({ agent }) => `The agent ${agent ?? "of the stage"}`,
+  },
+  tests: { icon: FlaskConical, text: () => "The test suites" },
+  deploy: { icon: Rocket, text: () => "Deploys to each environment in turn" },
+  manual: { icon: Hand, text: () => "A person, by hand" },
+};
+
+/** What happens when the stage is done, in plain words. */
+const THEN: Record<GateMode, string> = {
+  auto: "Goes on by itself",
+  review: "Waits until a person approves",
+  manual: "A person does it and approves",
+};
+
+/** Who may approve: the named approvers, or the roles that decide its kind of gate. */
+function approvedBy(stage: StageView): string {
+  if (stage.approvers.length > 0) return `Approved by ${stage.approvers.join(", ")}`;
+  const kind = GATE_KINDS.find(({ kind }) => kind === stage.gateKind);
+  return `Approved by the roles that decide ${kind?.label.toLowerCase() ?? stage.gateKind}`;
+}
+
+function StageCard({ stage, number }: { stage: StageView; number: number }) {
+  const doer = DOER[stage.kind];
+  const needsPerson =
+    stage.gate === "review" ||
+    stage.gate === "manual" ||
+    stage.environments.some(({ gate }) => gate !== "auto");
+  return (
+    <li aria-label={stage.name} className="rounded-lg border bg-card p-3">
+      <p className="flex items-baseline gap-2 font-medium">
+        <span className="text-muted-foreground text-xs tabular-nums">{number}</span>
+        <span className="break-words">{stage.name}</span>
+      </p>
+      <p className="mt-1 flex items-start gap-2">
+        <doer.icon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+        <span className="min-w-0">
+          {doer.text(stage)}
+          {stage.model && (
+            <span className="block break-all text-muted-foreground text-xs">{stage.model}</span>
+          )}
+        </span>
+      </p>
+      {stage.kind === "deploy" ? (
+        <ul className="mt-1 space-y-0.5 pl-6">
+          {stage.environments.map(({ name, gate }) => (
+            <li key={name}>
+              {name}: {THEN[gate].toLowerCase()}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        stage.gate && <p className="mt-1 pl-6">{THEN[stage.gate]}</p>
+      )}
+      {needsPerson && (
+        <p className="mt-1 pl-6 text-muted-foreground text-xs">{approvedBy(stage)}</p>
+      )}
+    </li>
+  );
+}
+
+/** The whole way in a sentence or two: how many steps, where people decide, how much goes in alone. */
+function summaryOf(pipeline: PipelineView): string {
+  const stages = pipeline.stages.length;
+  const people = pipeline.stages.filter(
+    ({ gate, environments }) =>
+      gate === "review" || gate === "manual" || environments.some((env) => env.gate !== "auto"),
+  ).length;
+  const way = `A ticket goes through ${stages} ${stages === 1 ? "stage" : "stages"}, then its pull request is merged.`;
+  const decide =
+    people === 0
+      ? "No person has to approve on the way."
+      : people === stages
+        ? "A person approves at each of them."
+        : `A person approves at ${people} of them.`;
+  const alone =
+    pipeline.autoApprove === null || pipeline.autoApprove === "none"
+      ? ""
+      : ` nightmill approves changes up to ${pipeline.autoApprove} risk by itself.`;
+  return `${way} ${decide}${alone}`;
 }
 
 /** The rules of a role as the form shows them, and back. */

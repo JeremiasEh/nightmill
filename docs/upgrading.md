@@ -18,6 +18,8 @@ Before any update, back up: `docker compose run --rm backup now` (see [Backups](
 
 **A ticket is done once its pull request is merged:** after its last stage, a ticket whose pull request nightmill does not merge itself waits as **Ready to merge** (phase `merge`, status `waiting`) instead of being done at once. It shows among what waits for people, is done when someone merges the pull request, and is cancelled if the pull request is closed; a review that requests changes still sends it back. So the tracker hears "done" only once the work is merged. Tickets that were done before the update stay done.
 
+**Projects show how they work as steps:** a sentence, then a card per stage and one for the merge, in plain words, instead of a line of settings per stage.
+
 **The ticket page shows every step:** done, in progress, to come, skipped, failed or not reached, with a last step for the merge, and the evidence package and failure reports under **Records** at its end.
 
 **Jira and Linear issues now follow the ticket:** once nightmill starts on a ticket, it moves the Jira issue into work (the only transition to an in-progress status, or `progressTransition`) and the Linear issue to the team's first started state (or `progressState`); when it is done, the Jira issue to done (the only transition to a done status, or `doneTransition`). nightmill's comment on the issue links to the ticket in nightmill, also on GitHub and GitLab. The Jira account needs permission to transition issues, the Linear key to write issues. To keep the old behaviour, set `progressTransition: false` and `doneTransition: false` (Jira) or `progressState: false` (Linear), or tick **Leave the status … as it is** under Projects → Change.

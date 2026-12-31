@@ -2034,13 +2034,19 @@ describe("people", () => {
     );
     expect(shop.textContent).toContain("$50 a month");
     await waitFor(() => expect(shop.textContent).toContain("Developer: group:shop"));
+    // How it works: in a sentence, then a card for each stage and one for the merge.
     expect(shop.textContent).toContain(
-      "storydeveloper with anthropic/claude-opus-5-5; waits for a review",
+      "A ticket goes through 2 stages, then its pull request is merged. A person approves at each of them. nightmill approves changes up to low risk by itself.",
     );
-    expect(shop.textContent).toContain("production: a person does it");
-    expect(shop.textContent).toContain(
-      "nightmill approves changes up to low risk by itself. A person merges. Tasks: nightly.",
+    const flow = within(shop).getByRole("list", { name: "How shop works" });
+    expect(within(flow).getByRole("listitem", { name: "story" }).textContent).toBe(
+      "1storyThe agent developeranthropic/claude-opus-5-5Waits until a person approvesApproved by the roles that decide requirements",
     );
+    expect(within(flow).getByRole("listitem", { name: "deploy" }).textContent).toContain(
+      "production: a person does it and approves",
+    );
+    expect(flow.textContent).toContain("A person merges the pull request.");
+    expect(within(shop).getByRole("link", { name: "nightly" }).getAttribute("href")).toBe("/tasks");
     const other = screen.getByRole("region", { name: "blog" });
     expect(within(other).getByRole("alert").textContent).toBe(
       "nightmill cannot read it: factory.yaml does not exist on main",
