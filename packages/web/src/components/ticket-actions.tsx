@@ -85,7 +85,8 @@ export function TicketActions({
   }
   // The server checks this again. Whether roles or named approvers let one decide, it says.
   const admin = role === "admin";
-  const decides = (ticket.may?.decide ?? false) && (phase === "gate" || phase === "manual");
+  const decides =
+    (ticket.may?.decide ?? false) && (phase === "gate" || phase === "manual" || phase === "merge");
   const answers =
     (ticket.may?.answer ?? false) && phase === "question" && (ticket.questions?.length ?? 0) > 0;
   const givesBack = (ticket.may?.decide ?? false) && phase === "taken";
@@ -111,6 +112,11 @@ export function TicketActions({
           </>
         )}
         {givesBack && <Button onClick={() => start("giveBack")}>Give back…</Button>}
+        {decides && phase === "merge" && (
+          <Button variant="outline" onClick={() => start("reject")}>
+            Request changes…
+          </Button>
+        )}
         {decides && phase === "manual" && (
           <Button onClick={() => start("approve")}>Approve…</Button>
         )}
@@ -217,7 +223,10 @@ function Confirmation({
   const count = `${comments.length} ${comments.length === 1 ? "comment" : "comments"}`;
   const open = ticket.status !== "done" && ticket.status !== "cancelled";
   const same = ticket.stage === stage && ticket.attempt === attempt;
-  const decidable = ticket.phase === "gate" || ticket.phase === "manual";
+  const decidable =
+    ticket.phase === "gate" ||
+    ticket.phase === "manual" ||
+    (ticket.phase === "merge" && kind === "reject");
   const valid =
     open &&
     (kind === "cancel" || (kind === "giveBack" ? ticket.phase === "taken" : same && decidable));

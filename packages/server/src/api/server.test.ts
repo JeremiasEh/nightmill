@@ -928,8 +928,15 @@ describe.skipIf(!databaseUrl)("API", () => {
         expect(response.statusCode).toBe(403);
       }
       cookie = (await login("boss@example.com", await accounts.add("boss@example.com"))).cookie;
-      const done = await call("POST", `/tickets/${id}/decision`, release);
-      expect(done.json()).toMatchObject({ status: "done" });
+      const ready = await call("POST", `/tickets/${id}/decision`, release);
+      // Every stage passed: a person merges the pull request, or may still send it back.
+      expect(ready.json()).toMatchObject({ status: "waiting", phase: "merge" });
+      expect(ready.json().may).toMatchObject({ decide: true });
+      const again = await call("POST", `/tickets/${id}/decision`, {
+        body: { ...release.body, attempt: ready.json().attempt },
+      });
+      expect(again.statusCode).toBe(409);
+      expect(again.json().error).toMatch(/can only be sent back/);
     });
 
     it("retries blocked tickets and cancels open ones", async () => {

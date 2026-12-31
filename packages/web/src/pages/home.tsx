@@ -66,14 +66,16 @@ export function HomePage() {
 
       <ul aria-label="At a glance" className="mb-8 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Waiting for you" value={decisions} to="#needs-you" accent={!!decisions} />
-        <Stat label="Agents at work" value={running?.tickets.length} to="/board" />
+        <Stat label="Agents at work" scope value={running?.tickets.length} to="/board" />
         <Stat
           label="Finished this week"
+          scope
           value={finished.data ? doneShown : undefined}
           to="/board"
         />
         <Stat
           label="Spent this month"
+          scope
           value={spent === undefined ? undefined : formatCost(spent)}
           to="/costs"
           unavailable={costs.isError}
@@ -121,8 +123,11 @@ function Stat({
   to,
   accent = false,
   unavailable = false,
+  scope = false,
 }: {
   label: string;
+  /** It counts the whole organization, not only what concerns the person. */
+  scope?: boolean;
   value: number | string | undefined;
   to: "#needs-you" | "/board" | "/costs";
   accent?: boolean;
@@ -130,7 +135,10 @@ function Stat({
 }) {
   const body = (
     <>
-      <span className="block text-muted-foreground text-sm">{label}</span>
+      <span className="block text-muted-foreground text-sm">
+        {label}
+        {scope && <span className="text-xs"> · all projects</span>}
+      </span>
       <span
         className={`mt-1 block font-semibold text-2xl tabular-nums ${accent ? "text-primary" : ""}`}
       >

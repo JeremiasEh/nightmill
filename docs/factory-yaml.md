@@ -505,6 +505,7 @@ With `autoMerge`, nightmill merges its own pull request once the last gate let i
 - **Merge conflicts the agent resolves.** If the pull request conflicts with its target branch, the stage runs again: the agent merges that branch into its own and resolves the conflicts. The same goes for its pull requests in the project's [other repositories](deployment.md#changing-several-repositories), which are checked before any is merged. The result is published, reviewed and rated again, and merged by itself only if its risk is still low enough. After two such runs (`orchestrator.maxConflictRounds` in [`nightmill.yaml`](deployment.md#nightmillyaml)), a human decides.
 - **Until then you can stop it:** request changes in a review, or cancel the ticket.
 - **The repository's own rules apply.** If they ask for an approving review, GitHub refuses, and the ticket waits for a human with GitHub's reason. nightmill cannot approve its own pull requests there.
+- **Otherwise a person merges.** Without `autoMerge`, or once a person approved, the ticket waits as **Ready to merge** after its last stage, and is done when its pull request is merged. Until then, changes requested in a review still send it back; a closed pull request cancels it.
 - **Pull requests of others**, which a [task](tasks.md#pull-requests) works on, are never merged.
 - The GitHub App needs [two more permissions](scm-github.md) to read checks.
 

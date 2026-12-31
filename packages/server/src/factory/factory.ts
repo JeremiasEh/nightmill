@@ -2980,7 +2980,7 @@ export class Factory {
          where e.ticket_id = t.id and e.payload ? 'state' and not e.payload ? 'ignored'
          order by e.id desc limit 1) s
        where t.project_id = $1 and t.status in ('waiting', 'running')
-         and (s.phase in ('gate', 'merging') or (s.phase = 'blocked' and t.cause ? 'change'))`,
+         and (s.phase in ('gate', 'merging', 'merge') or (s.phase = 'blocked' and t.cause ? 'change'))`,
       [project.id],
     );
     return rows;
@@ -3001,7 +3001,8 @@ export class Factory {
       return;
     }
     // A gate is decided on what its own stage published; merging takes the pull request as it is.
-    const published = row.phase === "merging" ? (row.change ?? row.latest) : row.change;
+    const waitsToMerge = row.phase === "merging" || row.phase === "merge";
+    const published = waitsToMerge ? (row.change ?? row.latest) : row.change;
     if (row.phase === "blocked" || published === null) return;
     const config = pipelineOf(project.config, row.task);
     const stage = config.stages.find((candidate) => candidate.name === row.stage);
@@ -3031,7 +3032,9 @@ export class Factory {
       await this.#merge(store, project, row, published);
       return;
     }
-    if (decision === undefined) return;
+    // Waiting for a person to merge it: only a request for changes still counts.
+    if (decision === undefined || (row.phase === "merge" && decision.decision !== "rejected"))
+      return;
     await store.submit(
       row.ticketId,
       {

@@ -92,6 +92,8 @@ export function where(
   if (ticket.status === "done" || ticket.status === "cancelled" || stage === null) {
     return ticket.status;
   }
+  // Every stage passed: a person merges its pull request.
+  if (ticket.phase === "merge") return "ready to merge";
   return `${ticket.phase ?? ticket.status} at ${stage}`;
 }
 

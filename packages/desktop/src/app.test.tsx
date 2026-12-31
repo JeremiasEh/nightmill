@@ -177,6 +177,15 @@ describe("the menu bar panel", () => {
     expect((await screen.findByRole("alert")).textContent).toContain("not https");
   });
 
+  it("says when a ticket only waits for its pull request to be merged", async () => {
+    handlers.state = () =>
+      appState({ snapshot: snapshot({ waiting: [ticket({ phase: "merge" })] }) });
+    render(<App />);
+    const list = await screen.findByRole("region", { name: "Waiting for you" });
+    expect(list.textContent).toContain("Ready to merge");
+    expect(within(list).queryByRole("button", { name: "Approve" })).toBeNull();
+  });
+
   it("approves from the panel, after asking once more", async () => {
     let decided: unknown;
     answers["POST /tickets/t1/decision"] = (body) => {

@@ -39,18 +39,18 @@ Your name at the bottom of the sidebar opens [your account](#account), the appea
 
 ## Home
 
-What needs you, and what is going on. On top, how many tickets wait for you, how many agents are at work, how many tickets finished this week and what this month cost so far (the cost links to [Costs](#costs)). Beside the list of decisions, the tickets in progress and those finished last, with a link to all tickets. A project whose tickets nightmill cannot read says so here, as on [Tickets](#tickets). The number next to **Home** in the sidebar is how many tickets wait for a decision.
+What needs you, and what is going on. On top, how many tickets wait for you, and, in all projects, how many agents are at work, how many tickets finished this week and what this month cost so far (the cost links to [Costs](#costs)). Everyone sees every project, as their [access](login.md#roles) allows. Beside the list of decisions, the tickets in progress and those finished last, with a link to all tickets. A project whose tickets nightmill cannot read says so here, as on [Tickets](#tickets). The number next to **Home** in the sidebar is how many tickets wait for a decision.
 
 **Needs you** lists everything that waits for a human, longest first, with the pull request, why it waits, how [risky](factory-yaml.md#risk) the change is and what the agent says it did.
 
-| Action          | Does                                                                                                                          |
-| --------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| Approve         | The ticket goes on to the next stage, or is done after the last one. Does not merge the pull request                          |
-| Request changes | Needs a comment, here or [on the changes](#review). The agent gets it and works on the same pull request again                |
-| Send answers    | Answers what the agent [asks](factory-yaml.md#questions): a suggestion, your own words, or nothing                            |
-| Try again       | Repeats what failed, for a ticket that is blocked                                                                             |
-| Give back       | For a ticket [taken over](cli.md#taking-a-ticket-over) ("Taken over"): the agent goes on from your commits, with your comment |
-| Cancel ticket   | Stops the ticket for good, also a run that is going on. A pull request stays open                                             |
+| Action          | Does                                                                                                                                                      |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Approve         | The ticket goes on to the next stage. After the last one it waits as **Ready to merge**: whoever may merges the pull request, and the ticket is done then |
+| Request changes | Needs a comment, here or [on the changes](#review). The agent gets it and works on the same pull request again                                            |
+| Send answers    | Answers what the agent [asks](factory-yaml.md#questions): a suggestion, your own words, or nothing                                                        |
+| Try again       | Repeats what failed, for a ticket that is blocked                                                                                                         |
+| Give back       | For a ticket [taken over](cli.md#taking-a-ticket-over) ("Taken over"): the agent goes on from your commits, with your comment                             |
+| Cancel ticket   | Stops the ticket for good, also a run that is going on. A pull request stays open                                                                         |
 
 You decide about the run you saw: if the ticket has moved on in the meantime, nightmill refuses. Reviews in the pull request and the [command line](deployment.md#command-line) work as before. It also lists gates that only other [approvers](login.md#roles) or other roles decide, such as code for a product owner: they have no buttons for you.
 
@@ -73,7 +73,11 @@ Each card has the ticket's id in its tracker, such as `SHOP-12` (the [command li
 
 ## Ticket page
 
-When the ticket waits for a person, what you are asked for comes first, in one framed panel: ready for your review, the agent asks, a step for a person, or stuck; with why, how [risky](factory-yaml.md#risk) the change is and the buttons your [roles](login.md#roles) allow. Links to the pull request and to the ticket's signed [evidence package](orchestrator.md#evidence-packages); whether its merged change failed afterwards, with **Report a failure…** for reviewers and **Not a failure** for administrators ([change failures](quality.md#change-failures)); every run with its time, tokens and cost, the ticket's history, and the log of the selected run: what the agent said and did. While a run goes on, the log follows it. Scroll up to stop following, and back to the end to go on.
+When the ticket waits for a person, what you are asked for comes first, in one framed panel: ready for your review (with **Review the changes**), ready to merge, the agent asks, a step for a person, or stuck; with why, how [risky](factory-yaml.md#risk) the change is and the buttons your [roles](login.md#roles) allow.
+
+**Steps** shows the whole way, one tile per stage and a last one for the merge: what is done (and who approved it), what happens now, what comes next, and what was skipped, failed or never reached, with each stage's runs, failed runs, rounds sent back and cost. Deploy stages show their environments. The merge tile links to the pull request on the repository's host; **See what changed** opens the changes [in nightmill](#review), where comments go to the agent.
+
+Below, every run with its time, tokens and cost, the log of the selected run (what the agent said and did) and the ticket's history. While a run goes on, the log follows it. Scroll up to stop following, and back to the end to go on. Under **Records**, at the end: the ticket's signed [evidence package](orchestrator.md#evidence-packages) for audits, and, once merged, **Report a failure after the merge…** for reviewers: an incident, a rollback or a fix that had to follow counts as a [change failure](quality.md#change-failures) in Delivery and in the project's autonomy. A reported or found failure shows on top, with **Not a failure** for administrators.
 
 Costs are what the agent reports. With a subscription they are an estimate, not a bill.
 

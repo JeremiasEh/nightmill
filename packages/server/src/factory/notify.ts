@@ -100,6 +100,10 @@ export function waitingOf(
       approvers: gate === undefined ? [] : gatePrincipals(config, gate, state.risk),
     };
   }
+  if (state.phase === "merge") {
+    // Its stages passed: what is left is a merge in the repository, as for a gate's decision.
+    return { for: "gate", text: "is ready to merge: all its stages passed", approvers: [] };
+  }
   if (state.phase === "question") {
     const count = state.questions?.length ?? 0;
     return {
