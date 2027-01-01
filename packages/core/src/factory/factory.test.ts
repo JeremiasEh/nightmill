@@ -289,6 +289,26 @@ describe("errors", () => {
       { path: "stages.merge.gate", message: "a `merge` stage has no `gate`", line: 6 },
     ],
     [
+      "a review with nothing to review",
+      withStages("  look: { kind: review }\n  build: { agent: developer }\n"),
+      { path: "stages.look.kind", message: "comes after a stage an agent works in", line: 5 },
+    ],
+    [
+      "a review that would deliver",
+      withStages("  build: { agent: developer }\n  look: { kind: review, delivers: docs/a.md }\n"),
+      { path: "stages.look.delivers", message: "a `review` stage has no `delivers`", line: 6 },
+    ],
+    [
+      "rounds on an agent stage",
+      withStages("  build: { agent: developer, rounds: 2 }\n"),
+      { path: "stages.build.rounds", message: "only a `review` stage has `rounds`", line: 5 },
+    ],
+    [
+      "a review with an undefined model",
+      withStages("  build: { agent: developer }\n  look: { kind: review, model: smart }\n"),
+      { path: "stages.look.model", message: "`smart` is not defined", line: 6 },
+    ],
+    [
       "a gate on an approval stage",
       withStages("  build: { agent: developer }\n  ok: { kind: approval, gate: manual }\n"),
       { path: "stages.ok.gate", message: "an `approval` stage has no `gate`", line: 6 },
@@ -575,6 +595,33 @@ describe("merge and notify stages", () => {
     expect(config.stages.map(({ kind }) => kind)).toEqual(["agent", "merge", "notify", "manual"]);
     expect(config.stages[1]).toEqual({ kind: "merge", name: "merge", network: [], settings: {} });
     expect(config.stages[2]).toMatchObject({ to: ["releases", "ops"], message: "Shipped." });
+  });
+});
+
+describe("review stages", () => {
+  it("are read with the agent, model and prompt they name, or none", () => {
+    const config = valid(
+      withStages(
+        "  build: { agent: developer }\n  look: { kind: review }\n  second: { kind: review, agent: reviewer, model: anthropic/claude-haiku, prompt: repo://review.md, rounds: 2, network: [none] }\n",
+      ),
+    );
+    expect(config.stages[1]).toEqual({
+      kind: "review",
+      name: "look",
+      rounds: 1,
+      network: [],
+      settings: {},
+    });
+    expect(config.stages[2]).toEqual({
+      kind: "review",
+      name: "second",
+      agent: "reviewer",
+      model: "anthropic/claude-haiku",
+      prompt: "repo://review.md",
+      rounds: 2,
+      network: ["none"],
+      settings: {},
+    });
   });
 });
 

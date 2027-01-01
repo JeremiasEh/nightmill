@@ -2929,6 +2929,44 @@ stages:
     ]);
   });
 
+  it("reviews at a review stage with its own model and prompt, and sends the work back", async () => {
+    let version = 0;
+    const t = await setUp(
+      async (work, task) => commitFile("feature.txt", `v${++version}\n`)(work, task),
+      factoryConfig(`stages:
+  implement: { agent: developer, gate: auto }
+  look: { kind: review, model: other/model, prompt: 'repo://check.md' }
+  sign-off: { gate: manual }
+`),
+      { "check.md": "Look at the version." },
+    );
+    const answer = (verdict: string, comments: unknown[] = []) =>
+      `Done.\n\n\`\`\`json\n${JSON.stringify({ verdict, comments })}\n\`\`\``;
+    const finding = { path: "feature.txt", line: 1, body: "Say v2." };
+    t.agent.answers = [answer("request_changes", [finding]), answer("approve")];
+    t.tracker.tickets.push({ externalId: "RV-1", title: "Versions", body: "Do v2.", labels: [] });
+    await t.poll();
+    const state = await until(
+      () => t.state("RV-1"),
+      (s) => s.phase === "manual",
+    );
+    expect(state).toMatchObject({ stage: "sign-off", sentBack: { look: 1 } });
+    const [, review, rework] = t.agent.tasks;
+    expect(review).toMatchObject({ stage: "look.review", model: "other/model", readOnly: true });
+    expect(review?.prompt).toContain("Look at the version.");
+    expect(rework?.feedback).toEqual([{ ...finding, author: "nightmill's agent review" }]);
+    const { rows } = await db.pool.query(
+      "select stage, attempt from runs where ticket_id = $1 order by created_at",
+      [await t.ticketId("RV-1")],
+    );
+    expect(rows).toEqual([
+      { stage: "implement", attempt: 1 },
+      { stage: "look.review", attempt: 1 },
+      { stage: "implement", attempt: 2 },
+      { stage: "look.review", attempt: 2 },
+    ]);
+  });
+
   it("repeats runs with another model and prompt, publishes nothing, and reports the result", async () => {
     const verdict = (text: string) =>
       `\`\`\`json\n${JSON.stringify({ verdict: text, comments: [] })}\n\`\`\``;

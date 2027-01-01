@@ -1785,3 +1785,84 @@ stages:
     expect(high).toMatchObject({ stage: "implement", phase: "gate" });
   });
 });
+
+describe("a review stage", () => {
+  const config = factory(`stages:
+  implement: { agent: developer, gate: auto }
+  look: { kind: review, rounds: 1 }
+  sign-off: { gate: manual }
+`);
+  const reviewing = run(config, [
+    { type: "ticket.imported" },
+    { type: "run.succeeded", ...ref(1) },
+    { type: "change.published", ...ref(1) },
+  ]);
+  const verdict = (approved: boolean, from = reviewing.state, attempt = 1) =>
+    run(
+      config,
+      [
+        {
+          type: "run.succeeded",
+          ...ref(attempt, "look.review"),
+          review: { approved, feedback: approved ? [] : [{ author: "bot", body: "Add a test." }] },
+        },
+      ],
+      from,
+    );
+
+  it("has an agent look at what was published, and goes on once it approves", () => {
+    expect(reviewing.state).toMatchObject({ stage: "look", phase: "reviewing", attempt: 1 });
+    expect(reviewing.commands).toContainEqual({
+      type: "start-run",
+      stage: "look.review",
+      attempt: 1,
+      feedback: [],
+    });
+    expect(verdict(true).state).toMatchObject({ stage: "sign-off", phase: "manual" });
+  });
+
+  it("sends the work back with the comments, as often as it may, then asks a person", () => {
+    const back = verdict(false);
+    expect(back.state).toMatchObject({
+      stage: "implement",
+      phase: "running",
+      attempt: 2,
+      feedback: [{ author: "bot", body: "Add a test." }],
+      sentBack: { look: 1 },
+    });
+    const again = run(
+      config,
+      [
+        { type: "run.succeeded", ...ref(2) },
+        { type: "change.published", ...ref(2) },
+      ],
+      back.state,
+    ).state;
+    expect(again).toMatchObject({ stage: "look", phase: "reviewing", attempt: 2 });
+    const asks = verdict(false, again, 2).state;
+    expect(asks).toMatchObject({
+      stage: "look",
+      phase: "gate",
+      reason: "the agent review at `look` still asks for changes",
+    });
+    // The person decides: on, or back once more.
+    const decide = (decision: "approved" | "rejected") =>
+      run(config, [{ type: "gate.decided", stage: "look", decision, feedback: [] }], asks).state;
+    expect(decide("approved")).toMatchObject({ stage: "sign-off" });
+    expect(decide("rejected")).toMatchObject({ stage: "implement", phase: "running", rework: 1 });
+  });
+
+  it("asks a person when the agent gives no verdict, and skips when nothing was published", () => {
+    const failed = run(
+      config,
+      [{ type: "run.failed", ...ref(1, "look.review"), reason: "timeout" }],
+      reviewing.state,
+    ).state;
+    expect(failed).toMatchObject({ stage: "look", phase: "gate" });
+    const unchanged = run(config, [
+      { type: "ticket.imported" },
+      { type: "run.succeeded", ...ref(1), unchanged: true },
+    ]).state;
+    expect(unchanged).toMatchObject({ stage: "sign-off" });
+  });
+});

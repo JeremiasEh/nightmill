@@ -360,16 +360,27 @@ export const StageInput = z
       .optional()
       .meta({ description: "Settings for the plugin that runs this stage." }),
     kind: z
-      .enum(["merge", "notify", "risk", "approval"])
+      .enum(["merge", "notify", "risk", "approval", "review"])
       .optional()
       .meta({
         description:
           "A stage that is none of the kinds the other fields define: `merge` merges the " +
           "ticket's pull request (by itself where `risk.autoMerge` lets it, else a person does), " +
           "and the stages after it run once it is merged; `notify` tells channels that the " +
-          "ticket got there, and goes on at once; `risk` rates the risk of the change so far; " +
+          "ticket got there, and goes on at once; `review` has an agent review the work so " +
+          "far, and sends it back with the comments; `risk` rates the risk of the change so far; " +
           "`approval` waits until people approve, or passes by itself where `risk.autoApprove` " +
           "lets the rated risk pass.",
+      }),
+    rounds: z
+      .int()
+      .min(0)
+      .max(5)
+      .optional()
+      .meta({
+        description:
+          "For `kind: review`: how often it may send the work back before a person looks at it. " +
+          "Default: 1.",
       }),
     to: z
       .union([Name, z.array(Name).min(1)])
@@ -792,6 +803,19 @@ export const FactoryInput = z
       const message = `the pipeline merges once, in \`${merges[0]}\``;
       ctx.addIssue({ code: "custom", path: ["stages", name, "kind"], message });
     }
+    // A review looks at what an agent did before it, with that stage's settings.
+    for (const [index, [name, stage]] of stages.entries()) {
+      if (stage.kind !== "review") continue;
+      const writes = ([, before]: (typeof stages)[number]) =>
+        before.agent !== undefined &&
+        before.kind === undefined &&
+        !before.verifies &&
+        before.uses === undefined;
+      if (!stages.slice(0, index).some(writes)) {
+        const message = "a `review` stage comes after a stage an agent works in";
+        ctx.addIssue({ code: "custom", path: ["stages", name, "kind"], message });
+      }
+    }
     const merge = stages.findIndex(([, stage]) => stage.kind === "merge");
     // After the merge, the ticket's branch is gone: what changes files there comes later.
     for (const [name, stage] of merge === -1 ? [] : stages.slice(merge + 1)) {
@@ -914,8 +938,10 @@ function checkStage(
   const issue = (field: string, message: string) =>
     ctx.addIssue({ code: "custom", path: [...path, field], message });
 
+  // A `review` stage may name the agent that reviews.
+  const review = stage.kind === "review";
   const kinds = (["agent", "suites", "environments", "kind"] as const).filter(
-    (k) => stage[k] !== undefined,
+    (k) => stage[k] !== undefined && !(review && k === "agent"),
   );
   if (kinds.length > 1) {
     issue(
@@ -927,11 +953,36 @@ function checkStage(
     if (path[0] === "tasks") issue("kind", "only a stage of the pipeline has a `kind`");
     // What else a stage can say is about work, a gate or the network: these have none,
     // but who approves an `approval` stage, and what about.
-    const who = stage.kind === "approval" ? ["approvers", "gateKind", "autoApprove"] : [];
+    const who =
+      stage.kind === "approval"
+        ? ["approvers", "gateKind", "autoApprove"]
+        : stage.kind === "review"
+          ? ["network"]
+          : [];
     for (const field of ["gate", "approvers", "gateKind", "network", "with"] as const) {
       if (stage[field] !== undefined && !who.includes(field)) {
         const article = stage.kind === "approval" ? "an" : "a";
         issue(field, `${article} \`${stage.kind}\` stage has no \`${field}\``);
+      }
+    }
+  }
+  if (stage.rounds !== undefined && !review) issue("rounds", "only a `review` stage has `rounds`");
+  if (review) {
+    // It looks and changes nothing: what it is told, and by which agent and model, is all.
+    for (const field of [
+      "agentReview",
+      "autoApprove",
+      "delivers",
+      "questions",
+      "verifies",
+      "uses",
+      "mcp",
+    ] as const) {
+      if (stage[field] !== undefined) issue(field, `a \`review\` stage has no \`${field}\``);
+    }
+    if (stage.model !== undefined && NAME_PATTERN.test(stage.model)) {
+      if (config.models?.[stage.model] === undefined) {
+        issue("model", `model alias \`${stage.model}\` is not defined under \`models\``);
       }
     }
   }
@@ -963,7 +1014,9 @@ function checkStage(
     issue("agent", "a `manual` stage is done by a human, so it has no agent");
   }
 
-  if (stage.agent === undefined) {
+  if (review) {
+    // Checked above.
+  } else if (stage.agent === undefined) {
     for (const field of [
       "model",
       "prompt",

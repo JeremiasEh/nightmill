@@ -37,6 +37,7 @@ import {
   deployName,
   type FactoryConfig,
   type MergeStage,
+  type ReviewStage,
   reviewName,
   type Stage,
 } from "../factory/config.js";
@@ -122,6 +123,8 @@ export interface TicketState {
   merged?: true;
   /** Times the agent ran again to resolve conflicts a `merge` stage met. */
   mergeConflicts?: number;
+  /** Times each `review` stage sent the work back, by its name. */
+  sentBack?: Record<string, number>;
 }
 
 export const INITIAL_STATE: TicketState = { status: "open", attempt: 0, tries: 0, rework: 0 };
@@ -513,8 +516,10 @@ function enter(
   feedback: Feedback[],
 ): Transition {
   // What holds for the whole ticket goes on from stage to stage.
-  const { attempts, tested, approved, published, merged, mergeConflicts, risk, theirs } = before;
+  const { attempts, tested, approved, published, merged, mergeConflicts, risk, theirs, sentBack } =
+    before;
   const ticketWide = {
+    ...(sentBack === undefined ? {} : { sentBack }),
     ...(attempts === undefined ? {} : { attempts }),
     // The rating of the change so far, where stages of the flow act on it.
     ...(risk === undefined || !actsOnRisk(config) ? {} : { risk }),
@@ -588,7 +593,44 @@ function enter(
     }
     case "approval":
       return reachApproval(config, before, stage, inPhase(stage.name, "gate", ticketWide));
+    case "review": {
+      // Nothing was published that it could look at.
+      if (!published || theirs) {
+        return chain(before, [], advance(config, inPhase(stage.name, "running", ticketWide)));
+      }
+      const attempt = (attempts?.[stage.name] ?? 0) + 1;
+      const after = inPhase(stage.name, "reviewing", { ...ticketWide, attempt, tries: 1 });
+      return to(before, after, [
+        { type: "start-run", stage: reviewName(stage.name), attempt, feedback: [] },
+      ]);
+    }
   }
+}
+
+/**
+ * What the agent of a `review` stage decided: approved, the ticket goes on;
+ * otherwise the work goes back to the agent stage before it, with the
+ * comments, as often as the stage's `rounds` let it; then a person decides.
+ */
+function reviewedAtStage(
+  config: FactoryConfig,
+  state: TicketState,
+  stage: ReviewStage,
+  review: { approved: boolean; feedback: Feedback[]; criteria?: Criterion[] } | undefined,
+): Transition {
+  if (review === undefined) return askHuman(config, state, "the agent review left no result");
+  if (review.approved) return advance(config, state);
+  const times = state.sentBack?.[stage.name] ?? 0;
+  const back = writerBefore(config, stage.name);
+  if (back === undefined || times >= stage.rounds) {
+    return askHuman(config, state, `the agent review at \`${stage.name}\` still asks for changes`);
+  }
+  const feedback = [
+    ...unmetCriteria(`The agent review at \`${stage.name}\``, review.criteria),
+    ...review.feedback,
+  ];
+  const counted = { ...state, sentBack: { ...state.sentBack, [stage.name]: times + 1 } };
+  return enter(config, left(counted), back, state.rework, feedback);
 }
 
 /**
@@ -1120,7 +1162,10 @@ export function decide(
     }
 
     case "run.succeeded": {
-      if (isReview(state, event)) return reviewed(config, state, stage, event.review);
+      if (isReview(state, event)) {
+        if (stage?.kind === "review") return reviewedAtStage(config, state, stage, event.review);
+        return reviewed(config, state, stage, event.review);
+      }
       if (isAssessment(state, event)) {
         if (stage === undefined || event.risk === undefined) {
           return askHuman(config, state, "the risk of this change is not known");
@@ -1305,7 +1350,7 @@ export function decide(
           [],
         );
       }
-      if (stage.kind === "approval" && event.decision === "rejected") {
+      if ((stage.kind === "approval" || stage.kind === "review") && event.decision === "rejected") {
         const { approved: _, ...unapproved } = state;
         return backToWriter(config, unapproved, event.feedback, options);
       }

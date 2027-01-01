@@ -80,6 +80,24 @@ skills: [org://release-notes, org://deploy]
     ]);
   });
 
+  it("checks the agent, model and prompt a review stage names, as those of an agent stage", () => {
+    const yaml = (review: string) =>
+      `stages:\n  implement: { agent: developer }\n  look: { kind: review${review} }\n`;
+    expect(problems(yaml(""))).toEqual([]);
+    expect(problems(yaml(", agent: ghost"))).toEqual([
+      "stages.look.agent: no agent `ghost` is configured",
+    ]);
+    const cannotRun = (agent: string, model: string) =>
+      model.startsWith("other/") ? `${agent} may not use ${model}` : undefined;
+    const result = parseFactoryYaml(
+      `version: 1\nmodels: { default: anthropic/claude-opus-5-5 }\n${yaml(", model: other/x")}`,
+    );
+    if (!result.ok) throw new Error("invalid");
+    expect(checkOffer(result.config, { ...offer, cannotRun })).toEqual([
+      "stages.look.model: developer may not use other/x",
+    ]);
+  });
+
   it("says which project group an entry is for", () => {
     const elsewhere = { principle: { pci: "regulated" }, skill: { audit: "regulated" } };
     expect(

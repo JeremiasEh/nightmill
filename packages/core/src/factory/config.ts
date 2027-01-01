@@ -228,6 +228,25 @@ export interface ApprovalStage extends StageBase {
 }
 
 /**
+ * An agent reviews the work so far and changes nothing. It passes when the
+ * agent approves; otherwise the work goes back to the agent stage before it,
+ * with the comments, up to `rounds` times; then a person decides.
+ */
+export interface ReviewStage {
+  kind: "review";
+  name: string;
+  description?: string;
+  /** Default: the agent of the stage before it that did the work. */
+  agent?: string;
+  /** Resolved, `<provider>/<model>`. Default: the model of that stage. */
+  model?: string;
+  prompt?: string;
+  rounds: number;
+  network: string[];
+  settings: Record<string, unknown>;
+}
+
+/**
  * Rates the risk of the change so far: by the rules of `risk`, and by an agent
  * where `risk.assess` asks for one. It passes always; the stages after it act
  * on the rating.
@@ -262,7 +281,8 @@ export type Stage =
   | MergeStage
   | NotifyStage
   | ApprovalStage
-  | RiskStage;
+  | RiskStage
+  | ReviewStage;
 
 /** Work nightmill starts by itself. Each time it gets a ticket whose pipeline is just `stage`. */
 export interface Task {
@@ -398,13 +418,23 @@ function normalizeStage(input: ValidInput, name: string, stage: ValidStage): Sta
   }
 
   const withGate = { ...base, gate: gate(stage.gate, stage.approvers) };
+  const resolve = (name: string) => {
+    const model = name.includes("/") ? name : input.models?.[name];
+    if (model === undefined) throw new Error(`unresolved model alias "${name}" (validate first)`);
+    return model;
+  };
+  if (stage.kind === "review") {
+    return {
+      ...base,
+      kind: "review",
+      ...optional("agent", stage.agent),
+      ...optional("model", stage.model === undefined ? undefined : resolve(stage.model)),
+      ...optional("prompt", stage.prompt),
+      rounds: stage.rounds ?? 1,
+    };
+  }
   if (stage.agent !== undefined) {
     const ref = stage.model ?? "default";
-    const resolve = (name: string) => {
-      const model = name.includes("/") ? name : input.models?.[name];
-      if (model === undefined) throw new Error(`unresolved model alias "${name}" (validate first)`);
-      return model;
-    };
     const model = resolve(ref);
     const review = stage.agentReview === true ? {} : stage.agentReview;
     return {

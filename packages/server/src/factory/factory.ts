@@ -29,6 +29,7 @@ import {
   type Question,
   type RelatedChange,
   type Replay,
+  type ReviewStage,
   RISK_LEVELS,
   type Risk,
   type RuleBreach,
@@ -537,9 +538,31 @@ export class Factory {
     return stage;
   }
 
-  /** The stage whose work a run looks at, if it is an agent review. */
+  /**
+   * The stage whose work a run looks at, if it is an agent review. For a
+   * `review` stage, the agent stage before it that did the work, with the
+   * review's own agent, model and instructions.
+   */
   #reviewedStage(project: Project, ticket: TicketRow, name: string): AgentStage | undefined {
-    return this.#pipeline(project, ticket).stages.find(
+    const { stages } = this.#pipeline(project, ticket);
+    const review = stages.find(
+      (stage): stage is ReviewStage => stage.kind === "review" && reviewName(stage.name) === name,
+    );
+    if (review !== undefined) {
+      const writer = this.#earlier(project, ticket, review.name).findLast(
+        (stage): stage is AgentStage => stage.kind === "agent" && !stage.verifies,
+      );
+      if (writer === undefined) return undefined;
+      const agentReview = {
+        agent: review.agent ?? writer.agent,
+        model: review.model ?? writer.model,
+        ...(review.prompt !== undefined && { prompt: review.prompt }),
+        network: review.network,
+        rounds: review.rounds,
+      };
+      return { ...writer, agentReview };
+    }
+    return stages.find(
       (stage): stage is AgentStage =>
         stage.kind === "agent" &&
         stage.agentReview !== undefined &&
