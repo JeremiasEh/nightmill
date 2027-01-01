@@ -179,8 +179,9 @@ already installed can never be updated again, only replaced by hand. Without the
 carry no update, and the app links to them instead.
 
 Two more jobs pack the [developer command line](docs/cli.md) and add it to the release. The first
-builds it as one executable on each system, with `scripts/build-cli-binary.sh`: Linux x64 and
-arm64, macOS on Apple silicon and Intel, and Windows x64, each on a runner of its own. The second
+builds it as one executable on each system, with `scripts/build-cli-binary.sh` and Node.js 26 LTS
+(`node --build-sea`): Linux x64 and arm64, macOS on Apple silicon and Intel, and Windows x64, each on
+a runner of its own. The second
 packs those with `scripts/package-client.sh`: an archive per system, a `.deb` and an `.rpm` for each
 Linux architecture, a Homebrew formula that picks the binary for the system, `install-cli.sh`, and
 still an archive for Node.js, for systems without a binary. CI builds and runs the binaries on the

@@ -57,8 +57,8 @@ archive `nightmill-cli-<version>.tar.gz`.
   (`NIGHTMILL_CLI_NODE=1` takes that one anyway). It checks the download's checksum, which is
   written into the installer for each release.
 
-The binaries are Node.js with the command line inside ([single executable
-applications](https://nodejs.org/api/single-executable-applications.html)), about 40 MB to download.
+The binaries are Node.js 26 LTS with the command line inside ([single executable
+applications](https://nodejs.org/api/single-executable-applications.html)), about 50 MB to download.
 The macOS ones are signed ad hoc, as the Mac app is: downloaded with a browser rather than
 Homebrew or the installer, macOS may refuse to open one until you run
 `xattr -d com.apple.quarantine nightmill`.

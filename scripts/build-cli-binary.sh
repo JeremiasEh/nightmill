@@ -2,8 +2,9 @@
 # Builds the developer command line (packages/client) as one executable that
 # needs no Node.js, and packs it: the client bundled into a single script, put
 # into a copy of the Node.js that runs this (a Node.js single executable
-# application). Run it on the system the binary is for: Linux, macOS, or
-# Windows in Git Bash. Writes <output directory>/nightmill-<version>-<platform>
+# application, made by `node --build-sea`: Node.js 25.5 or newer, such as 26
+# LTS). Run it on the system the binary is for: Linux, macOS, or Windows in
+# Git Bash. Writes <output directory>/nightmill-<version>-<platform>
 # .tar.gz (.zip on Windows), with nightmill (nightmill.exe) and the licence.
 #   build-cli-binary.sh <version> <output directory>
 set -euo pipefail
@@ -13,7 +14,9 @@ version=$1 out=$2
 root=$(cd "$(dirname "$0")/.." && pwd)
 client=$root/packages/client
 bin=$client/node_modules/.bin
-[ -e "$bin/esbuild" ] && [ -e "$bin/postject" ] || { echo "install first: pnpm install" >&2; exit 1; }
+[ -e "$bin/esbuild" ] || { echo "install first: pnpm install" >&2; exit 1; }
+node --help | grep -q -- --build-sea ||
+  { echo "Node.js $(node --version) cannot build it: it takes 25.5 or newer, such as 26 LTS" >&2; exit 1; }
 
 case "$(uname -s)" in
   Linux) os=linux ;;
@@ -41,33 +44,21 @@ native() { if command -v cygpath >/dev/null; then cygpath -m "$1"; else printf '
   --target=node24 --legal-comments=none --log-level=warning \
   "--define:NIGHTMILL_CLI_VERSION=\"$version\"" --outfile="$work/nightmill.cjs"
 
+mkdir -p "$work/$name"
+target=$work/$name/$exe
 cat > "$work/sea.json" <<JSON
 {
   "main": "$(native "$work/nightmill.cjs")",
-  "output": "$(native "$work/nightmill.blob")",
+  "output": "$(native "$target")",
   "disableExperimentalSEAWarning": true,
   "useSnapshot": false,
   "useCodeCache": false
 }
 JSON
-node --experimental-sea-config "$(native "$work/sea.json")" >"$work/sea.log" 2>&1 || { cat "$work/sea.log" >&2; exit 1; }
-
-mkdir -p "$work/$name"
-target=$work/$name/$exe
-cp "$(node -p process.execPath)" "$target"
+node --build-sea "$(native "$work/sea.json")" >"$work/sea.log" 2>&1 || { cat "$work/sea.log" >&2; exit 1; }
 chmod u+w,+x "$target"
-fuse=NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2
-# postject warns about ELF notes it does not need; only its failure counts.
-if [ "$os" = darwin ]; then
-  codesign --remove-signature "$target"
-  "$bin/postject" "$target" NODE_SEA_BLOB "$work/nightmill.blob" \
-    --sentinel-fuse "$fuse" --macho-segment-name NODE_SEA >/dev/null
-  # Signed ad hoc, as the Mac app is: macOS runs nothing unsigned on Apple silicon.
-  codesign --sign - "$target"
-else
-  "$bin/postject" "$(native "$target")" NODE_SEA_BLOB "$(native "$work/nightmill.blob")" \
-    --sentinel-fuse "$fuse" >/dev/null 2>"$work/postject.log" || { cat "$work/postject.log" >&2; exit 1; }
-fi
+# Signed ad hoc, as the Mac app is: macOS runs nothing unsigned on Apple silicon.
+[ "$os" != darwin ] || codesign --sign - --force "$target"
 # It has to run, as the version it was built as.
 answer=$("$target" --version 2>&1 | tr -d '\r') || true
 [ "$answer" = "$version" ] || { echo "the binary does not run: it answered: $answer" >&2; exit 1; }
