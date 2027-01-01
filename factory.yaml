@@ -17,6 +17,10 @@ tasks:
     agent: developer
     prompt: repo://.nightmill/tasks/dependencies.md
     network: npm
+  follow-up: # agents propose what they noticed but left alone; a person starts it
+    agent: developer
+    on: { followUps: true }
+    gate: review
 principles:
   - repo://CONTRIBUTING.md
   - repo://.nightmill/principles.md
