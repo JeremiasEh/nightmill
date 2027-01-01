@@ -1504,6 +1504,32 @@ stages:
     expect((await t.state("AM-1")).status).toBe("done");
   });
 
+  it("rates at a risk stage with the agent that did the work, and merges at a merge stage", async () => {
+    const config = factoryConfig(`
+risk: { assess: { model: a/small }, autoApprove: low, autoMerge: true }
+stages:
+  implement: { agent: developer, gate: auto }
+  rate: { kind: risk }
+  approve: { kind: approval }
+  ship: { kind: merge }
+`);
+    const t = await setUp(write("docs/notes.md"), config);
+    t.agent.answers = [rating("low")];
+    t.tracker.tickets.push({ externalId: "RS-1", title: "Notes", body: "Notes.", labels: [] });
+    t.scm.results = { state: "passed", failures: [] };
+    await t.poll();
+    const merging = await until(
+      () => t.state("RS-1"),
+      (s) => s.phase === "merging",
+    );
+    expect(merging).toMatchObject({ stage: "ship", risk: { level: "low" } });
+    const [, rater] = t.agent.tasks;
+    expect(rater).toMatchObject({ stage: "rate.risk", model: "a/small", readOnly: true });
+    await t.poll();
+    expect(t.scm.merges).toHaveLength(1);
+    expect((await t.state("RS-1")).status).toBe("done");
+  });
+
   it("merges after a last stage that publishes nothing, such as tests", async () => {
     const config = factoryConfig(`
 suites: { unit: { command: "true" } }

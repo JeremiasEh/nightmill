@@ -4,11 +4,13 @@ import { Link } from "@tanstack/react-router";
 import {
   Bot,
   FlaskConical,
+  Gauge,
   GitMerge,
   Hand,
   type LucideIcon,
   Megaphone,
   Rocket,
+  UserCheck,
 } from "lucide-react";
 import { type FormEvent, useRef, useState } from "react";
 import { ExternalLink } from "../components/external-link.js";
@@ -840,6 +842,8 @@ const DOER: Record<StageView["kind"], { icon: LucideIcon; text: (stage: StageVie
   manual: { icon: Hand, text: () => "A person, by hand" },
   merge: { icon: GitMerge, text: () => "Merges the pull request" },
   notify: { icon: Megaphone, text: () => "Tells its channels, and goes on" },
+  risk: { icon: Gauge, text: () => "Rates the risk of the change" },
+  approval: { icon: UserCheck, text: () => "People approve the work so far" },
 };
 
 /** What happens when the stage is done, in plain words. */

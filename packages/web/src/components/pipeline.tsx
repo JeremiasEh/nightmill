@@ -32,6 +32,8 @@ const KIND: Record<Step["kind"], string> = {
   command: "Command",
   merge: "Pull request",
   notify: "Message",
+  risk: "Risk",
+  approval: "People approve",
 };
 
 /**

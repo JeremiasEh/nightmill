@@ -547,10 +547,20 @@ export class Factory {
     );
   }
 
-  /** The stage whose work a run rates, if it is one that rates the risk. */
+  /**
+   * The stage whose work a run rates, if it is one that rates the risk. At a
+   * `risk` stage, the agent stage before it that did the work: its agent rates.
+   */
   #assessedStage(project: Project, ticket: TicketRow, name: string): AgentStage | undefined {
     if (project.config.risk?.assess === undefined) return undefined;
-    return pipelineOf(project.config, ticket.task).stages.find(
+    const { stages } = pipelineOf(project.config, ticket.task);
+    const rater = stages.find((stage) => stage.kind === "risk" && assessName(stage.name) === name);
+    if (rater !== undefined) {
+      return this.#earlier(project, ticket, rater.name).findLast(
+        (stage): stage is AgentStage => stage.kind === "agent" && !stage.verifies,
+      );
+    }
+    return stages.find(
       (stage): stage is AgentStage => stage.kind === "agent" && assessName(stage.name) === name,
     );
   }

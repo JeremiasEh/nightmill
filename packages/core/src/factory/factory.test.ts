@@ -289,6 +289,21 @@ describe("errors", () => {
       { path: "stages.merge.gate", message: "a `merge` stage has no `gate`", line: 6 },
     ],
     [
+      "a gate on an approval stage",
+      withStages("  build: { agent: developer }\n  ok: { kind: approval, gate: manual }\n"),
+      { path: "stages.ok.gate", message: "an `approval` stage has no `gate`", line: 6 },
+    ],
+    [
+      "approvers on a risk stage",
+      withStages("  build: { agent: developer }\n  rate: { kind: risk, approvers: [role:lead] }\n"),
+      { path: "stages.rate.approvers", message: "a `risk` stage has no `approvers`", line: 6 },
+    ],
+    [
+      "an approval about deployments",
+      withStages("  build: { agent: developer }\n  ok: { kind: approval, gateKind: deploy }\n"),
+      { path: "stages.ok.gateKind", message: "expected one of", line: 6 },
+    ],
+    [
       "a message on a stage that does not notify",
       withStages("  build: { agent: developer, message: hi }\n"),
       { path: "stages.build.message", message: "only a `notify` stage", line: 5 },
@@ -560,6 +575,26 @@ describe("merge and notify stages", () => {
     expect(config.stages.map(({ kind }) => kind)).toEqual(["agent", "merge", "notify", "manual"]);
     expect(config.stages[1]).toEqual({ kind: "merge", name: "merge", network: [], settings: {} });
     expect(config.stages[2]).toMatchObject({ to: ["releases", "ops"], message: "Shipped." });
+  });
+});
+
+describe("risk and approval stages", () => {
+  it("are read with who approves, and what about", () => {
+    const config = valid(
+      withStages(
+        "  build: { agent: developer }\n  rate: { kind: risk }\n  ok: { kind: approval, approvers: [role:lead], gateKind: architecture, autoApprove: false }\n",
+      ),
+    );
+    expect(config.stages[1]).toEqual({ kind: "risk", name: "rate", network: [], settings: {} });
+    expect(config.stages[2]).toEqual({
+      kind: "approval",
+      name: "ok",
+      gate: { mode: "review", approvers: ["role:lead"] },
+      gateKind: "architecture",
+      autoApprove: false,
+      network: [],
+      settings: {},
+    });
   });
 });
 

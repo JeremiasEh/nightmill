@@ -31,6 +31,7 @@ import type { TicketStatus } from "../domain.js";
 import type { RuleBreach } from "../factory/architecture-rules.js";
 import { BUILTIN_STAGES } from "../factory/builtin-stages.js";
 import {
+  type ApprovalStage,
   assessName,
   type DeployStage,
   deployName,
@@ -40,7 +41,7 @@ import {
   type Stage,
 } from "../factory/config.js";
 import { atMost, type Risk } from "../factory/risk.js";
-import { END, first, flowOf, isLast, next } from "../flow/graph.js";
+import { END, earlier, first, flowOf, isLast, next } from "../flow/graph.js";
 
 /** A review comment to address, as the tracker or the SCM host reports it. */
 export interface Feedback {
@@ -512,9 +513,12 @@ function enter(
   feedback: Feedback[],
 ): Transition {
   // What holds for the whole ticket goes on from stage to stage.
-  const { attempts, tested, approved, published, merged, mergeConflicts } = before;
+  const { attempts, tested, approved, published, merged, mergeConflicts, risk, theirs } = before;
   const ticketWide = {
     ...(attempts === undefined ? {} : { attempts }),
+    // The rating of the change so far, where stages of the flow act on it.
+    ...(risk === undefined || !actsOnRisk(config) ? {} : { risk }),
+    ...(theirs && { theirs }),
     ...(tested === undefined ? {} : { tested }),
     ...(approved && { approved }),
     ...(published && { published }),
@@ -527,8 +531,10 @@ function enter(
       // Rework continues the stage's numbering: events of earlier runs stay stale.
       const attempt =
         (before.stage === stage.name ? before.attempt : (attempts?.[stage.name] ?? 0)) + 1;
+      // Work that may change the code is rated anew.
+      const { risk: _, ...unrated } = ticketWide;
       const after = inPhase(stage.name, "running", {
-        ...ticketWide,
+        ...(stage.kind === "agent" && stage.verifies ? ticketWide : unrated),
         attempt,
         tries: 1,
         rework,
@@ -569,7 +575,44 @@ function enter(
       };
       return chain(before, [notify], advance(config, here));
     }
+    case "risk": {
+      // Without an agent, the rules rated the change as it was published.
+      if (config.risk?.assess === undefined || !published || theirs) {
+        return chain(before, [], advance(config, inPhase(stage.name, "running", ticketWide)));
+      }
+      const attempt = (attempts?.[stage.name] ?? 0) + 1;
+      const after = inPhase(stage.name, "assessing", { ...ticketWide, attempt, tries: 1 });
+      return to(before, after, [
+        { type: "start-run", stage: assessName(stage.name), attempt, feedback: [] },
+      ]);
+    }
+    case "approval":
+      return reachApproval(config, before, stage, inPhase(stage.name, "gate", ticketWide));
   }
+}
+
+/**
+ * The ticket reached an `approval` stage. It passes by itself if the project
+ * lets changes of the rated risk pass; otherwise people decide.
+ */
+function reachApproval(
+  config: FactoryConfig,
+  before: TicketState,
+  stage: ApprovalStage,
+  here: TicketState,
+): Transition {
+  const limit = stage.autoApprove === false ? undefined : config.risk?.autoApprove;
+  const { risk } = here;
+  if (limit === undefined || limit === "none") {
+    return chain(before, [], askHuman(config, here, `waits for approval at \`${stage.name}\``));
+  }
+  if (risk === undefined) {
+    return chain(before, [], askHuman(config, here, "the risk of this change is not known"));
+  }
+  if (!atMost(risk.level, limit)) {
+    return chain(before, [], askHuman(config, here, `this change is of ${risk.level} risk`));
+  }
+  return chain(before, [], advance(config, here));
 }
 
 /**
@@ -585,8 +628,15 @@ function reachMerge(
 ): Transition {
   if (here.merged || !here.published || here.theirs)
     return chain(before, [], advance(config, here));
-  if (config.risk?.autoMerge && !here.approved) {
+  // A rating too high to pass by itself, such as one a `risk` stage gave late, waits for a person.
+  const limit = config.risk?.autoApprove;
+  const upTo = limit === "low" || limit === "medium" ? limit : "low";
+  const tooHigh = here.risk !== undefined && !atMost(here.risk.level, upTo);
+  if (config.risk?.autoMerge && !here.approved && !tooHigh) {
     return to(before, { ...here, phase: "merging", status: "running" }, []);
+  }
+  if (tooHigh && here.risk !== undefined) {
+    return chain(before, [], askHuman(config, here, `this change is of ${here.risk.level} risk`));
   }
   if (config.unattended) return to(before, { ...INITIAL_STATE, status: "done" }, []);
   return to(before, { ...here, reason: `waits to be merged at \`${stage.name}\`` }, []);
@@ -602,11 +652,12 @@ function chain(before: TicketState, commands: Command[], then: Transition): Tran
 }
 
 /**
- * A review asks for changes while the ticket waits at its `merge` stage: the
- * work goes back to the agent stage the flow sends failed work to, with the
- * review's comments; without one, or after the rounds of rework, a person decides.
+ * A review asks for changes while the ticket waits at its `merge` or an
+ * `approval` stage: the work goes back to the agent stage the flow sends
+ * failed work to, with the review's comments; without one, or after the rounds
+ * of rework, a person decides.
  */
-function mergeRejected(
+function backToWriter(
   config: FactoryConfig,
   state: TicketState,
   feedback: Feedback[],
@@ -671,6 +722,29 @@ function writerBefore(config: FactoryConfig, stage: string) {
   const found = config.stages.find((candidate) => candidate.name === name);
   return found?.kind === "agent" && !found.verifies ? found : undefined;
 }
+
+/** Whether the ticket's flow has a stage of one of `kinds`. */
+function flowHas(config: FactoryConfig, kinds: readonly Stage["kind"][]): boolean {
+  const { stages } = flowOf(config);
+  return config.stages.some((stage) => kinds.includes(stage.kind) && stages.includes(stage.name));
+}
+
+/** Whether a stage of one of `kinds` comes after `stage` in the ticket's flow. */
+function comesAfter(config: FactoryConfig, stage: string, kinds: readonly Stage["kind"][]) {
+  const flow = flowOf(config);
+  return config.stages.some(
+    (later) =>
+      kinds.includes(later.kind) &&
+      flow.stages.includes(later.name) &&
+      earlier(flow, later.name).includes(stage),
+  );
+}
+
+/**
+ * Whether stages of the flow act on the rating of earlier work, so that it
+ * goes on with the ticket from stage to stage until the code changes again.
+ */
+const actsOnRisk = (config: FactoryConfig) => flowHas(config, ["risk", "approval"]);
 
 /** The `merge` stage of the ticket's flow, if it has one. */
 function mergeStage(config: FactoryConfig): MergeStage | undefined {
@@ -976,7 +1050,12 @@ function reviewed(
 
 /** After the work of a stage is done (and published): the gate, once the risk is rated. */
 function reachGate(config: FactoryConfig, before: TicketState, stage: Stage): Transition {
-  if (stage.kind === "agent" && config.risk?.assess !== undefined) {
+  // Where the flow has a `risk` stage, that one asks the agent.
+  if (
+    stage.kind === "agent" &&
+    config.risk?.assess !== undefined &&
+    !comesAfter(config, stage.name, ["risk"])
+  ) {
     const { attempt } = before;
     return to(before, { ...before, phase: "assessing" }, [
       { type: "start-run", stage: assessName(stage.name), attempt, feedback: [] },
@@ -988,7 +1067,10 @@ function reachGate(config: FactoryConfig, before: TicketState, stage: Stage): Tr
 function decideGate(config: FactoryConfig, before: TicketState, stage: Stage): Transition {
   const { risk: rules } = config;
   const auto = "gate" in stage && stage.gate.mode === "auto";
-  if (auto && rules === undefined) return advance(config, before);
+  // Where the flow approves later at a stage of its own, that one decides on the risk.
+  if (auto && (rules === undefined || comesAfter(config, stage.name, ["approval"]))) {
+    return advance(config, before);
+  }
   const limit = stage.kind === "agent" && stage.autoApprove !== false && rules?.autoApprove;
   // An `auto` gate is there to let harmless changes pass.
   const upTo = limit && limit !== "none" ? limit : auto ? "low" : undefined;
@@ -1043,6 +1125,7 @@ export function decide(
         if (stage === undefined || event.risk === undefined) {
           return askHuman(config, state, "the risk of this change is not known");
         }
+        if (stage.kind === "risk") return advance(config, { ...state, risk: event.risk });
         return decideGate(config, { ...state, risk: event.risk }, stage);
       }
       if (state.phase !== "running" || !isCurrent(state, event)) {
@@ -1172,7 +1255,8 @@ export function decide(
       if (state.phase !== "publishing" || !isCurrent(state, event) || stage === undefined) {
         return ignore(state, "not the current publication");
       }
-      const { approved: _, ...unapproved } = state;
+      // A new publication is rated anew: an old rating does not hold for it.
+      const { approved: _, risk: __, ...unapproved } = state;
       const published: TicketState = {
         ...unapproved,
         ...(event.risk && { risk: event.risk }),
@@ -1210,7 +1294,7 @@ export function decide(
       if (stage === undefined) return ignore(state, "unknown stage");
       if (stage.kind === "merge") {
         if (event.decision === "rejected") {
-          return mergeRejected(config, state, event.feedback, options);
+          return backToWriter(config, state, event.feedback, options);
         }
         // What nightmill would not merge by itself, a person approved: a person merges it.
         const { reason: _, ...rest } = state;
@@ -1220,6 +1304,10 @@ export function decide(
           { ...rest, approved: true, phase: "merge", status: "waiting", reason: waiting },
           [],
         );
+      }
+      if (stage.kind === "approval" && event.decision === "rejected") {
+        const { approved: _, ...unapproved } = state;
+        return backToWriter(config, unapproved, event.feedback, options);
       }
       // Whatever comes after it without a human, a human merges.
       const approved: TicketState = { ...state, approved: true };

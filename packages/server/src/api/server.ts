@@ -4250,11 +4250,12 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       throw new ApiError(409, `there is no stage \`${stage}\` to decide now`);
     }
     // A deploy stage has approvers per environment: those of the one it waits at. At a
-    // `merge` stage, those who may approve code may ask for changes.
+    // `merge` stage, those who may approve code may ask for changes; at a `risk` stage
+    // whose rating failed, they decide.
     const gates =
       "gate" in definition
         ? [definition.gate]
-        : definition.kind === "merge"
+        : definition.kind === "merge" || definition.kind === "risk"
           ? [{ mode: "review" as const, approvers: [] }]
           : definition.environments
               .filter(({ name }) => state.environment === undefined || name === state.environment)
