@@ -1866,10 +1866,10 @@ stages:
   it("passes the login of the registry its agent's image comes from, sealed as it is", async () => {
     const t = await setUp(commitFile("a.txt", "a\n"));
     t.agent.image = `registry.example.com/agents/ours@sha256:${"c".repeat(64)}`;
-    t.tracker.tickets.push({ externalId: "L-1", title: "Login", body: "", labels: [] });
+    t.tracker.tickets.push({ externalId: "REG-1", title: "Login", body: "", labels: [] });
     await t.poll();
     await until(
-      () => t.state("L-1"),
+      () => t.state("REG-1"),
       (s) => s.phase === "gate",
     );
     expect(t.runner.specs[0]?.registryLogin).toEqual({
