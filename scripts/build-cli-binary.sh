@@ -8,7 +8,7 @@
 # .tar.gz (.zip on Windows), with nightmill (nightmill.exe) and the licence.
 #   build-cli-binary.sh <version> <output directory>
 set -euo pipefail
-[ $# = 2 ] || { sed -n '8p' "$0" >&2; exit 2; }
+[ $# = 2 ] || { sed -n '9p' "$0" >&2; exit 2; }
 version=$1 out=$2
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9a-z.]+)?$ ]] || { echo "not a version: $version" >&2; exit 1; }
 root=$(cd "$(dirname "$0")/.." && pwd)
