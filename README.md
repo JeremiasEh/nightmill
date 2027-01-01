@@ -91,6 +91,7 @@ Also on the website, easier to read: [nightmill.io/docs](https://nightmill.io/do
 - [Quality](docs/quality.md) — compare models and prompts by repeating earlier runs
 - [Accounts and login](docs/login.md) — roles, passwords, and login through your own provider
 - [Metrics and traces](docs/observability.md) — Prometheus metrics and OpenTelemetry traces
+- [What nightmill sends where](docs/connections.md) — no telemetry; every connection it makes, and how to turn each off
 - [API](docs/api.md) — the HTTP API, and how to reach it safely
 - [Command line](docs/cli.md) — `nightmill` on your computer: tickets, logs and gates from the terminal
 - [Factory](docs/factory.md) — from ticket to pull request: runs, publishing and reviews

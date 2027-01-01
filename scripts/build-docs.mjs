@@ -52,7 +52,10 @@ const SECTIONS = [
       "tracker-git",
     ],
   ],
-  ["Running it", ["egress", "observability", "orchestrator", "runner", "kubernetes-runner"]],
+  [
+    "Running it",
+    ["egress", "connections", "observability", "orchestrator", "runner", "kubernetes-runner"],
+  ],
   ["Reference", ["api", "cli", "plugins", "data-model"]],
 ];
 
