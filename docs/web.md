@@ -126,6 +126,8 @@ Click your name at the bottom of the sidebar, then **Your account**, to see your
 
 `/cli-login` is where a command line's sign-in is confirmed: compare the code with the one your terminal shows, then **Allow** or **Refuse**.
 
+**Command line and assistants** on Your account lists the command lines and [assistants](assistants.md) signed in as you, such as `claude-code (assistant)`, with **Sign out** for each, and the address of nightmill's MCP server to add to Claude Code, Codex or ChatGPT. `/connect` is where an assistant asks to act as you: it shows the name the app gives itself and where it goes back to; **Allow** sends you back to it, signed in, and **Refuse** without.
+
 ## API
 
 `/api-reference`, in the menu under your name and linked from **Your account** and **People**: every route of the [API](api.md) this instance has, by topic, with what it takes, the role it needs and whether an API token reaches it. A search finds routes by path, method or words; **Download openapi.json** gets the [OpenAPI](api.md#reference) description for other tools.

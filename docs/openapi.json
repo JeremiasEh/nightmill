@@ -1105,6 +1105,73 @@
         }
       }
     },
+    "/api/v1/mcp": {
+      "post": {
+        "operationId": "postMcp",
+        "tags": ["Other"],
+        "summary": "nightmill's MCP server, for assistants such as Claude Code, Codex or ChatGPT",
+        "description": "A JSON-RPC request of the Model Context Protocol (Streamable HTTP, answered with JSON, no sessions): `initialize`, `tools/list`, `tools/call`, `ping`. The tools act as the caller, through the routes a personal token reaches. Without a token it answers 401 with `WWW-Authenticate` naming `/.well-known/oauth-protected-resource`, from where an assistant signs in with OAuth. See [Assistants](assistants.md).\n\nNeeds the role viewer; an API token reaches it too.\n\nAnswers A JSON-RPC answer; 202 for a notification.",
+        "x-nightmill-role": "viewer",
+        "x-nightmill-token": true,
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A JSON-RPC answer; 202 for a notification",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "operationId": "getMcp",
+        "tags": ["Other"],
+        "summary": "Not offered: the MCP server has no event stream, so this answers 405",
+        "description": "Needs no login.\n\nAnswers 405, `{ error }`.",
+        "x-nightmill-role": null,
+        "x-nightmill-token": false,
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "405, `{ error }`",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/metrics": {
       "get": {
         "operationId": "getMetrics",
@@ -1204,6 +1271,94 @@
         "responses": {
           "200": {
             "description": "`{ sent: true }`, or 502 with why it did not get there",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/oauth/requests/{id}": {
+      "get": {
+        "operationId": "getOauthRequestsId",
+        "tags": ["Other"],
+        "summary": "What an app asks, to let it act for you: its name and where it goes back to",
+        "description": "Needs the role viewer.\n\nAnswers `{ client, redirectUri, expiresAt }`; 404 if nothing waits.",
+        "x-nightmill-role": "viewer",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ client, redirectUri, expiresAt }`; 404 if nothing waits",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "postOauthRequestsId",
+        "tags": ["Other"],
+        "summary": "Lets an app act for you, or refuses it (not with a token)",
+        "description": "`{ approve }`. Answers where the browser goes next: back to the app, with a code it trades for a personal token, or with `access_denied`.\n\nNeeds the role viewer.\n\nAnswers `{ redirect }`.",
+        "x-nightmill-role": "viewer",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ redirect }`",
             "content": {
               "application/json": {
                 "schema": {}

@@ -1,4 +1,4 @@
-import { createECDH, createHmac, randomBytes, randomUUID } from "node:crypto";
+import { createECDH, createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -2337,6 +2337,226 @@ describe.skipIf(!databaseUrl)("API", () => {
         204,
       );
       expect((await call("GET", "/session", { headers: bearer(token) })).statusCode).toBe(401);
+    });
+
+    it("let an assistant act as the person through MCP, once they allow it", async () => {
+      const raw = (
+        method: "GET" | "POST",
+        url: string,
+        init: { body?: string | object; headers?: Record<string, string> } = {},
+      ) =>
+        app.inject({
+          method,
+          url,
+          headers: { host: HOST, ...init.headers },
+          ...(init.body === undefined ? {} : { payload: init.body }),
+        } satisfies InjectOptions);
+      // Without a token, it says where to sign in (RFC 9728), and that leads to nightmill.
+      const bare = await call("POST", "/mcp", {
+        body: { jsonrpc: "2.0", id: 1, method: "tools/list" },
+        headers: { cookie: "" },
+      });
+      expect(bare.statusCode).toBe(401);
+      expect(bare.headers["www-authenticate"]).toBe(
+        `Bearer resource_metadata="http://${HOST}/.well-known/oauth-protected-resource/api/v1/mcp"`,
+      );
+      const resource = (
+        await raw("GET", "/.well-known/oauth-protected-resource/api/v1/mcp")
+      ).json();
+      expect(resource).toMatchObject({
+        resource: `http://${HOST}/api/v1/mcp`,
+        authorization_servers: [`http://${HOST}`],
+      });
+      const server = (await raw("GET", "/.well-known/oauth-authorization-server")).json();
+      expect(server).toMatchObject({
+        issuer: `http://${HOST}`,
+        code_challenge_methods_supported: ["S256"],
+        token_endpoint_auth_methods_supported: ["none"],
+      });
+
+      // An app signs up by itself; only safe addresses to go back to.
+      expect(
+        (
+          await raw("POST", "/oauth/register", {
+            body: { client_name: "Evil", redirect_uris: ["javascript:alert(1)"] },
+          })
+        ).statusCode,
+      ).toBe(400);
+      expect(
+        (
+          await raw("POST", "/oauth/register", {
+            body: { client_name: "Evil", redirect_uris: ["http://evil.example/callback"] },
+          })
+        ).statusCode,
+      ).toBe(400);
+      const registered = await raw("POST", "/oauth/register", {
+        body: { client_name: "Claude Code", redirect_uris: ["http://localhost:33418/callback"] },
+      });
+      expect(registered.statusCode).toBe(201);
+      const clientId: string = registered.json().client_id;
+
+      const verifier = "v".repeat(20) + randomBytes(24).toString("base64url");
+      const challenge = createHash("sha256").update(verifier).digest("base64url");
+      const authorize = (redirect = "http://localhost:51000/callback", method = "S256") =>
+        raw(
+          "GET",
+          `/oauth/authorize?${new URLSearchParams({
+            client_id: clientId,
+            redirect_uri: redirect,
+            response_type: "code",
+            code_challenge: challenge,
+            code_challenge_method: method,
+            state: "xyz",
+          })}`,
+        );
+      // Not elsewhere than it signed up with: the browser stays at nightmill.
+      expect((await authorize("https://evil.example/callback")).statusCode).toBe(400);
+      // Without PKCE's S256, back to the app with a refusal.
+      const plain = await authorize(undefined, "plain");
+      expect(plain.statusCode).toBe(302);
+      expect(plain.headers.location).toContain("error=access_denied");
+      // Another port on the computer itself is fine (RFC 8252).
+      const started = await authorize();
+      expect(started.statusCode).toBe(302);
+      const request = new URL(String(started.headers.location), `http://${HOST}`).searchParams.get(
+        "request",
+      );
+      expect(started.headers.location).toMatch(/^\/connect\?request=/);
+
+      // The person, signed in, sees what asks and allows it.
+      expect(
+        (await call("GET", `/oauth/requests/${request}`, { headers: { cookie: "" } })).statusCode,
+      ).toBe(401);
+      expect((await call("GET", `/oauth/requests/${request}`)).json()).toMatchObject({
+        client: "Claude Code",
+        redirectUri: "http://localhost:51000/callback",
+      });
+      const allowed = await call("POST", `/oauth/requests/${request}`, { body: { approve: true } });
+      const back = new URL(allowed.json().redirect);
+      expect(back.origin + back.pathname).toBe("http://localhost:51000/callback");
+      expect(back.searchParams.get("state")).toBe("xyz");
+      const code = back.searchParams.get("code") ?? "";
+      // Once.
+      expect(
+        (await call("POST", `/oauth/requests/${request}`, { body: { approve: true } })).statusCode,
+      ).toBe(404);
+
+      const exchange = (given: Record<string, string>) =>
+        raw("POST", "/oauth/token", {
+          body: new URLSearchParams(given).toString(),
+          headers: { "content-type": "application/x-www-form-urlencoded" },
+        });
+      const grant = {
+        grant_type: "authorization_code",
+        code,
+        redirect_uri: "http://localhost:51000/callback",
+        client_id: clientId,
+      };
+      // The wrong verifier uses the code up: nobody who only saw the code gets a token.
+      const stolen = await exchange({ ...grant, code_verifier: "w".repeat(43) });
+      expect(stolen.json().error).toBe("invalid_grant");
+      expect((await exchange({ ...grant, code_verifier: verifier })).json().error).toBe(
+        "invalid_grant",
+      );
+
+      // Again, properly.
+      const again = await authorize();
+      const id = new URL(String(again.headers.location), `http://${HOST}`).searchParams.get(
+        "request",
+      );
+      const redirect = (
+        await call("POST", `/oauth/requests/${id}`, { body: { approve: true } })
+      ).json().redirect;
+      const fresh = new URL(redirect).searchParams.get("code") ?? "";
+      const issued = await exchange({ ...grant, code: fresh, code_verifier: verifier });
+      expect(issued.statusCode).toBe(200);
+      expect(issued.headers["cache-control"]).toBe("no-store");
+      const { access_token: token, token_type } = issued.json();
+      expect(token_type).toBe("Bearer");
+      expect((await exchange({ ...grant, code: fresh, code_verifier: verifier })).statusCode).toBe(
+        400,
+      );
+
+      // Never with the browser's session: a web page could drive it as the person.
+      const withCookie = await call("POST", "/mcp", {
+        body: { jsonrpc: "2.0", id: 1, method: "tools/list" },
+      });
+      expect(withCookie.statusCode).toBe(401);
+      expect(withCookie.headers["www-authenticate"]).toContain("resource_metadata=");
+      // MCP, as the person.
+      const mcp = (message: object) =>
+        call("POST", "/mcp", { body: { jsonrpc: "2.0", ...message }, headers: bearer(token) });
+      const init = await mcp({
+        id: 1,
+        method: "initialize",
+        params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t" } },
+      });
+      expect(init.json().result).toMatchObject({
+        protocolVersion: "2025-06-18",
+        serverInfo: { name: "nightmill" },
+      });
+      expect((await mcp({ method: "notifications/initialized" })).statusCode).toBe(202);
+      const tools = (await mcp({ id: 2, method: "tools/list" })).json().result.tools as {
+        name: string;
+        annotations: { readOnlyHint: boolean };
+      }[];
+      expect(tools.find((tool) => tool.name === "approve")?.annotations.readOnlyHint).toBe(false);
+      expect(tools.find((tool) => tool.name === "needs_me")?.annotations.readOnlyHint).toBe(true);
+      const tool = async (name: string, args: object = {}) =>
+        (await mcp({ id: 3, method: "tools/call", params: { name, arguments: args } })).json()
+          .result as { content: { text: string }[]; isError: boolean };
+      expect(JSON.parse((await tool("whoami")).content[0]?.text ?? "")).toMatchObject({
+        user: expect.objectContaining({ email: "Jo@example.com" }),
+      });
+      const waiting = await ticket();
+      await toGate(waiting);
+      const needs = JSON.parse((await tool("needs_me")).content[0]?.text ?? "[]") as {
+        id: string;
+        ticket: string;
+      }[];
+      const mine = needs.find((each) => each.id === waiting);
+      expect(mine?.ticket).toMatch(/\/t-\d+$/);
+      // Sending back needs a reason; then it goes back, in the person's name.
+      expect((await tool("request_changes", { ticket: mine?.ticket, message: " " })).isError).toBe(
+        true,
+      );
+      const approved = await tool("approve", { ticket: waiting, comment: "Fine." });
+      expect(approved.isError).toBe(false);
+      const history = (await call("GET", `/tickets/${waiting}`)).json().history as {
+        actor: { name: string };
+      }[];
+      expect(history.at(-1)?.actor.name).toBe("Jo");
+      expect((await tool("get_ticket", { ticket: "nope/none" })).isError).toBe(true);
+      expect((await mcp({ id: 4, method: "nope" })).json().error.code).toBe(-32601);
+
+      // Listed among the person's tokens, to revoke; its name tells the app and the computer.
+      const names = (await call("GET", "/session/tokens"))
+        .json()
+        .tokens.map((each: { name: string }) => each.name);
+      expect(names).toContainEqual(expect.stringMatching(/^mcp\.claude-code\.[0-9a-f]{6}$/));
+      // Refusing sends the app back with a refusal and no code.
+      const refused = await authorize();
+      const other = new URL(String(refused.headers.location), `http://${HOST}`).searchParams.get(
+        "request",
+      );
+      const denied = (
+        await call("POST", `/oauth/requests/${other}`, { body: { approve: false } })
+      ).json().redirect;
+      expect(new URL(denied).searchParams.get("error")).toBe("access_denied");
+      expect(new URL(denied).searchParams.get("code")).toBeNull();
+      // A token cannot let more apps in.
+      const third = await authorize();
+      const thirdId = new URL(String(third.headers.location), `http://${HOST}`).searchParams.get(
+        "request",
+      );
+      expect(
+        (
+          await call("POST", `/oauth/requests/${thirdId}`, {
+            body: { approve: true },
+            headers: bearer(token),
+          })
+        ).statusCode,
+      ).toBe(403);
     });
 
     it("say where a sign-in comes from, through a proxy only if trusted", async () => {

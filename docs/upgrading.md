@@ -6,7 +6,9 @@ Before any update, back up: `docker compose run --rm backup now` (see [Backups](
 
 ## From 0.10 to 0.11 (not released yet)
 
-**What you have to do:** nothing beyond the update. The database gets a small table at the first start, by itself.
+**What you have to do:** nothing beyond the update. The database gets small tables at the first start, by itself.
+
+**Assistants:** nightmill is an MCP server now. Claude Code, Codex, ChatGPT and other assistants can show what waits for people, tickets and logs, and decide gates and answer agents for them, as they are, once each person allows it in the browser (OAuth). A reverse proxy in front has to pass on `/oauth/` and `/.well-known/` too, as it usually passes on everything. See [Assistants](assistants.md).
 
 **A new look, and pages where people look for them:** the web interface has nightmill's colours (dark or light as your system is, or as chosen in the menu under your name) and a sidebar instead of the bar on top. **Home** (`/`) is new: what waits for your decision, what is going on and what it costs. The board is now **Tickets**, at `/board`; old links to `/?project=…` and to `/inbox` still lead there and to Home. The Admin tabs are gone: their pages are in the sidebar under **Organization**, with **Library** now called **Policies** and split into tabs (Guidance, Tools and models, Spending, Guardrails, Compliance), **Prices** a tab of **Models**, and **Secrets** and **Setup** (now **Setup checklist**) tabs of **Settings**; Delivery, Quality and Costs are tabs of **Reports**. **Search or go to…** (`/` or Ctrl+K / ⌘K) finds pages, tickets and projects for everyone, and settings for administrators. See [Finding your way](web.md#finding-your-way).
 

@@ -17,6 +17,7 @@ import {
   sessionQuery,
   testPush,
 } from "../lib/api.js";
+import { useDocs } from "../lib/docs.js";
 import { formatDateTime } from "../lib/format.js";
 import { pushSupport, thisDevice, turnOff, turnOn } from "../lib/push.js";
 import { decidesText, titleOf } from "./roles-editor.js";
@@ -24,9 +25,17 @@ import { decidesText, titleOf } from "./roles-editor.js";
 /** The server checks this too. */
 const MIN_LENGTH = 15;
 
-/** The command lines signed in as you, to sign them out. */
+/** A personal token's name as a person reads it: the computer, or the assistant. */
+function tokenLabel(name: string): string {
+  const assistant = /^mcp\.(.+)\.[0-9a-f]{6}$/.exec(name);
+  if (assistant) return `${assistant[1]} (assistant)`;
+  return name.replace(/^cli-/, "");
+}
+
+/** The command lines and assistants signed in as you, to sign them out. */
 function CommandLines() {
   const client = useQueryClient();
+  const docs = useDocs();
   const tokens = useQuery(personalTokensQuery).data?.tokens;
   const revoke = useMutation({
     mutationFn: revokePersonalToken,
@@ -35,18 +44,33 @@ function CommandLines() {
   return (
     <section aria-labelledby="command-lines" className="mb-6 max-w-xl space-y-2 text-sm">
       <h2 id="command-lines" className="font-medium">
-        Command line
+        Command line and assistants
       </h2>
       <p className="text-muted-foreground">
         Follow runs, decide gates and take over tickets from your terminal: install{" "}
         <code>nightmill</code>, then run <code>nightmill login {window.location.origin}</code>.
+      </p>
+      <p className="text-muted-foreground">
+        Or ask Claude Code, Codex, ChatGPT or another assistant that speaks MCP: add the MCP server{" "}
+        <code>{window.location.origin}/api/v1/mcp</code>, such as with{" "}
+        <code>claude mcp add --transport http nightmill {window.location.origin}/api/v1/mcp</code>.
+        It signs in here, as you. See{" "}
+        <a
+          href={docs("assistants.md")}
+          className="underline underline-offset-4"
+          target="_blank"
+          rel="noreferrer"
+        >
+          Assistants
+        </a>
+        .
       </p>
       {tokens && tokens.length > 0 && (
         <ul className="divide-y rounded-md border">
           {tokens.map((token) => (
             <li key={token.id} className="flex items-center justify-between gap-3 p-2">
               <span>
-                {token.name.replace(/^cli-/, "")}
+                {tokenLabel(token.name)}
                 <span className="block text-muted-foreground text-xs">
                   Signed in {formatDateTime(token.createdAt)}
                   {token.lastUsedAt ? `, last used ${formatDateTime(token.lastUsedAt)}` : ""}; until{" "}

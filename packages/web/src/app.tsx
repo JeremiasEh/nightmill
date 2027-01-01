@@ -39,6 +39,7 @@ import { ApiReferencePage } from "./pages/api-reference.js";
 import { AuditPage } from "./pages/audit.js";
 import { BoardPage } from "./pages/board.js";
 import { CliLoginPage } from "./pages/cli-login.js";
+import { ConnectPage } from "./pages/connect.js";
 import { CostsPage } from "./pages/costs.js";
 import { DeliveryPage } from "./pages/delivery.js";
 import { HomePage } from "./pages/home.js";
@@ -164,6 +165,11 @@ const cliLogin = createRoute({
   path: "/cli-login",
   component: CliLoginPage,
 });
+const connect = createRoute({
+  getParentRoute: () => root,
+  path: "/connect",
+  component: ConnectPage,
+});
 const projectsPage = createRoute({
   getParentRoute: () => root,
   path: "/projects",
@@ -238,6 +244,7 @@ const routeTree = root.addChildren([
   account,
   apiReference,
   cliLogin,
+  connect,
   people,
   projectsPage,
   agentsPage,
