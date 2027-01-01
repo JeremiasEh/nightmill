@@ -11,8 +11,11 @@ It is not the `nightmill` command of the server's image, which manages the insta
 
 ## Installing it
 
-It runs on [Node.js](https://nodejs.org) 18.19 or newer. Each release has it as an archive, a
-`.deb`, an `.rpm`, a Homebrew formula and an installer.
+It is one file that needs nothing else, on Linux (x64 and arm64, with glibc), macOS (Apple silicon
+and Intel) and Windows (x64). Each release has it as an archive per system, a `.deb` and an `.rpm`
+for both architectures, a Homebrew formula and an installer. Elsewhere, such as on FreeBSD, on Alpine
+(musl) or on Linux for RISC-V, it runs on [Node.js](https://nodejs.org) 18.19 or newer, from the
+archive `nightmill-cli-<version>.tar.gz`.
 
 - **Homebrew**, on macOS and Linux:
 
@@ -30,16 +33,35 @@ It runs on [Node.js](https://nodejs.org) 18.19 or newer. Each release has it as 
   ```
 
   Or only the package of a release, without updates:
-  `sudo apt install ./nightmill-cli_<version>_all.deb`.
-- **Fedora, RHEL and openSUSE:** `sudo dnf install ./nightmill-cli-<version>-1.noarch.rpm`
-  (or `zypper install`), downloaded from the release.
-- **Anywhere else with Node.js**, for you alone and without root, into `~/.local`:
+  `sudo apt install ./nightmill-cli_<version>_amd64.deb` (`_arm64.deb` on arm).
+- **Fedora, RHEL and openSUSE:** `sudo dnf install ./nightmill-cli-<version>-1.x86_64.rpm`
+  (`.aarch64.rpm` on arm; or `zypper install`), downloaded from the release.
+- **Windows:** download `nightmill-<version>-windows-x64.zip` from the release, unpack it, and put
+  the folder with `nightmill.exe` on your `PATH`. In PowerShell:
+
+  ```powershell
+  $v = "<version>"
+  Invoke-WebRequest "https://github.com/JeremiasEh/nightmill/releases/download/v$v/nightmill-$v-windows-x64.zip" -OutFile nightmill.zip
+  Expand-Archive nightmill.zip "$env:LOCALAPPDATA\Programs" -Force
+  # then add $env:LOCALAPPDATA\Programs\nightmill-$v-windows-x64 to your PATH
+  ```
+
+  It is not signed with a certificate, so SmartScreen may ask before the first start.
+- **Anywhere else**, for you alone and without root, into `~/.local`:
 
   ```sh
   curl -fsSL https://github.com/JeremiasEh/nightmill/releases/latest/download/install-cli.sh | sh
   ```
 
-  The installer checks the archive's checksum, which is written into it for each release.
+  It takes the binary for your system, or the archive for Node.js where there is none
+  (`NIGHTMILL_CLI_NODE=1` takes that one anyway). It checks the download's checksum, which is
+  written into the installer for each release.
+
+The binaries are Node.js 26 LTS with the command line inside ([single executable
+applications](https://nodejs.org/api/single-executable-applications.html)), about 50 MB to download.
+The macOS ones are signed ad hoc, as the Mac app is: downloaded with a browser rather than
+Homebrew or the installer, macOS may refuse to open one until you run
+`xattr -d com.apple.quarantine nightmill`.
 
 `nightmill --version` says which version you have. A newer server keeps working with an older
 command line. If a command needs something the server lacks, the server's error says so.

@@ -55,7 +55,7 @@ jobs:
         run: |
           if [ -z "$APT_SIGNING_KEY" ]; then echo "No APT_SIGNING_KEY: the website has no apt repository."; exit 0; fi
           mkdir "$RUNNER_TEMP/debs"
-          gh release download --pattern 'nightmill-cli_*_all.deb' --dir "$RUNNER_TEMP/debs" ||
+          gh release download --pattern 'nightmill-cli_*.deb' --dir "$RUNNER_TEMP/debs" ||
             { echo "The latest release has no .deb of the command line."; exit 0; }
           sudo apt-get install -y -q apt-utils >/dev/null
           scripts/build-apt-repo.sh _site/apt "$RUNNER_TEMP"/debs/*.deb

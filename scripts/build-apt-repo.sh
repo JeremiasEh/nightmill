@@ -10,7 +10,7 @@ set -euo pipefail
 command -v apt-ftparchive >/dev/null || { echo "apt-ftparchive is missing: install apt-utils" >&2; exit 1; }
 repo=$1
 shift
-mkdir -p "$repo/pool/main" "$repo/dists/stable/main/binary-all"
+mkdir -p "$repo/pool/main"
 for deb in "$@"; do cp "$deb" "$repo/pool/main/"; done
 
 GNUPGHOME=$(mktemp -d)
@@ -21,8 +21,13 @@ key=$(gpg --batch --list-secret-keys --with-colons | awk -F: '$1 == "fpr" { prin
 [ -n "$key" ] || { echo "APT_SIGNING_KEY holds no private key" >&2; exit 1; }
 
 cd "$repo"
-apt-ftparchive packages pool > dists/stable/main/binary-all/Packages
-gzip -9kf dists/stable/main/binary-all/Packages
+# Each architecture's list also names the packages for all (the command line
+# on Node.js, of releases before 0.11).
+for architecture in all amd64 arm64; do
+  mkdir -p "dists/stable/main/binary-$architecture"
+  apt-ftparchive --arch "$architecture" packages pool > "dists/stable/main/binary-$architecture/Packages"
+  gzip -9kf "dists/stable/main/binary-$architecture/Packages"
+done
 apt-ftparchive \
   -o APT::FTPArchive::Release::Origin=nightmill \
   -o APT::FTPArchive::Release::Label=nightmill \

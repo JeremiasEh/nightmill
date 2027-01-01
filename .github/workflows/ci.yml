@@ -242,6 +242,44 @@ jobs:
           colima ssh --profile nightmill -- sh -c 'df -h /; free -m; mount | grep -e 9p -e virtiofs' || true
 
   # A release of this commit, installed and updated with its installer.
+  # The command line as one executable, built and tried on each system a
+  # release builds it on.
+  cli:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, macos-15-intel, windows-latest]
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          # Node.js 26 LTS has --build-sea; the binary carries it.
+          node-version: 26
+      - run: pnpm install --frozen-lockfile --filter @nightmill/client
+      - name: Build it
+        # Its errors also as annotations, which are readable where the log is not.
+        run: |
+          scripts/build-cli-binary.sh 0.0.0-ci "$RUNNER_TEMP/cli" 2> >(tee "$RUNNER_TEMP/build.err" >&2) ||
+            { sed 's/^/::error::/' "$RUNNER_TEMP/build.err"; exit 1; }
+      - name: Run it without Node.js
+        run: |
+          cd "$RUNNER_TEMP/cli"
+          if [ -f nightmill-0.0.0-ci-windows-x64.zip ]; then 7z x -bso0 nightmill-0.0.0-ci-windows-x64.zip; else tar -xzf nightmill-0.0.0-ci-*.tar.gz; fi
+          cli=$(ls -d "$RUNNER_TEMP"/cli/nightmill-0.0.0-ci-*/)
+          exe=$cli/nightmill
+          [ -f "$exe.exe" ] && exe=$exe.exe
+          # Nothing else on the PATH, so that no Node.js could run it.
+          empty=$(mktemp -d)
+          [ "$(PATH=$empty "$exe" --version | tr -d '\r')" = 0.0.0-ci ]
+          PATH=$empty "$exe" help >/dev/null
+          ! PATH=$empty NIGHTMILL_CONFIG="$RUNNER_TEMP/none.json" "$exe" tickets 2>"$RUNNER_TEMP/err"
+          grep -q "not signed in" "$RUNNER_TEMP/err"
+
   installer:
     runs-on: ubuntu-latest
     steps:

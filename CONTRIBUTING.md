@@ -178,9 +178,15 @@ installed apps read from the latest release. Keep a copy of the private key: wit
 already installed can never be updated again, only replaced by hand. Without the secrets, releases
 carry no update, and the app links to them instead.
 
-A third job packs the [developer command line](docs/cli.md) and adds it to the release: an
-archive, a `.deb`, an `.rpm`, a Homebrew formula and `install-cli.sh`. Two optional settings of the
-repository publish it further:
+Two more jobs pack the [developer command line](docs/cli.md) and add it to the release. The first
+builds it as one executable on each system, with `scripts/build-cli-binary.sh` and Node.js 26 LTS
+(`node --build-sea`): Linux x64 and arm64, macOS on Apple silicon and Intel, and Windows x64, each on
+a runner of its own. The second
+packs those with `scripts/package-client.sh`: an archive per system, a `.deb` and an `.rpm` for each
+Linux architecture, a Homebrew formula that picks the binary for the system, `install-cli.sh`, and
+still an archive for Node.js, for systems without a binary. CI builds and runs the binaries on the
+same five systems for each pull request. Two optional settings of the repository publish it
+further:
 
 - **A Homebrew tap.** Make a repository such as `<owner>/homebrew-nightmill`. Set the Actions
   variable `HOMEBREW_TAP` to its name, and the secret `HOMEBREW_TAP_TOKEN` to a fine-grained token
@@ -188,7 +194,8 @@ repository publish it further:
   `Formula/nightmill.rb` to it.
 - **An apt repository on the website.** Set the secret `APT_SIGNING_KEY` to an armored private GPG
   key without a passphrase, kept for this alone. The website then serves the latest release's
-  `.deb` at `/apt/`, signed with it, and the public key at `/apt/nightmill.asc`.
+  `.deb` packages at `/apt/` (amd64 and arm64), signed with it, and the public key at
+  `/apt/nightmill.asc`.
 
 ## Developer Certificate of Origin
 
