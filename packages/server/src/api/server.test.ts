@@ -2477,6 +2477,12 @@ describe.skipIf(!databaseUrl)("API", () => {
         400,
       );
 
+      // Never with the browser's session: a web page could drive it as the person.
+      const withCookie = await call("POST", "/mcp", {
+        body: { jsonrpc: "2.0", id: 1, method: "tools/list" },
+      });
+      expect(withCookie.statusCode).toBe(401);
+      expect(withCookie.headers["www-authenticate"]).toContain("resource_metadata=");
       // MCP, as the person.
       const mcp = (message: object) =>
         call("POST", "/mcp", { body: { jsonrpc: "2.0", ...message }, headers: bearer(token) });

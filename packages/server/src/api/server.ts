@@ -2399,14 +2399,18 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
   });
   // Every account may call it: each tool is checked again by the route it calls.
   app.post("/api/v1/mcp", { config: { role: "viewer" } }, async (request, reply) => {
+    // Only with a token: a web page in the person's browser never drives it with their session.
+    if (!/^Bearer /i.test(request.headers.authorization ?? "")) {
+      throw new ApiError(401, "an assistant signs in with a token, through OAuth");
+    }
     const call: CallApi = async (method, path, body) => {
       const answer = await app.inject({
         method,
         url: `/api/v1${path}`,
+        remoteAddress: request.ip,
         headers: {
           ...(request.headers.host && { host: request.headers.host }),
           ...(request.headers.authorization && { authorization: request.headers.authorization }),
-          ...(request.headers.cookie && { cookie: request.headers.cookie }),
           ...(body !== undefined && { "content-type": "application/json" }),
         },
         ...(body !== undefined && { payload: JSON.stringify(body) }),
