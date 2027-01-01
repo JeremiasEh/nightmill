@@ -4,7 +4,7 @@
  *
  * | Method | Path                      | Does                                          |
  * |--------|---------------------------|-----------------------------------------------|
- * | GET    | /v1/health                | Isolations the runner offers                  |
+ * | GET    | /v1/health                | Isolations the runner offers, and its sealing key |
  * | POST   | /v1/runs                  | Starts a run (body: a run spec)               |
  * | POST   | /v1/images                | Starts an image build; its id works like a run's |
  * | GET    | /v1/runs/:id              | State of a run                                |
@@ -34,6 +34,17 @@ const LimitsSchema = z.strictObject({
   timeoutSeconds: finite,
 });
 
+const RegistryLoginSchema = z.strictObject({
+  registry: z.string(),
+  username: z.string(),
+  password: z.strictObject({
+    v: z.literal(1),
+    key: z.string(),
+    nonce: z.string(),
+    data: z.string(),
+  }),
+});
+
 const AboutSchema = z.strictObject({
   project: z.string(),
   stage: z.string(),
@@ -57,6 +68,7 @@ export const RunSpecSchema: z.ZodType<RunSpec> = z.strictObject({
   about: AboutSchema,
   isolation: z.enum(ISOLATIONS),
   limits: LimitsSchema,
+  registryLogin: RegistryLoginSchema.optional(),
 });
 
 /** Shape only; `checkImageBuildSpec` and the runner check the content. */
@@ -71,6 +83,7 @@ export const ImageBuildSpecSchema: z.ZodType<ImageBuildSpec> = z.strictObject({
   about: AboutSchema,
   isolation: z.enum(ISOLATIONS),
   limits: LimitsSchema,
+  registryLogin: RegistryLoginSchema.optional(),
 });
 
 export const RunnerEventSchema: z.ZodType<RunnerEvent> = z.discriminatedUnion("type", [
@@ -97,7 +110,11 @@ export const EventEnvelopeSchema = z.strictObject({
 });
 export type EventEnvelope = z.infer<typeof EventEnvelopeSchema>;
 
-export const HealthSchema = z.strictObject({ isolations: z.array(z.enum(ISOLATIONS)) });
+export const HealthSchema = z.object({
+  isolations: z.array(z.enum(ISOLATIONS)),
+  /** What registry logins are sealed for; absent if the runner has no sealing key. */
+  sealingKey: z.string().optional(),
+});
 export type Health = z.infer<typeof HealthSchema>;
 
 /** `GET /v1/models`: the egress proxy's model credentials. */

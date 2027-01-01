@@ -14,6 +14,7 @@ import { KubernetesClient } from "../kubernetes/client.js";
 import { ProxyPodEgress } from "../kubernetes/egress.js";
 import { KubernetesRunner } from "../kubernetes-runner.js";
 import type { DockerRunnerSettings } from "../options.js";
+import { RegistryLogins } from "../registry-logins.js";
 import { RunnerServiceConfig } from "./config.js";
 import { RunnerService } from "./server.js";
 
@@ -45,6 +46,12 @@ async function main(): Promise<void> {
   const config = RunnerServiceConfig.parse(raw);
   const token = new Secret((await readFile(config.tokenFile, "utf8")).trim());
   const bundles = new DirectoryBundleStore(config.bundleDirectory);
+  const logins = await RegistryLogins.fromFile(config.sealingKeyFile);
+  if (logins.publicKey === undefined) {
+    logger.warn("no sealing_key: runs cannot pull from registries that need a login", {
+      file: config.sealingKeyFile,
+    });
+  }
   const egressToken =
     config.egress === undefined
       ? undefined
@@ -67,6 +74,7 @@ async function main(): Promise<void> {
       client,
       bundles,
       logger,
+      logins,
       ...(egress ? { egress } : {}),
     });
   } else {
@@ -81,7 +89,7 @@ async function main(): Promise<void> {
       const models = await egress.verify();
       logger.info("egress proxy reachable", { container: config.egress.container, models });
     }
-    runner = new DockerRunner(docker, { bundles, logger, ...(egress ? { egress } : {}) });
+    runner = new DockerRunner(docker, { bundles, logger, logins, ...(egress ? { egress } : {}) });
     if (docker.allowInsecure) {
       logger.warn("insecure isolation is allowed: runs may share the host kernel");
     }

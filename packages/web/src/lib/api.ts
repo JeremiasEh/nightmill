@@ -29,6 +29,7 @@ import type {
   PushView,
   Quality,
   RecordingsSetupView,
+  RegistriesView,
   RepositoryChoiceView,
   Role,
   RolesView,
@@ -338,6 +339,26 @@ export const changeAgent = (name: string, change: AgentChange) =>
   });
 export const removeAgent = (name: string) =>
   request<{ version: number; restart: true }>("DELETE", `/agents/${encodeURIComponent(name)}`);
+export const registriesQuery = queryOptions({
+  queryKey: ["registries"],
+  queryFn: ({ signal }) => request<RegistriesView>("GET", "/registries", { signal }),
+});
+export type { RegistriesView };
+/** Sets a registry's login; `password` sealed for the runner, see `registryLoginSeal`. */
+export const setImageRegistry = (
+  registry: string,
+  login: { username: string; password: unknown },
+) =>
+  request<{ version: number; restart: true }>(
+    "PUT",
+    `/registries/images/${encodeURIComponent(registry)}`,
+    { body: login },
+  );
+export const removeImageRegistry = (registry: string) =>
+  request<{ version: number; restart: true }>(
+    "DELETE",
+    `/registries/images/${encodeURIComponent(registry)}`,
+  );
 export const projectSettingsQuery = queryOptions({
   queryKey: ["setup", "projects"],
   queryFn: ({ signal }) => request<ProjectsSettingsView>("GET", "/setup/projects", { signal }),

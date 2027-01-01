@@ -596,6 +596,22 @@ export const InstanceSecretsKey = z.strictObject({
 export type InstanceSecretsKey = z.infer<typeof InstanceSecretsKey>;
 
 /** `nightmill.yaml`: one nightmill instance and the projects it works on. */
+/** A registry as images name it: its host, with a port if it has one. */
+export const ImageRegistryName = z
+  .string()
+  .regex(
+    /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?::\d{1,5})?$/,
+    "use the registry's host as images name it, such as `registry.example.com` or `docker.io`",
+  );
+
+/** A secret sealed in the browser for one of nightmill's parts (`@nightmill/sdk/sealed`). */
+const SealedBlob = z.strictObject({
+  v: z.literal(1),
+  key: z.string().regex(/^[A-Za-z0-9_-]{1,200}$/),
+  nonce: z.string().regex(/^[A-Za-z0-9_-]{1,100}$/),
+  data: z.string().regex(/^[A-Za-z0-9_-]{1,20000}$/),
+});
+
 export const InstanceConfig = z
   .strictObject({
     database: z
@@ -744,6 +760,21 @@ export const InstanceConfig = z
           skills: [],
         },
       }),
+    /**
+     * Logins to private image registries, by registry (`registry.example.com`,
+     * with a port if it has one, or `docker.io`), for agents whose image comes
+     * from there. The password or token is sealed for the runner in the web
+     * interface (Agents → Registries): nightmill passes it on, never reads it.
+     */
+    imageRegistries: z
+      .record(
+        ImageRegistryName,
+        z.strictObject({
+          username: z.string().regex(/^[^\s:]{1,256}$/, "use a user name without spaces or `:`"),
+          password: SealedBlob,
+        }),
+      )
+      .default({}),
     /** US dollars per million tokens, by `<provider>/<model>`. For runs that end early. */
     prices: z
       .record(
@@ -1295,6 +1326,7 @@ export const SETTINGS_KEYS = [
   "orchestrator",
   "scm",
   "agents",
+  "imageRegistries",
   "prices",
   "networks",
   "approvers",

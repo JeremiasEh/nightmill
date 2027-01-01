@@ -89,5 +89,8 @@ its name for run pods; the proxy needs `identifyBy: "source"` (see
 
 The runner's service account needs, in the runs namespace only: `pods`
 create, get, list, delete; `pods/log` get; `pods/exec` get and create (the API server checks one or the other, by version); and
-`networkpolicies` list. The cluster's network plugin must enforce network
+`networkpolicies` list; `secrets` create, for a run's login to a private
+image registry, which the run's pod owns (see
+[Private registries](custom-agents.md#private-registries)). It never reads,
+lists or changes Secrets. The cluster's network plugin must enforce network
 policies.

@@ -1,11 +1,13 @@
 import { Readable } from "node:stream";
 import type { RunnerEvent } from "@nightmill/sdk";
+import { newSealingKey, registryLoginSeal, SealingKey, sealSecret } from "@nightmill/sdk/sealed";
 import { describe, expect, it } from "vitest";
 import type { BundleStore } from "./bundle-store.js";
 import { LABEL_INSTANCE, LABEL_RUN, LABEL_RUNNER } from "./containers.js";
 import type { KubernetesClient, Pod } from "./kubernetes/client.js";
 import type { PodEgress } from "./kubernetes/egress.js";
 import { KubernetesRunner, runnerLabel } from "./kubernetes-runner.js";
+import { RegistryLogins } from "./registry-logins.js";
 
 const digest = `sha256:${"ab".repeat(32)}`;
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
@@ -198,6 +200,78 @@ describe("following the run pod of a runner that is gone", () => {
   ])("refuses %s", async (_what, pods, problem) => {
     const { runner } = cluster(pods.length > 0 ? pods : [undefined as unknown as Pod]);
     await expect(runner.adopt("run-9")).rejects.toThrow(problem);
+  });
+});
+
+describe("a run whose image needs a registry login", () => {
+  it("gets a pull Secret of its own, owned by its pod, made once the pod is there", async () => {
+    const { privateKey, publicKey } = await newSealingKey();
+    const logins = new RegistryLogins(await SealingKey.fromPem(privateKey));
+    const made: { kind: string; body: Record<string, unknown> }[] = [];
+    const client = {
+      createPod: async (_: string, body: { metadata: { name: string } }) => {
+        made.push({ kind: "pod", body });
+        return { metadata: { ...body.metadata, uid: "uid-1" } };
+      },
+      createSecret: async (_: string, body: Record<string, unknown>) => {
+        made.push({ kind: "secret", body });
+      },
+      // Enough: the pod never gets going here.
+      getPod: async () => {
+        throw new Error("stop here");
+      },
+      deletePod: async () => {},
+    } as unknown as KubernetesClient;
+    const runner = new KubernetesRunner(
+      { helperImage: `registry.example/helper@${digest}` },
+      { client, bundles: {} as BundleStore, runnerId: "server-a", pollMs: 1, logins },
+    );
+    expect(runner.sealingKey).toBe(publicKey);
+    const image = `registry.example.com/agents/x@${digest}`;
+    const handle = await runner.start({
+      runId: "run-1",
+      image,
+      command: ["nightmill-agent"],
+      env: {},
+      files: [],
+      workspace: { bundle: "file:runs/run-1/input.bundle", branch: "b", path: "/workspace" },
+      egress: [],
+      models: [],
+      mcp: [],
+      about: { project: "p", stage: "s", agent: "a", model: "m", task: "" },
+      isolation: "gvisor",
+      limits: { cpus: 1, memoryMb: 512, pids: 100, timeoutSeconds: 60 },
+      registryLogin: {
+        registry: "registry.example.com",
+        username: "robot",
+        password: await sealSecret(
+          publicKey,
+          registryLoginSeal("registry.example.com", "robot"),
+          "tok",
+        ),
+      },
+    });
+    for await (const _ of handle.events());
+    expect(made.map(({ kind }) => kind)).toEqual(["pod", "secret"]);
+    const [pod, secret] = made.map(({ body }) => body) as [
+      { metadata: { name: string }; spec: { imagePullSecrets: { name: string }[] } },
+      {
+        type: string;
+        metadata: { name: string; ownerReferences: { kind: string; uid: string }[] };
+        data: Record<string, string>;
+      },
+    ];
+    expect(pod.spec.imagePullSecrets).toEqual([{ name: `${pod.metadata.name}-pull` }]);
+    expect(secret.metadata.name).toBe(`${pod.metadata.name}-pull`);
+    expect(secret.type).toBe("kubernetes.io/dockerconfigjson");
+    expect(secret.metadata.ownerReferences).toMatchObject([{ kind: "Pod", uid: "uid-1" }]);
+    const config = JSON.parse(
+      Buffer.from(secret.data[".dockerconfigjson"] ?? "", "base64").toString(),
+    );
+    expect(config.auths["registry.example.com"]).toMatchObject({
+      username: "robot",
+      password: "tok",
+    });
   });
 });
 

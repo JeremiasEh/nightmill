@@ -1,6 +1,13 @@
 import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
-import { newSealingKey, SealedSecretError, SealingKey, sealSecret } from "./sealed.js";
+import {
+  imageRegistry,
+  newSealingKey,
+  registryLoginSeal,
+  SealedSecretError,
+  SealingKey,
+  sealSecret,
+} from "./sealed.js";
 
 describe("sealed secrets", () => {
   it("opens only for its key and its name", async () => {
@@ -41,5 +48,21 @@ describe("sealed secrets", () => {
     await expect(
       SealingKey.fromPem("-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----"),
     ).rejects.toThrow(/PKCS#8/);
+  });
+});
+
+describe("the registry of an image", () => {
+  it("is the first part of its name where that is a host, otherwise Docker Hub", () => {
+    const at = `@sha256:${"a".repeat(64)}`;
+    expect(imageRegistry(`ghcr.io/acme/agent${at}`)).toBe("ghcr.io");
+    expect(imageRegistry(`Registry.Example.com:5000/agent${at}`)).toBe("registry.example.com:5000");
+    expect(imageRegistry(`localhost/agent${at}`)).toBe("localhost");
+    expect(imageRegistry(`acme/agent${at}`)).toBe("docker.io");
+    expect(imageRegistry(`node${at}`)).toBe("docker.io");
+    expect(imageRegistry(`sha256:${"a".repeat(64)}`)).toBeUndefined();
+  });
+
+  it("is part of what a login is sealed under, with the user", () => {
+    expect(registryLoginSeal("ghcr.io", "bot")).toBe("registry login ghcr.io for bot");
   });
 });

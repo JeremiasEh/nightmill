@@ -20,7 +20,9 @@ rules) and refuses anything else.
 - **The run image** is the agent's, started by the [agent contract](custom-agents.md):
   the run's files hold the task, and its output nightmill's events. An image
   named by digest that Docker does not have yet, such as a custom agent's, is
-  pulled first, without registry credentials; the digest pins what comes.
+  pulled first, with the login of its registry if one is set under Agents →
+  Registries (see [Private registries](custom-agents.md#private-registries));
+  the digest pins what comes.
 - **Copies, not mounts.** The repository arrives as a git bundle and leaves as one.
   Workspace, home and transfer area are Docker volumes of this run; nothing from
   the host is mounted.
@@ -105,6 +107,7 @@ Config file (in the [deployment](deployment.md), `docker.helperImage` and
 | --------------------------- | ---------------------------------- | --------------------------------------------------------------------------------------------------- |
 | `socket`                    | `/run/nightmill/runner.sock`       | Socket, in a volume shared with the control plane                                                   |
 | `tokenFile`                 | `/run/secrets/runner_token`        | File with the shared token                                                                          |
+| `sealingKeyFile`            | `/run/secrets/sealing_key`         | The key [registry logins](custom-agents.md#private-registries) are sealed for; without it, none     |
 | `bundleDirectory`           | required                           | Bundles, shared with the control plane                                                              |
 | `docker`                    | required                           | The [settings](#settings) above; or `kubernetes`, see the [Kubernetes runner](kubernetes-runner.md) |
 | `egress.container`          | none                               | The egress proxy's container; without it, no egress                                                 |

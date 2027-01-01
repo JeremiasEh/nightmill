@@ -206,12 +206,15 @@ class FakeTracker implements Tracker {
   }
 }
 
+/** A registry login, as the browser sealed it for the runner. */
+const SEALED = { v: 1 as const, key: "k", nonce: "n", data: "d" };
+
 /** What the fake agent does in a run, by the run's prompt. */
 type Behaviour = (work: string, task: AgentTask) => Promise<"succeeded" | "failed">;
 
 /** An agent runtime whose "CLI" is the fake runner below. */
 class FakeAgent implements AgentRuntime {
-  readonly image = "sha256:fake";
+  image = "sha256:fake";
   tasks: AgentTask[] = [];
   /** What agents that only look answer, one after the other. */
   answers: string[] = [];
@@ -222,7 +225,7 @@ class FakeAgent implements AgentRuntime {
   invocation(task: AgentTask) {
     this.tasks.push(task);
     return {
-      image: "sha256:fake",
+      image: this.image,
       command: ["agent"],
       env: { RUN: task.runId },
       files: [],
@@ -491,6 +494,7 @@ describe.skipIf(!databaseUrl)("Factory", () => {
     const mirror = new GitMirror({ root: path.join(dir, "mirrors"), protocols: ["file"] });
     const spans: SpanRecord[] = [];
     const factory = new Factory({
+      registryLogins: { "registry.example.com": { username: "robot", password: SEALED } },
       tracer: { record: (span: SpanRecord) => spans.push(span) } as unknown as Tracer,
       logs,
       pool: db.pool,
@@ -1858,6 +1862,22 @@ stages:
   implement: { agent: developer, gate: review }
 `);
   const box = { "box/Dockerfile": "ARG NIGHTMILL_AGENT\n" };
+
+  it("passes the login of the registry its agent's image comes from, sealed as it is", async () => {
+    const t = await setUp(commitFile("a.txt", "a\n"));
+    t.agent.image = `registry.example.com/agents/ours@sha256:${"c".repeat(64)}`;
+    t.tracker.tickets.push({ externalId: "REG-1", title: "Login", body: "", labels: [] });
+    await t.poll();
+    await until(
+      () => t.state("REG-1"),
+      (s) => s.phase === "gate",
+    );
+    expect(t.runner.specs[0]?.registryLogin).toEqual({
+      registry: "registry.example.com",
+      username: "robot",
+      password: SEALED,
+    });
+  });
 
   it("runs in the image of the project's Dockerfile, as it is on the default branch", async () => {
     const t = await setUp(commitFile("box/Dockerfile", "FROM evil\n"), sandbox, box);

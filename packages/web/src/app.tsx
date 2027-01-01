@@ -50,6 +50,7 @@ import { POLICY_PARTS, PoliciesPage, type PolicyPart } from "./pages/policies.js
 import { PricesPage } from "./pages/prices.js";
 import { ProjectsPage } from "./pages/projects.js";
 import { QualityPage } from "./pages/quality.js";
+import { RegistriesPage } from "./pages/registries.js";
 import { ReviewPage } from "./pages/review.js";
 import { SecretsPage } from "./pages/secrets.js";
 import { SettingsPage } from "./pages/settings.js";
@@ -173,6 +174,11 @@ const agentsPage = createRoute({
   path: "/agents",
   component: AgentsPage,
 });
+const registriesPage = createRoute({
+  getParentRoute: () => root,
+  path: "/registries",
+  component: RegistriesPage,
+});
 const audit = createRoute({ getParentRoute: () => root, path: "/audit", component: AuditPage });
 const policies = createRoute({
   getParentRoute: () => root,
@@ -235,6 +241,7 @@ const routeTree = root.addChildren([
   people,
   projectsPage,
   agentsPage,
+  registriesPage,
   settings,
   audit,
   policies,

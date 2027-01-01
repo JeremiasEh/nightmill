@@ -8,6 +8,7 @@ import {
   type Logger,
   type ModelAccess,
   type ModelUsage,
+  type RegistryLogin,
   type RunEndReason,
   type RunHandle,
   type Runner,
@@ -48,6 +49,7 @@ import {
   limitBytes,
 } from "./image-build.js";
 import { DockerRunnerSettings, type DockerRunnerSettingsInput } from "./options.js";
+import { dockerRegistryAuth, RegistryLogins } from "./registry-logins.js";
 
 export interface DockerRunnerDependencies {
   bundles: BundleStore;
@@ -55,6 +57,8 @@ export interface DockerRunnerDependencies {
   logger?: Logger;
   /** For tests. */
   docker?: DockerClient;
+  /** Opens the logins of private image registries; without it, the runner takes none. */
+  logins?: RegistryLogins;
 }
 
 const silent: Logger = { debug() {}, info() {}, warn() {}, error() {} };
@@ -78,6 +82,7 @@ class ActiveRun {
  */
 export class DockerRunner implements Runner, ImageBuilder {
   readonly isolations: readonly Isolation[];
+  readonly #logins: RegistryLogins;
   readonly #settings: DockerRunnerSettings;
   readonly #docker: DockerClient;
   readonly #bundles: BundleStore;
@@ -93,11 +98,16 @@ export class DockerRunner implements Runner, ImageBuilder {
     this.#bundles = dependencies.bundles;
     this.#egress = dependencies.egress ?? closedEgress;
     this.#logger = dependencies.logger ?? silent;
+    this.#logins = dependencies.logins ?? new RegistryLogins();
     this.isolations = Object.keys(this.#settings.runtimes) as Isolation[];
   }
 
   get modelAccess(): ModelAccess | undefined {
     return this.#egress.modelAccess;
+  }
+
+  get sealingKey(): string | undefined {
+    return this.#logins.publicKey;
   }
 
   /** Fails if Docker is unreachable or a configured runtime is unknown to it. */
@@ -171,8 +181,10 @@ export class DockerRunner implements Runner, ImageBuilder {
   async #executeBuild(spec: ImageBuildSpec, run: ActiveRun): Promise<void> {
     let end: Extract<RunnerEvent, { type: "end" }>;
     try {
-      await this.#pull(spec.base, (stream, line) =>
-        run.events.push({ type: "output", stream, line }),
+      await this.#pull(
+        spec.base,
+        (stream, line) => run.events.push({ type: "output", stream, line }),
+        spec.registryLogin,
       );
       const base = await this.#docker.inspectImage(spec.base);
       const key = imageKey(spec, base.Id);
@@ -369,11 +381,20 @@ export class DockerRunner implements Runner, ImageBuilder {
    * agent's from its registry, is pulled once. The digest pins it: what comes
    * is what the administrator named, or nothing.
    */
-  async #pull(image: string, emit: (stream: OutputStream, line: string) => void): Promise<void> {
+  async #pull(
+    image: string,
+    emit: (stream: OutputStream, line: string) => void,
+    login?: RegistryLogin,
+  ): Promise<void> {
     if (!/^[^\s@]+@sha256:[0-9a-f]{64}$/.test(image)) return;
     if (await this.#docker.hasImage(image)) return;
-    emit("stderr", `nightmill: pulling ${image}`);
-    await this.#docker.pullImage(image);
+    const auth =
+      login === undefined ? undefined : dockerRegistryAuth(await this.#logins.open(login, image));
+    emit(
+      "stderr",
+      `nightmill: pulling ${image}${login === undefined ? "" : ` as ${login.username}`}`,
+    );
+    await this.#docker.pullImage(image, auth);
   }
 
   /** Marks a Docker object as this instance's. */
@@ -407,7 +428,7 @@ export class DockerRunner implements Runner, ImageBuilder {
 
     let end: Extract<RunnerEvent, { type: "end" }>;
     try {
-      await this.#pull(spec.image, emit);
+      await this.#pull(spec.image, emit, spec.registryLogin);
       for (const name of Object.values(volumes)) {
         created.volumes.push(
           await this.#docker.createVolume(this.#own(volumeBody(spec.runId, name))),

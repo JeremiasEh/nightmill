@@ -34,11 +34,13 @@ import {
   POD_PATHS,
   type PodSettings,
   podName,
+  pullSecretName,
   READY_FILE,
   runPod,
   STOP_SCRIPT,
 } from "./kubernetes/pods.js";
 import { KubernetesRunnerSettings, type KubernetesRunnerSettingsInput } from "./options.js";
+import { dockerConfigJson, RegistryLogins } from "./registry-logins.js";
 
 export interface KubernetesRunnerDependencies {
   client: KubernetesClient;
@@ -49,6 +51,8 @@ export interface KubernetesRunnerDependencies {
   pollMs?: number;
   /** Tells this runner's pods from other runners' in the namespace; by default the host's name. */
   runnerId?: string;
+  /** Opens the logins of private image registries; without it, the runner takes none. */
+  logins?: RegistryLogins;
 }
 
 /** The host's name as a label value: its pod's name in Kubernetes. */
@@ -116,6 +120,7 @@ export class KubernetesRunner implements Runner {
   readonly #pollMs: number;
   readonly #active = new Map<string, ActiveRun>();
   readonly #runnerId: string;
+  readonly #logins: RegistryLogins;
 
   constructor(settings: KubernetesRunnerSettingsInput, dependencies: KubernetesRunnerDependencies) {
     this.#settings = KubernetesRunnerSettings.parse(settings);
@@ -125,11 +130,16 @@ export class KubernetesRunner implements Runner {
     this.#logger = dependencies.logger ?? silent;
     this.#pollMs = dependencies.pollMs ?? 1000;
     this.#runnerId = runnerLabel(dependencies.runnerId ?? hostname());
+    this.#logins = dependencies.logins ?? new RegistryLogins();
     this.isolations = Object.keys(this.#settings.runtimeClasses) as Isolation[];
   }
 
   get modelAccess(): ModelAccess | undefined {
     return this.#egress.modelAccess;
+  }
+
+  get sealingKey(): string | undefined {
+    return this.#logins.publicKey;
   }
 
   get #namespace(): string {
@@ -325,8 +335,29 @@ export class KubernetesRunner implements Runner {
         ...this.#podSettings,
         runtimeClass: this.#settings.runtimeClasses[spec.isolation as "gvisor"] as string,
       };
-      await this.#client.createPod(this.#namespace, runPod(spec, settings, attachment));
+      // Opened before anything is made: a login that does not open ends the run here.
+      const login =
+        spec.registryLogin === undefined
+          ? undefined
+          : await this.#logins.open(spec.registryLogin, spec.image);
+      const pod = await this.#client.createPod(this.#namespace, runPod(spec, settings, attachment));
       created = true;
+      if (login !== undefined) {
+        // The kubelet pulls the agent's image after prepare, with the Secret by then.
+        await this.#client.createSecret(this.#namespace, {
+          apiVersion: "v1",
+          kind: "Secret",
+          type: "kubernetes.io/dockerconfigjson",
+          metadata: {
+            name: pullSecretName(name),
+            labels: pod.metadata.labels ?? {},
+            ownerReferences: [
+              { apiVersion: "v1", kind: "Pod", name, uid: pod.metadata.uid, controller: true },
+            ],
+          },
+          data: { ".dockerconfigjson": Buffer.from(dockerConfigJson(login)).toString("base64") },
+        });
+      }
 
       // 1. prepare: the pod has its address once prepare runs.
       const started = await this.#until(run, name, "prepare", this.#settings.startTimeoutSeconds, {

@@ -5,6 +5,7 @@
  */
 import { MODEL_PATTERN, PROVIDER_NAME } from "./egress.js";
 import type { RunSpec } from "./runner.js";
+import { imageRegistry } from "./sealed.js";
 
 /**
  * The value for environment variables that a CLI insists on, such as an API
@@ -192,6 +193,26 @@ export function checkRunSpec(spec: RunSpec, options: CheckRunSpecOptions = {}): 
       problem(`files[${index}].content`, `contains what looks like ${kind}`);
     }
   });
+
+  const login = spec.registryLogin;
+  if (login !== undefined) {
+    // A login goes only to the registry the image comes from.
+    if (login.registry !== imageRegistry(spec.image)) {
+      problem("registryLogin.registry", "must be the registry of the image");
+    }
+    if (!/^[^\s:]{1,256}$/.test(login.username)) {
+      problem("registryLogin.username", "use 1 to 256 characters without spaces or `:`");
+    }
+    const sealed = login.password as unknown as Record<string, unknown> | null;
+    if (
+      typeof sealed !== "object" ||
+      sealed === null ||
+      sealed.v !== 1 ||
+      !["key", "nonce", "data"].every((field) => typeof sealed[field] === "string")
+    ) {
+      problem("registryLogin.password", "must be sealed for the runner");
+    }
+  }
 
   return problems;
 }

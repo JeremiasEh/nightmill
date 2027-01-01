@@ -24,6 +24,7 @@ export type PagePath =
   | "/projects"
   | "/people"
   | "/agents"
+  | "/registries"
   | "/models"
   | "/model-access"
   | "/prices"
@@ -64,6 +65,11 @@ export const REPORT_TABS: readonly Tab[] = [
   { to: "/delivery", label: "Delivery" },
   { to: "/quality", label: "Quality" },
   { to: "/costs", label: "Costs" },
+];
+
+export const AGENT_TABS: readonly Tab[] = [
+  { to: "/agents", label: "Agents" },
+  { to: "/registries", label: "Registries" },
 ];
 
 export const MODEL_TABS: readonly Tab[] = [
@@ -109,7 +115,13 @@ export const NAVIGATION: readonly NavGroup[] = [
     items: [
       { label: "Projects", icon: Boxes, to: "/projects", hint: "Repositories and how they work" },
       { label: "People", icon: Users, to: "/people", hint: "Accounts, roles and API tokens" },
-      { label: "Agents", icon: Bot, to: "/agents", hint: "The coding agents projects use" },
+      {
+        label: "Agents",
+        icon: Bot,
+        to: "/agents",
+        hint: "The coding agents projects use, and where their images come from",
+        tabs: AGENT_TABS,
+      },
       {
         label: "Models",
         icon: Cpu,

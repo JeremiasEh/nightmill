@@ -11,6 +11,7 @@ import { Agent, request, WebSocket } from "undici";
 export interface Pod {
   metadata: {
     name: string;
+    uid?: string;
     labels?: Record<string, string>;
     annotations?: Record<string, string>;
     creationTimestamp?: string;
@@ -125,6 +126,15 @@ export class KubernetesClient {
 
   createPod(namespace: string, pod: object): Promise<Pod> {
     return this.#json("POST", `/api/v1/namespaces/${namespace}/pods`, pod) as Promise<Pod>;
+  }
+
+  /**
+   * Creates a Secret. The runner may create Secrets, never read, list or
+   * change them: it makes one for a run's registry login, owned by the run's
+   * pod, so that Kubernetes deletes it with the pod.
+   */
+  async createSecret(namespace: string, secret: object): Promise<void> {
+    await this.#json("POST", `/api/v1/namespaces/${namespace}/secrets`, secret);
   }
 
   async getPod(namespace: string, name: string): Promise<Pod | undefined> {

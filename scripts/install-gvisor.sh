@@ -16,8 +16,10 @@ sudo runsc install
 sudo systemctl reload docker
 
 for _ in $(seq 30); do
-  if docker info --format '{{json .Runtimes}}' | grep -q '"runsc"'; then
-    runsc --version | head -1
+  # Read whole: with pipefail, a reader that stops early (grep -q, head) fails the
+  # pipeline with SIGPIPE as soon as the writer has more to say.
+  if docker info --format '{{json .Runtimes}}' | grep '"runsc"' >/dev/null; then
+    runsc --version | sed -n 1p
     exit 0
   fi
   sleep 1

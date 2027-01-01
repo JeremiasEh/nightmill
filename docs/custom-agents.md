@@ -43,14 +43,45 @@ A `factory.yaml` names it like any other agent: `agent: my-agent`. Only
 administrators add or change agents, and the [audit log](web.md#audit-log)
 records each change.
 
-**Where the image comes from.** With Docker, the runner pulls an image it does
-not have yet, by its digest, the first time a run needs it. That works for public
-images. For a private registry, pull it once on the host (`docker pull <image>`),
-since the runner sends no registry credentials. On Kubernetes, the kubelet pulls
-it with the runner's `imagePullSecrets` (see [Kubernetes](kubernetes.md)).
+**Where the image comes from.** The runner pulls an image it does not have
+yet, by its digest, the first time a run needs it. Public images need nothing
+more; for a private registry, see below.
 
 A [project image](project-images.md) can build on a custom agent's image as on
 any other.
+
+## Private registries
+
+An image from a private registry, such as your company's Harbor, Artifactory,
+GitHub's `ghcr.io` or a cloud's, needs a login to it. Add one under **Agents →
+Registries**: the registry as images name it (`registry.example.com`, with the
+port if it has one, or `docker.io`), a user, and a password or token. Give one
+that can only read images.
+
+Each run whose image comes from that registry pulls with it: on Docker the
+runner hands it to Docker for that pull, and on Kubernetes it makes a Secret
+for the run that the run's pod owns, so that Kubernetes deletes it with the pod.
+A [project image](project-images.md) built on such an image pulls it the same
+way.
+
+**Who can read it.** Your browser encrypts the password for nightmill's runner,
+whose key is `secrets/runner/sealing_key` (made by `setup.sh`) or, on
+Kubernetes, in the chart's `-internal` Secret. It is bound to the registry and
+the user: a login sealed for one does not open for another. nightmill's
+server, its database, settings exports, logs and backups hold only what the
+runner can open. The runner opens it only to pull an image of that registry.
+The run itself never gets it. Like model keys, a server that is already taken
+over could serve a changed page that reads the password while it is typed.
+
+In `nightmill.yaml`, `imageRegistries` holds what the page stores: by registry,
+`username` and `password`, the sealed blob. It is meant to be copied from a
+settings export, not written by hand.
+
+On Kubernetes, the runner may create Secrets in the runs namespace for this,
+never read, list or change them ([Kubernetes runner](kubernetes-runner.md)).
+Nodes keep the images they pulled: another pod on the same node can start an
+image from there without the login. Keep agents of images that must stay
+private on nodes of their own (`nodeSelector`).
 
 ## The contract
 

@@ -202,6 +202,7 @@ spec:
                   items:
                     - { key: runner_token, path: runner_token }
                     - { key: egress_token, path: egress_token }
+                    - { key: runner_sealing_key, path: sealing_key }
         - name: kubernetes
           projected:
             defaultMode: 0440

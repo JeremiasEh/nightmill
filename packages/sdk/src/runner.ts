@@ -7,8 +7,10 @@
  * hosts in `egress` and the model providers in `models`. After the run the sandbox is thrown away; only the result
  * bundle and the logs remain.
  */
+
 import type { SandboxFile } from "./agent.js";
 import type { ModelUsage } from "./model.js";
+import type { SealedSecret } from "./sealed.js";
 
 /**
  * - `gvisor`, `microvm`: a separate kernel boundary. Production-ready.
@@ -71,6 +73,21 @@ export interface RunSpec {
   about: RunAbout;
   isolation: Isolation;
   limits: RunLimits;
+  /** The login to pull `image` with, where its registry needs one. */
+  registryLogin?: RegistryLogin | undefined;
+}
+
+/**
+ * A login to a private image registry, to pull a run's image. The password or
+ * token is sealed for the runner (`@nightmill/sdk/sealed`) under
+ * `registryLoginSeal(registry, username)`: the control plane passes it on but
+ * cannot read it, and it opens for that registry and user only.
+ */
+export interface RegistryLogin {
+  /** As `imageRegistry` gives it, such as `registry.example.com` or `docker.io`. */
+  registry: string;
+  username: string;
+  password: SealedSecret;
 }
 
 export const RUN_END_REASONS = [
@@ -155,6 +172,8 @@ export interface Runner {
   readonly isolations: readonly Isolation[];
   /** With an egress proxy that takes sealed credentials. */
   readonly modelAccess?: ModelAccess | undefined;
+  /** The public key registry logins are sealed for; absent where the runner takes none. */
+  readonly sealingKey?: string | undefined;
   /** Implementations must reject a spec that fails `checkRunSpec`, with a `RunRejectedError`. */
   start(spec: RunSpec): Promise<RunHandle>;
 }

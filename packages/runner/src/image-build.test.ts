@@ -1,6 +1,7 @@
 import { Readable } from "node:stream";
 import { buffer } from "node:stream/consumers";
 import type { ImageBuildSpec } from "@nightmill/sdk";
+import { newSealingKey, registryLoginSeal, SealingKey, sealSecret } from "@nightmill/sdk/sealed";
 import { describe, expect, it } from "vitest";
 import { DirectoryBundleStore } from "./bundle-store.js";
 import type { DockerClient } from "./docker/client.js";
@@ -15,6 +16,7 @@ import {
   limitBytes,
 } from "./image-build.js";
 import { DockerRunnerSettings } from "./options.js";
+import { RegistryLogins } from "./registry-logins.js";
 
 const image = `sha256:${"a".repeat(64)}`;
 const spec: ImageBuildSpec = {
@@ -215,5 +217,73 @@ describe("an agent image from a registry", () => {
     }
     expect(pulled).toEqual([named]);
     expect(lines).toEqual([`nightmill: pulling ${named}`]);
+  });
+
+  it("is pulled with the registry's login, which only the runner can open", async () => {
+    const { privateKey, publicKey } = await newSealingKey();
+    const logins = new RegistryLogins(await SealingKey.fromPem(privateKey));
+    const login = {
+      registry: "registry.example.com",
+      username: "robot",
+      password: await sealSecret(
+        publicKey,
+        registryLoginSeal("registry.example.com", "robot"),
+        "s3cret-token",
+      ),
+    };
+    const auths: (string | undefined)[] = [];
+    const docker = {
+      hasImage: async () => false,
+      pullImage: async (_reference: string, auth?: string) => void auths.push(auth),
+      inspectImage: async () => {
+        throw new Error("stop here");
+      },
+    };
+    const runner = new DockerRunner(
+      { helperImage: image, builderImage: image },
+      {
+        bundles: {
+          read: () => Promise.reject(new Error("unused")),
+          write: () => Promise.reject(new Error("unused")),
+          freeBytes: async () => 1e12,
+        },
+        docker: docker as unknown as DockerClient,
+        logins,
+        egress: {
+          attach: async () => ({ env: {}, hosts: {} }),
+          close: async () => [],
+          detach: async () => {},
+        },
+      },
+    );
+    expect(runner.sealingKey).toBe(publicKey);
+    const lines: string[] = [];
+    const handle = await runner.buildImage({ ...spec, base: named, registryLogin: login });
+    for await (const event of handle.events()) {
+      if (event.type === "output" || event.type === "end") lines.push(JSON.stringify(event));
+    }
+    expect(JSON.parse(Buffer.from(auths[0] ?? "", "base64url").toString())).toEqual({
+      username: "robot",
+      password: "s3cret-token",
+      serveraddress: "registry.example.com",
+    });
+    // What the run's log shows names the user, never the token.
+    expect(lines.join("\n")).toContain(`pulling ${named} as robot`);
+    expect(lines.join("\n")).not.toContain("s3cret-token");
+
+    // Sealed for another user: it does not open, and nothing is pulled.
+    auths.length = 0;
+    const other = await runner.buildImage({
+      ...spec,
+      buildId: "image-3",
+      base: named,
+      registryLogin: { ...login, username: "someone-else" },
+    });
+    const ends: string[] = [];
+    for await (const event of other.events()) {
+      if (event.type === "end") ends.push(event.message ?? "");
+    }
+    expect(auths).toEqual([]);
+    expect(ends[0]).toMatch(/cannot be opened/);
   });
 });

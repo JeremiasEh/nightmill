@@ -41,6 +41,11 @@ rules:
   - apiGroups: [networking.k8s.io]
     resources: [networkpolicies]
     verbs: [list]
+  # A run's registry login, as a Secret its pod owns, so that it goes with the
+  # pod. Only create: the runner never reads, lists or changes Secrets.
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [create]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
