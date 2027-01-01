@@ -4,9 +4,15 @@ How to update is in [Deployment](deployment.md#operating-it) (Docker Compose) an
 
 Before any update, back up: `docker compose run --rm backup now` (see [Backups](deployment.md#backups)). Updates skip no release: going from 0.1 to 0.3 means reading both sections below.
 
-## From 0.10 to 0.11 (not released yet)
+## From 0.10 to 0.11
 
-**What you have to do:** nothing beyond the update. The database gets small tables at the first start, by itself.
+**What you have to do:**
+
+- **Before you update**, give each project its members, or `viewer: [everyone]` (see "Only members see a project" below): projects are no longer seen by everyone.
+- **With Docker Compose**, nothing beyond the update: the installer and `setup.sh` make the runner's new sealing key (`secrets/runner/sealing_key`) and build or fetch the agent base image by themselves.
+- **On Kubernetes**, build the Claude Code image anew on the release's agent base image (`--build-arg BASE_IMAGE="$NIGHTMILL_AGENT_BASE_IMAGE"`, see [Kubernetes](kubernetes.md#setting-it-up)) and push it, then `helm upgrade`: it adds the runner's sealing key to the `-internal` Secret and lets the runner create Secrets in the runs namespace. Runs with an image of the old kind fail.
+
+The database gets its new tables at the first start, by itself.
 
 **Assistants:** nightmill is an MCP server now. Claude Code, Codex, ChatGPT and other assistants can show what waits for people, tickets and logs, and decide gates and answer agents for them, as they are, once each person allows it in the browser (OAuth). A reverse proxy in front has to pass on `/oauth/` and `/.well-known/` too, as it usually passes on everything. See [Assistants](assistants.md).
 
