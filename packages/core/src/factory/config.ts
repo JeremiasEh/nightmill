@@ -7,6 +7,7 @@
 import { matchesGlob } from "node:path/posix";
 import type { z } from "zod";
 import type { GateKind, GateMode } from "../domain.js";
+import type { FlowGraph } from "../flow/graph.js";
 import { type ArchitectureRule, parseRule } from "./architecture-rules.js";
 import type { BuiltinStage } from "./builtin-stages.js";
 import { deliversDocuments } from "./documents.js";
@@ -228,6 +229,11 @@ export interface FactoryConfig {
   limited?: string[];
   /** In pipeline order. */
   stages: Stage[];
+  /**
+   * The way between the stages, if it is not one after the other: the flow a
+   * ticket keeps from its start. Without it, `stages` in their order.
+   */
+  flow?: FlowGraph;
   tasks: Task[];
   principles: string[];
   /** Test suites by name, as `suites` in `factory.yaml` defines them. */

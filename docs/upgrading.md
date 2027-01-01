@@ -4,6 +4,12 @@ How to update is in [Deployment](deployment.md#operating-it) (Docker Compose) an
 
 Before any update, back up: `docker compose run --rm backup now` (see [Backups](deployment.md#backups)). Updates skip no release: going from 0.1 to 0.3 means reading both sections below.
 
+## From 0.11 to 0.12 (not released yet)
+
+**What you have to do:** nothing beyond the update. The database gets a small table at the first start, by itself.
+
+**A ticket keeps the order of its stages:** a ticket now goes through its stages in the order they had when it started. Stages added, removed or moved in `factory.yaml` count from the next ticket on, not for tickets under way; what each stage does, and the company's policies, still count as they are now. A ticket whose next stage was taken out waits for a person. Tickets that started before the update go on as before. See [Orchestrator](orchestrator.md#persistence-and-the-job-queue).
+
 ## From 0.10 to 0.11
 
 **What you have to do:**

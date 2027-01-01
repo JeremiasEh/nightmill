@@ -11,6 +11,12 @@ No I/O, clock or ids: the same history always gives the same state, so every
 transition is tested directly, and a ticket's state can be rebuilt from its
 events (`replay`) after a crash.
 
+**The flow.** Which stage comes after which, and where tests and checks send
+work back, is the ticket's flow: a graph from its start to its end. A
+`stages:` list is a flow in which each stage passes to the next one, and tests
+and verifications send work back to the last agent stage before them that does
+the work.
+
 ## A stage
 
 | Phase        | Ticket status | Means                                                                                                                                                             |
@@ -130,6 +136,13 @@ the same database.
   with the ticket's last event, so a later change to `factory.yaml` does not
   rewrite how earlier events were read. `replay` rebuilds it from the events
   as a check.
+- **A ticket keeps its flow.** When it starts, the order of its stages is stored
+  with it (`ticket_flows`, never changed), and it goes on in that order: stages
+  added to `factory.yaml` or moved since then count from the next ticket on.
+  What each stage does, such as its agent, prompt or gate, is read as it is now,
+  and so are the company's policies. If the flow leads to a stage that is no
+  longer there, the ticket waits for a person, with why. Tickets that started
+  before 0.12 follow their project's stages as they are.
 - **Events are serialized per ticket** by a row lock on the ticket.
 - **Events that do not apply** are recorded too, with the reason, and change
   nothing.
