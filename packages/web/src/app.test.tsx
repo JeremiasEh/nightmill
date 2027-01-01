@@ -5490,3 +5490,79 @@ describe("an agent of the company's own image", () => {
     ]);
   });
 });
+
+describe("the logins of private image registries", () => {
+  it("are sealed in the browser for the runner, and shown without the password", async () => {
+    const runner = await SealingKey.fromPem((await newSealingKey()).privateKey);
+    const image = `registry.example.com/agents/ours@sha256:${"e".repeat(64)}`;
+    answers["GET /agents"] = () => [
+      200,
+      {
+        agents: [
+          {
+            name: "ours",
+            plugin: "custom",
+            custom: { image, command: [], providers: ["openai"] },
+            credential: null,
+            maxBudgetUsd: null,
+            otherModels: null,
+            model: null,
+            maxRuns: null,
+            instructions: null,
+            mcp: [],
+            skills: [],
+            settings: [],
+            projects: [],
+          },
+        ],
+        plugins: ["claude-code", "custom"],
+        missingImages: [],
+        versions: {},
+        changeable: true,
+        source: "store",
+      },
+    ];
+    let images = [{ registry: "ghcr.io", username: "bot", agents: [] as string[] }];
+    answers["GET /registries"] = () => [
+      200,
+      { images, sealingKey: runner.publicKey, changeable: true, source: "store" },
+    ];
+    const sent: { username: string; password: unknown }[] = [];
+    answers["PUT /registries/images/registry.example.com"] = ({ body }) => {
+      sent.push(body as (typeof sent)[number]);
+      images = [
+        ...images,
+        { registry: "registry.example.com", username: "robot", agents: ["ours"] },
+      ];
+      return [200, { version: 2, restart: true }];
+    };
+    open("/registries");
+    const user = userEvent.setup();
+    // A tab of Agents.
+    expect((await screen.findByRole("navigation", { name: "Agents" })).textContent).toBe(
+      "AgentsRegistries",
+    );
+    const ghcr = await screen.findByRole("region", { name: "ghcr.io" });
+    expect(ghcr.textContent).toContain("Asbot");
+    expect(ghcr.textContent).toContain("Forno agent yet");
+
+    await user.click(screen.getByRole("button", { name: /Add a login/ }));
+    // The registry of the company's own agent is offered first.
+    expect(screen.getByLabelText<HTMLInputElement>("Registry").value).toBe("registry.example.com");
+    await user.type(screen.getByLabelText("User"), "robot");
+    await user.type(screen.getByLabelText("Password or token"), "s3cret");
+    await user.click(screen.getByRole("button", { name: "Save login" }));
+    expect((await screen.findByRole("status")).textContent).toContain(
+      "The login to registry.example.com is saved.",
+    );
+    // What left the browser is sealed: only the runner opens it, for that registry and user.
+    expect(JSON.stringify(sent)).not.toContain("s3cret");
+    expect(sent[0]?.username).toBe("robot");
+    expect(
+      await runner.open("registry login registry.example.com for robot", sent[0]?.password),
+    ).toBe("s3cret");
+    expect(
+      (await screen.findByRole("region", { name: "registry.example.com" })).textContent,
+    ).toContain("Forours");
+  });
+});

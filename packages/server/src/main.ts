@@ -172,6 +172,7 @@ async function main(): Promise<void> {
     logs,
     logger,
     run: { isolation, limits },
+    registryLogins: config.imageRegistries,
     prices: config.prices,
     ...(config.http.publicUrl === undefined ? {} : { publicUrl: config.http.publicUrl }),
     evidence: { ...(signer && { signer }), version: process.env.NIGHTMILL_VERSION ?? "dev" },
@@ -334,6 +335,7 @@ async function main(): Promise<void> {
     trustedProxies: config.http.trustedProxies,
     settings: store,
     modelAccess: runner.modelAccess,
+    registrySealingKey: runner.sealingKey,
     projectSetup: new ProjectSetup({
       config,
       settings: store,

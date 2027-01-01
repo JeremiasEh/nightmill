@@ -166,3 +166,24 @@ export class SealingKey {
     }
   }
 }
+
+/**
+ * The registry an image comes from, as Docker reads a reference: the first
+ * part of the name if it looks like a host (a dot, a port or `localhost`),
+ * otherwise Docker Hub. Undefined for a local image id (`sha256:...`).
+ */
+export function imageRegistry(image: string): string | undefined {
+  if (image.startsWith("sha256:")) return undefined;
+  const name = image.split("@")[0] ?? image;
+  const slash = name.indexOf("/");
+  if (slash === -1) return "docker.io";
+  const first = name.slice(0, slash).toLowerCase();
+  return first.includes(".") || first.includes(":") || first === "localhost" ? first : "docker.io";
+}
+
+/**
+ * The name a registry's password or token is sealed under for the runner: the
+ * registry and the user, so that a sealed login works for them only.
+ */
+export const registryLoginSeal = (registry: string, username: string) =>
+  `registry login ${registry} for ${username}`;

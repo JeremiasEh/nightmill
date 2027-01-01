@@ -85,6 +85,9 @@ export interface PodSettings {
 }
 
 /** A pod name that Kubernetes accepts for any run id, and differs between instances. */
+/** The Secret with a run's registry login: its pod's name and `-pull`. */
+export const pullSecretName = (pod: string) => `${pod}-pull`;
+
 export function podName(instance: string, runId: string): string {
   const hash = createHash("sha256").update(`${instance}/${runId}`).digest("hex").slice(0, 20);
   return `${instance}-run-${hash}`;
@@ -161,6 +164,13 @@ function helperResources(settings: PodSettings) {
 
 export function runPod(spec: RunSpec, settings: PodSettings, egress: EgressAttachment) {
   const env = { ...spec.env, ...egress.env, HOME: settings.home };
+  // The run's own login, made beside the pod, once the pod is there to own it.
+  const pullSecrets = [
+    ...settings.imagePullSecrets,
+    ...(spec.registryLogin === undefined
+      ? []
+      : [pullSecretName(podName(settings.instance, spec.runId))]),
+  ];
   const cpu = String(spec.limits.cpus);
   const memory = `${spec.limits.memoryMb}Mi`;
   // A backstop if the runner is gone: it deletes the pod itself otherwise.
@@ -212,8 +222,8 @@ export function runPod(spec: RunSpec, settings: PodSettings, egress: EgressAttac
       ...(Object.keys(settings.nodeSelector).length > 0
         ? { nodeSelector: settings.nodeSelector }
         : {}),
-      ...(settings.imagePullSecrets.length > 0
-        ? { imagePullSecrets: settings.imagePullSecrets.map((name) => ({ name })) }
+      ...(pullSecrets.length > 0
+        ? { imagePullSecrets: pullSecrets.map((name) => ({ name })) }
         : {}),
       initContainers: [
         {

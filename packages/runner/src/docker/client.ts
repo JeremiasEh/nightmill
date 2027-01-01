@@ -29,6 +29,7 @@ interface RequestOptions {
   raw?: Buffer | Readable;
   /** Status codes that are not errors, besides 2xx. */
   accept?: number[];
+  headers?: Record<string, string>;
 }
 
 export interface ContainerState {
@@ -58,7 +59,7 @@ export class DockerClient {
     const payload =
       options.raw ??
       (options.body === undefined ? undefined : Buffer.from(JSON.stringify(options.body)));
-    const headers: Record<string, string | number> = {};
+    const headers: Record<string, string | number> = { ...options.headers };
     if (payload !== undefined) {
       headers["Content-Type"] = options.raw ? "application/x-tar" : "application/json";
       // A stream has no known length and is sent in chunks.
@@ -285,13 +286,14 @@ export class DockerClient {
 
   /**
    * Pulls an image named by digest, such as a custom agent's, with the
-   * daemon's network. Only public images, or those the daemon may already
-   * read: it sends no registry credentials.
+   * daemon's network. `auth` is a login as `X-Registry-Auth` wants it, for a
+   * private registry; Docker uses it for this pull only.
    */
-  async pullImage(reference: string): Promise<void> {
+  async pullImage(reference: string, auth?: string): Promise<void> {
     const at = reference.lastIndexOf("@");
     const { body } = await this.#request("POST", "/images/create", {
       query: { fromImage: reference.slice(0, at), tag: reference.slice(at + 1) },
+      ...(auth !== undefined && { headers: { "X-Registry-Auth": auth } }),
     });
     // The answer is a stream of JSON lines; a failure after its start is in there.
     const lines = (await readAll(body)).toString("utf8").trim().split(/\r?\n/);

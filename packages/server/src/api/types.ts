@@ -718,6 +718,15 @@ export interface AgentView {
   projects: string[];
 }
 
+/** Agents → Registries: where agents' images come from, and their logins (never the passwords). */
+export interface RegistriesView {
+  images: { registry: string; username: string; agents: string[] }[];
+  /** The runner's public key to seal logins for; null if it has none. */
+  sealingKey: string | null;
+  changeable: boolean;
+  source: "file" | "store" | "default";
+}
+
 export interface AgentsView {
   agents: AgentView[];
   plugins: string[];

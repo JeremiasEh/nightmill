@@ -58,6 +58,8 @@ export class RemoteRunner implements Runner, ImageBuilder {
   private constructor(
     options: RemoteRunnerOptions,
     readonly isolations: readonly Isolation[],
+    /** What registry logins are sealed for; absent if the runner has no sealing key. */
+    readonly sealingKey?: string,
   ) {
     this.#options = { reconnectAttempts: 10, reconnectDelayMs: 500, ...options };
   }
@@ -123,7 +125,7 @@ export class RemoteRunner implements Runner, ImageBuilder {
     for (let waited = false; ; waited = true) {
       try {
         const health = HealthSchema.parse(await probe.#call("GET", "/health"));
-        return new RemoteRunner(rest, health.isolations);
+        return new RemoteRunner(rest, health.isolations, health.sealingKey);
       } catch (error) {
         const code = (error as NodeJS.ErrnoException).code;
         const absent = code === "ENOENT" || code === "ECONNREFUSED";

@@ -34,6 +34,11 @@ export const RunnerServiceConfig = z
     socket: z.string().min(1).default("/run/nightmill/runner.sock"),
     /** File with the shared token, such as a compose secret. */
     tokenFile: z.string().min(1).default("/run/secrets/runner_token"),
+    /**
+     * The key registry logins are sealed for, made by `setup.sh` or the Helm
+     * chart. Without the file, the runner takes no logins.
+     */
+    sealingKeyFile: z.string().min(1).default("/run/secrets/sealing_key"),
     /** Directory with the git bundles, shared with the control plane. */
     bundleDirectory: z.string().min(1),
     docker: DockerRunnerSettings.optional(),

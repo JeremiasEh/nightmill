@@ -34,6 +34,23 @@ function fields(spec: RunSpec, allowInsecure = false): string[] {
 }
 
 describe("checkRunSpec", () => {
+  it("takes a registry login only for the registry of the image, sealed", () => {
+    const sealed = { v: 1 as const, key: "k", nonce: "n", data: "d" };
+    const image = `registry.example.com/agent@sha256:${"a".repeat(64)}`;
+    const login = { registry: "registry.example.com", username: "bot", password: sealed };
+    expect(checkRunSpec({ ...valid, image, registryLogin: login })).toEqual([]);
+    expect(
+      checkRunSpec({ ...valid, image, registryLogin: { ...login, registry: "evil.example" } }),
+    ).toEqual([{ field: "registryLogin.registry", message: "must be the registry of the image" }]);
+    expect(
+      checkRunSpec({
+        ...valid,
+        image,
+        registryLogin: { ...login, username: "a b", password: "plain" as never },
+      }).map(({ field }) => field),
+    ).toEqual(["registryLogin.username", "registryLogin.password"]);
+  });
+
   it("accepts a hardened spec", () => {
     expect(checkRunSpec(valid)).toEqual([]);
   });

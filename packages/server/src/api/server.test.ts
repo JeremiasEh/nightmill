@@ -4182,6 +4182,77 @@ describe.skipIf(!databaseUrl)("API", () => {
       expect((await put({ model: "a/b", price: null })).statusCode).toBe(409);
     });
 
+    it("keeps logins to private image registries, sealed for the runner", async () => {
+      await start();
+      const view = async () => (await call("GET", "/registries", {}, api)).json();
+      const put = (registry: string, body: unknown) =>
+        call("PUT", `/registries/images/${registry}`, { body }, api);
+      const sealed = { v: 1, key: "k", nonce: "n", data: "d" };
+      // Without the runner's key, nothing can be sealed for it.
+      expect(await view()).toEqual({
+        images: [],
+        sealingKey: null,
+        changeable: true,
+        source: "default",
+      });
+      expect((await put("ghcr.io", { username: "bot", password: sealed })).statusCode).toBe(409);
+
+      await api.close();
+      api = await createApi({
+        ...options,
+        settings: settingsStore,
+        registrySealingKey: "runner-key",
+      });
+      expect((await put("ghcr.io", { username: "bot", password: "plain" })).statusCode).toBe(400);
+      expect((await put("Not A Host", { username: "bot", password: sealed })).statusCode).toBe(400);
+      expect((await put("ghcr.io", { username: "bot", password: sealed })).json()).toMatchObject({
+        restart: true,
+      });
+      // An agent whose image comes from there.
+      const image = `ghcr.io/acme/ours@sha256:${"c".repeat(64)}`;
+      expect(
+        (
+          await call(
+            "PUT",
+            "/agents/ours",
+            { body: { plugin: "custom", image, providers: ["openai"] } },
+            api,
+          )
+        ).statusCode,
+      ).toBe(200);
+      expect(await view()).toMatchObject({
+        images: [{ registry: "ghcr.io", username: "bot", agents: ["ours"] }],
+        sealingKey: "runner-key",
+      });
+      // What it answers never has the sealed password in it.
+      expect(JSON.stringify(await view())).not.toContain('"data"');
+      expect((await call("DELETE", "/registries/images/ghcr.io", {}, api)).statusCode).toBe(200);
+      expect((await call("DELETE", "/registries/images/ghcr.io", {}, api)).statusCode).toBe(404);
+      expect((await settingsStore.history()).map((version) => version.comment).slice(0, 3)).toEqual(
+        [
+          "image registries: ghcr.io removed",
+          "agents: ours added",
+          "image registries: ghcr.io added, as bot",
+        ],
+      );
+
+      // Only administrators.
+      const as = await login("r@example.com", await accounts.add("r@example.com", "R", "reviewer"));
+      const headers = { cookie: as.cookie };
+      expect((await call("GET", "/registries", { headers }, api)).statusCode).toBe(403);
+      expect(
+        (
+          await call(
+            "PUT",
+            "/registries/images/ghcr.io",
+            { body: { username: "x", password: sealed }, headers },
+            api,
+          )
+        ).statusCode,
+      ).toBe(403);
+      await accounts.remove("r@example.com");
+    });
+
     it("shows and changes the company's agents", async () => {
       await start();
       await api.close();

@@ -4,7 +4,7 @@
  * like one, and its result is never trusted more than any other image.
  */
 import { checkRunSpec, isEgressHost, type RunSpecProblem } from "./run-spec.js";
-import type { Isolation, RunAbout, RunHandle, RunLimits } from "./runner.js";
+import type { Isolation, RegistryLogin, RunAbout, RunHandle, RunLimits } from "./runner.js";
 
 export interface ImageBuildSpec {
   /** Names the build like a run id names a run; the two must differ. */
@@ -25,6 +25,8 @@ export interface ImageBuildSpec {
   about: RunAbout;
   isolation: Isolation;
   limits: RunLimits;
+  /** The login to pull `base` with, where its registry needs one. */
+  registryLogin?: RegistryLogin | undefined;
 }
 
 export interface ImageBuilder {
@@ -54,6 +56,7 @@ export function checkImageBuildSpec(spec: ImageBuildSpec): RunSpecProblem[] {
     about: spec.about,
     isolation: spec.isolation,
     limits: spec.limits,
+    registryLogin: spec.registryLogin,
   }).map(({ field, message }) => ({
     field: { runId: "buildId", image: "base" }[field] ?? field,
     message,

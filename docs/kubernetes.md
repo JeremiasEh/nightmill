@@ -51,7 +51,8 @@ docker push registry.example.com/nightmill/agent-claude-code:1
 
 Build it anew with each release: the server and the agent images keep to the
 same [agent contract](custom-agents.md). A [custom agent](custom-agents.md)'s
-image from a private registry is pulled with the runner's `imagePullSecrets`.
+image from a private registry needs only a login under Agents → Registries;
+`imagePullSecrets` in the values still work for every run.
 
 nightmill's own images are those of a [release](https://github.com/JeremiasEh/nightmill/releases):
 `deploy/release.env` in its archive names them by digest. Then write your values:

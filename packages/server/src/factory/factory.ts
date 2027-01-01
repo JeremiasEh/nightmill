@@ -57,6 +57,7 @@ import {
   type ModelUsage,
   mcpEndpoint,
   modelEndpoint,
+  type RegistryLogin,
   type RepoRef,
   type RunHandle,
   type RunLimits,
@@ -66,6 +67,7 @@ import {
   type RunSpec,
   registryEndpoint,
 } from "@nightmill/sdk";
+import { imageRegistry, type SealedSecret } from "@nightmill/sdk/sealed";
 import type { Pool } from "pg";
 import { audit, NIGHTMILL } from "../api/audit.js";
 import { isModelFile } from "../architecture/model.js";
@@ -150,6 +152,11 @@ export interface FactoryOptions {
   logs: RunLogs;
   logger: Logger;
   run: { isolation: Isolation; limits: RunLimits };
+  /**
+   * Logins to private image registries, by registry, sealed for the runner:
+   * a run or build gets the one of its image's registry.
+   */
+  registryLogins?: Record<string, { username: string; password: SealedSecret }>;
   /** Branches nightmill works on: `<prefix><ticket id>`. Default `nightmill/`. */
   branchPrefix?: string;
   /** What models cost; for runs whose agent did not get to say it. */
@@ -1217,6 +1224,7 @@ export class Factory {
       },
       isolation: this.#options.run.isolation,
       limits: this.#options.run.limits,
+      ...this.#registryLogin(image),
     };
 
     // Its image may have taken a while: a stop set meanwhile still counts.
@@ -1248,6 +1256,15 @@ export class Factory {
       throw error;
     }
     await this.#follow(context, project, agent, ref, ticket, run.id, base, handle);
+  }
+
+  /** The login to pull `image` with, if its registry has one. */
+  #registryLogin(image: string): { registryLogin?: RegistryLogin } {
+    const registry = imageRegistry(image);
+    const login = registry === undefined ? undefined : this.#options.registryLogins?.[registry];
+    return login === undefined || registry === undefined
+      ? {}
+      : { registryLogin: { registry, username: login.username, password: login.password } };
   }
 
   /**
@@ -1286,6 +1303,7 @@ export class Factory {
           about: { project: project.slug, stage: "", agent: "", model: "", task: "" },
           isolation: run.isolation,
           limits: { ...run.limits, timeoutSeconds: BUILD_TIMEOUT_SECONDS },
+          ...this.#registryLogin(base),
         });
       } catch (error) {
         if (!(error instanceof RunRejectedError)) throw error;

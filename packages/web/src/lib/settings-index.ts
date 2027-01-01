@@ -3,6 +3,7 @@ export type SettingPage =
   | "/setup"
   | "/projects"
   | "/agents"
+  | "/registries"
   | "/people"
   | "/settings"
   | "/policies"
@@ -106,6 +107,14 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
     to: "/model-access",
     keywords:
       "model providers api key anthropic claude subscription oauth token openai gpt amazon bedrock aws google vertex ai ollama vllm litellm own model egress proxy credentials",
+  },
+  {
+    title: "Image registries",
+    page: "Registries",
+    to: "/registries",
+    hash: "image-registries",
+    keywords:
+      "private registry login docker image pull credentials token ghcr harbor artifactory ecr gcr acr custom agent",
   },
   {
     title: "Add a project",

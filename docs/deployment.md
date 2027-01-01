@@ -344,7 +344,7 @@ agents:
 - **Instructions** come first in each run's prompt, with every harness; the stage's `prompt` follows as `## This task` and only adds to them.
 - **MCP servers and skills** come from the company's policies, not a group's: an agent runs in every project, and a group's are for its projects. A run gets the agent's beside those of its stage and project. Reviews and risk ratings (`agentReview`, `risk.assess`) get none of its MCP servers, as they get none of the stage's.
 - **Risk rating:** an agent named under `risk.assess` without a `model` rates with the agent's model, as a stage would; an agent without one, with the model of the stage it rates.
-- **Your own agents:** `plugin: custom` runs an image of your own, or of others, that keeps to the [agent contract](custom-agents.md), with its `image` by digest, its `command` and the `providers` whose API it speaks.
+- **Your own agents:** `plugin: custom` runs an image of your own, or of others, that keeps to the [agent contract](custom-agents.md), with its `image` by digest, its `command` and the `providers` whose API it speaks. An image from a private registry pulls with the login under Agents → Registries (`imageRegistries`; see [Private registries](custom-agents.md#private-registries)).
 - **Model** and **runs at once:** see [An agent's model](#models) and [Runs at once](#runs-at-once). With [`fixedAgents`](#minimum-gates), a `factory.yaml` cannot set another model.
 
 ### Models

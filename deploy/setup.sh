@@ -138,6 +138,16 @@ if [ ! -s secrets/egress/sealing_key ]; then
   echo "created deploy/secrets/egress/sealing_key"
 fi
 
+# Logins to private image registries, entered in the web interface, are sealed
+# for this key, which only the runner has.
+if [ ! -s secrets/runner/sealing_key ]; then
+  docker run --rm --network none --read-only --cap-drop ALL "$image" \
+    nightmill-egress --new-sealing-key > secrets/runner/sealing_key.new
+  mv secrets/runner/sealing_key.new secrets/runner/sealing_key
+  if [ "$(id -u)" = 0 ]; then chown "$uid:$gid" secrets/runner/sealing_key; fi
+  echo "created deploy/secrets/runner/sealing_key"
+fi
+
 # Kept from the last time, unless it is set anew.
 kept() { sed -n "s/^$1=//p" .env 2>/dev/null || true; }
 port=${NIGHTMILL_PORT:-$(kept NIGHTMILL_PORT)}

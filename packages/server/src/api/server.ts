@@ -25,6 +25,7 @@ import {
   type WebhookDelivery,
   WebhookRefused,
 } from "@nightmill/sdk";
+import { imageRegistry } from "@nightmill/sdk/sealed";
 import fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
 import type { Pool } from "pg";
 import { z } from "zod";
@@ -69,6 +70,7 @@ import {
   DEFAULT_COSTS,
   EXCEPTION_RULE,
   exceptionActive,
+  ImageRegistryName,
   type InstanceConfig,
   InstanceCopies,
   InstanceRecordings,
@@ -166,6 +168,7 @@ import type {
   PricesView,
   RecordingsSetupView,
   RecordingsSummary,
+  RegistriesView,
   RolesView,
   SessionView,
   SettingsVersionView,
@@ -291,6 +294,8 @@ export interface ApiOptions {
   convertManifest?: typeof convertManifest;
   /** The egress proxy's model credentials, sealed for it: the server only passes them on. */
   modelAccess?: ModelAccess | undefined;
+  /** The runner's public key, which registry logins are sealed for. */
+  registrySealingKey?: string | undefined;
   /** For tests: whether an OpenID Connect provider answers. */
   checkOidc?: (settings: OidcSettings) => Promise<void>;
   /** Secrets set in nightmill, and whether a file of a name wins over them. */
@@ -784,6 +789,20 @@ const AgentName = z.object({
     .string()
     .regex(/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/)
     .max(50),
+});
+const ImageRegistryParams = z.object({ registry: ImageRegistryName });
+/** A login to a private image registry, its password or token sealed for the runner. */
+export const ImageRegistryChange = z.strictObject({
+  username: z
+    .string()
+    .trim()
+    .regex(/^[^\s:]{1,256}$/, "use a user name without spaces or `:`"),
+  password: z.strictObject({
+    v: z.literal(1),
+    key: z.string(),
+    nonce: z.string(),
+    data: z.string(),
+  }),
 });
 const GitHubAppStart = z.strictObject({
   /** Empty: the app belongs to the account of who creates it. */
@@ -2978,6 +2997,99 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       }
       return writeAgents(request, write, agents, `agents: ${name} removed`);
     });
+    // Logins to private image registries, sealed in the browser for the runner.
+    const registriesWritable = async () => {
+      const current = await settings.load();
+      if (current.locked || current.sources.imageRegistries === "file") {
+        throw new ApiError(409, "nightmill.yaml sets `imageRegistries`: change them there");
+      }
+      const latest = await settings.latest();
+      return { current, latest, document: latest?.document ?? {} };
+    };
+    const writeRegistries = async (
+      request: FastifyRequest,
+      write: Awaited<ReturnType<typeof registriesWritable>>,
+      imageRegistries: Record<string, unknown>,
+      comment: string,
+    ) => {
+      const { id, email } = accountOf(request);
+      try {
+        const version = await settings.write({
+          base: write.latest?.version ?? 0,
+          document: { ...write.document, imageRegistries },
+          author: { id, name: email },
+          comment,
+        });
+        return { version, restart: true };
+      } catch (error) {
+        if (!(error instanceof SettingsError)) throw error;
+        throw new ApiError(error.code === "invalid" ? 400 : 409, error.message);
+      }
+    };
+    app.get(
+      "/api/v1/registries",
+      { config: { role: "admin" } },
+      async (): Promise<RegistriesView> => {
+        const current = await settings.load();
+        const agents = current.config.agents;
+        return {
+          images: Object.entries(current.config.imageRegistries).map(([registry, login]) => ({
+            registry,
+            username: login.username,
+            // The custom agents whose image comes from there.
+            agents: Object.entries(agents)
+              .filter(([, agent]) => {
+                const image = (agent.with as { image?: unknown }).image;
+                return typeof image === "string" && imageRegistry(image) === registry;
+              })
+              .map(([name]) => name),
+          })),
+          sealingKey: options.registrySealingKey ?? null,
+          changeable: !current.locked && current.sources.imageRegistries !== "file",
+          source: current.sources.imageRegistries,
+        };
+      },
+    );
+    app.put(
+      "/api/v1/registries/images/:registry",
+      { config: { role: "admin" } },
+      async (request) => {
+        const { registry } = parse(ImageRegistryParams, request.params);
+        const login = parse(ImageRegistryChange, request.body);
+        if (options.registrySealingKey === undefined) {
+          throw new ApiError(409, "the runner has no sealing key: run ./setup.sh again");
+        }
+        const write = await registriesWritable();
+        const stored = (write.document.imageRegistries ??
+          write.current.config.imageRegistries) as Record<string, unknown>;
+        const added = !Object.hasOwn(stored, registry);
+        return writeRegistries(
+          request,
+          write,
+          { ...stored, [registry]: login },
+          `image registries: ${registry} ${added ? "added" : "changed"}, as ${login.username}`,
+        );
+      },
+    );
+    app.delete(
+      "/api/v1/registries/images/:registry",
+      { config: { role: "admin" } },
+      async (request) => {
+        const { registry } = parse(ImageRegistryParams, request.params);
+        const write = await registriesWritable();
+        const stored = {
+          ...((write.document.imageRegistries ?? write.current.config.imageRegistries) as Record<
+            string,
+            unknown
+          >),
+        };
+        if (!Object.hasOwn(stored, registry)) {
+          throw new ApiError(404, `no login for ${registry}`);
+        }
+        delete stored[registry];
+        return writeRegistries(request, write, stored, `image registries: ${registry} removed`);
+      },
+    );
     app.put("/api/v1/prices", { config: { role: "admin" } }, async (request) => {
       const { model, price } = parse(PriceChange, request.body);
       const current = await settings.load();
@@ -4424,6 +4536,22 @@ export const ROUTE_DOCS: Readonly<Record<string, RouteDoc>> = {
   },
   "DELETE /api/v1/agents/:name": {
     summary: "Removes a coding agent no project and no risk rating uses",
+    answer: "`{ version, restart }`",
+  },
+  "GET /api/v1/registries": {
+    summary: "Logins to private image registries, and the runner's key to seal them for",
+    description: "Never the passwords or tokens: they are sealed for the runner.",
+    answer: "RegistriesView",
+  },
+  "PUT /api/v1/registries/images/:registry": {
+    summary: "Sets the login to a private image registry",
+    description:
+      "`password` is sealed in the browser for the runner's `sealingKey` under `registry login <registry> for <username>`: nightmill stores and passes it on, but cannot read it. Runs whose image comes from that registry pull with it. The server restarts to apply it.",
+    body: ImageRegistryChange,
+    answer: "`{ version, restart }`",
+  },
+  "DELETE /api/v1/registries/images/:registry": {
+    summary: "Removes the login to a private image registry",
     answer: "`{ version, restart }`",
   },
   "PUT /api/v1/prices": {

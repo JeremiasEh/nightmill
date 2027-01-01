@@ -175,7 +175,11 @@ export class RunnerService {
 
     if (resource === "health" && parts.length === 1) {
       allow(method, "GET");
-      const health: Health = { isolations: [...this.#runner.isolations] };
+      const { sealingKey } = this.#runner;
+      const health: Health = {
+        isolations: [...this.#runner.isolations],
+        ...(sealingKey !== undefined && { sealingKey }),
+      };
       return send(response, 200, health);
     }
     if (resource === "models") {
