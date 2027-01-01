@@ -1530,6 +1530,39 @@ stages:
     expect((await t.state("RS-1")).status).toBe("done");
   });
 
+  it("opens a follow-up pull request for what stages after a merge change, and merges it", async () => {
+    const config = factoryConfig(`
+risk: { autoApprove: low, autoMerge: true }
+stages:
+  implement: { agent: developer, gate: auto }
+  merge: { kind: merge }
+  changelog: { agent: developer, gate: auto }
+  again: { kind: merge }
+`);
+    let version = 0;
+    const t = await setUp(
+      async (work, task) => commitFile(`notes-${++version}.md`, "Notes.\n")(work, task),
+      config,
+    );
+    t.tracker.tickets.push({ externalId: "FLW-1", title: "Notes", body: "Notes.", labels: [] });
+    t.scm.results = { state: "passed", failures: [] };
+    await t.poll();
+    await until(
+      async () => {
+        await t.poll();
+        return t.state("FLW-1");
+      },
+      (s) => s.status === "done",
+    );
+    expect(t.scm.changes.map(({ head, title, state }) => ({ head, title, state }))).toEqual([
+      { head: "nightmill/flw-1", title: "Notes", state: "merged" },
+      { head: "nightmill/flw-1-follow-up", title: "Notes (follow-up)", state: "merged" },
+    ]);
+    // Only the last one closes the issue: the stages after the first still read it.
+    expect(t.scm.bodies.get("1")).not.toContain("Closes FLW-1");
+    expect(t.scm.bodies.get("2")).toContain("Closes FLW-1");
+  });
+
   it("merges after a last stage that publishes nothing, such as tests", async () => {
     const config = factoryConfig(`
 suites: { unit: { command: "true" } }

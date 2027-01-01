@@ -788,12 +788,18 @@ function comesAfter(config: FactoryConfig, stage: string, kinds: readonly Stage[
  */
 const actsOnRisk = (config: FactoryConfig) => flowHas(config, ["risk", "approval"]);
 
-/** The `merge` stage of the ticket's flow, if it has one. */
-function mergeStage(config: FactoryConfig): MergeStage | undefined {
-  const { stages } = flowOf(config);
-  return config.stages.find(
-    (stage): stage is MergeStage => stage.kind === "merge" && stages.includes(stage.name),
-  );
+/**
+ * The `merge` stage that merges what the ticket works on at `from`: that
+ * stage itself, or the first that comes after it in the ticket's flow.
+ */
+function mergeStage(config: FactoryConfig, from: string | undefined): MergeStage | undefined {
+  const flow = flowOf(config);
+  return flow.stages
+    .flatMap((name) => {
+      const found = config.stages.find((stage) => stage.name === name);
+      return found?.kind === "merge" ? [found] : [];
+    })
+    .find(({ name }) => from === undefined || name === from || earlier(flow, name).includes(from));
 }
 
 /**
@@ -1300,8 +1306,9 @@ export function decide(
       if (state.phase !== "publishing" || !isCurrent(state, event) || stage === undefined) {
         return ignore(state, "not the current publication");
       }
-      // A new publication is rated anew: an old rating does not hold for it.
-      const { approved: _, risk: __, ...unapproved } = state;
+      // A new publication is rated anew: an old rating does not hold for it. After a merge,
+      // it is a follow-up pull request, merged at the next merge stage.
+      const { approved: _, risk: __, merged: ___, ...unapproved } = state;
       const published: TicketState = {
         ...unapproved,
         ...(event.risk && { risk: event.risk }),
@@ -1374,7 +1381,7 @@ export function decide(
 
     case "change.merged": {
       if (state.merged) return ignore(state, "it is merged already");
-      const merge = mergeStage(config);
+      const merge = mergeStage(config, state.stage);
       if (merge === undefined) return to(state, { ...INITIAL_STATE, status: "done" }, running());
       // Merged, by nightmill or by a person, also before the flow got there:
       // what comes before the merge is over, what comes after it begins.

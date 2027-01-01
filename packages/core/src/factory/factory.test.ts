@@ -267,16 +267,11 @@ describe("errors", () => {
       },
     ],
     [
-      "two merge stages",
+      "an agent after the last merge",
       withStages(
-        "  build: { agent: developer }\n  merge: { kind: merge }\n  again: { kind: merge }\n",
+        "  build: { agent: developer }\n  merge: { kind: merge }\n  docs: { agent: developer }\n",
       ),
-      { path: "stages.again.kind", message: "merges once, in `merge`", line: 7 },
-    ],
-    [
-      "an agent after the merge",
-      withStages("  merge: { kind: merge }\n  build: { agent: developer }\n"),
-      { path: "stages.build", message: "after the merge come only", line: 6 },
+      { path: "stages.docs", message: "put a `merge` stage after this one", line: 7 },
     ],
     [
       "a notify stage without channels",
@@ -595,6 +590,21 @@ describe("merge and notify stages", () => {
     expect(config.stages.map(({ kind }) => kind)).toEqual(["agent", "merge", "notify", "manual"]);
     expect(config.stages[1]).toEqual({ kind: "merge", name: "merge", network: [], settings: {} });
     expect(config.stages[2]).toMatchObject({ to: ["releases", "ops"], message: "Shipped." });
+  });
+
+  it("may merge again what stages after a merge change, and deploy after the last merge", () => {
+    const config = valid(
+      withStages(
+        "  build: { agent: developer }\n  merge: { kind: merge }\n  changelog: { agent: developer }\n  again: { kind: merge }\n  deploy: { environments: { production: { gate: auto } } }\n",
+      ),
+    );
+    expect(config.stages.map(({ kind }) => kind)).toEqual([
+      "agent",
+      "merge",
+      "agent",
+      "merge",
+      "deploy",
+    ]);
   });
 });
 
