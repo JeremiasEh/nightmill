@@ -97,8 +97,12 @@ NIGHTMILL_TOKEN, such as an API token in CI, win over the sign-in.
 On the server, docker compose exec server nightmill <command> manages
 nightmill itself: check, config, user, secret, backup.`;
 
+/** Set by the build of a standalone binary, which has no package.json beside it. */
+declare const NIGHTMILL_CLI_VERSION: string | undefined;
+
 /** The version the package says it is. */
 function version(): string {
+  if (typeof NIGHTMILL_CLI_VERSION === "string") return NIGHTMILL_CLI_VERSION;
   try {
     const file = new URL("../package.json", import.meta.url);
     return (JSON.parse(readFileSync(file, "utf8")) as { version?: string }).version ?? "dev";

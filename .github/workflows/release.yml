@@ -226,11 +226,38 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "$GITHUB_REF_NAME" app/*
 
+  # The command line as one executable per system, which needs no Node.js:
+  # each built on its own system, as a Node.js single executable application.
+  cli-binary:
+    needs: release
+    strategy:
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, macos-15-intel, windows-latest]
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - run: pnpm install --frozen-lockfile --filter @nightmill/client
+      - run: scripts/build-cli-binary.sh "${GITHUB_REF_NAME#v}" binaries
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cli-${{ matrix.runner }}
+          path: binaries/*
+          if-no-files-found: error
+
   # The developer command line: its packages go to the GitHub release, and the
   # Homebrew formula to a tap if HOMEBREW_TAP and HOMEBREW_TAP_TOKEN are set
   # (see "Releases" in CONTRIBUTING.md).
   client:
-    needs: release
+    needs: [release, cli-binary]
     runs-on: ubuntu-latest
     permissions:
       contents: write # the GitHub release's assets
@@ -245,10 +272,15 @@ jobs:
           node-version-file: .node-version
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec tsc --build packages/client
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: cli-*
+          path: binaries
+          merge-multiple: true
       - name: Pack the command line
         run: |
           sudo apt-get install -y -q rpm >/dev/null
-          scripts/package-client.sh "${GITHUB_REF_NAME#v}" client
+          scripts/package-client.sh "${GITHUB_REF_NAME#v}" client binaries
           [ "$(tar -xzOf client/nightmill-cli-*.tar.gz nightmill-cli/package.json | node -p 'JSON.parse(require("fs").readFileSync(0)).version')" = "${GITHUB_REF_NAME#v}" ]
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
