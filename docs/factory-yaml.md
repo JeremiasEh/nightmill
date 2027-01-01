@@ -45,14 +45,16 @@ case letters, digits and single dashes, e.g. `code-review`.
 
 What a stage does is defined by exactly one of these fields:
 
-| Kind   | Field          | Example                                                                        |
-| ------ | -------------- | ------------------------------------------------------------------------------ |
-| Agent  | `agent`        | `implementation: { agent: developer, gate: review }`                           |
-| Tests  | `suites`       | `tests: { suites: [unit, e2e], gate: auto }`                                   |
-| Deploy | `environments` | `deploy: { environments: { staging: { gate: auto } } }` — see [below](#deploy) |
-| Manual | none           | `sign-off: { gate: manual }` — a human does it                                 |
-| Merge  | `kind: merge`  | `ship: { kind: merge }` — see [Merging at a stage](#merging-at-a-stage)        |
-| Notify | `kind: notify` | `announce: { kind: notify, to: releases }` — see [below](#telling-channels)    |
+| Kind     | Field            | Example                                                                                        |
+| -------- | ---------------- | ---------------------------------------------------------------------------------------------- |
+| Agent    | `agent`          | `implementation: { agent: developer, gate: review }`                                           |
+| Tests    | `suites`         | `tests: { suites: [unit, e2e], gate: auto }`                                                   |
+| Deploy   | `environments`   | `deploy: { environments: { staging: { gate: auto } } }` — see [below](#deploy)                 |
+| Manual   | none             | `sign-off: { gate: manual }` — a human does it                                                 |
+| Merge    | `kind: merge`    | `ship: { kind: merge }` — see [Merging at a stage](#merging-at-a-stage)                        |
+| Notify   | `kind: notify`   | `announce: { kind: notify, to: releases }` — see [below](#telling-channels)                    |
+| Risk     | `kind: risk`     | `rate: { kind: risk }` — see [Rating and approving at stages](#rating-and-approving-at-stages) |
+| Approval | `kind: approval` | `approve: { kind: approval, approvers: [role:lead] }` — people approve                         |
 
 Further fields:
 
@@ -529,6 +531,26 @@ stages:
 - **A review that requests changes** while it waits sends the work back to the last agent stage before the merge, with the review's comments.
 - **Merge conflicts** go to that agent stage too, which merges the target branch into its own, as above; after `orchestrator.maxConflictRounds` such runs, a person decides.
 - A pipeline merges once. After the merge come only `notify` stages and stages a person does (`gate: manual`), for now: the ticket's branch is gone, and stages that would change files there come later.
+
+### Rating and approving at stages
+
+Without these stages, each stage rates and approves its own work at its gate, as above. A `risk` and an `approval` stage put both where you want them:
+
+```yaml
+risk: { assess: { model: fast }, autoApprove: low, autoMerge: true }
+stages:
+  implementation: { agent: developer, gate: auto }
+  tests: { suites: [unit], gate: auto }
+  rate: { kind: risk }
+  approve: { kind: approval, approvers: [role:lead] }
+  ship: { kind: merge }
+```
+
+- **`kind: risk`** rates the change so far. The rules of `risk` rate every change as it is published; with `risk.assess`, the agent rates it at this stage, reading the work as the agent stage before it did, and the stages before it no longer ask it. It always passes. If the agent gives no rating, a person decides how to go on.
+- **`kind: approval`** waits until a person approves: its `approvers`, or those whose roles decide its `gateKind` (`code` by default; or `requirements`, `architecture`). Where `risk.autoApprove` lets changes of the rated risk pass, it passes by itself; `autoApprove: false` has people approve, however low the risk. A high risk always waits for a person, and for `risk.approvers` if you named them.
+- **Requesting changes** at an approval stage sends the work back to the agent stage before it, with the comments. The new work is rated anew.
+- **In such a flow, `auto` gates only go on.** Where the flow has a `risk` or `approval` stage, those decide on the risk: an agent stage's `gate: auto` no longer waits for a person when the risk is too high. The rating goes along with the ticket until its code changes again.
+- What a person approved, a person merges, as above.
 
 ### Telling channels
 

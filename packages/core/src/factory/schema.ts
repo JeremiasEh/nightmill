@@ -360,14 +360,16 @@ export const StageInput = z
       .optional()
       .meta({ description: "Settings for the plugin that runs this stage." }),
     kind: z
-      .enum(["merge", "notify"])
+      .enum(["merge", "notify", "risk", "approval"])
       .optional()
       .meta({
         description:
           "A stage that is none of the kinds the other fields define: `merge` merges the " +
           "ticket's pull request (by itself where `risk.autoMerge` lets it, else a person does), " +
           "and the stages after it run once it is merged; `notify` tells channels that the " +
-          "ticket got there, and goes on at once.",
+          "ticket got there, and goes on at once; `risk` rates the risk of the change so far; " +
+          "`approval` waits until people approve, or passes by itself where `risk.autoApprove` " +
+          "lets the rated risk pass.",
       }),
     to: z
       .union([Name, z.array(Name).min(1)])
@@ -923,9 +925,14 @@ function checkStage(
   }
   if (stage.kind !== undefined) {
     if (path[0] === "tasks") issue("kind", "only a stage of the pipeline has a `kind`");
-    // What else a stage can say is about work, a gate or the network: these have none.
+    // What else a stage can say is about work, a gate or the network: these have none,
+    // but who approves an `approval` stage, and what about.
+    const who = stage.kind === "approval" ? ["approvers", "gateKind", "autoApprove"] : [];
     for (const field of ["gate", "approvers", "gateKind", "network", "with"] as const) {
-      if (stage[field] !== undefined) issue(field, `a \`${stage.kind}\` stage has no \`${field}\``);
+      if (stage[field] !== undefined && !who.includes(field)) {
+        const article = stage.kind === "approval" ? "an" : "a";
+        issue(field, `${article} \`${stage.kind}\` stage has no \`${field}\``);
+      }
     }
   }
   if (stage.kind === "notify" && stage.to === undefined) {
@@ -961,7 +968,7 @@ function checkStage(
       "model",
       "prompt",
       "agentReview",
-      "autoApprove",
+      ...(stage.kind === "approval" ? [] : (["autoApprove"] as const)),
       "delivers",
       "questions",
       "verifies",
@@ -1073,12 +1080,14 @@ function checkStage(
       ? ["requirements", "architecture"]
       : isManual && stage.agent === undefined
         ? ["requirements", "architecture", "code", "verification"]
-        : [];
+        : stage.kind === "approval"
+          ? ["requirements", "architecture", "code"]
+          : [];
     if (!allowed.includes(stage.gateKind)) {
       issue(
         "gateKind",
         allowed.length === 0
-          ? "only a stage that `delivers` only documents (under `docs/` or `architecture/`, or text files), or a `manual` stage, names its `gateKind`"
+          ? "only a stage that `delivers` only documents (under `docs/` or `architecture/`, or text files), a `manual` stage or an `approval` stage names its `gateKind`"
           : `here it is one of ${allowed.map((kind) => `\`${kind}\``).join(", ")}`,
       );
     }

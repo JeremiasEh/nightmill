@@ -81,6 +81,7 @@ export function gateKindOf(stage: Stage): GateKind {
     case "tests":
       return "verification";
     case "manual":
+    case "approval":
       return stage.gateKind ?? "code";
     case "agent":
       if (stage.verifies) return "verification";
@@ -213,6 +214,32 @@ export interface MergeStage {
   settings: Record<string, unknown>;
 }
 
+/**
+ * People approve the work so far: its approvers, or those whose roles decide
+ * its kind of gate. Where the project lets changes of low risk pass by
+ * themselves, it passes without them when the rated risk is low enough.
+ */
+export interface ApprovalStage extends StageBase {
+  kind: "approval";
+  /** What it decides about, for who may; `code` unless `factory.yaml` says. */
+  gateKind?: "requirements" | "architecture" | "code";
+  /** `false`: people approve, however low the risk. */
+  autoApprove?: false;
+}
+
+/**
+ * Rates the risk of the change so far: by the rules of `risk`, and by an agent
+ * where `risk.assess` asks for one. It passes always; the stages after it act
+ * on the rating.
+ */
+export interface RiskStage {
+  kind: "risk";
+  name: string;
+  description?: string;
+  network: string[];
+  settings: Record<string, unknown>;
+}
+
 /** Tells channels that the ticket got here, and goes on at once. */
 export interface NotifyStage {
   kind: "notify";
@@ -227,7 +254,15 @@ export interface NotifyStage {
 }
 
 export type Stage =
-  AgentStage | TestStage | DeployStage | ManualStage | CommandStage | MergeStage | NotifyStage;
+  | AgentStage
+  | TestStage
+  | DeployStage
+  | ManualStage
+  | CommandStage
+  | MergeStage
+  | NotifyStage
+  | ApprovalStage
+  | RiskStage;
 
 /** Work nightmill starts by itself. Each time it gets a ticket whose pipeline is just `stage`. */
 export interface Task {
@@ -420,6 +455,16 @@ function normalizeStage(input: ValidInput, name: string, stage: ValidStage): Sta
     };
   }
   if (stage.kind === "merge") return { ...base, kind: "merge" };
+  if (stage.kind === "risk") return { ...base, kind: "risk" };
+  if (stage.kind === "approval") {
+    return {
+      ...base,
+      gate: { mode: "review", approvers: stage.approvers ?? [] },
+      kind: "approval",
+      ...optional("gateKind", stage.gateKind as ApprovalStage["gateKind"]),
+      ...optional("autoApprove", stage.autoApprove),
+    };
+  }
   if (stage.kind === "notify") {
     return { ...base, kind: "notify", to: list(stage.to), ...optional("message", stage.message) };
   }

@@ -1602,3 +1602,186 @@ stages:
     expect(state).toMatchObject({ stage: "sign-off", phase: "manual" });
   });
 });
+
+describe("risk and approval stages", () => {
+  const level = (of: "low" | "medium" | "high") => ({ level: of, reasons: [] });
+  const flow = (risk: string, approval = "{ kind: approval }") =>
+    factory(`${risk}suites:
+  unit: { command: pnpm test }
+stages:
+  implement: { agent: developer, gate: auto }
+  rate: { kind: risk }
+  approve: ${approval}
+  tests: { suites: [unit], gate: auto }
+`);
+  const published = (config: FactoryConfig, rated?: "low" | "medium" | "high") =>
+    run(config, [
+      { type: "ticket.imported" },
+      { type: "run.succeeded", ...ref(1) },
+      { type: "change.published", ...ref(1), ...(rated && { risk: level(rated) }) },
+    ]);
+
+  it("lets changes of low enough risk pass the approval by themselves", () => {
+    const config = flow("risk: { autoApprove: medium }\n");
+    // The rules rated it as it was published; the approval acts on that.
+    const low = published(config, "medium");
+    expect(low.state).toMatchObject({ stage: "tests", phase: "running", risk: level("medium") });
+    const high = published(config, "high").state;
+    expect(high).toMatchObject({
+      stage: "approve",
+      phase: "gate",
+      status: "waiting",
+      reason: "this change is of high risk",
+    });
+    expect(published(config).state).toMatchObject({
+      stage: "approve",
+      reason: "the risk of this change is not known",
+    });
+    // What people approved, people merge.
+    const approved = run(
+      config,
+      [{ type: "gate.decided", stage: "approve", decision: "approved", feedback: [] }],
+      high,
+    );
+    expect(approved.state).toMatchObject({ stage: "tests", approved: true });
+  });
+
+  it("waits for people where the project or the stage wants them, whatever the risk", () => {
+    expect(published(flow(""), "low").state).toMatchObject({
+      stage: "approve",
+      phase: "gate",
+      reason: "waits for approval at `approve`",
+    });
+    const always = flow(
+      "risk: { autoApprove: medium }\n",
+      "{ kind: approval, autoApprove: false, approvers: [role:lead] }",
+    );
+    expect(published(always, "low").state).toMatchObject({ stage: "approve", phase: "gate" });
+    expect(always.stages[2]).toMatchObject({
+      kind: "approval",
+      gate: { mode: "review", approvers: ["role:lead"] },
+    });
+  });
+
+  it("sends the work back to the agent when people ask for changes", () => {
+    const config = flow("");
+    const waiting = published(config, "low").state;
+    const feedback = [{ author: "lee", body: "Check the input." }];
+    const back = run(
+      config,
+      [{ type: "gate.decided", stage: "approve", decision: "rejected", feedback }],
+      waiting,
+    );
+    expect(back.state).toMatchObject({ stage: "implement", phase: "running", rework: 1, feedback });
+    // Reworked, it is rated anew.
+    expect(back.state.risk).toBeUndefined();
+  });
+
+  it("asks the agent at the risk stage, where the project wants an agent to rate", () => {
+    const config = flow("risk: { autoApprove: low, assess: agent }\n");
+    const assessing = published(config, "low");
+    // Not after the agent stage: the risk stage rates.
+    expect(assessing.state).toMatchObject({ stage: "rate", phase: "assessing", attempt: 1 });
+    expect(assessing.commands).toContainEqual({
+      type: "start-run",
+      stage: "rate.risk",
+      attempt: 1,
+      feedback: [],
+    });
+    const rated = (risk: "low" | "medium") =>
+      run(
+        config,
+        [{ type: "run.succeeded", ...ref(1, "rate.risk"), risk: level(risk) }],
+        assessing.state,
+      ).state;
+    expect(rated("low")).toMatchObject({ stage: "tests", risk: level("low") });
+    expect(rated("medium")).toMatchObject({
+      stage: "approve",
+      reason: "this change is of medium risk",
+    });
+    const failed = run(
+      config,
+      [{ type: "run.failed", ...ref(1, "rate.risk"), reason: "no answer" }],
+      assessing.state,
+    ).state;
+    expect(failed).toMatchObject({
+      stage: "rate",
+      phase: "gate",
+      reason: "no agent has rated the risk: no answer",
+    });
+  });
+
+  it("keeps ratings to flows that act on them", () => {
+    const config = factory(`risk: {}
+suites:
+  unit: { command: pnpm test }
+stages:
+  implement: { agent: developer, gate: auto }
+  tests: { suites: [unit], gate: auto }
+`);
+    expect(published(config, "low").state).toMatchObject({ stage: "tests" });
+    expect(published(config, "low").state.risk).toBeUndefined();
+  });
+});
+
+describe("an approval before the work", () => {
+  it("leaves the auto gate of later work to its risk, as without approval stages", () => {
+    const config = factory(`risk: { autoApprove: low, autoMerge: true }
+stages:
+  sign-off: { kind: approval }
+  implement: { agent: developer, gate: auto }
+`);
+    const waiting = run(config, [{ type: "ticket.imported" }]).state;
+    expect(waiting).toMatchObject({ stage: "sign-off", phase: "gate" });
+    const high = run(
+      config,
+      [
+        { type: "gate.decided", stage: "sign-off", decision: "approved", feedback: [] },
+        { type: "run.succeeded", ...ref(1) },
+        { type: "change.published", ...ref(1), risk: { level: "high", reasons: [] } },
+      ],
+      waiting,
+    ).state;
+    expect(high).toMatchObject({
+      stage: "implement",
+      phase: "gate",
+      reason: "this change is of high risk",
+    });
+  });
+});
+
+describe("a risk stage without an approval after it", () => {
+  it("merges by itself only what is rated low enough", () => {
+    const config = factory(`risk: { autoApprove: low, autoMerge: true, assess: agent }
+stages:
+  implement: { agent: developer, gate: auto }
+  rate: { kind: risk }
+  ship: { kind: merge }
+`);
+    const assessing = run(config, [
+      { type: "ticket.imported" },
+      { type: "run.succeeded", ...ref(1) },
+      { type: "change.published", ...ref(1), risk: { level: "low", reasons: [] } },
+    ]).state;
+    expect(assessing).toMatchObject({ stage: "rate", phase: "assessing" });
+    const rated = (level: "low" | "medium") =>
+      run(
+        config,
+        [{ type: "run.succeeded", ...ref(1, "rate.risk"), risk: { level, reasons: [] } }],
+        assessing,
+      ).state;
+    expect(rated("low")).toMatchObject({ stage: "ship", phase: "merging" });
+    expect(rated("medium")).toMatchObject({
+      stage: "ship",
+      phase: "gate",
+      reason: "this change is of medium risk",
+    });
+    // The rules alone rated it too high: the auto gate asks, as it does without these stages.
+    const high = run(config, [
+      { type: "ticket.imported" },
+      { type: "run.succeeded", ...ref(1) },
+      { type: "change.published", ...ref(1), risk: { level: "high", reasons: [] } },
+    ]).state;
+    expect(high).toMatchObject({ stage: "implement", phase: "gate" });
+  });
+});

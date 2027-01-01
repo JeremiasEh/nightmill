@@ -595,11 +595,13 @@
             "additionalProperties": {}
           },
           "kind": {
-            "description": "A stage that is none of the kinds the other fields define: `merge` merges the ticket's pull request (by itself where `risk.autoMerge` lets it, else a person does), and the stages after it run once it is merged; `notify` tells channels that the ticket got there, and goes on at once.",
+            "description": "A stage that is none of the kinds the other fields define: `merge` merges the ticket's pull request (by itself where `risk.autoMerge` lets it, else a person does), and the stages after it run once it is merged; `notify` tells channels that the ticket got there, and goes on at once; `risk` rates the risk of the change so far; `approval` waits until people approve, or passes by itself where `risk.autoApprove` lets the rated risk pass.",
             "type": "string",
             "enum": [
               "merge",
-              "notify"
+              "notify",
+              "risk",
+              "approval"
             ]
           },
           "to": {
