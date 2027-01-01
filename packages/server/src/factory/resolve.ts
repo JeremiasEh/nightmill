@@ -191,6 +191,27 @@ export function checkOffer(config: FactoryConfig, offer: Offer): string[] {
         if (run !== undefined) network(`${at}.network`, run.network);
       }
     }
+    if (stage.kind === "review") {
+      // What it does not name, it takes from the stage before it, checked there.
+      if (stage.agent !== undefined && !offer.agents.includes(stage.agent)) {
+        problems.push(`${where}.agent: no agent \`${stage.agent}\` is configured`);
+      } else if (stage.agent !== undefined && stage.model !== undefined) {
+        const problem = offer.cannotRun?.(stage.agent, stage.model);
+        if (problem !== undefined) problems.push(`${where}.model: ${problem}`);
+      } else if (stage.model !== undefined) {
+        // Its model with each agent it may run with: those of the stages before it.
+        const agents = new Set(
+          config.stages.flatMap((other) => (other.kind === "agent" ? [other.agent] : [])),
+        );
+        for (const agent of agents) {
+          const problem = offer.cannotRun?.(agent, stage.model);
+          if (problem !== undefined) problems.push(`${where}.model: ${problem}`);
+        }
+      }
+      const { prompt } = stage;
+      if (prompt !== undefined) attempt(`${where}.prompt`, () => repoPath(prompt));
+      continue;
+    }
     if (stage.kind !== "agent") continue;
     if (!offer.agents.includes(stage.agent)) {
       problems.push(`${where}.agent: no agent \`${stage.agent}\` is configured`);

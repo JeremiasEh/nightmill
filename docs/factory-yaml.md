@@ -55,6 +55,7 @@ What a stage does is defined by exactly one of these fields:
 | Notify   | `kind: notify`   | `announce: { kind: notify, to: releases }` — see [below](#telling-channels)                    |
 | Risk     | `kind: risk`     | `rate: { kind: risk }` — see [Rating and approving at stages](#rating-and-approving-at-stages) |
 | Approval | `kind: approval` | `approve: { kind: approval, approvers: [role:lead] }` — people approve                         |
+| Review   | `kind: review`   | `look: { kind: review, model: smart }` — see [Reviewing at a stage](#reviewing-at-a-stage)     |
 
 Further fields:
 
@@ -531,6 +532,22 @@ stages:
 - **A review that requests changes** while it waits sends the work back to the last agent stage before the merge, with the review's comments.
 - **Merge conflicts** go to that agent stage too, which merges the target branch into its own, as above; after `orchestrator.maxConflictRounds` such runs, a person decides.
 - A pipeline merges once. After the merge come only `notify` stages and stages a person does (`gate: manual`), for now: the ticket's branch is gone, and stages that would change files there come later.
+
+### Reviewing at a stage
+
+`agentReview` has a second agent look at a stage's work before its gate. A stage with `kind: review` does the same as a stage of its own, so that one review can look at the work of several stages, or come after the tests:
+
+```yaml
+stages:
+  implementation: { agent: developer, gate: auto }
+  tests: { suites: [unit], gate: auto }
+  security: { kind: review, model: smart, prompt: repo://.nightmill/security.md, rounds: 2 }
+```
+
+- It reviews what the ticket published so far, as the agent stage before it works, with its own `agent`, `model`, `prompt` (`repo://<path>`) and `network` where it names them. It changes nothing. With nothing published, the ticket goes on.
+- **It passes when the agent approves.** Otherwise the work goes back to the agent stage before it, with the comments, up to `rounds` times (default 1); then a person decides: approving goes on, requesting changes sends it back once more.
+- If the agent gives no verdict, a person decides as well.
+- It comes after a stage an agent works in.
 
 ### Rating and approving at stages
 

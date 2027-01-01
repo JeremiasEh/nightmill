@@ -10,6 +10,7 @@ import {
   type LucideIcon,
   Megaphone,
   Rocket,
+  ScanSearch,
   UserCheck,
 } from "lucide-react";
 import { type FormEvent, useRef, useState } from "react";
@@ -844,6 +845,10 @@ const DOER: Record<StageView["kind"], { icon: LucideIcon; text: (stage: StageVie
   notify: { icon: Megaphone, text: () => "Tells its channels, and goes on" },
   risk: { icon: Gauge, text: () => "Rates the risk of the change" },
   approval: { icon: UserCheck, text: () => "People approve the work so far" },
+  review: {
+    icon: ScanSearch,
+    text: ({ agent }) => `The agent ${agent ?? "of the work"} reviews it, and changes nothing`,
+  },
 };
 
 /** What happens when the stage is done, in plain words. */
