@@ -27,19 +27,20 @@ An assistant stays connected for 90 days. **Your account** lists it under **Comm
 
 ## What it can do
 
-| Tool                       | Does                                                                                             |
-| -------------------------- | ------------------------------------------------------------------------------------------------ |
-| `needs_me`                 | The tickets that wait for you: a gate you may decide, or questions you may answer                |
-| `list_tickets`             | Tickets you can see, by project and status                                                       |
-| `get_ticket`               | Where a ticket stands and why: stages, what its agent asks or says at a gate, pull request, cost |
-| `get_changes`              | The files its pull request changes, the riskiest first                                           |
-| `get_log`                  | The end of a run's log: what the agent said and did                                              |
-| `approve`                  | Approves the work at the gate the ticket waits at                                                |
-| `request_changes`          | Sends the work back to its agent, with what to change                                            |
-| `answer`                   | Answers what an agent asks before it works                                                       |
-| `retry`, `cancel`          | Runs a blocked stage again, or stops work on a ticket (administrators of the project)            |
-| `list_tasks`, `start_task` | The projects' [tasks](tasks.md), and starting one now (administrators of the project)            |
-| `list_projects`, `whoami`  | Your projects, and who the tools act as                                                          |
+| Tool                                 | Does                                                                                                                       |
+| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
+| `needs_me`                           | The tickets that wait for you: a gate you may decide, or questions you may answer                                          |
+| `list_tickets`                       | Tickets you can see, by project and status                                                                                 |
+| `get_ticket`                         | Where a ticket stands and why: stages, what its agent asks or says at a gate, pull request, cost                           |
+| `get_changes`                        | The files its pull request changes, the riskiest first                                                                     |
+| `get_log`                            | The end of a run's log: what the agent said and did                                                                        |
+| `approve`                            | Approves the work at the gate the ticket waits at                                                                          |
+| `request_changes`                    | Sends the work back to its agent, with what to change                                                                      |
+| `answer`                             | Answers what an agent asks before it works                                                                                 |
+| `retry`, `cancel`                    | Runs a blocked stage again, or stops work on a ticket (administrators of the project)                                      |
+| `list_tasks`, `start_task`           | The projects' [tasks](tasks.md), and starting one now (administrators of the project)                                      |
+| `list_follow_ups`, `start_follow_up` | What agents [proposed](tasks.md#follow-ups) and left alone, and starting or dismissing one (administrators of the project) |
+| `list_projects`, `whoami`            | Your projects, and who the tools act as                                                                                    |
 
 Tickets are named as on the command line: `shop/42`, or `42` if only one project has it.
 

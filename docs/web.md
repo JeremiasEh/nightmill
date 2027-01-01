@@ -79,6 +79,8 @@ When the ticket waits for a person, what you are asked for comes first, in one f
 
 **Steps** shows the whole way as a flow, one numbered tile per stage and a last one for the merge, with arrows from one to the next (green behind a step that is done, red after one that is stuck): what is done (and who approved it), what happens now, what comes next, and what was skipped, failed or never reached, with each stage's runs, failed runs, rounds sent back and cost. Deploy stages show their environments. The merge tile links to the pull request on the repository's host; **See what changed** opens the changes [in nightmill](#review), where comments go to the agent.
 
+**Follow-ups** lists what its agents noticed but left alone, as out of scope, if the project has a [task for them](tasks.md#follow-ups): click one for why, then **Start** it as a ticket of its own or **Dismiss** it (administrators of the project). Those still open in all your projects are on Home, under **Proposed follow-ups**.
+
 Below, every run with its time, tokens and cost, the log of the selected run (what the agent said and did) and the ticket's history. While a run goes on, the log follows it. Scroll up to stop following, and back to the end to go on. Under **Records**, at the end: the ticket's signed [evidence package](orchestrator.md#evidence-packages) for audits, and, once merged, **Report a failure after the merge…** for reviewers: an incident, a rollback or a fix that had to follow counts as a [change failure](quality.md#change-failures) in Delivery and in the project's autonomy. A reported or found failure shows on top, with **Not a failure** for administrators.
 
 Costs are what the agent reports. With a subscription they are an estimate, not a bill.

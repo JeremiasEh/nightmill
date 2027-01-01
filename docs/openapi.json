@@ -891,6 +891,55 @@
         }
       }
     },
+    "/api/v1/follow-ups": {
+      "get": {
+        "operationId": "getFollowUps",
+        "tags": ["Other"],
+        "summary": "Follow-ups still proposed, in the projects you can see",
+        "description": "Newest first, at most 200, with the ticket each came from and `mayStart`.\n\nNeeds the role viewer; an API token reaches it too.\n\nAnswers `{ followUps: { id, title, body, project, ticketId, ticket, mayStart, … }[] }`.",
+        "x-nightmill-role": "viewer",
+        "x-nightmill-token": true,
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ followUps: { id, title, body, project, ticketId, ticket, mayStart, … }[] }`",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/health": {
       "get": {
         "operationId": "getHealth",
@@ -7717,6 +7766,161 @@
         "responses": {
           "200": {
             "description": "TicketDetailView",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tickets/{id}/follow-ups": {
+      "get": {
+        "operationId": "getTicketsIdFollowUps",
+        "tags": ["Tickets"],
+        "summary": "What the ticket's agents proposed and left alone",
+        "description": "Follow-ups in every state: `proposed`, `started` (with the ticket it became) or `dismissed`, oldest first. `mayStart`: whether you may start or dismiss them.\n\nNeeds the role viewer in the project; an API token reaches it too.\n\nAnswers `{ followUps: { id, title, body, status, createdAt, decidedAt, decidedBy, project, ticketId, ticket, ticketTitle, startedTicketId, startedTicket, mayStart }[] }`.",
+        "x-nightmill-role": "viewer",
+        "x-nightmill-token": true,
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ followUps: { id, title, body, status, createdAt, decidedAt, decidedBy, project, ticketId, ticket, ticketTitle, startedTicketId, startedTicket, mayStart }[] }`",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tickets/{id}/follow-ups/{followUp}/dismiss": {
+      "post": {
+        "operationId": "postTicketsIdFollowUpsFollowUpDismiss",
+        "tags": ["Tickets"],
+        "summary": "Dismisses a follow-up",
+        "description": "For the project's administrators. 409 once it was started or dismissed.\n\nNeeds the role admin in the project; an API token reaches it too.",
+        "x-nightmill-role": "admin",
+        "x-nightmill-token": true,
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "followUp",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Done."
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tickets/{id}/follow-ups/{followUp}/start": {
+      "post": {
+        "operationId": "postTicketsIdFollowUpsFollowUpStart",
+        "tags": ["Tickets"],
+        "summary": "Starts a follow-up as a ticket of the project's follow-up task",
+        "description": "For the project's administrators, with a task `on: { followUps: true }` (409 without one). 409 once it was started or dismissed.\n\nNeeds the role admin in the project; an API token reaches it too.\n\nAnswers `{ ticket, ticketId }`.",
+        "x-nightmill-role": "admin",
+        "x-nightmill-token": true,
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "followUp",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ ticket, ticketId }`",
             "content": {
               "application/json": {
                 "schema": {}

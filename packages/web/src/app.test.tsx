@@ -768,6 +768,76 @@ describe("login", () => {
     );
   });
 
+  it("shows what agents proposed, for administrators to start or dismiss", async () => {
+    const followUp = (fields: Record<string, unknown> = {}) => ({
+      id: "f1",
+      title: "Count cache misses",
+      body: "metrics.ts counts hits only.",
+      status: "proposed",
+      createdAt: AT,
+      decidedAt: null,
+      decidedBy: null,
+      project: "shop",
+      ticketId: "t1",
+      ticket: "42",
+      ticketTitle: "Cache",
+      startedTicketId: null,
+      startedTicket: null,
+      mayStart: true,
+      ...fields,
+    });
+    let followUps = [
+      followUp(),
+      followUp({
+        id: "f2",
+        title: "Pin the image",
+        status: "started",
+        startedTicketId: "t9",
+        startedTicket: "follow-up-1",
+        decidedBy: "Ada",
+      }),
+    ];
+    answers["GET /tickets/t1"] = () => [200, detail()];
+    answers["GET /runs/r1/log"] = () => [200, log([])];
+    answers["GET /tickets/t1/follow-ups"] = () => [200, { followUps }];
+    const started: unknown[] = [];
+    answers["POST /tickets/t1/follow-ups/f1/start"] = () => {
+      started.push("f1");
+      followUps = [
+        followUp({ status: "started", startedTicketId: "t8", startedTicket: "follow-up-2" }),
+        ...followUps.slice(1),
+      ];
+      return [200, { ticket: "follow-up-2", ticketId: "t8" }];
+    };
+    open("/tickets/t1");
+    const user = userEvent.setup();
+    const section = await screen.findByRole("region", { name: "Follow-ups" });
+    expect(within(section).getByText(/Started as/).textContent).toContain("follow-up-1 by Ada");
+    await user.click(within(section).getByRole("button", { name: "Count cache misses" }));
+    expect(within(section).getByText("metrics.ts counts hits only.")).toBeDefined();
+    await user.click(within(section).getByRole("button", { name: "Start" }));
+    await waitFor(() => expect(within(section).getAllByText(/Started as/)).toHaveLength(2));
+    expect(started).toEqual(["f1"]);
+    expect(within(section).queryByRole("button", { name: "Dismiss" })).toBeNull();
+    cleanup();
+
+    // On Home, those the person may start, from all their projects.
+    answers["GET /follow-ups"] = () => [
+      200,
+      {
+        followUps: [
+          followUp({ id: "f3", title: "Add a test" }),
+          followUp({ id: "f4", title: "Not mine", mayStart: false }),
+        ],
+      },
+    ];
+    open("/");
+    const proposed = await screen.findByRole("region", { name: "Proposed follow-ups" });
+    expect(within(proposed).getByRole("button", { name: "Add a test" })).toBeDefined();
+    expect(within(proposed).queryByText("Not mine")).toBeNull();
+    expect(within(proposed).getByRole("link", { name: "shop/42" })).toBeDefined();
+  });
+
   it("lets a person sign in a command line after comparing its code", async () => {
     answers["GET /cli/logins/KDPQ-7XMR"] = () => [
       200,

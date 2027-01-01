@@ -15,6 +15,7 @@ import {
   evidence,
   failure,
   findTicket,
+  followUps,
   giveBack,
   logs,
   readiness,
@@ -72,6 +73,9 @@ export const HELP = `nightmill: follow nightmill's tickets and runs, and decide 
   nightmill tasks [--project p]       tasks of the projects: what starts them, when
                                       they are due, and their latest ticket
   nightmill start <project>/<task>    start a task now (admins)
+  nightmill follow-ups [--project p]  work agents noticed but left alone
+  nightmill follow-ups start <id>     make it a ticket of the follow-up task;
+                                      dismiss <id>: leave it (admins)
   nightmill retry <ticket>            run a blocked stage again
   nightmill cancel <ticket>           stop working on a ticket
 
@@ -291,6 +295,9 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv = process.env)
       return 0;
     case "start":
       await startTask(context, need());
+      return 0;
+    case "follow-ups":
+      await followUps(context, reference, positionals[2], { project: values.project });
       return 0;
     case "retry":
       await retry(context, need());

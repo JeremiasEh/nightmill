@@ -349,6 +349,10 @@ export interface RunInput {
   };
   /** The commit of each of the project's other repositories the run may change, by name. */
   repositories?: Record<string, string>;
+  /** The agent may ask before it works. */
+  ask?: true;
+  /** The agent may propose follow-ups: work it noticed but left alone. */
+  propose?: true;
 }
 
 /** Tasks of `factory.yaml` nightmill keeps an eye on. What they do is not stored. */
@@ -447,6 +451,52 @@ export const runs = pgTable(
       "runs_finished_after_started",
       sql`${t.finishedAt} is null or ${t.startedAt} is null or ${t.finishedAt} >= ${t.startedAt}`,
     ),
+  ],
+);
+
+/**
+ * Work an agent noticed on a ticket but left alone, as out of scope: proposed
+ * to people, who start it as a ticket of the project's follow-up task, or dismiss it.
+ */
+export const followUps = pgTable(
+  "follow_ups",
+  {
+    id: id(),
+    orgId: uuid("org_id").notNull(),
+    /** The ticket whose agent proposed it. */
+    ticketId: uuid("ticket_id").notNull(),
+    runId: uuid("run_id").notNull(),
+    title: text("title").notNull(),
+    /** Why, and what to do, as the agent wrote it. */
+    body: text("body").notNull(),
+    /** `proposed`, `started` or `dismissed`. */
+    status: text("status").notNull().default("proposed"),
+    decidedBy: uuid("decided_by").references(() => users.id),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    /** The ticket it became. */
+    startedTicketId: uuid("started_ticket_id"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    foreignKey({
+      name: "follow_ups_ticket_fk",
+      columns: [t.ticketId, t.orgId],
+      foreignColumns: [tickets.id, tickets.orgId],
+    }),
+    foreignKey({
+      name: "follow_ups_run_fk",
+      columns: [t.runId, t.ticketId, t.orgId],
+      foreignColumns: [runs.id, runs.ticketId, runs.orgId],
+    }),
+    foreignKey({
+      name: "follow_ups_started_ticket_fk",
+      columns: [t.startedTicketId, t.orgId],
+      foreignColumns: [tickets.id, tickets.orgId],
+    }),
+    // The same proposal again, from another attempt, is not a new one.
+    uniqueIndex("follow_ups_ticket_title_key").on(t.ticketId, sql`lower(${t.title})`),
+    index("follow_ups_org_id_status_idx").on(t.orgId, t.status),
+    check("follow_ups_status", sql`${t.status} in ('proposed', 'started', 'dismissed')`),
   ],
 );
 

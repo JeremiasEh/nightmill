@@ -125,6 +125,10 @@ export function projectFiles(options: {
     `    agent: ${agent}`,
     "    on: { readiness: true }",
     "    gate: review",
+    "  follow-up: # agents propose what they noticed but left alone; a person starts it",
+    `    agent: ${agent}`,
+    "    on: { followUps: true }",
+    "    gate: review",
   );
   const files: Record<string, string> = { "factory.yaml": `${lines.join("\n")}\n` };
   if (preset !== "direct") files[".nightmill/story.md"] = STORY_PROMPT;

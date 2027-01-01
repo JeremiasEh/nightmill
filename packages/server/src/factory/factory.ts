@@ -111,6 +111,7 @@ import {
   readEvidence,
 } from "./evidence.js";
 import { scanReverts } from "./failures.js";
+import { FOLLOW_UPS_NOTE, type FollowUpProposal, parseFollowUps } from "./follow-ups.js";
 import { LEARN_PROMPT, learningNotes } from "./learning.js";
 import { FactoryMarks } from "./marks.js";
 import { type MergeResult, mergeApproved, type RelatedTarget } from "./merging.js";
@@ -789,12 +790,32 @@ export class Factory {
   }
 
   /** Whether a run was told that it may ask. */
-  async #mayAsk(runId: string): Promise<boolean> {
-    const { rows } = await this.#options.pool.query<{ ask: boolean | null }>(
-      "select (input->>'ask')::boolean as ask from runs where id = $1",
+  /** Whether the run's agent was told it may ask, and that it may propose follow-ups. */
+  async #mayAsk(runId: string): Promise<{ ask: boolean; propose: boolean }> {
+    const { rows } = await this.#options.pool.query<{
+      ask: boolean | null;
+      propose: boolean | null;
+    }>(
+      `select (input->>'ask')::boolean as ask, (input->>'propose')::boolean as propose
+       from runs where id = $1`,
       [runId],
     );
-    return rows[0]?.ask === true;
+    return { ask: rows[0]?.ask === true, propose: rows[0]?.propose === true };
+  }
+
+  /** Keeps what the agent proposed; the same title on the same ticket only once. */
+  async #propose(
+    context: CommandContext,
+    runId: string,
+    proposals: readonly FollowUpProposal[],
+  ): Promise<void> {
+    for (const { title, why } of proposals) {
+      await this.#options.pool.query(
+        `insert into follow_ups (org_id, ticket_id, run_id, title, body) values ($1, $2, $3, $4, $5)
+         on conflict do nothing`,
+        [context.orgId, context.ticketId, runId, title, why.replaceAll("\0", "")],
+      );
+    }
   }
 
   /** Tells the ticket's tracker what the agent asks, so that people see it there too. */
@@ -1062,13 +1083,17 @@ export class Factory {
       );
       // Only a ticket's own run may ask: nobody answers a task or a replay.
       const ask = command.ask && about === undefined && replay === null && ticket.task === null;
-      let prompt =
-        told &&
-        composePrompt(
-          ask
-            ? { ...told, notes: [told.notes, QUESTIONS_NOTE].filter(Boolean).join("\n\n") }
-            : told,
-        );
+      // Proposals go to a task that works on them; without one, nobody would.
+      const propose =
+        about === undefined &&
+        replay === null &&
+        ticket.task === null &&
+        stage.verifies !== true &&
+        project.config.tasks.some(({ on }) => on.type === "follow-ups");
+      const notes = [told?.notes, ask && QUESTIONS_NOTE, propose && FOLLOW_UPS_NOTE].filter(
+        (note): note is string => typeof note === "string" && note !== "",
+      );
+      let prompt = told && composePrompt({ ...told, notes: notes.join("\n\n") });
       let { feedback } = command;
       if (told !== undefined && about === undefined) {
         if (replay !== null) feedback = (await this.#runInput(replay.run)).feedback;
@@ -1079,6 +1104,7 @@ export class Factory {
             feedback,
             ...(target && { target }),
             ...(ask && { ask: true }),
+            ...(propose && { propose: true }),
             ...(related.some(({ write }) => write) && {
               repositories: Object.fromEntries(
                 related.filter(({ write }) => write).map(({ name, sha }) => [name, sha]),
@@ -1472,7 +1498,14 @@ export class Factory {
       await this.#finishAssessment(context, project, ticket, runId, ref, base, result.summary);
       return;
     }
-    const questions = (await this.#mayAsk(runId)) ? parseQuestions(result.summary) : undefined;
+    const may = await this.#mayAsk(runId);
+    if (may.propose) {
+      const { proposals, rest } = parseFollowUps(result.summary);
+      await this.#propose(context, runId, proposals);
+      // The pull request and the history get the summary without them.
+      result = { ...result, summary: rest };
+    }
+    const questions = may.ask ? parseQuestions(result.summary) : undefined;
     if (questions !== undefined) {
       // What it may have changed is left out: it asked before it knew.
       await this.#askAround(context, project, ticket, ref, questions);

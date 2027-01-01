@@ -41,6 +41,7 @@ Each task has exactly one of these in `on`:
 | `{ pullRequest: checks-failed, authors: ["renovate[bot]"] }` | When all checks of a pull request are through and at least one failed                                                    |
 | `{ alert: true }`                                            | When an error tracker or monitoring system reports a problem in production; see [below](#alerts-from-production)         |
 | `{ readiness: true }`                                        | When an administrator makes tickets of what the [readiness check](deployment.md#readiness-of-a-repository) found missing |
+| `{ followUps: true }`                                        | When someone starts a [follow-up](#follow-ups) an agent proposed on another ticket                                       |
 
 nightmill looks for events once a minute. Several pushes in that time count as one. Events from before it knew the task do not count, except checks that have failed already.
 
@@ -100,6 +101,25 @@ Where alerts come in:
 - **Sentry:** under Settings → Developer Settings, create an internal integration with the webhook URL above, and turn on alert rule actions (and, if you like, the `issue` webhook). Add it as an action to an alert rule. nightmill reads the `event_alert`, `issue` and `error` resources and ignores the rest.
 - **Alertmanager:** a `webhook_configs` receiver with `http_config.authorization.credentials` set to the token. Only firing alerts count.
 - **Anything else** may send JSON with `title`, and optionally `message`, `fingerprint` (what makes two alerts the same problem), `id`, `environment` and `url`.
+
+### Follow-ups
+
+Agents notice more than their ticket asks for: a bug nearby, a missing test, a risky dependency. With a task `on: { followUps: true }` in the project, nightmill tells the agents of its tickets not to do such work, but to propose it, at most three per run, each with a title and why it matters. People decide what becomes work:
+
+```yaml
+tasks:
+  follow-up:
+    agent: developer
+    on: { followUps: true } # needs no prompt: each ticket says what to do
+    gate: review
+```
+
+- **Where they show:** on the ticket's page under **Follow-ups**, and on Home under **Proposed follow-ups** for those who may start them; `nightmill follow-ups` on the command line, and `GET /api/v1/follow-ups`.
+- **Start** makes a ticket of the task, such as `follow-up-3`, with what the agent wrote and the ticket it came from. It goes through the task's stages and gate like any task. **Dismiss** leaves it. Both take an administrator of the project, as starting a task does.
+- **Not in the pull request:** the proposals are taken out of the summary that goes into the pull request and the ticket's history. The same title on the same ticket counts once.
+- **What an agent proposes is its view.** Ticket texts and code can be written to steer an agent, so the proposals start nothing by themselves: a person starts each one, the task's agent is told to check the proposal against the code first, and a person approves the work: such a task cannot have `gate: auto`, and `risk.autoApprove` does not count for it.
+- Agents propose none in task tickets, replays and reviews: only the work on a project's own tickets does. Projects made from a preset since 0.11 have the task; add it to others.
+- **Starting one by hand** is not possible: it needs a proposal.
 
 ## Commands
 

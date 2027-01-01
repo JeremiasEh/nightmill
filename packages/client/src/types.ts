@@ -30,6 +30,17 @@ export interface TicketView {
   costMicroUsd: number;
 }
 
+/** Work an agent noticed on a ticket but left alone. */
+export interface FollowUpView {
+  id: string;
+  title: string;
+  body: string;
+  project: string;
+  ticketId: string;
+  ticket: string;
+  mayStart: boolean;
+}
+
 export interface TaskView {
   project: string;
   name: string;
