@@ -98,6 +98,44 @@ describe("notifications", () => {
 
   const all = ["gate", "question", "blocked"] as const;
 
+  it("tells the channels a notify stage names, if they may hear about the project", async () => {
+    const { n, sent } = notifier(
+      [
+        { name: "releases", kind: "slack", projects: [], events: [] },
+        { name: "hook", kind: "webhook", projects: [], events: [] },
+        { name: "blog", kind: "slack", projects: ["blog"], events: all },
+        { name: "team", kind: "slack", projects: [], events: all },
+      ],
+      {
+        releases: "https://hooks.slack.com/services/T/B/r",
+        hook: "https://hooks.example.com/nightmill",
+        blog: "https://hooks.slack.com/services/T/B/b",
+        team: "https://hooks.slack.com/services/T/B/t",
+      },
+    );
+    const reached = {
+      project: "shop",
+      ticket: waiting.ticket,
+      stage: "announce",
+      message: "It is in main.",
+      link: waiting.link,
+    };
+    await n.sendStage(["releases", "hook", "blog"], reached);
+    // Not `team`, which the stage does not name; not `blog`, which is for another project.
+    expect(sent.map(({ url }) => url).sort()).toEqual([
+      "https://hooks.example.com/nightmill",
+      "https://hooks.slack.com/services/T/B/r",
+    ]);
+    expect(sent.find(({ url }) => url.includes("slack"))?.body).toEqual({
+      text: 'shop SHOP-12 "Thank &lt;!channel&gt; &amp; co" reached announce: It is in main. <https://nightmill.example.com/tickets/t1|Ticket in nightmill>',
+    });
+    expect(sent.find(({ url }) => url.includes("hooks.example.com"))?.body).toMatchObject({
+      event: "stage.reached",
+      text: 'shop SHOP-12 "Thank <!channel> & co" reached announce: It is in main.',
+      stage: "announce",
+    });
+  });
+
   it("sends each channel what it asked for, in its own form", async () => {
     const { n, sent } = notifier(
       [

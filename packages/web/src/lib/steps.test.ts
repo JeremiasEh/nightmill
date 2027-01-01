@@ -153,3 +153,51 @@ describe("stepsOf", () => {
     ]);
   });
 });
+
+describe("stepsOf with a merge stage", () => {
+  const pipeline: NonNullable<TicketDetailView["pipeline"]> = [
+    { name: "implement", kind: "agent", environments: [], gate: "code" },
+    { name: "ship", kind: "merge", environments: [], gate: "code" },
+    { name: "announce", kind: "notify", environments: [], gate: "code" },
+    { name: "sign-off", kind: "manual", environments: [], gate: "code" },
+  ];
+
+  it("shows the merge at its own stage, with nothing added after the last one", () => {
+    const waiting = brief({
+      pipeline,
+      status: "waiting",
+      stage: "ship",
+      phase: "merge",
+      change: CHANGE,
+      runs: [run("implement")],
+      history: [event("implement", { type: "run.succeeded", stage: "implement", attempt: 1 })],
+    });
+    expect(waiting.map(([name, state, status]) => [name, state, status])).toEqual([
+      ["implement", "done", "Passed"],
+      ["ship", "waiting", "Ready: merge the pull request"],
+      ["announce", "next", "Next"],
+      ["sign-off", "next", "Later"],
+    ]);
+  });
+
+  it("shows it merged once the ticket went on after it", () => {
+    const after = brief({
+      pipeline,
+      status: "waiting",
+      stage: "sign-off",
+      phase: "manual",
+      change: CHANGE,
+      runs: [run("implement")],
+      history: [
+        event("implement", { type: "run.succeeded", stage: "implement", attempt: 1 }),
+        event("ship", { type: "change.merged" }),
+      ],
+    });
+    expect(after.map(([name, state, status]) => [name, state, status])).toEqual([
+      ["implement", "done", "Passed"],
+      ["ship", "done", "Merged"],
+      ["announce", "done", "Sent"],
+      ["sign-off", "waiting", "Waits for a person to do it"],
+    ]);
+  });
+});

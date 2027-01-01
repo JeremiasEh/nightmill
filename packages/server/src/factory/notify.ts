@@ -63,6 +63,22 @@ export function unusualText(alert: UnusualCost): string {
     : `${alert.project}: ticket ${alert.ticket.externalId} "${alert.ticket.title}" has cost ${cost}, ${times} times what its tickets usually cost (${usual}).`;
 }
 
+/** A ticket that reached a `notify` stage, as its message tells it. */
+export interface StageReached {
+  project: string;
+  ticket: { id: string; externalId: string; title: string; url: string | null };
+  stage: string;
+  /** What the stage says, as `factory.yaml` has it; null: only where the ticket is. */
+  message: string | null;
+  link: string | null;
+}
+
+/** The line a chat shows for a `notify` stage. */
+export function stageText(reached: StageReached): string {
+  const where = `${reached.project} ${reached.ticket.externalId} "${reached.ticket.title}" reached ${reached.stage}`;
+  return reached.message === null ? `${where}.` : `${where}: ${reached.message}`;
+}
+
 /** One ticket that waits, as a message tells it. */
 export interface Waiting {
   project: string;
@@ -226,6 +242,37 @@ export class Notifier {
               reason: error instanceof Error ? error.message : String(error),
             },
           );
+        }
+      }),
+    );
+  }
+
+  /**
+   * What a `notify` stage says, to the channels it names; only those that may
+   * hear about the project. A channel that cannot be reached is logged.
+   */
+  async sendStage(names: readonly string[], reached: StageReached): Promise<void> {
+    const to = this.#channels.filter(
+      (channel) =>
+        names.includes(channel.name) &&
+        (channel.projects.length === 0 || channel.projects.includes(reached.project)),
+    );
+    await Promise.all(
+      to.map(async (channel) => {
+        try {
+          await this.#postBody(
+            channel,
+            costPayload(channel.kind, stageText(reached), reached.link, "Ticket in nightmill", {
+              event: "stage.reached",
+              ...reached,
+            }),
+          );
+        } catch (error) {
+          this.#logger.warn("cannot send a stage's message", {
+            channel: channel.name,
+            ticketId: reached.ticket.id,
+            reason: error instanceof Error ? error.message : String(error),
+          });
         }
       }),
     );

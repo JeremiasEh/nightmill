@@ -359,12 +359,33 @@ export const StageInput = z
       .record(z.string(), z.unknown())
       .optional()
       .meta({ description: "Settings for the plugin that runs this stage." }),
+    kind: z
+      .enum(["merge", "notify"])
+      .optional()
+      .meta({
+        description:
+          "A stage that is none of the kinds the other fields define: `merge` merges the " +
+          "ticket's pull request (by itself where `risk.autoMerge` lets it, else a person does), " +
+          "and the stages after it run once it is merged; `notify` tells channels that the " +
+          "ticket got there, and goes on at once.",
+      }),
+    to: z
+      .union([Name, z.array(Name).min(1)])
+      .optional()
+      .meta({
+        description:
+          "For `kind: notify`: the notification channels to tell, as `notifications` in " +
+          "nightmill.yaml names them.",
+      }),
+    message: z.string().trim().min(1).max(500).optional().meta({
+      description: "For `kind: notify`: what it says. Without it, where the ticket is.",
+    }),
   })
   .strict()
   .meta({
     description:
-      "A pipeline stage. Exactly one of `agent`, `suites` or `environments` defines what it does; " +
-      "a `manual` stage has none of them.",
+      "A pipeline stage. Exactly one of `agent`, `suites`, `environments` or `kind` defines what " +
+      "it does; a `manual` stage has none of them.",
   });
 
 const Suite = z
@@ -764,6 +785,20 @@ export const FactoryInput = z
     for (const [name, stage] of stages) {
       checkStage(config, ["stages", name], stage, ctx);
     }
+    const merges = stages.filter(([, stage]) => stage.kind === "merge").map(([name]) => name);
+    for (const name of merges.slice(1)) {
+      const message = `the pipeline merges once, in \`${merges[0]}\``;
+      ctx.addIssue({ code: "custom", path: ["stages", name, "kind"], message });
+    }
+    const merge = stages.findIndex(([, stage]) => stage.kind === "merge");
+    // After the merge, the ticket's branch is gone: what changes files there comes later.
+    for (const [name, stage] of merge === -1 ? [] : stages.slice(merge + 1)) {
+      if (stage.kind !== "notify" && stage.gate !== "manual") {
+        const message =
+          "after the merge come only `notify` stages and stages a person does (`gate: manual`)";
+        ctx.addIssue({ code: "custom", path: ["stages", name], message });
+      }
+    }
     for (const [name, task] of Object.entries(config.tasks ?? {})) {
       const { description: _, on, command: script, pipeline, learn, ...stage } = task;
       const issue = (path: string[], message: string) =>
@@ -877,14 +912,29 @@ function checkStage(
   const issue = (field: string, message: string) =>
     ctx.addIssue({ code: "custom", path: [...path, field], message });
 
-  const kinds = (["agent", "suites", "environments"] as const).filter(
+  const kinds = (["agent", "suites", "environments", "kind"] as const).filter(
     (k) => stage[k] !== undefined,
   );
   if (kinds.length > 1) {
     issue(
       kinds[1] ?? "agent",
-      `a stage has only one of agent, suites or environments, not ${kinds.join(" and ")}`,
+      `a stage has only one of agent, suites, environments or kind, not ${kinds.join(" and ")}`,
     );
+  }
+  if (stage.kind !== undefined) {
+    if (path[0] === "tasks") issue("kind", "only a stage of the pipeline has a `kind`");
+    // What else a stage can say is about work, a gate or the network: these have none.
+    for (const field of ["gate", "approvers", "gateKind", "network", "with"] as const) {
+      if (stage[field] !== undefined) issue(field, `a \`${stage.kind}\` stage has no \`${field}\``);
+    }
+  }
+  if (stage.kind === "notify" && stage.to === undefined) {
+    issue("to", "a `notify` stage names the channels to tell");
+  }
+  for (const field of ["to", "message"] as const) {
+    if (stage[field] !== undefined && stage.kind !== "notify") {
+      issue(field, `only a \`notify\` stage has \`${field}\``);
+    }
   }
   const hidden = (stage.suites ?? []).filter((suite) => config.suites?.[suite]?.hidden === true);
   if (hidden.length > 0 && hidden.length < (stage.suites ?? []).length) {
@@ -898,7 +948,8 @@ function checkStage(
     ctx.addIssue({
       code: "custom",
       path: [...path],
-      message: "needs `agent`, `suites` or `environments`, or `gate: manual` if a human does it",
+      message:
+        "needs `agent`, `suites`, `environments` or `kind`, or `gate: manual` if a human does it",
     });
   }
   if (isManual && stage.agent !== undefined) {

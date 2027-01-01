@@ -10,7 +10,7 @@ export type StepState =
 
 export interface Step {
   name: string;
-  kind: NonNullable<TicketDetailView["pipeline"]>[number]["kind"] | "merge";
+  kind: NonNullable<TicketDetailView["pipeline"]>[number]["kind"];
   state: StepState;
   /** What happened there, or happens now, in a few words. */
   status: string;
@@ -31,6 +31,12 @@ const PHASE_TEXT: Record<string, [StepState, string]> = {
   manual: ["waiting", "Waits for a person to do it"],
   taken: ["waiting", "Taken over by a person"],
   blocked: ["failed", "Stuck: needs a person"],
+};
+
+/** Where a `merge` stage stands while the ticket is at it. */
+const MERGE_TEXT: Record<string, [StepState, string]> = {
+  merge: ["waiting", "Ready: merge the pull request"],
+  merging: ["working", "nightmill merges it once the checks pass"],
 };
 
 const times = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
@@ -78,23 +84,30 @@ export function stepsOf(ticket: TicketDetailView): Step[] {
     const isCurrent = index === current && !ended;
     if (isCurrent) {
       [state, status] = PHASE_TEXT[ticket.phase ?? ""] ?? ["working", "In progress"];
-      if (ticket.phase === "merge" || ticket.phase === "merging")
+      if (stage.kind === "merge")
+        [state, status] = MERGE_TEXT[ticket.phase ?? ""] ?? [state, status];
+      else if (ticket.phase === "merge" || ticket.phase === "merging")
         [state, status] = ["done", "Passed"];
     } else if (index <= reached || (ended && index < current)) {
       const approval = decisions.findLast(({ decision }) => decision === "approved");
       const unchanged = events.some(
         ({ event }) => event.type === "run.succeeded" && event.unchanged === true,
       );
-      state = touched.has(stage.name) ? "done" : "skipped";
-      status = !touched.has(stage.name)
-        ? "Skipped"
-        : unchanged
-          ? "Nothing to change"
-          : approval
-            ? approval.by.type === "user"
-              ? `Approved by ${approval.by.name}`
-              : "Approved"
-            : "Passed";
+      state = touched.has(stage.name) || (stage.kind === "merge" && merged) ? "done" : "skipped";
+      status =
+        stage.kind === "merge" && merged
+          ? "Merged"
+          : !touched.has(stage.name)
+            ? "Skipped"
+            : unchanged
+              ? "Nothing to change"
+              : approval
+                ? approval.by.type === "user"
+                  ? `Approved by ${approval.by.name}`
+                  : "Approved"
+                : "Passed";
+      // It only tells, and leaves no trace but the message: reached, it was sent.
+      if (stage.kind === "notify") [state, status] = ["done", "Sent"];
       if (ticket.status === "cancelled" && index === reached) {
         [state, status] = ["unreached", "Stopped here"];
       }
@@ -125,8 +138,12 @@ export function stepsOf(ticket: TicketDetailView): Step[] {
     return { name: stage.name, kind: stage.kind, state, status, details, environments };
   });
 
-  // The last step: the pull request is merged, or not.
-  if (ticket.change !== null || ticket.phase === "merge" || ticket.phase === "merging") {
+  // The last step: the pull request is merged, or not; unless the flow merges at a stage of its own.
+  const merges = pipeline.some(({ kind }) => kind === "merge");
+  if (
+    !merges &&
+    (ticket.change !== null || ticket.phase === "merge" || ticket.phase === "merging")
+  ) {
     const [state, status]: [StepState, string] = merged
       ? ["done", "Merged"]
       : ticket.phase === "merge"

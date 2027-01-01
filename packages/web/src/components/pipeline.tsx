@@ -31,6 +31,7 @@ const KIND: Record<Step["kind"], string> = {
   manual: "A person",
   command: "Command",
   merge: "Pull request",
+  notify: "Message",
 };
 
 /**
@@ -47,7 +48,7 @@ export function Pipeline({ ticket }: { ticket: TicketDetailView }) {
           key={step.name}
           first={index === 0}
           arrow={arrowOf(steps[index - 1])}
-          label={step.kind === "merge" ? "Merge" : step.name}
+          label={step.name}
           current={step.state === "working" || step.state === "waiting" || step.state === "failed"}
         >
           <StepCard step={step} ticket={ticket} number={index + 1} />
@@ -93,7 +94,7 @@ function StepCard({
           className={cn("size-4 shrink-0", tone, step.state === "working" && "animate-spin")}
         />
         <span className={cn("min-w-0 break-words font-medium", faint && "text-muted-foreground")}>
-          {step.kind === "merge" ? "Merge" : step.name}
+          {step.name}
         </span>
       </div>
       <p className={cn("mt-1", faint ? "text-muted-foreground" : now && tone)}>

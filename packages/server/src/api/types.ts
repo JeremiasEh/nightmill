@@ -132,7 +132,7 @@ export interface ProjectSettingsView {
   pipeline: {
     stages: {
       name: string;
-      kind: "agent" | "tests" | "deploy" | "manual";
+      kind: "agent" | "tests" | "deploy" | "manual" | "merge" | "notify";
       /** Null for a deploy stage: its environments have gates. */
       gate: GateMode | null;
       approvers: string[];
@@ -277,7 +277,7 @@ export interface TicketDetailView extends TicketView {
 
 export interface PipelineStepView {
   name: string;
-  kind: "agent" | "tests" | "deploy" | "manual" | "command";
+  kind: "agent" | "tests" | "deploy" | "manual" | "command" | "merge" | "notify";
   /** For a deploy stage, in rollout order. */
   environments: string[];
   /** What its gate decides about, for who may decide it. */
