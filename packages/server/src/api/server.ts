@@ -343,6 +343,18 @@ const ProviderName = z.strictObject({
 const ProviderInput = z
   .object({ kind: z.string().max(40) })
   .catchall(z.union([z.string().max(500), z.boolean()]));
+type PackageCredential = "none" | "bearer" | "basic" | { header: string };
+/** A package registry for the egress proxy, its credential sealed for it; the proxy checks it in full. */
+export const PackageRegistryChange = z.strictObject({
+  url: z.string().max(2000),
+  credential: z.union([
+    z.enum(["none", "bearer", "basic"]),
+    z.strictObject({ header: z.string().max(100) }),
+  ]),
+  sealed: z
+    .strictObject({ v: z.literal(1), key: z.string(), nonce: z.string(), data: z.string() })
+    .optional(),
+});
 /** Only the shape: what is inside, only the egress proxy can read. */
 const SealedCredential = z.strictObject({
   sealed: z.strictObject({
@@ -3032,7 +3044,46 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       async (): Promise<RegistriesView> => {
         const current = await settings.load();
         const agents = current.config.agents;
+        // Package registries are the egress proxy's: without it, the page says so.
+        let packages: RegistriesView["packages"] = null;
+        let packageProblem: string | undefined;
+        if (options.modelAccess !== undefined) {
+          try {
+            const status = await options.modelAccess.status();
+            const { policies, projects } = current.config;
+            const web = status.webRegistries ?? {};
+            packages = {
+              sealingKey: status.sealingKey ?? null,
+              changeable: status.webRegistries !== undefined,
+              registries: (status.registries ?? []).map((name) => ({
+                name,
+                source: Object.hasOwn(web, name) ? ("web" as const) : ("file" as const),
+                ...(Object.hasOwn(web, name) && {
+                  url: String(web[name]?.url ?? ""),
+                  credential: (web[name]?.credential ?? "none") as PackageCredential,
+                }),
+                // Who may read it: the policies for every project, groups, projects.
+                grantedTo: [
+                  ...(policies.registries.includes(name) ? ["every project"] : []),
+                  ...Object.entries(policies.groups)
+                    .filter(([, group]) => group.registries.includes(name))
+                    .map(([group]) => `group ${group}`),
+                  ...projects
+                    .filter((project) => project.registries.includes(name))
+                    .map((project) => project.slug),
+                ],
+              })),
+            };
+          } catch (error) {
+            packageProblem =
+              error instanceof ModelAccessError
+                ? error.message
+                : "the egress proxy cannot be reached: see the runner's log";
+          }
+        }
         return {
+          ...(packageProblem !== undefined && { packageProblem }),
+          packages,
           images: Object.entries(current.config.imageRegistries).map(([registry, login]) => ({
             registry,
             username: login.username,
@@ -3088,6 +3139,53 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
         }
         delete stored[registry];
         return writeRegistries(request, write, stored, `image registries: ${registry} removed`);
+      },
+    );
+    const registryProblem = (error: unknown): never => {
+      if (error instanceof ModelAccessError) throw new ApiError(error.status, error.message);
+      logger.warn("the egress proxy cannot be reached", { reason: (error as Error).message });
+      throw new ApiError(502, "the egress proxy cannot be reached: see the runner's log");
+    };
+    app.put(
+      "/api/v1/registries/packages/:name",
+      { config: { role: "admin" } },
+      async (request, reply) => {
+        const { name } = parse(ProviderName, request.params);
+        const registry = parse(PackageRegistryChange, request.body);
+        const set = options.modelAccess?.setRegistry;
+        if (set === undefined) {
+          throw new ApiError(409, "the egress proxy takes its package registries from its file");
+        }
+        try {
+          await set.call(options.modelAccess, name, registry);
+        } catch (error) {
+          registryProblem(error);
+        }
+        // Where it goes is part of the record: its credential follows its address.
+        await audit(pool, actorOf(request), {
+          action: "package_registry.set",
+          subject: name,
+          details: { url: registry.url, credential: registry.credential },
+        });
+        return reply.code(204).send();
+      },
+    );
+    app.delete(
+      "/api/v1/registries/packages/:name",
+      { config: { role: "admin" } },
+      async (request, reply) => {
+        const { name } = parse(ProviderName, request.params);
+        const remove = options.modelAccess?.removeRegistry;
+        if (remove === undefined) {
+          throw new ApiError(409, "the egress proxy takes its package registries from its file");
+        }
+        try {
+          await remove.call(options.modelAccess, name);
+        } catch (error) {
+          registryProblem(error);
+        }
+        await audit(pool, actorOf(request), { action: "package_registry.remove", subject: name });
+        return reply.code(204).send();
       },
     );
     app.put("/api/v1/prices", { config: { role: "admin" } }, async (request) => {
@@ -4553,6 +4651,17 @@ export const ROUTE_DOCS: Readonly<Record<string, RouteDoc>> = {
   "DELETE /api/v1/registries/images/:registry": {
     summary: "Removes the login to a private image registry",
     answer: "`{ version, restart }`",
+  },
+  "PUT /api/v1/registries/packages/:name": {
+    summary: "Sets up a private package registry in the egress proxy",
+    description:
+      "`sealed` is the credential, sealed in the browser for the egress proxy's key under `registry_<name>_token for <url>` (dashes as underscores); none for `credential: none`. The proxy checks the address and opens the credential once. 409 where the proxy's file sets it, or where its operator turned this off.",
+    body: PackageRegistryChange,
+    answer: "204",
+  },
+  "DELETE /api/v1/registries/packages/:name": {
+    summary: "Removes a package registry set up in the web interface, and its credential",
+    answer: "204",
   },
   "PUT /api/v1/prices": {
     summary: "Sets or removes the price of a model",

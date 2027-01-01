@@ -359,6 +359,17 @@ export const removeImageRegistry = (registry: string) =>
     "DELETE",
     `/registries/images/${encodeURIComponent(registry)}`,
   );
+/** A package registry for the egress proxy; `sealed` is its credential, see `packageRegistrySeal`. */
+export const setPackageRegistry = (
+  name: string,
+  registry: {
+    url: string;
+    credential: "none" | "bearer" | "basic" | { header: string };
+    sealed?: unknown;
+  },
+) => request<void>("PUT", `/registries/packages/${encodeURIComponent(name)}`, { body: registry });
+export const removePackageRegistry = (name: string) =>
+  request<void>("DELETE", `/registries/packages/${encodeURIComponent(name)}`);
 export const projectSettingsQuery = queryOptions({
   queryKey: ["setup", "projects"],
   queryFn: ({ signal }) => request<ProjectsSettingsView>("GET", "/setup/projects", { signal }),

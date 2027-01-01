@@ -61,6 +61,15 @@ export class EgressAdminClient {
     await this.#call("DELETE", `/providers/${encodeURIComponent(name)}`);
   }
 
+  /** Sets up a package registry, its credential sealed for the proxy. */
+  async setRegistry(name: string, registry: unknown): Promise<void> {
+    await this.#call("PUT", `/registries/${encodeURIComponent(name)}`, registry);
+  }
+
+  async removeRegistry(name: string): Promise<void> {
+    await this.#call("DELETE", `/registries/${encodeURIComponent(name)}`);
+  }
+
   async register(runId: string, registration: RunRegistration): Promise<void> {
     await this.#call("PUT", `/runs/${encodeURIComponent(runId)}`, registration);
   }

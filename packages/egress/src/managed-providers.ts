@@ -75,8 +75,7 @@ export function checkManaged(name: string, input: unknown): ManagedProvider {
         "invalid",
       );
     }
-    const host = new URL(parsed.data.upstream).hostname.replace(/^\[|\]$/g, "");
-    if (METADATA_NAMES.test(host) || (isIP(host) !== 0 && !customAddressAllowed(host))) {
+    if (!webAddressAllowed(parsed.data.upstream)) {
       throw new ManagedProviderError(
         "upstream: not the proxy's own host, nor a link-local or metadata address",
         "invalid",
@@ -155,6 +154,16 @@ export function customAddressAllowed(address: string): boolean {
   if (family === 4) return !forbidden.check(plain, "ipv4");
   if (family === 6) return !/^::ffff:/i.test(plain) && !forbidden.check(plain, "ipv6");
   return false;
+}
+
+/**
+ * Whether an address an admin chose in the web interface may be used: not a
+ * metadata service's name, and not an address `customAddressAllowed` refuses.
+ * Names are checked again when they are looked up.
+ */
+export function webAddressAllowed(url: string): boolean {
+  const host = new URL(url).hostname.replace(/^\[|\]$/g, "");
+  return !METADATA_NAMES.test(host) && (isIP(host) === 0 || customAddressAllowed(host));
 }
 
 /** Names of metadata services, refused before any lookup. */

@@ -1083,14 +1083,18 @@ function RegistriesSection({
         Private registries, such as a company's npm or PyPI, that the runs of every project
         {group ? ` in ${group}` : ""} may read through the egress proxy, with its credential and
         only to read; besides those its own <code>registries</code> in <code>nightmill.yaml</code>{" "}
-        allows. Their addresses and credentials stay in <code>egress.json</code>. Only runs of
-        stages that may use the network get them.
+        allows. Their addresses and credentials are set up under{" "}
+        <Link to="/registries" hash="package-registries" className="underline">
+          Agents → Registries
+        </Link>{" "}
+        or in the egress proxy's <code>egress.json</code>. Only runs of stages that may use the
+        network get them.
       </p>
       {editing ? (
         <Card className="p-4">
           <form onSubmit={submit} className="space-y-3">
             <label htmlFor="registries-names" className="block text-sm">
-              Names, as in <code>egress.json</code>, separated by spaces or commas
+              Names, as in Registries, separated by spaces or commas
             </label>
             <Input
               id="registries-names"

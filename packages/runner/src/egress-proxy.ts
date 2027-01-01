@@ -98,19 +98,30 @@ export function adminModelAccess(admin: EgressAdminClient): ModelAccess {
   };
   return {
     status: async () => {
-      const { sealingKey, credentials, managed, allowSubscription, allowCustom } =
-        await admin.health();
+      const {
+        sealingKey,
+        credentials,
+        managed,
+        allowSubscription,
+        allowCustom,
+        registries,
+        webRegistries,
+      } = await admin.health();
       return {
         ...(sealingKey ? { sealingKey } : {}),
         credentials: credentials ?? {},
         ...(managed ? { managed } : {}),
         ...(allowSubscription !== undefined ? { allowSubscription } : {}),
         ...(allowCustom !== undefined ? { allowCustom } : {}),
+        ...(registries ? { registries } : {}),
+        ...(webRegistries ? { webRegistries } : {}),
       };
     },
     set: (name, sealed) => refused(() => admin.setCredential(name, sealed)),
     setProvider: (name, provider) => refused(() => admin.setProvider(name, provider)),
     removeProvider: (name) => refused(() => admin.removeProvider(name)),
+    setRegistry: (name, registry) => refused(() => admin.setRegistry(name, registry)),
+    removeRegistry: (name) => refused(() => admin.removeRegistry(name)),
     // Also when the provider could not be reached (502): the reason is for the administrator.
     models: (name) => refused(() => admin.models(name), 600),
   };

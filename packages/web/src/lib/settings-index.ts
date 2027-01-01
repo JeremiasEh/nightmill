@@ -117,6 +117,14 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
       "private registry login docker image pull credentials token ghcr harbor artifactory ecr gcr acr custom agent",
   },
   {
+    title: "Package registries",
+    page: "Registries",
+    to: "/registries",
+    hash: "package-registries",
+    keywords:
+      "private package registry npm pypi maven nuget go modules artifactory nexus jfrog token egress proxy dependencies",
+  },
+  {
     title: "Add a project",
     page: "Setup checklist",
     to: "/setup",

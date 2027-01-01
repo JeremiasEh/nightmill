@@ -47,6 +47,7 @@ describe("ProxyEgressGateway's model access", () => {
     expect(await gateway.modelAccess.status()).toEqual({
       sealingKey: "public",
       credentials: { anthropic: { name: "anthropic_api_key", source: "missing" } },
+      registries: [],
     });
     await gateway.modelAccess.set("anthropic_api_key", { v: 1 });
     expect(received).toEqual([{ v: 1 }]);

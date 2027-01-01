@@ -11,6 +11,11 @@ export interface PackageRegistry {
   url: string;
   /** Headers with the credential, read for each request. */
   headers: () => Promise<Record<string, Secret>>;
+  /**
+   * For one set up in the web interface: the addresses it may connect to,
+   * checked for each connection, after the name is looked up.
+   */
+  allowAddress?: (address: string) => boolean;
 }
 
 /** Answers read whole to point their addresses at the proxy: up to this size. */

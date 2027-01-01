@@ -6,6 +6,8 @@
  * | GET    | /v1/health       | Model providers and MCP servers it knows     |
  * | PUT    | /v1/providers/:n | Sets up a model provider (web interface)     |
  * | DELETE | /v1/providers/:n | Removes one set up that way                  |
+ * | PUT    | /v1/registries/:n | Sets up a package registry (web interface)  |
+ * | DELETE | /v1/registries/:n | Removes one set up that way                 |
  * | PUT    | /v1/runs/:runId  | Registers a run (body: `RunRegistration`)    |
  * | DELETE | /v1/runs/:runId  | Unregisters it, closes its connections       |
  *
@@ -79,6 +81,8 @@ export const AdminHealthSchema = z.strictObject({
   mcp: z.array(z.string()),
   /** Private package registries runs may read. */
   registries: z.array(z.string()).optional(),
+  /** Those set up in the web interface, by name: address and kind of credential. */
+  webRegistries: z.record(z.string(), z.record(z.string(), z.unknown())).optional(),
   /** What to seal credentials for (`@nightmill/sdk/sealed`); absent without a sealing key. */
   sealingKey: z.string().optional(),
   /** By model provider. */
