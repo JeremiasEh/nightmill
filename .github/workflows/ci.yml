@@ -260,7 +260,11 @@ jobs:
         with:
           node-version-file: .node-version
       - run: pnpm install --frozen-lockfile --filter @nightmill/client
-      - run: scripts/build-cli-binary.sh 0.0.0-ci "$RUNNER_TEMP/cli"
+      - name: Build it
+        # Its errors also as annotations, which are readable where the log is not.
+        run: |
+          scripts/build-cli-binary.sh 0.0.0-ci "$RUNNER_TEMP/cli" 2> >(tee "$RUNNER_TEMP/build.err" >&2) ||
+            { sed 's/^/::error::/' "$RUNNER_TEMP/build.err"; exit 1; }
       - name: Run it without Node.js
         run: |
           cd "$RUNNER_TEMP/cli"

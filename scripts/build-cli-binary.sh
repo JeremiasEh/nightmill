@@ -69,7 +69,8 @@ else
     --sentinel-fuse "$fuse" >/dev/null 2>"$work/postject.log" || { cat "$work/postject.log" >&2; exit 1; }
 fi
 # It has to run, as the version it was built as.
-[ "$("$target" --version | tr -d '\r')" = "$version" ] || { echo "the binary does not run" >&2; exit 1; }
+answer=$("$target" --version 2>&1 | tr -d '\r') || true
+[ "$answer" = "$version" ] || { echo "the binary does not run: it answered: $answer" >&2; exit 1; }
 cp "$root/LICENSE" "$work/$name/LICENSE"
 
 mkdir -p "$out"
