@@ -801,6 +801,43 @@ export const cliLogins = pgTable("cli_logins", {
 });
 
 /**
+ * Apps that signed up to act for people through OAuth, such as Claude Code or
+ * ChatGPT connecting to nightmill's MCP server (RFC 7591). Anyone may sign an
+ * app up; it acts for nobody until a person allows it, each time.
+ */
+export const oauthClients = pgTable("oauth_clients", {
+  id: text("id").primaryKey(),
+  /** What the app calls itself: shown, never trusted. */
+  name: text("name").notNull(),
+  redirectUris: text("redirect_uris").array().notNull(),
+  address: text("address").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  /** When a person last allowed it; apps nobody allowed are swept. */
+  usedAt: timestamp("used_at", { withTimezone: true }),
+});
+
+/**
+ * Asking a person to let an app act for them (OAuth's authorization code
+ * flow, with PKCE): pending until they decide, then the code, used once.
+ */
+export const oauthRequests = pgTable("oauth_requests", {
+  id: text("id").primaryKey(),
+  clientId: text("client_id")
+    .notNull()
+    .references(() => oauthClients.id, { onDelete: "cascade" }),
+  redirectUri: text("redirect_uri").notNull(),
+  /** SHA-256 of the verifier, base64url (`S256`). */
+  codeChallenge: text("code_challenge").notNull(),
+  state: text("state"),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  /** SHA-256 of the code, once the person allowed it. */
+  codeSha256: text("code_sha256").unique(),
+  approvedBy: uuid("approved_by").references(() => users.id, { onDelete: "cascade" }),
+  /** The groups the identity provider gave the person at their login. */
+  approvedGroups: text("approved_groups").array(),
+});
+
+/**
  * Code hosts and trackers that said nightmill asks too often: until when
  * every server leaves them alone.
  */

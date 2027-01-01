@@ -56,7 +56,7 @@ const SECTIONS = [
     "Running it",
     ["egress", "connections", "observability", "orchestrator", "runner", "kubernetes-runner"],
   ],
-  ["Reference", ["api", "cli", "plugins", "data-model"]],
+  ["Reference", ["api", "cli", "assistants", "plugins", "data-model"]],
 ];
 
 const escapeHtml = (text) =>

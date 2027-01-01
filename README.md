@@ -94,6 +94,7 @@ Also on the website, easier to read: [nightmill.io/docs](https://nightmill.io/do
 - [What nightmill sends where](docs/connections.md) — no telemetry; every connection it makes, and how to turn each off
 - [API](docs/api.md) — the HTTP API, and how to reach it safely
 - [Command line](docs/cli.md) — `nightmill` on your computer: tickets, logs and gates from the terminal
+- [Assistants](docs/assistants.md) — nightmill as an MCP server: what needs you, tickets and gates from Claude Code, Codex or ChatGPT
 - [Factory](docs/factory.md) — from ticket to pull request: runs, publishing and reviews
 - [Plugins](docs/plugins.md) — the plugin contracts and the security rules every run must meet
 - [Docker runner](docs/runner.md) — how runs are isolated with gVisor

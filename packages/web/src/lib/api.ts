@@ -131,6 +131,22 @@ export const setUpRecordings = (input: {
   sasToken?: string;
   password?: string;
 }) => request<{ version: number }>("PUT", "/setup/recordings", { body: input });
+/** An app asking to act for the person through OAuth, such as an assistant using nightmill's MCP server. */
+export const oauthRequestQuery = (id: string) =>
+  queryOptions({
+    queryKey: ["oauth-request", id],
+    queryFn: ({ signal }) =>
+      request<{ client: string; redirectUri: string; expiresAt: string }>(
+        "GET",
+        `/oauth/requests/${encodeURIComponent(id)}`,
+        { signal },
+      ),
+    retry: false,
+  });
+export const decideOAuthRequest = (id: string, approve: boolean) =>
+  request<{ redirect: string }>("POST", `/oauth/requests/${encodeURIComponent(id)}`, {
+    body: { approve },
+  });
 export const cliLoginQuery = (code: string) =>
   queryOptions({
     queryKey: ["cli-login", code],

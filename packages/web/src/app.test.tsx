@@ -17,6 +17,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App, createAppState } from "./app.js";
 import { laterOf } from "./components/needs-you.js";
+import { away } from "./lib/away.js";
 import { deviceLabel } from "./lib/push.js";
 
 type Answer = (request: { url: URL; body: unknown }) => [status: number, body?: unknown];
@@ -730,6 +731,41 @@ describe("login", () => {
       "helm upgrade nm <chart> -n mill --reuse-values --set backup.restore=",
     );
     expect(onKubernetes).not.toContain("docker compose");
+  });
+
+  it("lets a person connect an assistant, saying the app's name is only what it claims", async () => {
+    answers["GET /oauth/requests/req-1"] = () => [
+      200,
+      {
+        client: "Claude Code",
+        redirectUri: "http://localhost:51000/callback",
+        expiresAt: new Date(Date.now() + 600_000).toISOString(),
+      },
+    ];
+    const decided: unknown[] = [];
+    answers["POST /oauth/requests/req-1"] = ({ body }) => {
+      decided.push(body);
+      return [200, { redirect: "http://localhost:51000/callback?code=c&state=s" }];
+    };
+    const assign = vi.spyOn(away, "to").mockImplementation(() => {});
+    open("/connect?request=req-1");
+    const user = userEvent.setup();
+    const asking = (await screen.findByText(/wants to act as you/)).textContent;
+    expect(asking).toContain("Claude Code");
+    expect(screen.getByText(/Any app can call itself/).textContent).toContain(
+      "localhost, on this computer",
+    );
+    await user.click(screen.getByRole("button", { name: "Allow" }));
+    expect((await screen.findByRole("status")).textContent).toContain("Allowed");
+    expect(decided).toEqual([{ approve: true }]);
+    expect(assign).toHaveBeenCalledWith("http://localhost:51000/callback?code=c&state=s");
+    assign.mockRestore();
+    cleanup();
+
+    open("/connect?request=gone");
+    expect((await screen.findByText(/No app waits here any more/)).textContent).toContain(
+      "Connect again",
+    );
   });
 
   it("lets a person sign in a command line after comparing its code", async () => {

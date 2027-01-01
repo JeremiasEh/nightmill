@@ -117,7 +117,9 @@ import { type Alert, alertCause, MAX_ALERTS, readAlerts, sentrySigned } from "./
 import { type Actor, audit, exportAudit, readAudit, verifyAudit } from "./audit.js";
 import type { AuditForwardStatus } from "./audit-forward.js";
 import { CliLogins, CliLoginsBusy } from "./cli-logins.js";
+import { answerMcp, type CallApi } from "./mcp.js";
 import { HttpMetrics, readMetrics } from "./metrics.js";
+import { OAuthProblem, OAuthStore, tokenNameFor } from "./oauth.js";
 import { LoginError, Oidc, type OidcSettings } from "./oidc.js";
 import { Onboarding, OnboardingUpdate } from "./onboarding.js";
 import { collectRoutes, openApiOf, type RouteDoc } from "./openapi.js";
@@ -615,6 +617,8 @@ const RecordingsSetup = CopiesSetup.omit({ keep: true }).extend({
 
 /** Days a command line stays signed in. */
 const CLI_TOKEN_DAYS = 90;
+/** An assistant's token lasts as long as the command line's; then it signs in again. */
+const MCP_TOKEN_DAYS = 90;
 const CliLoginStart = z.strictObject({
   /** The computer, such as `ada-laptop`; it names the token. */
   name: z
@@ -634,6 +638,27 @@ const CliLoginId = z.strictObject({ id: z.string().regex(/^[A-Za-z0-9_-]{22}$/) 
 const CliLoginPoll = z.strictObject({ secret: z.string().min(1).max(100) });
 const CliLoginCode = z.strictObject({ code: z.string().regex(/^[A-Za-z0-9]{4}-?[A-Za-z0-9]{4}$/) });
 const CliLoginDecision = z.strictObject({ approve: z.boolean() });
+/** RFC 7591: what an app says about itself; other fields are ignored. */
+const OAuthRegistration = z.object({
+  client_name: z.string().trim().min(1).max(100).optional(),
+  redirect_uris: z.array(z.string().max(2000)).min(1).max(10),
+});
+const OAuthAuthorize = z.object({
+  client_id: z.string().max(100),
+  redirect_uri: z.string().max(2000),
+  response_type: z.string().max(50),
+  code_challenge: z.string().max(200),
+  code_challenge_method: z.string().max(20).default("plain"),
+  state: z.string().max(1000).optional(),
+});
+const OAuthToken = z.object({
+  grant_type: z.literal("authorization_code"),
+  code: z.string().max(200),
+  redirect_uri: z.string().max(2000),
+  client_id: z.string().max(100),
+  code_verifier: z.string().max(200),
+});
+const OAuthRequestId = z.strictObject({ id: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/) });
 
 const LoginSetup = z.strictObject({
   /** As under `login.oidc` in nightmill.yaml. */
@@ -739,6 +764,7 @@ export const TOKEN_ROUTES: ReadonlySet<string> = new Set([
   "GET /api/v1/projects/:slug/readiness",
   "POST /api/v1/projects/:slug/readiness/tickets",
   "DELETE /api/v1/session/token",
+  "POST /api/v1/mcp",
 ]);
 const FirstAdmin = z.strictObject({
   code: z.string().max(100),
@@ -966,6 +992,7 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
   const { pool, store, accounts, logs, agent, logger } = options;
   const tokens = new ApiTokens(pool, accounts);
   const cliLogins = new CliLogins(pool);
+  const oauth = new OAuthStore(pool);
   const http = new HttpMetrics();
 
   /**
@@ -1130,6 +1157,13 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
 
   app.setErrorHandler((error: Error & { statusCode?: number }, request, reply) => {
     const status = error.statusCode ?? 500;
+    // An MCP client learns from here where to get a token (RFC 9728).
+    if (status === 401 && request.routeOptions.url === "/api/v1/mcp") {
+      reply.header(
+        "www-authenticate",
+        `Bearer resource_metadata="${new URL("/.well-known/oauth-protected-resource/api/v1/mcp", publicUrl).href}"`,
+      );
+    }
     if (status >= 400 && status < 500) return reply.code(status).send({ error: error.message });
     // What another service answered, as worded here: not a problem of nightmill's own.
     if (error instanceof ApiError && status === 502) {
@@ -2211,6 +2245,190 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
     if (!decided) throw new ApiError(404, "no sign-in waits for this code; start again");
     return reply.code(204).send();
   });
+
+  // nightmill as an MCP server, for assistants acting as the person (see mcp.ts),
+  // and OAuth for them to get a personal token with the person's consent (oauth.ts).
+  const mcpUrl = new URL("/api/v1/mcp", publicUrl).href;
+  const issuer = publicUrl.origin;
+  const protectedResource = {
+    resource: mcpUrl,
+    authorization_servers: [issuer],
+    bearer_methods_supported: ["header"],
+    resource_name: "nightmill",
+    resource_documentation: "https://nightmill.io/docs/main/assistants.html",
+  };
+  app.get(
+    "/.well-known/oauth-protected-resource",
+    { config: { public: true } },
+    async () => protectedResource,
+  );
+  app.get(
+    "/.well-known/oauth-protected-resource/api/v1/mcp",
+    { config: { public: true } },
+    async () => protectedResource,
+  );
+  app.get("/.well-known/oauth-authorization-server", { config: { public: true } }, async () => ({
+    issuer,
+    authorization_endpoint: `${issuer}/oauth/authorize`,
+    token_endpoint: `${issuer}/oauth/token`,
+    registration_endpoint: `${issuer}/oauth/register`,
+    response_types_supported: ["code"],
+    grant_types_supported: ["authorization_code"],
+    code_challenge_methods_supported: ["S256"],
+    token_endpoint_auth_methods_supported: ["none"],
+    scopes_supported: [],
+  }));
+  const oauthFailure = (reply: FastifyReply, error: unknown) => {
+    if (!(error instanceof OAuthProblem)) throw error;
+    return reply.code(error.status).send({ error: error.code, error_description: error.message });
+  };
+  app.post("/oauth/register", { config: { public: true } }, async (request, reply) => {
+    const body = OAuthRegistration.safeParse(request.body);
+    if (!body.success) {
+      return reply.code(400).send({
+        error: "invalid_client_metadata",
+        error_description: "send client_name and redirect_uris",
+      });
+    }
+    const name = body.data.client_name ?? "An app";
+    try {
+      const client = await oauth.register(
+        { name, redirectUris: body.data.redirect_uris },
+        request.ip,
+      );
+      return reply.code(201).send({
+        client_id: client.id,
+        client_id_issued_at: Math.floor(client.createdAt.getTime() / 1000),
+        client_name: name,
+        redirect_uris: body.data.redirect_uris,
+        grant_types: ["authorization_code"],
+        response_types: ["code"],
+        token_endpoint_auth_method: "none",
+      });
+    } catch (error) {
+      return oauthFailure(reply, error);
+    }
+  });
+  app.get("/oauth/authorize", { config: { public: true } }, async (request, reply) => {
+    const query = OAuthAuthorize.safeParse(request.query);
+    if (!query.success) {
+      throw new ApiError(400, "this sign-in link is incomplete: start again from the app");
+    }
+    const { client_id, redirect_uri, code_challenge, code_challenge_method, response_type, state } =
+      query.data;
+    let id: string;
+    try {
+      id = await oauth.start({
+        clientId: client_id,
+        redirectUri: redirect_uri,
+        codeChallenge: code_challenge,
+        state,
+      });
+    } catch (error) {
+      // Before the app and its address are known, the browser stays here.
+      if (error instanceof OAuthProblem)
+        throw new ApiError(400, `${error.message}: start again from the app`);
+      throw error;
+    }
+    if (response_type !== "code" || code_challenge_method !== "S256") {
+      const decided = await oauth.decide(id, "deny");
+      return reply.redirect(decided ?? "/");
+    }
+    return reply.redirect(`/connect?request=${encodeURIComponent(id)}`);
+  });
+  app.get("/api/v1/oauth/requests/:id", async (request) => {
+    const { id } = parse(OAuthRequestId, request.params);
+    const found = await oauth.find(id);
+    if (found === undefined) throw new ApiError(404, "nothing waits: start again from the app");
+    return found;
+  });
+  app.post("/api/v1/oauth/requests/:id", { config: { role: "viewer" } }, async (request) => {
+    const { id } = parse(OAuthRequestId, request.params);
+    const { approve } = parse(CliLoginDecision, request.body);
+    const account = accountOf(request);
+    if (approve && account.token !== undefined)
+      throw new ApiError(403, "a token cannot make tokens");
+    const redirect = await oauth.decide(
+      id,
+      approve ? { userId: account.id, groups: account.groups ?? [] } : "deny",
+    );
+    if (redirect === undefined) throw new ApiError(404, "nothing waits: start again from the app");
+    if (approve) logger.info("an app may act for a person", { userId: account.id });
+    return { redirect };
+  });
+  await app.register(async (scope) => {
+    scope.addContentTypeParser(
+      "application/x-www-form-urlencoded",
+      { parseAs: "string", bodyLimit: 16 * 1024 },
+      (_request, body, done) => done(null, Object.fromEntries(new URLSearchParams(String(body)))),
+    );
+    scope.post("/oauth/token", { config: { public: true } }, async (request, reply) => {
+      const body = OAuthToken.safeParse(request.body);
+      if (!body.success) {
+        return reply.code(400).send({
+          error: body.error.issues.some((issue) => issue.path[0] === "grant_type")
+            ? "unsupported_grant_type"
+            : "invalid_request",
+          error_description:
+            "send grant_type authorization_code, code, redirect_uri, client_id and code_verifier",
+        });
+      }
+      try {
+        const approval = await oauth.exchange({
+          code: body.data.code,
+          clientId: body.data.client_id,
+          redirectUri: body.data.redirect_uri,
+          codeVerifier: body.data.code_verifier,
+        });
+        const person = await accounts.byUser(approval.userId, approval.groups);
+        if (person === undefined) {
+          throw new OAuthProblem("invalid_grant", "the person no longer has access");
+        }
+        const name = tokenNameFor(approval.client, approval.clientId);
+        const { token } = await tokens.createPersonal({ name, days: MCP_TOKEN_DAYS }, person);
+        logger.info("an app signed in for a person", { userId: person.id, name });
+        return reply.header("pragma", "no-cache").send({
+          access_token: token,
+          token_type: "Bearer",
+          expires_in: MCP_TOKEN_DAYS * 24 * 3600,
+        });
+      } catch (error) {
+        return oauthFailure(reply, error);
+      }
+    });
+  });
+  // Every account may call it: each tool is checked again by the route it calls.
+  app.post("/api/v1/mcp", { config: { role: "viewer" } }, async (request, reply) => {
+    const call: CallApi = async (method, path, body) => {
+      const answer = await app.inject({
+        method,
+        url: `/api/v1${path}`,
+        headers: {
+          ...(request.headers.host && { host: request.headers.host }),
+          ...(request.headers.authorization && { authorization: request.headers.authorization }),
+          ...(request.headers.cookie && { cookie: request.headers.cookie }),
+          ...(body !== undefined && { "content-type": "application/json" }),
+        },
+        ...(body !== undefined && { payload: JSON.stringify(body) }),
+      });
+      let parsed: unknown;
+      try {
+        parsed = answer.body === "" ? undefined : JSON.parse(answer.body);
+      } catch {
+        parsed = undefined;
+      }
+      return { status: answer.statusCode, body: parsed };
+    };
+    const answered = await answerMcp(request.body, call, process.env.NIGHTMILL_VERSION ?? "dev");
+    if (answered === undefined) return reply.code(202).send();
+    return answered;
+  });
+  app.get("/api/v1/mcp", { config: { public: true } }, async (_request, reply) =>
+    reply
+      .code(405)
+      .header("allow", "POST")
+      .send({ error: "nightmill's MCP server takes POST only" }),
+  );
 
   // A person's own tokens, such as of the command lines they signed in.
   app.get("/api/v1/session/tokens", async (request) => ({
@@ -4445,6 +4663,26 @@ export const ROUTE_DOCS: Readonly<Record<string, RouteDoc>> = {
   "DELETE /api/v1/session/tokens/:id": {
     summary: "Signs out one of your command lines: revokes its token",
     status: 204,
+  },
+  "POST /api/v1/mcp": {
+    summary: "nightmill's MCP server, for assistants such as Claude Code, Codex or ChatGPT",
+    description:
+      "A JSON-RPC request of the Model Context Protocol (Streamable HTTP, answered with JSON, no sessions): `initialize`, `tools/list`, `tools/call`, `ping`. The tools act as the caller, through the routes a personal token reaches. Without a token it answers 401 with `WWW-Authenticate` naming `/.well-known/oauth-protected-resource`, from where an assistant signs in with OAuth. See [Assistants](assistants.md).",
+    answer: "A JSON-RPC answer; 202 for a notification",
+  },
+  "GET /api/v1/mcp": {
+    summary: "Not offered: the MCP server has no event stream, so this answers 405",
+    answer: "405, `{ error }`",
+  },
+  "GET /api/v1/oauth/requests/:id": {
+    summary: "What an app asks, to let it act for you: its name and where it goes back to",
+    answer: "`{ client, redirectUri, expiresAt }`; 404 if nothing waits",
+  },
+  "POST /api/v1/oauth/requests/:id": {
+    summary: "Lets an app act for you, or refuses it (not with a token)",
+    description:
+      "`{ approve }`. Answers where the browser goes next: back to the app, with a code it trades for a personal token, or with `access_denied`.",
+    answer: "`{ redirect }`",
   },
   "GET /api/v1/push": {
     summary:
