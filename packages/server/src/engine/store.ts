@@ -5,6 +5,8 @@ import {
   DEFAULT_OPTIONS,
   decide,
   type FactoryConfig,
+  type FlowGraph,
+  flowOf,
   INITIAL_STATE,
   type OrchestratorOptions,
   pipelineOf,
@@ -313,9 +315,23 @@ export class TicketStore {
 
     const state = await this.#currentState(client, ticketId);
     const whole = await this.#configFor(ref.projectId);
-    const config = row.replay ? replayPipeline(whole, row.replay) : pipelineOf(whole, row.task);
+    const pipeline = row.replay ? replayPipeline(whole, row.replay) : pipelineOf(whole, row.task);
+    const kept = await this.#keptFlow(client, ticketId);
+    const config = kept === undefined ? pipeline : { ...pipeline, flow: kept };
     check?.(state, config);
     const transition = decide(config, state, event, this.#options);
+    // The ticket starts: from now on it keeps the flow it started with.
+    if (
+      kept === undefined &&
+      event.type === "ticket.imported" &&
+      transition.ignored === undefined
+    ) {
+      await client.query(
+        `insert into ticket_flows (ticket_id, org_id, flow) values ($1, $2, $3)
+           on conflict (ticket_id) do nothing`,
+        [ticketId, ref.orgId, JSON.stringify(flowOf(config))],
+      );
+    }
 
     await client.query(
       `insert into ticket_events (org_id, ticket_id, type, stage, actor_type, actor_id, payload)
@@ -401,9 +417,13 @@ export class TicketStore {
     return rows[0]?.state ?? INITIAL_STATE;
   }
 
-  /** The stages the ticket goes through, as its project's configuration says now. */
+  /** Its stages, in the order of the flow it keeps; those its project no longer has are left out. */
   async pipeline(ticketId: string): Promise<FactoryConfig["stages"]> {
-    return (await this.config(ticketId)).stages;
+    const config = await this.config(ticketId);
+    return flowOf(config).stages.flatMap((name) => {
+      const stage = config.stages.find((candidate) => candidate.name === name);
+      return stage === undefined ? [] : [stage];
+    });
   }
 
   /** Its project's configuration as it counts for the ticket: for a task or a repeated run, only its stages. */
@@ -416,7 +436,21 @@ export class TicketStore {
     const row = rows[0];
     if (row === undefined) throw new Error(`unknown ticket ${ticketId}`);
     const whole = await this.#configFor(row.project_id);
-    return row.replay ? replayPipeline(whole, row.replay) : pipelineOf(whole, row.task);
+    const pipeline = row.replay ? replayPipeline(whole, row.replay) : pipelineOf(whole, row.task);
+    const kept = await this.#keptFlow(this.#pool, ticketId);
+    return kept === undefined ? pipeline : { ...pipeline, flow: kept };
+  }
+
+  /**
+   * The flow the ticket keeps from its start, if it has one: tickets that
+   * started before nightmill kept flows follow their project's stages as they are.
+   */
+  async #keptFlow(db: Pool | PoolClient, ticketId: string): Promise<FlowGraph | undefined> {
+    const { rows } = await db.query<{ flow: FlowGraph }>(
+      "select flow from ticket_flows where ticket_id = $1",
+      [ticketId],
+    );
+    return rows[0]?.flow;
   }
 
   async state(ticketId: string): Promise<TicketState> {

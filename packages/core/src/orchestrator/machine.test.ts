@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { FactoryConfig } from "../factory/config.js";
 import { parseFactoryYaml } from "../factory/parse.js";
 import { replayPipeline } from "../factory/replay.js";
+import { END, START } from "../flow/graph.js";
 import {
   answersFeedback,
   type Command,
@@ -1336,5 +1337,72 @@ stages:
     expect(body).toContain("The protected acceptance tests of stage `acceptance` failed");
     expect(body).not.toContain("checkout.test.ts");
     expect(JSON.stringify(state)).not.toContain("checkout.test.ts");
+  });
+});
+
+describe("a ticket's flow", () => {
+  const listed = factory(`stages:
+  build: { agent: developer, gate: auto }
+  docs: { agent: writer, gate: auto }
+  tests: { suites: [unit], gate: auto }
+suites:
+  unit: { command: npm test }
+`);
+  // The tests come before the docs, whatever the list says; failed tests go back to build.
+  const config: FactoryConfig = {
+    ...listed,
+    flow: {
+      stages: ["build", "docs", "tests"],
+      edges: [
+        { from: START, to: "build", on: "passed" },
+        { from: "build", to: "tests", on: "passed" },
+        { from: "tests", to: "docs", on: "passed" },
+        { from: "docs", to: END, on: "passed" },
+        { from: "tests", to: "build", on: "failed" },
+      ],
+    },
+  };
+
+  it("leads from stage to stage as its edges say, not as the list does", () => {
+    const { state, commands, ignored } = run(config, [
+      { type: "ticket.imported" },
+      { type: "run.succeeded", ...ref(1, "build") },
+      { type: "change.published", ...ref(1, "build") },
+      { type: "run.succeeded", ...ref(1, "tests") },
+    ]);
+    expect(ignored).toEqual([]);
+    expect(commands.filter(({ type }) => type === "start-run")).toEqual([
+      { type: "start-run", ...ref(1, "build"), feedback: [] },
+      { type: "start-run", ...ref(1, "tests"), feedback: [] },
+      { type: "start-run", ...ref(1, "docs"), feedback: [] },
+    ]);
+    expect(state).toMatchObject({ stage: "docs", phase: "running" });
+  });
+
+  it("sends failed work back where its edge says", () => {
+    const { state } = run(config, [
+      { type: "ticket.imported" },
+      { type: "run.succeeded", ...ref(1, "build") },
+      { type: "change.published", ...ref(1, "build") },
+      { type: "run.failed", ...ref(1, "tests"), reason: "1 failing" },
+    ]);
+    expect(state).toMatchObject({ stage: "build", phase: "running", attempt: 2, tested: 1 });
+  });
+
+  it("is done at its end, and blocks where it leads to a stage the pipeline lost", () => {
+    const lost: FactoryConfig = {
+      ...config,
+      stages: config.stages.filter(({ name }) => name !== "tests"),
+    };
+    const { state } = run(lost, [
+      { type: "ticket.imported" },
+      { type: "run.succeeded", ...ref(1, "build") },
+      { type: "change.published", ...ref(1, "build") },
+    ]);
+    expect(state).toMatchObject({
+      stage: "build",
+      phase: "blocked",
+      reason: "the ticket's flow goes on to `tests`, which its pipeline no longer has",
+    });
   });
 });

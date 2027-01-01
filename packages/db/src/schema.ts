@@ -501,6 +501,29 @@ export const followUps = pgTable(
 );
 
 /**
+ * The flow a ticket keeps from its start: the way between its stages, as it
+ * was when the ticket was imported. Later changes to the project's stages
+ * reach only tickets that start after them. Written once, never changed.
+ */
+export const ticketFlows = pgTable(
+  "ticket_flows",
+  {
+    ticketId: uuid("ticket_id").primaryKey(),
+    orgId: uuid("org_id").notNull(),
+    /** A `FlowGraph` of `@nightmill/core`: its stages and the edges between them. */
+    flow: jsonb("flow").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    foreignKey({
+      name: "ticket_flows_ticket_fk",
+      columns: [t.ticketId, t.orgId],
+      foreignColumns: [tickets.id, tickets.orgId],
+    }),
+  ],
+);
+
+/**
  * Append-only history of a ticket: every state change, run, gate decision and
  * comment. Audit, crash recovery and reporting all read from here. Rows cannot
  * be updated or deleted.

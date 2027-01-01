@@ -275,6 +275,77 @@ describe.skipIf(!databaseUrl)("Engine", () => {
     );
   });
 
+  it("keeps the flow a ticket started with when the project's stages change", async () => {
+    const before = factory(`stages:
+  implement: { agent: developer, gate: review }
+  docs: { agent: writer, gate: review }
+`);
+    // Since then, docs come first, and a review stage was added at the end.
+    const after = factory(`stages:
+  docs: { agent: writer, gate: review }
+  implement: { agent: developer, gate: review }
+  review: { agent: reviewer, verifies: true }
+`);
+    let config = before;
+    engine = new Engine({
+      pool: db.pool,
+      configFor: async () => config,
+      handlers: happyHandlers(),
+      logger: silent,
+      pollIntervalMs: 100,
+    });
+    await engine.start({ recover: false });
+    const { ticketId } = await importTicket(engine);
+    await until(
+      () => engine?.store.state(ticketId) as Promise<{ phase?: string; stage?: string }>,
+      (state) => state.phase === "gate" && state.stage === "implement",
+    );
+    const kept = await db.pool.query("select flow from ticket_flows where ticket_id = $1", [
+      ticketId,
+    ]);
+    expect(kept.rows[0]?.flow.stages).toEqual(["implement", "docs"]);
+
+    config = after;
+    // Its steps and its way on stay those it started with.
+    expect((await engine.store.pipeline(ticketId)).map(({ name }) => name)).toEqual([
+      "implement",
+      "docs",
+    ]);
+    await engine.store.submit(
+      ticketId,
+      { type: "gate.decided", stage: "implement", decision: "approved", feedback: [] },
+      { type: "user", id: "alice" },
+    );
+    const docs = await until(
+      () => engine?.store.state(ticketId) as Promise<{ phase?: string; stage?: string }>,
+      (state) => state.phase === "gate" && state.stage === "docs",
+    );
+    expect(docs).toMatchObject({ status: "waiting" });
+    await engine.store.submit(
+      ticketId,
+      { type: "gate.decided", stage: "docs", decision: "approved", feedback: [] },
+      { type: "user", id: "alice" },
+    );
+    // No review stage: the flow it kept ends after docs.
+    expect(await engine.store.state(ticketId)).toMatchObject({ phase: "merge", stage: "docs" });
+    // Its flow is part of its record.
+    await expect(
+      db.pool.query("delete from ticket_flows where ticket_id = $1", [ticketId]),
+    ).rejects.toThrow(/append-only/);
+
+    // A ticket that starts now gets the new flow.
+    const { ticketId: later } = await importTicket(engine);
+    await until(
+      () => engine?.store.state(later) as Promise<{ stage?: string }>,
+      (state) => state.stage === "docs",
+    );
+    expect((await engine.store.pipeline(later)).map(({ name }) => name)).toEqual([
+      "docs",
+      "implement",
+      "review",
+    ]);
+  });
+
   it("imports a ticket once; later imports only update it", async () => {
     engine = newEngine(happyHandlers());
     const first = await importTicket(engine);

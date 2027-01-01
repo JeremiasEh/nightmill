@@ -39,6 +39,7 @@ import {
   type Stage,
 } from "../factory/config.js";
 import { atMost, type Risk } from "../factory/risk.js";
+import { END, first, flowOf, isLast, next } from "../flow/graph.js";
 
 /** A review comment to address, as the tracker or the SCM host reports it. */
 export interface Feedback {
@@ -603,20 +604,19 @@ function nextEnvironment(
       attempt,
     });
   }
-  const isLast = config.stages.at(-1)?.name === stage.name;
+  const last = isLast(flowOf(config), stage.name);
   const auto = stage.environments.at(-1)?.gate.mode === "auto";
-  if (isLast && auto && config.risk?.autoMerge && !before.theirs && !before.approved) {
+  if (last && auto && config.risk?.autoMerge && !before.theirs && !before.approved) {
     return to(before, { ...before, phase: "merging", status: "running" }, []);
   }
   const { environment: _, ...rest } = before;
   return advance(config, rest);
 }
 
-/** The stage after the current one, or the end of the pipeline. */
+/** The stage the flow leads to from the current one, or the end of the pipeline. */
 function advance(config: FactoryConfig, before: TicketState): Transition {
-  const index = config.stages.findIndex((stage) => stage.name === before.stage);
-  const next = config.stages[index + 1];
-  if (next === undefined) {
+  const then = next(flowOf(config), before.stage ?? "", "passed");
+  if (then === undefined || then === END) {
     // Its change request is still open, and nightmill does not merge it: a person does,
     // and until then the ticket is not done.
     if (before.published && !before.theirs && !config.unattended) {
@@ -625,7 +625,18 @@ function advance(config: FactoryConfig, before: TicketState): Transition {
     }
     return to(before, { ...INITIAL_STATE, status: "done" }, []);
   }
-  return enter(left(before), next, 0, []);
+  const stage = config.stages.find(({ name }) => name === then);
+  if (stage === undefined) return missing(before, then);
+  return enter(left(before), stage, 0, []);
+}
+
+/**
+ * The ticket's flow leads to a stage its pipeline no longer has, such as one
+ * taken out of `factory.yaml` since it started: a human decides.
+ */
+function missing(before: TicketState, stage: string): Transition {
+  const reason = `the ticket's flow goes on to \`${stage}\`, which its pipeline no longer has`;
+  return to(before, blocked(before, "running", reason), []);
 }
 
 /** The state as a stage is left: its last run's number is kept. */
@@ -648,11 +659,8 @@ function sendBack(
   detail: string | undefined,
   options: OrchestratorOptions,
 ): Transition {
-  const index = config.stages.findIndex((stage) => stage.name === before.stage);
-  const back = config.stages
-    .slice(0, Math.max(0, index))
-    .reverse()
-    .find((stage) => stage.kind === "agent" && !stage.verifies);
+  const name = next(flowOf(config), before.stage ?? "", "failed");
+  const back = config.stages.find((stage) => stage.name === name);
   const tested = (before.tested ?? 0) + 1;
   const max = options.maxTestRounds ?? DEFAULT_OPTIONS.maxTestRounds ?? 0;
   if (back === undefined || tested > max) {
@@ -770,8 +778,12 @@ function passed(
   reason: string,
 ): Transition {
   if ("gate" in stage && stage.gate.mode === "auto") {
-    const isLast = config.stages.at(-1)?.name === stage.name;
-    if (isLast && config.risk?.autoMerge && !before.theirs && !before.approved) {
+    if (
+      isLast(flowOf(config), stage.name) &&
+      config.risk?.autoMerge &&
+      !before.theirs &&
+      !before.approved
+    ) {
       return to(before, { ...before, phase: "merging", status: "running" }, []);
     }
     return advance(config, before);
@@ -847,8 +859,7 @@ function decideGate(config: FactoryConfig, before: TicketState, stage: Stage): T
   if (risk === undefined) return askHuman(config, before, "the risk of this change is not known");
   if (!atMost(risk.level, upTo))
     return askHuman(config, before, `this change is of ${risk.level} risk`);
-  const isLast = config.stages.at(-1)?.name === stage.name;
-  if (isLast && rules.autoMerge && !before.theirs) {
+  if (isLast(flowOf(config), stage.name) && rules.autoMerge && !before.theirs) {
     return to(before, { ...before, phase: "merging", status: "running" }, []);
   }
   return advance(config, before);
@@ -880,9 +891,10 @@ export function decide(
   switch (event.type) {
     case "ticket.imported": {
       if (state.stage !== undefined) return ignore(state, "the ticket has started already");
-      const first = config.stages[0];
-      if (first === undefined) return ignore(state, "the pipeline has no stages");
-      return enter(state, first, 0, []);
+      const name = first(flowOf(config));
+      const entered = config.stages.find((candidate) => candidate.name === name);
+      if (entered === undefined) return ignore(state, "the pipeline has no stages");
+      return enter(state, entered, 0, []);
     }
 
     case "run.succeeded": {

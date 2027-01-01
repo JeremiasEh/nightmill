@@ -11,8 +11,10 @@ import {
   conflictTag,
   deliveredPaths,
   deployName,
+  earlier as earlierStages,
   type FactoryConfig,
   type Feedback,
+  flowOf,
   gatePrincipals,
   isAssessName,
   isDelivered,
@@ -39,6 +41,7 @@ import {
   replayPipeline,
   reviewName,
   riskRules,
+  type Stage,
   type TicketEvent,
   type TicketState,
   withProviderHint,
@@ -452,6 +455,15 @@ export class Factory {
     return ticket.replay ? replayPipeline(config, ticket.replay) : pipelineOf(config, ticket.task);
   }
 
+  /** The stages of the ticket's flow before `name`, in their order. */
+  #earlier(project: Project, ticket: TicketRow, name: string): Stage[] {
+    const config = this.#pipeline(project, ticket);
+    return earlierStages(flowOf(config), name).flatMap((before) => {
+      const found = config.stages.find((candidate) => candidate.name === before);
+      return found === undefined ? [] : [found];
+    });
+  }
+
   #stage(project: Project, ticket: TicketRow, name: string): AgentStage | CommandStage {
     const { stages } = this.#pipeline(project, ticket);
     const stage = stages.find((candidate) => candidate.name === name);
@@ -690,10 +702,9 @@ export class Factory {
     body: string,
   ): Promise<string> {
     const segment = branchSegment(ticket.externalId);
-    const { stages } = this.#pipeline(project, ticket);
-    const index = stages.findIndex(({ name }) => name === stage.name);
+    const preceding = this.#earlier(project, ticket, stage.name);
     let found: { criteria: string[]; from: string } | undefined;
-    search: for (const before of stages.slice(0, Math.max(0, index)).reverse()) {
+    search: for (const before of [...preceding].reverse()) {
       for (const path of deliveredPaths(before, segment)) {
         const text = await this.#options.mirror.readFile(project.repo, head, path);
         const criteria = text === undefined ? [] : acceptanceCriteria(text);
@@ -755,10 +766,8 @@ export class Factory {
   /** What the stage is to deliver, and what earlier stages of the ticket delivered. */
   #handOver(project: Project, ticket: TicketRow, stage: AgentStage): string {
     const segment = branchSegment(ticket.externalId);
-    const { stages } = this.#pipeline(project, ticket);
-    const index = stages.findIndex(({ name }) => name === stage.name);
     const list = (paths: string[]) => paths.map((path) => `- \`${path}\``).join("\n");
-    const earlier = stages.slice(0, Math.max(0, index)).flatMap((before) => {
+    const earlier = this.#earlier(project, ticket, stage.name).flatMap((before) => {
       const paths = deliveredPaths(before, segment);
       return paths.length === 0 ? [] : [`From stage \`${before.name}\`:\n${list(paths)}`];
     });
