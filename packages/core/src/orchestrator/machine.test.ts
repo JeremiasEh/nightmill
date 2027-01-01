@@ -1572,6 +1572,19 @@ stages:
     // Other reasons it cannot merge go to a person at once.
     const checks = run(config, [{ type: "change.merge_failed", reason: "checks failed" }], merging);
     expect(checks.state).toMatchObject({ phase: "gate", reason: "checks failed" });
+    // Approved then, a person merges it.
+    const approved = run(
+      config,
+      [{ type: "gate.decided", stage: "merge", decision: "approved", feedback: [] }],
+      checks.state,
+    );
+    expect(approved.state).toMatchObject({
+      stage: "merge",
+      phase: "merge",
+      status: "waiting",
+      approved: true,
+      reason: "waits to be merged at `merge`",
+    });
   });
 
   it("goes on at once when there is nothing to merge", () => {

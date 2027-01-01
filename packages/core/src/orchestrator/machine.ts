@@ -1208,7 +1208,19 @@ export function decide(
         return ignore(state, "the stage is not waiting for a decision");
       }
       if (stage === undefined) return ignore(state, "unknown stage");
-      if (stage.kind === "merge") return mergeRejected(config, state, event.feedback, options);
+      if (stage.kind === "merge") {
+        if (event.decision === "rejected") {
+          return mergeRejected(config, state, event.feedback, options);
+        }
+        // What nightmill would not merge by itself, a person approved: a person merges it.
+        const { reason: _, ...rest } = state;
+        const waiting = `waits to be merged at \`${stage.name}\``;
+        return to(
+          state,
+          { ...rest, approved: true, phase: "merge", status: "waiting", reason: waiting },
+          [],
+        );
+      }
       // Whatever comes after it without a human, a human merges.
       const approved: TicketState = { ...state, approved: true };
       if (event.decision === "approved" && stage.kind === "deploy") {
