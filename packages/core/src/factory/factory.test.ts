@@ -431,6 +431,25 @@ tasks:
     expect(read("command: ./fix.sh")).toEqual(["an alert needs an `agent` to work on it"]);
   });
 
+  it("reads tasks for follow-ups, which need no prompt and a person's approval", () => {
+    const read = (fields: string) => {
+      const result = parseFactoryYaml(
+        withStages(
+          `  build: { agent: developer }\ntasks:\n  follow-up: { on: { followUps: true }, ${fields} }\n`,
+        ),
+      );
+      return result.ok ? result.config.tasks[0] : result.errors.map((e) => e.message);
+    };
+    expect(read("agent: developer")).toMatchObject({
+      on: { type: "follow-ups" },
+      stage: { kind: "agent", gate: { mode: "review" }, autoApprove: false },
+    });
+    expect(read("agent: developer, gate: auto")).toEqual([
+      "a person has to review work on a follow-up; use `review`",
+    ]);
+    expect(read("command: ./x.sh")).toEqual(["follow-ups need an `agent` to work on them"]);
+  });
+
   it("reads the events that start a task", () => {
     const on = (trigger: string) => {
       const result = parseFactoryYaml(

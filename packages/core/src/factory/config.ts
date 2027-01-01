@@ -396,6 +396,7 @@ function normalizeTrigger(on: NonNullable<ValidInput["tasks"]>[string]["on"]): T
   if (on.tag !== undefined) return { type: "tag", pattern: on.tag };
   if (on.alert !== undefined) return { type: "alert" };
   if (on.readiness !== undefined) return { type: "readiness" };
+  if (on.followUps !== undefined) return { type: "follow-ups" };
   if (on.pullRequest !== undefined) {
     const { authors = [], branches } = on;
     return { type: "pull-request", event: on.pullRequest, authors, branches: list(branches) };
@@ -431,8 +432,11 @@ function normalizeTask(
           ? ({
               ...normalizeStage(input, name, stage),
               // What agents are told is for a person to approve, and so is work on an alert:
-              // anyone who can make the software fail can write what it says.
-              ...((learn || on.alert !== undefined) && { autoApprove: false as const }),
+              // anyone who can make the software fail can write what it says. A follow-up's
+              // agent proposed it after reading what others wrote.
+              ...((learn || on.alert !== undefined || on.followUps !== undefined) && {
+                autoApprove: false as const,
+              }),
             } as AgentStage)
           : { kind: "command", name, command, network: list(stage.network) },
   };

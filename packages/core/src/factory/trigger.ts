@@ -19,6 +19,8 @@ export type Trigger =
   | { type: "alert" }
   /** An administrator makes tickets of what nightmill's readiness check found. */
   | { type: "readiness" }
+  /** Someone starts work that an agent proposed on another ticket. */
+  | { type: "follow-ups" }
   | {
       type: "pull-request";
       event: PullRequestEvent;
@@ -40,6 +42,8 @@ export function describeTrigger(on: Trigger): string {
       return "an alert from production";
     case "readiness":
       return "what the readiness check found, when an administrator asks";
+    case "follow-ups":
+      return "a follow-up an agent proposed, when someone starts it";
     case "pull-request": {
       const what = {
         opened: "a new pull request",

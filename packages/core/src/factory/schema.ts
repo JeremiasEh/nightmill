@@ -436,6 +436,14 @@ const Trigger = z
           "When an administrator makes tickets of what nightmill's readiness check found, such " +
           "as missing tests or CI. One ticket per finding.",
       }),
+    followUps: z
+      .literal(true)
+      .optional()
+      .meta({
+        description:
+          "When someone starts work that an agent proposed while on another ticket: what it " +
+          "noticed but left alone, as out of scope. With such a task, agents propose follow-ups.",
+      }),
     pullRequest: z
       .enum(PULL_REQUEST_EVENTS)
       .optional()
@@ -462,7 +470,7 @@ const Trigger = z
   .strict()
   .meta({
     description:
-      "What starts the task: one of `schedule`, `push`, `tag`, `pullRequest`, `alert` or `readiness`.",
+      "What starts the task: one of `schedule`, `push`, `tag`, `pullRequest`, `alert`, `readiness` or `followUps`.",
   });
 
 export const TaskInput = z
@@ -780,8 +788,13 @@ export const FactoryInput = z
         }
         if (learn) issue(["learn"], "`learn` needs an `agent`");
       } else {
-        // A finding of the readiness check says what to do; the default prompt does the rest.
-        if (stage.prompt === undefined && !learn && on.readiness === undefined) {
+        // A finding of the readiness check, or a follow-up, says what to do; the default prompt does the rest.
+        if (
+          stage.prompt === undefined &&
+          !learn &&
+          on.readiness === undefined &&
+          on.followUps === undefined
+        ) {
           issue([], "needs a `prompt` for its agent");
         }
         if (learn) {
@@ -797,6 +810,10 @@ export const FactoryInput = z
           // Anyone who can make the software fail can write what an alert says.
           issue(["gate"], "a person has to review work on an alert; use `review`");
         }
+        if (on.followUps !== undefined && stage.gate === "auto") {
+          // An agent wrote the proposal, after reading what others wrote: tickets, code.
+          issue(["gate"], "a person has to review work on a follow-up; use `review`");
+        }
         checkStage(config, ["tasks", name], stage, ctx);
       }
       if (on.alert !== undefined && command !== undefined) {
@@ -804,6 +821,9 @@ export const FactoryInput = z
       }
       if (on.readiness !== undefined && command !== undefined) {
         issue(["command"], "the readiness check's findings need an `agent` to work on them");
+      }
+      if (on.followUps !== undefined && command !== undefined) {
+        issue(["command"], "follow-ups need an `agent` to work on them");
       }
       checkTrigger(["tasks", name, "on"], on, ctx);
     }
@@ -816,12 +836,12 @@ export type StageInput = z.input<typeof StageInput>;
 function checkTrigger(path: string[], on: z.output<typeof Trigger>, ctx: z.RefinementCtx): void {
   const issue = (field: string, message: string) =>
     ctx.addIssue({ code: "custom", path: [...path, field], message });
-  const kinds = (["schedule", "push", "tag", "pullRequest", "alert", "readiness"] as const).filter(
-    (kind) => on[kind] !== undefined,
-  );
+  const kinds = (
+    ["schedule", "push", "tag", "pullRequest", "alert", "readiness", "followUps"] as const
+  ).filter((kind) => on[kind] !== undefined);
   if (kinds.length !== 1) {
     const message =
-      "needs exactly one of `schedule`, `push`, `tag`, `pullRequest`, `alert` or `readiness`";
+      "needs exactly one of `schedule`, `push`, `tag`, `pullRequest`, `alert`, `readiness` or `followUps`";
     ctx.addIssue({ code: "custom", path, message });
     return;
   }

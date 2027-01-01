@@ -5,6 +5,7 @@ import type {
   AutonomyView,
   ChangesView,
   DeliveryView,
+  FollowUpView,
   ProjectView,
   ReadinessView,
   RunLogView,
@@ -109,6 +110,62 @@ export async function tasks(
       ]),
     ]),
   );
+}
+
+/**
+ * What agents proposed and left alone, still open: `list`, or `start` or
+ * `dismiss` one by the start of its id, as the list shows it.
+ */
+export async function followUps(
+  context: Context,
+  action: string | undefined,
+  id: string | undefined,
+  options: { project?: string | undefined },
+): Promise<void> {
+  const query = options.project ? `?project=${encodeURIComponent(options.project)}` : "";
+  const { followUps: all } = await context.api.get<{ followUps: FollowUpView[] }>(
+    `/follow-ups${query}`,
+  );
+  const { paint } = context;
+  if (action === undefined || action === "list") {
+    if (context.json) return context.out(json(all));
+    if (all.length === 0) return context.out("No follow-ups proposed.");
+    context.out(
+      table([
+        ["ID", "PROPOSED ON", "FOLLOW-UP"].map(paint.dim),
+        ...all.map((each) => [
+          paint.bold(each.id.slice(0, 8)),
+          `${each.project}/${each.ticket}`,
+          shorten(each.title, 70),
+        ]),
+      ]),
+    );
+    return;
+  }
+  if (action !== "start" && action !== "dismiss") {
+    throw new UsageError("nightmill follow-ups [start|dismiss <id>]");
+  }
+  if (id === undefined || !/^[0-9a-f-]{4,36}$/i.test(id)) {
+    throw new UsageError(`which one? nightmill follow-ups ${action} <id>, as the list shows it`);
+  }
+  const found = all.filter((each) => each.id.startsWith(id.toLowerCase()));
+  if (found.length !== 1) {
+    throw new UsageError(
+      found.length === 0
+        ? `no follow-up ${id} is proposed`
+        : `${id} is more than one: say more of it`,
+    );
+  }
+  const [followUp] = found as [FollowUpView];
+  const path = `/tickets/${followUp.ticketId}/follow-ups/${followUp.id}/${action}`;
+  if (action === "dismiss") {
+    await context.api.post(path);
+    if (context.json) return context.out(json({ dismissed: followUp.id }));
+    return context.out(`Dismissed: ${followUp.title}`);
+  }
+  const started = await context.api.post<{ ticket: string; ticketId: string }>(path);
+  if (context.json) return context.out(json(started));
+  context.out(`Started as ${followUp.project}/${started.ticket}: ${followUp.title}`);
 }
 
 /** Starts a task now, as its schedule would: `<project>/<task>`. */

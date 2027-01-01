@@ -86,4 +86,27 @@ describe("nightmill's MCP server", () => {
     const asks = await tool(call, "answer", { ticket: "shop/7", answers: ["yes"] });
     expect(JSON.stringify(asks)).toContain("asks nothing");
   });
+
+  it("starts a follow-up through the ticket it was proposed on", async () => {
+    const calls: string[] = [];
+    const call: CallApi = async (method, path) => {
+      calls.push(`${method} ${path}`);
+      if (path === "/follow-ups") {
+        return { status: 200, body: { followUps: [{ id: "f1", ticketId: "t1" }] } };
+      }
+      if (path === "/tickets/t1/follow-ups/f1/start") {
+        return { status: 200, body: { ticket: "follow-up-1", ticketId: "t9" } };
+      }
+      return { status: 204, body: undefined };
+    };
+    expect(await tool(call, "start_follow_up", { id: "f1" })).toMatchObject({
+      result: { isError: false },
+    });
+    expect(calls.at(-1)).toBe("POST /tickets/t1/follow-ups/f1/start");
+    await tool(call, "start_follow_up", { id: "f1", dismiss: true });
+    expect(calls.at(-1)).toBe("POST /tickets/t1/follow-ups/f1/dismiss");
+    expect(JSON.stringify(await tool(call, "start_follow_up", { id: "f2" }))).toContain(
+      "no follow-up f2 is proposed",
+    );
+  });
 });

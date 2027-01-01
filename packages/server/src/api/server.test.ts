@@ -3111,6 +3111,115 @@ describe.skipIf(!databaseUrl)("API", () => {
     });
   });
 
+  describe("follow-ups", () => {
+    const parsedFollowUps = parseFactoryYaml(
+      "version: 1\nmodels: { default: a/b }\ntasks:\n  follow-up: { on: { followUps: true }, agent: developer }\nstages: { x: { gate: manual } }\n",
+    );
+    if (!parsedFollowUps.ok) throw new Error(JSON.stringify(parsedFollowUps.errors));
+    const [followUpTask] = parsedFollowUps.config.tasks;
+
+    it("lets the project's administrators start or dismiss what an agent proposed", async () => {
+      const withTask = await createApi({
+        ...options,
+        tasks: async () => [{ projectId: ids.project, task: followUpTask as never }],
+      });
+      const origin = await ticket();
+      const run = (
+        await db.pool.query<{ id: string }>(
+          "insert into runs (org_id, ticket_id, stage, attempt) values ($1, $2, 'x', 1) returning id",
+          [ids.org, origin],
+        )
+      ).rows[0]?.id;
+      const propose = async (title: string) =>
+        (
+          await db.pool.query<{ id: string }>(
+            `insert into follow_ups (org_id, ticket_id, run_id, title, body)
+             values ($1, $2, $3, $4, 'Because.') returning id`,
+            [ids.org, origin, run, title],
+          )
+        ).rows[0]?.id;
+      const first = await propose("Count cache misses");
+      const second = await propose("Pin the base image");
+
+      const listed = (await call("GET", `/tickets/${origin}/follow-ups`, {}, withTask)).json();
+      expect(listed.followUps).toMatchObject([
+        { id: first, title: "Count cache misses", status: "proposed", project: "shop" },
+        { id: second, status: "proposed" },
+      ]);
+      const open = (await call("GET", "/follow-ups?project=shop", {}, withTask)).json().followUps;
+      expect(open).toHaveLength(2);
+      expect(open[0]).toMatchObject({ mayStart: true, ticketId: origin });
+
+      // A reviewer sees them, but starting work is the administrators'.
+      const reviewer = await login(
+        "fu@example.com",
+        await accounts.add("fu@example.com", "F", "reviewer"),
+      );
+      const seen = await call(
+        "GET",
+        "/follow-ups",
+        { headers: { cookie: reviewer.cookie } },
+        withTask,
+      );
+      expect(seen.json().followUps[0]).toMatchObject({ mayStart: false });
+      const start = (id = first, headers?: Record<string, string>) =>
+        call(
+          "POST",
+          `/tickets/${origin}/follow-ups/${id}/start`,
+          headers ? { headers } : {},
+          withTask,
+        );
+      expect((await start(first, { cookie: reviewer.cookie })).statusCode).toBe(403);
+      await accounts.remove("fu@example.com");
+
+      const started = await start();
+      expect(started.statusCode).toBe(200);
+      expect(started.json().ticket).toBe("follow-up-1");
+      const { rows } = await db.pool.query<{ title: string; about: string }>(
+        "select title, cause->>'about' as about from tickets where id = $1",
+        [started.json().ticketId],
+      );
+      expect(rows[0]?.title).toBe("follow-up (Count cache misses)");
+      expect(rows[0]?.about).toContain("# Count cache misses\n\nBecause.");
+      expect(rows[0]?.about).toMatch(/while it worked on shop\/t-\d+/);
+      // Once.
+      expect((await start()).statusCode).toBe(409);
+      // Of this ticket only.
+      const other = await ticket();
+      expect(
+        (await call("POST", `/tickets/${other}/follow-ups/${second}/start`, {}, withTask))
+          .statusCode,
+      ).toBe(404);
+
+      expect(
+        (await call("POST", `/tickets/${origin}/follow-ups/${second}/dismiss`, {}, withTask))
+          .statusCode,
+      ).toBe(204);
+      const after = (await call("GET", `/tickets/${origin}/follow-ups`, {}, withTask)).json();
+      expect(after.followUps).toMatchObject([
+        { status: "started", startedTicket: "follow-up-1", decidedBy: "Jo" },
+        { status: "dismissed", decidedBy: "Jo" },
+      ]);
+      expect((await call("GET", "/follow-ups", {}, withTask)).json().followUps).toEqual([]);
+      const audited = await db.pool.query(
+        "select action from audit_events where action like 'follow_up.%' order by id",
+      );
+      expect(audited.rows.map(({ action }) => action)).toEqual([
+        "follow_up.start",
+        "follow_up.dismiss",
+      ]);
+      // Started by hand, it would have nothing to work on; without the task, nothing to start.
+      expect(
+        (await call("POST", "/projects/shop/tasks/follow-up/start", {}, withTask)).statusCode,
+      ).toBe(409);
+      const third = await propose("Third");
+      const refused = await call("POST", `/tickets/${origin}/follow-ups/${third}/start`);
+      expect(refused.statusCode).toBe(409);
+      expect(refused.json().error).toMatch(/on: \{ followUps: true \}/);
+      await db.pool.query("update tickets set status = 'cancelled' where task = 'follow-up'");
+    });
+  });
+
   describe("alerts", () => {
     const parsedAlerts = parseFactoryYaml(
       "version: 1\nmodels: { default: a/b }\ntasks:\n  fix-errors: { on: { alert: true }, agent: developer, prompt: repo://fix.md }\nstages: { x: { gate: manual } }\n",

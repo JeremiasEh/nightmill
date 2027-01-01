@@ -15,6 +15,7 @@ import {
   delivery,
   failure,
   findTicket,
+  followUps,
   giveBack,
   logs,
   readiness,
@@ -403,6 +404,50 @@ describe("the command line", () => {
     expect(seen.at(-1)?.method).toBe("POST");
     expect(lines.at(-1)).toBe("Follow it: nightmill logs SHOP-13 -f");
     await expect(startTask(given, "shop")).rejects.toThrow("nightmill start <project>/<task>");
+  });
+
+  it("lists what agents proposed, and starts or dismisses one by the start of its id", async () => {
+    const proposal = (id: string, title: string) => ({
+      id,
+      title,
+      body: "Because.",
+      project: "shop",
+      ticketId: "t1",
+      ticket: "SHOP-12",
+      mayStart: true,
+    });
+    const listed = {
+      followUps: [
+        proposal("ab12cd34-0000-4000-8000-000000000001", "Count cache misses"),
+        proposal("ab12ff00-0000-4000-8000-000000000002", "Pin the base image"),
+      ],
+    };
+    const { fetcher, seen } = fakeNightmill({
+      "GET /follow-ups?project=shop": [200, listed],
+      "POST /tickets/t1/follow-ups/ab12cd34-0000-4000-8000-000000000001/start": [
+        200,
+        { ticket: "follow-up-1", ticketId: "t9" },
+      ],
+      "POST /tickets/t1/follow-ups/ab12ff00-0000-4000-8000-000000000002/dismiss": [204, undefined],
+    });
+    const { context: given, lines } = context(fetcher);
+    const only = { project: "shop" };
+    await followUps(given, undefined, undefined, only);
+    expect(lines.join("\n").split("\n")).toEqual([
+      "ID        PROPOSED ON   FOLLOW-UP",
+      "ab12cd34  shop/SHOP-12  Count cache misses",
+      "ab12ff00  shop/SHOP-12  Pin the base image",
+    ]);
+    await expect(followUps(given, "start", "ab12", only)).rejects.toThrow("more than one");
+    await expect(followUps(given, "start", "ffff", only)).rejects.toThrow("no follow-up ffff");
+    await followUps(given, "start", "ab12cd", only);
+    expect(lines.at(-1)).toBe("Started as shop/follow-up-1: Count cache misses");
+    await followUps(given, "dismiss", "AB12FF", only);
+    expect(seen.at(-1)?.method).toBe("POST");
+    expect(lines.at(-1)).toBe("Dismissed: Pin the base image");
+    await expect(followUps(given, "drop", "ab12ff", only)).rejects.toThrow(
+      "nightmill follow-ups [start|dismiss <id>]",
+    );
   });
 
   it("refuses to answer when the agent asks nothing", async () => {

@@ -168,6 +168,7 @@ export class TaskWatcher {
       // They come to the API; there is nothing to look at.
       case "alert":
       case "readiness":
+      case "follow-ups":
         return seen;
       case "schedule": {
         const due = nextTime(on, checkedAt);

@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ArrowRight } from "lucide-react";
 import type { ReactNode } from "react";
+import { ProposedFollowUps } from "../components/follow-ups.js";
 import { Message } from "../components/message.js";
 import { NeedsYou } from "../components/needs-you.js";
 import { PageHeader } from "../components/page-header.js";
@@ -95,6 +96,9 @@ export function HomePage() {
           <NeedsYou />
         </section>
         <div className="space-y-8">
+          <ProposedFollowUps
+            title={<SectionTitle id="proposed-follow-ups">Proposed follow-ups</SectionTitle>}
+          />
           <TicketList
             title="In progress"
             tickets={running?.tickets}

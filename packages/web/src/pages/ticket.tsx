@@ -5,6 +5,7 @@ import { useCallback } from "react";
 import { ChangeFailure } from "../components/change-failure.js";
 import { ChangeLinks } from "../components/change-links.js";
 import { ExternalLink } from "../components/external-link.js";
+import { TicketFollowUps } from "../components/follow-ups.js";
 import { History } from "../components/history.js";
 import { Message } from "../components/message.js";
 import { Pipeline } from "../components/pipeline.js";
@@ -218,6 +219,7 @@ function Ticket({ ticket, error }: { ticket: TicketDetailView; error: Error | nu
           )}
         </div>
         <div className="space-y-6">
+          <TicketFollowUps ticketId={ticket.id} />
           <section>
             <h2 className="mb-2 font-medium">History</h2>
             <History events={ticket.history} />

@@ -44,6 +44,7 @@ import {
 import type { EvidenceSigner, SignedEvidence } from "../factory/evidence.js";
 import { branchSegment } from "../factory/factory.js";
 import { dismissFailure, FailureRefused, readFailure, reportFailure } from "../factory/failures.js";
+import { followUpAbout } from "../factory/follow-ups.js";
 import { LIST_PRICES } from "../factory/price-list.js";
 import { defaultPriceOf, priceOf } from "../factory/prices.js";
 import { type Readiness, readinessAbout } from "../factory/readiness.js";
@@ -688,6 +689,18 @@ class ApiError extends Error {
 }
 
 const Id = z.object({ id: z.uuid() });
+const FollowUpParams = z.object({ id: z.uuid(), followUp: z.uuid() });
+const FollowUpQuery = z.strictObject({ project: z.string().max(100).optional() });
+/** Follow-ups, with the ticket whose agent proposed them and the one they became. */
+const FOLLOW_UPS = `select f.id, f.title, f.body, f.status, f.created_at as "createdAt",
+    f.decided_at as "decidedAt", u.display_name as "decidedBy", p.slug as project,
+    t.id as "ticketId", t.external_id as ticket, t.title as "ticketTitle",
+    s.id as "startedTicketId", s.external_id as "startedTicket"
+  from follow_ups f
+  join tickets t on t.id = f.ticket_id
+  join projects p on p.id = t.project_id
+  left join users u on u.id = f.decided_by
+  left join tickets s on s.id = f.started_ticket_id`;
 const RecordingParams = z.object({ id: z.uuid(), run: z.uuid(), "*": z.string().min(1).max(1000) });
 /** Spaces around a password come from copying it, and are never part of one. */
 const Password = z.string().trim().min(1).max(200);
@@ -763,6 +776,10 @@ export const TOKEN_ROUTES: ReadonlySet<string> = new Set([
   "POST /api/v1/projects/:slug/autonomy/restore",
   "GET /api/v1/projects/:slug/readiness",
   "POST /api/v1/projects/:slug/readiness/tickets",
+  "GET /api/v1/follow-ups",
+  "GET /api/v1/tickets/:id/follow-ups",
+  "POST /api/v1/tickets/:id/follow-ups/:followUp/start",
+  "POST /api/v1/tickets/:id/follow-ups/:followUp/dismiss",
   "DELETE /api/v1/session/token",
   "POST /api/v1/mcp",
 ]);
@@ -2947,6 +2964,12 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
           "this task works on the readiness check's findings: make tickets of them",
         );
       }
+      if (found.task.on.type === "follow-ups") {
+        throw new ApiError(
+          409,
+          "this task works on follow-ups that agents propose: start one of those",
+        );
+      }
       const result = await store.startTask(
         { orgId: project.orgId, projectId: project.id, task: found.task },
         { type: "user", id },
@@ -4354,6 +4377,125 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
     }),
   );
 
+  // What agents proposed on a ticket: work they noticed but left alone.
+  app.get("/api/v1/tickets/:id/follow-ups", ticketViewer, async (request) => {
+    const ticket = await ticketOf(request);
+    const { rows } = await pool.query(
+      `${FOLLOW_UPS} where f.ticket_id = $1 order by f.created_at, f.id`,
+      [ticket.id],
+    );
+    const mayStart = includesRole(roleIn(accountOf(request), ticket.project), "admin");
+    return { followUps: rows.map((row) => ({ ...row, mayStart })) };
+  });
+  // Those still proposed, in the projects the account can see: for whoever starts them.
+  app.get("/api/v1/follow-ups", { config: { role: "viewer" } }, async (request) => {
+    const { project } = parse(FollowUpQuery, request.query);
+    const account = accountOf(request);
+    const { rows } = await pool.query<{ project: string }>(
+      `${FOLLOW_UPS} where f.org_id = any($1) and f.status = 'proposed'
+         and ($2::text is null or p.slug = $2) and ($3::text[] is null or p.slug = any($3))
+       order by f.created_at desc, f.id limit 200`,
+      [account.orgIds, project ?? null, visibleOf(account)],
+    );
+    return {
+      followUps: rows.map((row) => ({
+        ...row,
+        mayStart: includesRole(roleIn(account, row.project), "admin"),
+      })),
+    };
+  });
+  /** A follow-up of the ticket in the route, still proposed, with what starting it needs. */
+  const proposedFollowUp = async (request: FastifyRequest) => {
+    const ticket = await ticketOf(request);
+    const { followUp } = parse(FollowUpParams, request.params);
+    const { rows } = await pool.query<{
+      id: string;
+      title: string;
+      body: string;
+      status: string;
+      orgId: string;
+      projectId: string;
+    }>(
+      `select f.id, f.title, f.body, f.status, t.org_id as "orgId", t.project_id as "projectId"
+       from follow_ups f join tickets t on t.id = f.ticket_id
+       where f.id = $1 and f.ticket_id = $2`,
+      [followUp, ticket.id],
+    );
+    const found = rows[0];
+    if (found === undefined) throw new ApiError(404, "no such follow-up");
+    if (found.status !== "proposed")
+      throw new ApiError(409, `the follow-up was ${found.status} already`);
+    return { ticket, followUp: found };
+  };
+  // Starting one is starting work: the project's administrators, as for its tasks.
+  app.post(
+    "/api/v1/tickets/:id/follow-ups/:followUp/start",
+    { config: { role: "admin", inProject: true } },
+    async (request) => {
+      const { ticket, followUp } = await proposedFollowUp(request);
+      const task = (await options.tasks()).find(
+        (each) => each.projectId === followUp.projectId && each.task.on.type === "follow-ups",
+      )?.task;
+      if (task === undefined) {
+        throw new ApiError(
+          409,
+          "no task of this project works on follow-ups: `on: { followUps: true }`",
+        );
+      }
+      const account = accountOf(request);
+      const result = await store.startTask(
+        {
+          orgId: followUp.orgId,
+          projectId: followUp.projectId,
+          task,
+          cause: {
+            key: `follow-up:${followUp.id}`,
+            group: `follow-up:${followUp.id}`,
+            label: followUp.title,
+            about: followUpAbout({
+              title: followUp.title,
+              body: followUp.body,
+              project: ticket.project,
+              ticket: ticket.externalId,
+              ticketTitle: ticket.title,
+            }),
+          },
+        },
+        { type: "user", id: account.id },
+      );
+      if (!result.started) throw new ApiError(409, result.reason);
+      await pool.query(
+        `update follow_ups set status = 'started', decided_by = $2, decided_at = now(),
+           started_ticket_id = $3 where id = $1`,
+        [followUp.id, account.id, result.ticketId],
+      );
+      await audit(pool, actorOf(request), {
+        action: "follow_up.start",
+        subject: `${ticket.project} ${ticket.externalId}`,
+        details: { followUp: followUp.title, ticket: result.externalId },
+      });
+      return { ticket: result.externalId, ticketId: result.ticketId };
+    },
+  );
+  app.post(
+    "/api/v1/tickets/:id/follow-ups/:followUp/dismiss",
+    { config: { role: "admin", inProject: true } },
+    async (request, reply) => {
+      const { ticket, followUp } = await proposedFollowUp(request);
+      await pool.query(
+        `update follow_ups set status = 'dismissed', decided_by = $2, decided_at = now()
+         where id = $1 and status = 'proposed'`,
+        [followUp.id, accountOf(request).id],
+      );
+      await audit(pool, actorOf(request), {
+        action: "follow_up.dismiss",
+        subject: `${ticket.project} ${ticket.externalId}`,
+        details: { followUp: followUp.title },
+      });
+      return reply.code(204).send();
+    },
+  );
+
   // A merged change that failed afterwards: whoever may review the project says so;
   // only its administrators may say it was none, since failures tighten its autonomy.
   app.post(
@@ -5073,6 +5215,30 @@ export const ROUTE_DOCS: Readonly<Record<string, RouteDoc>> = {
   "POST /api/v1/tickets/:id/cancel": {
     summary: "Stops working on a ticket",
     answer: "TicketDetailView",
+  },
+  "GET /api/v1/tickets/:id/follow-ups": {
+    summary: "What the ticket's agents proposed and left alone",
+    description:
+      "Follow-ups in every state: `proposed`, `started` (with the ticket it became) or `dismissed`, oldest first. `mayStart`: whether you may start or dismiss them.",
+    answer:
+      "`{ followUps: { id, title, body, status, createdAt, decidedAt, decidedBy, project, ticketId, ticket, ticketTitle, startedTicketId, startedTicket, mayStart }[] }`",
+  },
+  "POST /api/v1/tickets/:id/follow-ups/:followUp/start": {
+    summary: "Starts a follow-up as a ticket of the project's follow-up task",
+    description:
+      "For the project's administrators, with a task `on: { followUps: true }` (409 without one). 409 once it was started or dismissed.",
+    answer: "`{ ticket, ticketId }`",
+  },
+  "POST /api/v1/tickets/:id/follow-ups/:followUp/dismiss": {
+    summary: "Dismisses a follow-up",
+    description: "For the project's administrators. 409 once it was started or dismissed.",
+    status: 204,
+  },
+  "GET /api/v1/follow-ups": {
+    summary: "Follow-ups still proposed, in the projects you can see",
+    description: "Newest first, at most 200, with the ticket each came from and `mayStart`.",
+    query: FollowUpQuery,
+    answer: "`{ followUps: { id, title, body, project, ticketId, ticket, mayStart, … }[] }`",
   },
   "POST /api/v1/tickets/:id/take": {
     summary: "Takes the ticket over, to work on its branch by hand",

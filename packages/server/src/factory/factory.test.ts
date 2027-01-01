@@ -1617,6 +1617,55 @@ stages:
     expect(t.scm.changes).toHaveLength(1);
   });
 
+  it("keeps the follow-ups an agent proposes, out of the pull request", async () => {
+    const t = await setUp(
+      commitFile("feature.txt", "v1\n"),
+      factoryConfig(
+        "stages:\n  implement: { agent: developer, gate: review }\n" +
+          "tasks:\n  follow-up:\n    on: { followUps: true }\n    agent: developer\n",
+      ),
+    );
+    const block = JSON.stringify({
+      followUps: [
+        { title: "Cache misses are not counted", why: "metrics.ts counts hits only." },
+        { title: "cache misses are NOT counted", why: "The same again." },
+      ],
+    });
+    t.agent.says = [`Built it.\n\n\`\`\`json\n${block}\n\`\`\``];
+    t.tracker.tickets.push({ externalId: "FU-1", title: "Feature", body: "Do it.", labels: [] });
+    await t.poll();
+    await until(
+      () => t.state("FU-1"),
+      (s) => s.phase === "gate",
+    );
+    expect(t.agent.tasks[0]?.prompt).toContain("## What you leave alone");
+    const { rows } = await db.pool.query(
+      "select title, body, status from follow_ups where ticket_id = $1",
+      [await t.ticketId("FU-1")],
+    );
+    expect(rows).toEqual([
+      {
+        title: "Cache misses are not counted",
+        body: "metrics.ts counts hits only.",
+        status: "proposed",
+      },
+    ]);
+    const body = t.scm.bodies.get(t.scm.changes[0]?.id ?? "") ?? "";
+    expect(body).toContain("Built it.");
+    expect(body).not.toContain("followUps");
+  });
+
+  it("tells agents nothing of follow-ups without a task for them", async () => {
+    const t = await setUp(commitFile("feature.txt", "v1\n"));
+    t.tracker.tickets.push({ externalId: "FU-2", title: "Feature", body: "Do it.", labels: [] });
+    await t.poll();
+    await until(
+      () => t.state("FU-2"),
+      (s) => s.phase === "gate",
+    );
+    expect(t.agent.tasks[0]?.prompt).not.toContain("## What you leave alone");
+  });
+
   it("hands the documents of a stage over to the next", async () => {
     const behaviour: Behaviour = async (work, task) => {
       if (task.stage === "build") return commitFile("feature.txt", "built\n")(work, task);

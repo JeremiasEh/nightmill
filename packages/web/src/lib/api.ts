@@ -844,6 +844,50 @@ export const ticketQuery = (id: string) =>
     refetchInterval: 3000,
   });
 
+/** Work an agent noticed on a ticket but left alone, as out of scope. */
+export interface FollowUpView {
+  id: string;
+  title: string;
+  body: string;
+  status: "proposed" | "started" | "dismissed";
+  createdAt: string;
+  decidedAt: string | null;
+  decidedBy: string | null;
+  project: string;
+  ticketId: string;
+  ticket: string;
+  ticketTitle: string;
+  startedTicketId: string | null;
+  startedTicket: string | null;
+  /** Whether the account may start or dismiss it: the project's administrators. */
+  mayStart: boolean;
+}
+export const ticketFollowUpsQuery = (ticketId: string) =>
+  queryOptions({
+    queryKey: ["follow-ups", ticketId],
+    queryFn: ({ signal }) =>
+      request<{ followUps: FollowUpView[] }>(
+        "GET",
+        `/tickets/${encodeURIComponent(ticketId)}/follow-ups`,
+        { signal },
+      ),
+  });
+export const followUpsQuery = queryOptions({
+  queryKey: ["follow-ups"],
+  queryFn: ({ signal }) => request<{ followUps: FollowUpView[] }>("GET", "/follow-ups", { signal }),
+  refetchInterval: 30_000,
+});
+export const startFollowUp = (followUp: Pick<FollowUpView, "id" | "ticketId">) =>
+  request<{ ticket: string; ticketId: string }>(
+    "POST",
+    `/tickets/${encodeURIComponent(followUp.ticketId)}/follow-ups/${encodeURIComponent(followUp.id)}/start`,
+  );
+export const dismissFollowUp = (followUp: Pick<FollowUpView, "id" | "ticketId">) =>
+  request<void>(
+    "POST",
+    `/tickets/${encodeURIComponent(followUp.ticketId)}/follow-ups/${encodeURIComponent(followUp.id)}/dismiss`,
+  );
+
 export const stopsQuery = queryOptions({
   queryKey: ["stops"],
   queryFn: ({ signal }) => request<{ stops: StopView[] }>("GET", "/stops", { signal }),
