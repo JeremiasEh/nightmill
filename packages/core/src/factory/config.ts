@@ -200,7 +200,34 @@ export interface CommandStage {
   recordings?: string[];
 }
 
-export type Stage = AgentStage | TestStage | DeployStage | ManualStage | CommandStage;
+/**
+ * Merges the ticket's pull requests: by itself, where `risk.autoMerge` lets
+ * it and no person approved the work, else a person does. Stages after it run
+ * once it is merged.
+ */
+export interface MergeStage {
+  kind: "merge";
+  name: string;
+  description?: string;
+  network: string[];
+  settings: Record<string, unknown>;
+}
+
+/** Tells channels that the ticket got here, and goes on at once. */
+export interface NotifyStage {
+  kind: "notify";
+  name: string;
+  description?: string;
+  /** Names of the instance's notification channels (`notifications.<name>`). */
+  to: string[];
+  /** What it says; without it, where the ticket is. */
+  message?: string;
+  network: string[];
+  settings: Record<string, unknown>;
+}
+
+export type Stage =
+  AgentStage | TestStage | DeployStage | ManualStage | CommandStage | MergeStage | NotifyStage;
 
 /** Work nightmill starts by itself. Each time it gets a ticket whose pipeline is just `stage`. */
 export interface Task {
@@ -391,6 +418,10 @@ function normalizeStage(input: ValidInput, name: string, stage: ValidStage): Sta
       ...(run && { run }),
       ...(hidden && { hidden: true as const }),
     };
+  }
+  if (stage.kind === "merge") return { ...base, kind: "merge" };
+  if (stage.kind === "notify") {
+    return { ...base, kind: "notify", to: list(stage.to), ...optional("message", stage.message) };
   }
   return { ...withGate, kind: "manual", ...optional("gateKind", stage.gateKind) };
 }

@@ -405,6 +405,28 @@ export class Factory {
     "start-run": (command, context) => this.#startRun(command, context),
     "cancel-run": (command, context) => this.#cancelRun(command, context),
     publish: (command, context) => this.#publish(command, context),
+    notify: async (command, context) => {
+      const { notifier, publicUrl } = this.#options;
+      if (notifier === undefined) return;
+      const [ticket, project] = await Promise.all([
+        this.#ticket(context.ticketId),
+        this.#options.projects.get(context.projectId),
+      ]);
+      // A repeated run of the stage does not tell anyone again.
+      if (ticket.replay !== null) return;
+      await notifier.sendStage(command.to, {
+        project: project.slug,
+        ticket: {
+          id: context.ticketId,
+          externalId: ticket.externalId,
+          title: ticket.title,
+          url: ticket.url,
+        },
+        stage: command.stage,
+        message: command.message ?? null,
+        link: publicUrl ? new URL(`/tickets/${context.ticketId}`, publicUrl).href : null,
+      });
+    },
     report: async (command, context) => {
       const [ticket, project] = await Promise.all([
         this.#ticket(context.ticketId),

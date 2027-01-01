@@ -51,6 +51,8 @@ What a stage does is defined by exactly one of these fields:
 | Tests  | `suites`       | `tests: { suites: [unit, e2e], gate: auto }`                                   |
 | Deploy | `environments` | `deploy: { environments: { staging: { gate: auto } } }` — see [below](#deploy) |
 | Manual | none           | `sign-off: { gate: manual }` — a human does it                                 |
+| Merge  | `kind: merge`  | `ship: { kind: merge }` — see [Merging at a stage](#merging-at-a-stage)        |
+| Notify | `kind: notify` | `announce: { kind: notify, to: releases }` — see [below](#telling-channels)    |
 
 Further fields:
 
@@ -509,6 +511,37 @@ With `autoMerge`, nightmill merges its own pull request once the last gate let i
 - **Otherwise a person merges.** Without `autoMerge`, or once a person approved, the ticket waits as **Ready to merge** after its last stage, and is done when its pull request is merged. Until then, changes requested in a review still send it back; a closed pull request cancels it.
 - **Pull requests of others**, which a [task](tasks.md#pull-requests) works on, are never merged.
 - The GitHub App needs [two more permissions](scm-github.md) to read checks.
+
+### Merging at a stage
+
+Without a `merge` stage, the merge comes after the last stage, as above. A stage with `kind: merge` puts it where you want it, so that stages can follow the merge:
+
+```yaml
+stages:
+  implementation: { agent: developer }
+  ship: { kind: merge }
+  announce: { kind: notify, to: releases, message: It is in main. }
+  release-check: { gate: manual }
+```
+
+- **When the ticket gets there**, nightmill merges by itself where `risk.autoMerge` lets it and no person approved the work, as above; otherwise it waits as **Ready to merge** for a person. With nothing to merge, the ticket goes on at once.
+- **Once the pull request is merged**, by nightmill or a person, the stages after the merge stage begin; stages before it that were not done yet are left out. The ticket is done at the end of its stages.
+- **A review that requests changes** while it waits sends the work back to the last agent stage before the merge, with the review's comments.
+- **Merge conflicts** go to that agent stage too, which merges the target branch into its own, as above; after `orchestrator.maxConflictRounds` such runs, a person decides.
+- A pipeline merges once. After the merge come only `notify` stages and stages a person does (`gate: manual`), for now: the ticket's branch is gone, and stages that would change files there come later.
+
+### Telling channels
+
+A stage with `kind: notify` tells [notification channels](deployment.md#notifications) that the ticket got there, and the ticket goes on at once:
+
+```yaml
+announce: { kind: notify, to: [releases, ops], message: The change is in main. }
+```
+
+- `to` names channels as `notifications` in `nightmill.yaml` does. Only channels that may hear about the project get it (their `projects`); their `events` do not matter here.
+- `message` is what it says, up to 500 characters; without it, only where the ticket is.
+- A chat gets a line with the project, the ticket and the message, and a link to the ticket; a webhook gets `event: stage.reached` (see [Notifications](deployment.md#notifications)).
+- A channel that cannot be reached is logged; the ticket goes on anyway.
 
 ### Following the pull request
 

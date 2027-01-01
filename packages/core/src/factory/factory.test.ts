@@ -260,7 +260,38 @@ describe("errors", () => {
     [
       "a stage that does nothing",
       withStages("  build: { gate: auto }\n"),
-      { path: "stages.build", message: "needs `agent`, `suites` or `environments`", line: 5 },
+      {
+        path: "stages.build",
+        message: "needs `agent`, `suites`, `environments` or `kind`",
+        line: 5,
+      },
+    ],
+    [
+      "two merge stages",
+      withStages(
+        "  build: { agent: developer }\n  merge: { kind: merge }\n  again: { kind: merge }\n",
+      ),
+      { path: "stages.again.kind", message: "merges once, in `merge`", line: 7 },
+    ],
+    [
+      "an agent after the merge",
+      withStages("  merge: { kind: merge }\n  build: { agent: developer }\n"),
+      { path: "stages.build", message: "after the merge come only", line: 6 },
+    ],
+    [
+      "a notify stage without channels",
+      withStages("  build: { agent: developer }\n  tell: { kind: notify }\n"),
+      { path: "stages.tell.to", message: "names the channels", line: 6 },
+    ],
+    [
+      "a gate on a merge stage",
+      withStages("  build: { agent: developer }\n  merge: { kind: merge, gate: review }\n"),
+      { path: "stages.merge.gate", message: "a `merge` stage has no `gate`", line: 6 },
+    ],
+    [
+      "a message on a stage that does not notify",
+      withStages("  build: { agent: developer, message: hi }\n"),
+      { path: "stages.build.message", message: "only a `notify` stage", line: 5 },
     ],
     [
       "a stage with two kinds",
@@ -516,6 +547,19 @@ tasks:
     const error: FactoryError = { path: "stages.a.gate", message: "bad", line: 3, column: 9 };
     expect(formatFactoryError(error, "factory.yaml")).toBe("factory.yaml:3:9 stages.a.gate: bad");
     expect(formatFactoryError({ path: "", message: "bad" })).toBe("factory.yaml bad");
+  });
+});
+
+describe("merge and notify stages", () => {
+  it("are read with what they say, in the order they are listed", () => {
+    const config = valid(
+      withStages(
+        "  build: { agent: developer }\n  merge: { kind: merge }\n  tell: { kind: notify, to: [releases, ops], message: Shipped. }\n  check: { gate: manual }\n",
+      ),
+    );
+    expect(config.stages.map(({ kind }) => kind)).toEqual(["agent", "merge", "notify", "manual"]);
+    expect(config.stages[1]).toEqual({ kind: "merge", name: "merge", network: [], settings: {} });
+    expect(config.stages[2]).toMatchObject({ to: ["releases", "ops"], message: "Shipped." });
   });
 });
 

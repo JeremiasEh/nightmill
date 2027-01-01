@@ -59,6 +59,7 @@ describe.skipIf(!databaseUrl)("Engine", () => {
       report: async (command, context) => {
         reports.push({ ticketId: context.ticketId, status: command.status });
       },
+      notify: async () => {},
       ...overrides,
     };
   }

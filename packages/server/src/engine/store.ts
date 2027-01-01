@@ -40,6 +40,7 @@ export const COMMAND_TASKS: Record<Command["type"], { task: string; maxAttempts:
   "cancel-run": { task: "nightmill_cancel_run", maxAttempts: 5 },
   publish: { task: "nightmill_publish", maxAttempts: 5 },
   report: { task: "nightmill_report", maxAttempts: 5 },
+  notify: { task: "nightmill_notify", maxAttempts: 3 },
 };
 
 const REPORT_QUEUES = 4;
@@ -66,9 +67,9 @@ export interface CommandJob extends TicketRef {
 
 /** One job per command; a newer report replaces one not yet sent. */
 function jobKey(ticketId: string, command: Command): string {
-  return command.type === "report"
-    ? `${ticketId}:report`
-    : `${ticketId}:${command.type}:${command.stage}:${command.attempt}`;
+  if (command.type === "report") return `${ticketId}:report`;
+  if (command.type === "notify") return `${ticketId}:notify:${command.stage}`;
+  return `${ticketId}:${command.type}:${command.stage}:${command.attempt}`;
 }
 
 export interface StoredEvent {

@@ -593,10 +593,41 @@
               "type": "string"
             },
             "additionalProperties": {}
+          },
+          "kind": {
+            "description": "A stage that is none of the kinds the other fields define: `merge` merges the ticket's pull request (by itself where `risk.autoMerge` lets it, else a person does), and the stages after it run once it is merged; `notify` tells channels that the ticket got there, and goes on at once.",
+            "type": "string",
+            "enum": [
+              "merge",
+              "notify"
+            ]
+          },
+          "to": {
+            "description": "For `kind: notify`: the notification channels to tell, as `notifications` in nightmill.yaml names them.",
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+              },
+              {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+                }
+              }
+            ]
+          },
+          "message": {
+            "description": "For `kind: notify`: what it says. Without it, where the ticket is.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
           }
         },
         "additionalProperties": false,
-        "description": "A pipeline stage. Exactly one of `agent`, `suites` or `environments` defines what it does; a `manual` stage has none of them."
+        "description": "A pipeline stage. Exactly one of `agent`, `suites`, `environments` or `kind` defines what it does; a `manual` stage has none of them."
       },
       "description": "The pipeline. Stages run in the order they are listed."
     },

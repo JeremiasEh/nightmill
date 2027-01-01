@@ -1,7 +1,15 @@
 import type { ProjectView } from "@nightmill/server/api";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Bot, FlaskConical, GitMerge, Hand, type LucideIcon, Rocket } from "lucide-react";
+import {
+  Bot,
+  FlaskConical,
+  GitMerge,
+  Hand,
+  type LucideIcon,
+  Megaphone,
+  Rocket,
+} from "lucide-react";
 import { type FormEvent, useRef, useState } from "react";
 import { ExternalLink } from "../components/external-link.js";
 import { Flow, FlowStep, StepNumber } from "../components/flow.js";
@@ -491,20 +499,22 @@ function Pipeline({ project }: { project: ProjectSettingsView }) {
                 <StageCard stage={stage} number={index + 1} />
               </FlowStep>
             ))}
-            <FlowStep first={pipeline.stages.length === 0} label="Merge">
-              <div className="rounded-lg border border-dashed p-3 sm:w-48 sm:self-stretch">
-                <p className="flex items-center gap-2 font-medium">
-                  <StepNumber number={pipeline.stages.length + 1} />
-                  <GitMerge aria-hidden="true" className="size-4 text-muted-foreground" />
-                  Merge
-                </p>
-                <p className="mt-1">
-                  {pipeline.autoMerge
-                    ? "nightmill merges the pull request once the checks pass, if no person had to approve. Otherwise a person merges."
-                    : "A person merges the pull request. Then the ticket is done."}
-                </p>
-              </div>
-            </FlowStep>
+            {!pipeline.stages.some(({ kind }) => kind === "merge") && (
+              <FlowStep first={pipeline.stages.length === 0} label="Merge">
+                <div className="rounded-lg border border-dashed p-3 sm:w-48 sm:self-stretch">
+                  <p className="flex items-center gap-2 font-medium">
+                    <StepNumber number={pipeline.stages.length + 1} />
+                    <GitMerge aria-hidden="true" className="size-4 text-muted-foreground" />
+                    Merge
+                  </p>
+                  <p className="mt-1">
+                    {pipeline.autoMerge
+                      ? "nightmill merges the pull request once the checks pass, if no person had to approve. Otherwise a person merges."
+                      : "A person merges the pull request. Then the ticket is done."}
+                  </p>
+                </div>
+              </FlowStep>
+            )}
           </Flow>
           {followOf(pipeline) && <p className="mt-3">{followOf(pipeline)}</p>}
           {pipeline.tasks.length > 0 && (
@@ -828,6 +838,8 @@ const DOER: Record<StageView["kind"], { icon: LucideIcon; text: (stage: StageVie
   tests: { icon: FlaskConical, text: () => "The test suites" },
   deploy: { icon: Rocket, text: () => "Deploys to each environment in turn" },
   manual: { icon: Hand, text: () => "A person, by hand" },
+  merge: { icon: GitMerge, text: () => "Merges the pull request" },
+  notify: { icon: Megaphone, text: () => "Tells its channels, and goes on" },
 };
 
 /** What happens when the stage is done, in plain words. */

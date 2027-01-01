@@ -35,6 +35,7 @@ import {
   type DeployStage,
   deployName,
   type FactoryConfig,
+  type MergeStage,
   reviewName,
   type Stage,
 } from "../factory/config.js";
@@ -116,6 +117,10 @@ export interface TicketState {
   approved?: true;
   /** In `taken`: who works on the branch. */
   takenBy?: string;
+  /** Its change request is merged, at a `merge` stage or before it: what follows runs after the merge. */
+  merged?: true;
+  /** Times the agent ran again to resolve conflicts a `merge` stage met. */
+  mergeConflicts?: number;
 }
 
 export const INITIAL_STATE: TicketState = { status: "open", attempt: 0, tries: 0, rework: 0 };
@@ -280,7 +285,9 @@ export type Command =
   /** Push the run's branch and open or update the change request. */
   | ({ type: "publish" } & RunRef)
   /** Tell the tracker where the ticket stands. */
-  | { type: "report"; status: TicketStatus; stage?: string };
+  | { type: "report"; status: TicketStatus; stage?: string }
+  /** Tell the channels of a `notify` stage that the ticket got there. */
+  | { type: "notify"; stage: string; to: string[]; message?: string };
 
 export interface OrchestratorOptions {
   /** Runs per round before the stage is blocked; a retry by a human grants one more. */
@@ -498,18 +505,21 @@ function blocked(
 
 /** Starts a stage from scratch, or again for rework. */
 function enter(
+  config: FactoryConfig,
   before: TicketState,
   stage: Stage,
   rework: number,
   feedback: Feedback[],
 ): Transition {
   // What holds for the whole ticket goes on from stage to stage.
-  const { attempts, tested, approved, published } = before;
+  const { attempts, tested, approved, published, merged, mergeConflicts } = before;
   const ticketWide = {
     ...(attempts === undefined ? {} : { attempts }),
     ...(tested === undefined ? {} : { tested }),
     ...(approved && { approved }),
     ...(published && { published }),
+    ...(merged && { merged }),
+    ...(mergeConflicts === undefined ? {} : { mergeConflicts }),
   };
   switch (stage.kind) {
     case "command":
@@ -546,7 +556,128 @@ function enter(
         (before.stage === stage.name ? before.attempt : (attempts?.[stage.name] ?? 0)) + 1;
       return deployTo(before, stage, 0, { ...ticketWide, rework, attempt: attempt - 1 });
     }
+    case "merge":
+      return reachMerge(config, before, stage, inPhase(stage.name, "merge", ticketWide));
+    case "notify": {
+      // It only tells: the ticket goes on at once.
+      const here = inPhase(stage.name, "running", ticketWide);
+      const notify: Command = {
+        type: "notify",
+        stage: stage.name,
+        to: stage.to,
+        ...(stage.message === undefined ? {} : { message: stage.message }),
+      };
+      return chain(before, [notify], advance(config, here));
+    }
   }
+}
+
+/**
+ * The ticket reached its `merge` stage. What nightmill merges by itself, it
+ * merges; a person merges what a person approved, or where the project does
+ * not let nightmill merge. With nothing to merge, it goes on.
+ */
+function reachMerge(
+  config: FactoryConfig,
+  before: TicketState,
+  stage: MergeStage,
+  here: TicketState,
+): Transition {
+  if (here.merged || !here.published || here.theirs)
+    return chain(before, [], advance(config, here));
+  if (config.risk?.autoMerge && !here.approved) {
+    return to(before, { ...here, phase: "merging", status: "running" }, []);
+  }
+  if (config.unattended) return to(before, { ...INITIAL_STATE, status: "done" }, []);
+  return to(before, { ...here, reason: `waits to be merged at \`${stage.name}\`` }, []);
+}
+
+/**
+ * A transition that goes on from `before`, with `commands` first: reported
+ * once, from `before` to where it ends.
+ */
+function chain(before: TicketState, commands: Command[], then: Transition): Transition {
+  const rest = then.commands.filter(({ type }) => type !== "report");
+  return to(before, then.state, [...commands, ...rest]);
+}
+
+/**
+ * A review asks for changes while the ticket waits at its `merge` stage: the
+ * work goes back to the agent stage the flow sends failed work to, with the
+ * review's comments; without one, or after the rounds of rework, a person decides.
+ */
+function mergeRejected(
+  config: FactoryConfig,
+  state: TicketState,
+  feedback: Feedback[],
+  options: OrchestratorOptions,
+): Transition {
+  const back = writerBefore(config, state.stage ?? "");
+  if (back === undefined) return askHuman(config, state, "a review asks for changes");
+  if (state.rework >= options.maxReworkRounds) {
+    return askHuman(config, state, `reviews sent the work back ${state.rework} times`);
+  }
+  return enter(config, left(state), back, state.rework + 1, feedback);
+}
+
+/**
+ * nightmill could not merge at the `merge` stage. A conflict goes to the
+ * agent stage before it, which merges the target branch into its own, as a
+ * stage that merges by itself at its gate does; anything else, a person decides.
+ */
+function mergeFailed(
+  config: FactoryConfig,
+  state: TicketState,
+  event: Extract<TicketEvent, { type: "change.merge_failed" }>,
+  options: OrchestratorOptions,
+): Transition {
+  const back = writerBefore(config, state.stage ?? "");
+  const conflicts = state.mergeConflicts ?? 0;
+  const max = options.maxConflictRounds ?? DEFAULT_OPTIONS.maxConflictRounds ?? 0;
+  if (event.conflict === undefined || back === undefined) {
+    return askHuman(config, state, event.reason);
+  }
+  if (conflicts >= max) {
+    const tried = conflicts === 0 ? "" : `; ${conflicts} runs did not resolve the conflicts`;
+    return askHuman(config, state, `${event.reason}${tried}`);
+  }
+  const { target, repository } = event.conflict;
+  const feedback = [conflictFeedback(target, repository)];
+  const entered = enter(
+    config,
+    left({ ...state, mergeConflicts: conflicts + 1 }),
+    back,
+    0,
+    feedback,
+  );
+  // Its runs merge the target, as the feedback says.
+  const after: TicketState = {
+    ...entered.state,
+    target,
+    ...(repository !== undefined && { targetRepository: repository }),
+  };
+  // It merges the target, and asks nothing first.
+  const commands = entered.commands.map((command): Command => {
+    if (command.type !== "start-run") return command;
+    const { ask: _, ...run } = command;
+    return { ...run, target, ...(repository !== undefined && { targetRepository: repository }) };
+  });
+  return { state: after, commands };
+}
+
+/** The agent stage that does the work, where the flow sends failed work from `stage`. */
+function writerBefore(config: FactoryConfig, stage: string) {
+  const name = next(flowOf(config), stage, "failed");
+  const found = config.stages.find((candidate) => candidate.name === name);
+  return found?.kind === "agent" && !found.verifies ? found : undefined;
+}
+
+/** The `merge` stage of the ticket's flow, if it has one. */
+function mergeStage(config: FactoryConfig): MergeStage | undefined {
+  const { stages } = flowOf(config);
+  return config.stages.find(
+    (stage): stage is MergeStage => stage.kind === "merge" && stages.includes(stage.name),
+  );
 }
 
 /**
@@ -606,7 +737,14 @@ function nextEnvironment(
   }
   const last = isLast(flowOf(config), stage.name);
   const auto = stage.environments.at(-1)?.gate.mode === "auto";
-  if (last && auto && config.risk?.autoMerge && !before.theirs && !before.approved) {
+  if (
+    last &&
+    auto &&
+    config.risk?.autoMerge &&
+    !before.theirs &&
+    !before.approved &&
+    !before.merged
+  ) {
     return to(before, { ...before, phase: "merging", status: "running" }, []);
   }
   const { environment: _, ...rest } = before;
@@ -619,7 +757,7 @@ function advance(config: FactoryConfig, before: TicketState): Transition {
   if (then === undefined || then === END) {
     // Its change request is still open, and nightmill does not merge it: a person does,
     // and until then the ticket is not done.
-    if (before.published && !before.theirs && !config.unattended) {
+    if (before.published && !before.theirs && !before.merged && !config.unattended) {
       const { reason: _, environment: __, ...rest } = before;
       return to(before, { ...rest, phase: "merge", status: "waiting" }, []);
     }
@@ -627,7 +765,7 @@ function advance(config: FactoryConfig, before: TicketState): Transition {
   }
   const stage = config.stages.find(({ name }) => name === then);
   if (stage === undefined) return missing(before, then);
-  return enter(left(before), stage, 0, []);
+  return enter(config, left(before), stage, 0, []);
 }
 
 /**
@@ -668,7 +806,7 @@ function sendBack(
     const reason = `${what}${why}${detail === undefined ? "" : `: ${detail}`}`;
     return to(before, blocked(before, "running", reason), []);
   }
-  return enter(left({ ...before, tested }), back, 0, feedback);
+  return enter(config, left({ ...before, tested }), back, 0, feedback);
 }
 
 function testsFailed(
@@ -701,6 +839,7 @@ function testsFailed(
  * made it fixes that, as often as tests may be fixed; then a human decides.
  */
 function rulesBroken(
+  config: FactoryConfig,
   before: TicketState,
   stage: Stage,
   breaches: RuleBreach[],
@@ -723,7 +862,7 @@ function rulesBroken(
       ...lines,
     ].join("\n"),
   };
-  return enter(left({ ...before, tested }), stage, 0, [feedback]);
+  return enter(config, left({ ...before, tested }), stage, 0, [feedback]);
 }
 
 /** A verification that found acceptance criteria not met: what it found goes back. */
@@ -782,7 +921,8 @@ function passed(
       isLast(flowOf(config), stage.name) &&
       config.risk?.autoMerge &&
       !before.theirs &&
-      !before.approved
+      !before.approved &&
+      !before.merged
     ) {
       return to(before, { ...before, phase: "merging", status: "running" }, []);
     }
@@ -859,7 +999,7 @@ function decideGate(config: FactoryConfig, before: TicketState, stage: Stage): T
   if (risk === undefined) return askHuman(config, before, "the risk of this change is not known");
   if (!atMost(risk.level, upTo))
     return askHuman(config, before, `this change is of ${risk.level} risk`);
-  if (isLast(flowOf(config), stage.name) && rules.autoMerge && !before.theirs) {
+  if (isLast(flowOf(config), stage.name) && rules.autoMerge && !before.theirs && !before.merged) {
     return to(before, { ...before, phase: "merging", status: "running" }, []);
   }
   return advance(config, before);
@@ -894,7 +1034,7 @@ export function decide(
       const name = first(flowOf(config));
       const entered = config.stages.find((candidate) => candidate.name === name);
       if (entered === undefined) return ignore(state, "the pipeline has no stages");
-      return enter(state, entered, 0, []);
+      return enter(config, state, entered, 0, []);
     }
 
     case "run.succeeded": {
@@ -1041,7 +1181,7 @@ export function decide(
       };
       // A change that breaks the architecture rules goes no further by itself.
       if (event.breaches?.length && stage.kind === "agent") {
-        return rulesBroken(published, stage, event.breaches, options);
+        return rulesBroken(config, published, stage, event.breaches, options);
       }
       if (stage.kind === "agent" && stage.agentReview !== undefined) {
         const { attempt } = state;
@@ -1068,6 +1208,7 @@ export function decide(
         return ignore(state, "the stage is not waiting for a decision");
       }
       if (stage === undefined) return ignore(state, "unknown stage");
+      if (stage.kind === "merge") return mergeRejected(config, state, event.feedback, options);
       // Whatever comes after it without a human, a human merges.
       const approved: TicketState = { ...state, approved: true };
       if (event.decision === "approved" && stage.kind === "deploy") {
@@ -1083,14 +1224,23 @@ export function decide(
         // Nothing failed to repeat: a human decides, or takes over the change request.
         return askHuman(config, state, `the gate sent the stage back ${state.rework} times`);
       }
-      return enter(state, stage, state.rework + 1, event.feedback);
+      return enter(config, state, stage, state.rework + 1, event.feedback);
     }
 
-    case "change.merged":
-      return to(state, { ...INITIAL_STATE, status: "done" }, running());
+    case "change.merged": {
+      if (state.merged) return ignore(state, "it is merged already");
+      const merge = mergeStage(config);
+      if (merge === undefined) return to(state, { ...INITIAL_STATE, status: "done" }, running());
+      // Merged, by nightmill or by a person, also before the flow got there:
+      // what comes before the merge is over, what comes after it begins.
+      const { reason: _, environment: __, ...rest } = left(state);
+      const merged: TicketState = { ...rest, stage: merge.name, merged: true };
+      return chain(state, running(), advance(config, merged));
+    }
 
     case "change.merge_failed": {
       if (state.phase !== "merging") return ignore(state, "nightmill is not merging it");
+      if (stage?.kind === "merge") return mergeFailed(config, state, event, options);
       const conflicts = state.conflicts ?? 0;
       const max = options.maxConflictRounds ?? DEFAULT_OPTIONS.maxConflictRounds ?? 0;
       if (event.conflict === undefined || stage?.kind !== "agent") {
@@ -1169,7 +1319,7 @@ export function decide(
         return ignore(state, "nobody has taken the ticket over");
       }
       // A new round of the stage, as after a gate, but not counted as one: nothing was rejected.
-      return enter(state, stage, state.rework, event.feedback);
+      return enter(config, state, stage, state.rework, event.feedback);
     }
 
     default:

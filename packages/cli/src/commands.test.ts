@@ -96,7 +96,13 @@ describe.skipIf(!databaseUrl)("ticket commands", () => {
     engine = new Engine({
       pool: db.pool,
       configFor: async () => config,
-      handlers: { "start-run": unused, "cancel-run": unused, publish: unused, report: unused },
+      handlers: {
+        "start-run": unused,
+        "cancel-run": unused,
+        publish: unused,
+        report: unused,
+        notify: unused,
+      },
       logger: { debug() {}, info() {}, warn() {}, error() {} },
     });
     await engine.migrate();

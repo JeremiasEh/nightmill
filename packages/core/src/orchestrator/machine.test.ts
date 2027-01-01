@@ -1406,3 +1406,186 @@ suites:
     });
   });
 });
+
+describe("a merge stage", () => {
+  const stages = (risk = "") =>
+    factory(`${risk}stages:
+  implement: { agent: developer, gate: review }
+  merge: { kind: merge }
+  announce: { kind: notify, to: releases, message: It is in main. }
+  sign-off: { gate: manual }
+`);
+  const low = { level: "low" as const, reasons: [] };
+  const toMerge = (config: FactoryConfig, approve = true) =>
+    run(config, [
+      { type: "ticket.imported" },
+      { type: "run.succeeded", ...ref(1) },
+      { type: "change.published", ...ref(1), risk: low },
+      ...(approve
+        ? [
+            {
+              type: "gate.decided" as const,
+              stage: "implement",
+              decision: "approved" as const,
+              feedback: [],
+            },
+          ]
+        : []),
+    ]);
+
+  it("waits for a person to merge what a person approved, then goes on after the merge", () => {
+    const config = stages();
+    const waiting = toMerge(config);
+    expect(waiting.state).toMatchObject({
+      stage: "merge",
+      phase: "merge",
+      status: "waiting",
+      reason: "waits to be merged at `merge`",
+    });
+    const merged = run(config, [{ type: "change.merged" }], waiting.state);
+    expect(merged.commands).toEqual([
+      { type: "notify", stage: "announce", to: ["releases"], message: "It is in main." },
+      { type: "report", status: "waiting", stage: "sign-off" },
+    ]);
+    expect(merged.state).toMatchObject({ stage: "sign-off", phase: "manual", merged: true });
+    // Merged once: the pull request being seen as merged again changes nothing.
+    expect(run(config, [{ type: "change.merged" }], merged.state).ignored).toEqual([
+      "change.merged: it is merged already",
+    ]);
+    const done = run(
+      config,
+      [{ type: "gate.decided", stage: "sign-off", decision: "approved", feedback: [] }],
+      merged.state,
+    );
+    expect(done.state).toEqual({ status: "done", attempt: 0, tries: 0, rework: 0 });
+  });
+
+  it("merges by itself what passed without a person, where the project lets it", () => {
+    const config = factory(`risk: { autoApprove: low, autoMerge: true }
+stages:
+  implement: { agent: developer, gate: auto }
+  merge: { kind: merge }
+  announce: { kind: notify, to: releases }
+`);
+    const merging = toMerge(config, false);
+    expect(merging.state).toMatchObject({ stage: "merge", phase: "merging", status: "running" });
+    const done = run(config, [{ type: "change.merged" }], merging.state);
+    expect(done.commands).toEqual([
+      { type: "notify", stage: "announce", to: ["releases"] },
+      { type: "report", status: "done" },
+    ]);
+    expect(done.state.status).toBe("done");
+    // A person approved: a person merges, also where nightmill could.
+    const reviewed = factory(`risk: { autoApprove: low, autoMerge: true }
+stages:
+  implement: { agent: developer, gate: review }
+  merge: { kind: merge }
+`);
+    const approved = run(reviewed, [
+      { type: "ticket.imported" },
+      { type: "run.succeeded", ...ref(1) },
+      { type: "change.published", ...ref(1), risk: { level: "high", reasons: [] } },
+      { type: "gate.decided", stage: "implement", decision: "approved", feedback: [] },
+    ]);
+    expect(approved.state).toMatchObject({ stage: "merge", phase: "merge", status: "waiting" });
+  });
+
+  it("skips what comes before it once the pull request is merged early", () => {
+    const config = stages();
+    const atGate = toMerge(config, false).state;
+    expect(atGate).toMatchObject({ stage: "implement", phase: "gate" });
+    const merged = run(config, [{ type: "change.merged" }], atGate);
+    expect(merged.state).toMatchObject({ stage: "sign-off", merged: true });
+  });
+
+  it("sends the work back when a review asks for changes while it waits", () => {
+    const config = stages();
+    const waiting = toMerge(config).state;
+    const feedback = [{ author: "bob", body: "Rename it." }];
+    const back = run(
+      config,
+      [{ type: "gate.decided", stage: "merge", decision: "rejected", feedback }],
+      waiting,
+    );
+    expect(back.state).toMatchObject({ stage: "implement", phase: "running", rework: 1, feedback });
+    expect(back.commands[0]).toEqual({ type: "start-run", ...ref(2), feedback });
+    // Approving while it waits to be merged decides nothing: the merge is what is left.
+    const approved = run(
+      config,
+      [{ type: "gate.decided", stage: "merge", decision: "approved", feedback: [] }],
+      waiting,
+    );
+    expect(approved.ignored).toEqual(["gate.decided: the stage is not waiting for a decision"]);
+  });
+
+  it("lets the agent resolve conflicts, as often as it may, then asks a person", () => {
+    const config = factory(`risk: { autoApprove: low, autoMerge: true }
+stages:
+  implement: { agent: developer, gate: auto, questions: true }
+  merge: { kind: merge }
+`);
+    const merging = toMerge(config, false).state;
+    const conflict = {
+      type: "change.merge_failed" as const,
+      reason: "it conflicts with main",
+      conflict: { target: "main" },
+    };
+    const resolving = run(config, [conflict], merging);
+    expect(resolving.state).toMatchObject({
+      stage: "implement",
+      phase: "running",
+      target: "main",
+      mergeConflicts: 1,
+    });
+    expect(resolving.commands[0]).toEqual({
+      type: "start-run",
+      ...ref(2),
+      feedback: [conflictFeedback("main")],
+      target: "main",
+    });
+    // Resolved and rated again, it is merged by itself once more; the count goes on.
+    const again = run(
+      config,
+      [
+        { type: "run.succeeded", ...ref(2) },
+        { type: "change.published", ...ref(2), risk: low },
+      ],
+      resolving.state,
+    ).state;
+    expect(again).toMatchObject({ stage: "merge", phase: "merging", mergeConflicts: 1 });
+    expect(again.target).toBeUndefined();
+    const twice = run(
+      config,
+      [
+        conflict,
+        { type: "run.succeeded", ...ref(3) },
+        { type: "change.published", ...ref(3), risk: low },
+        conflict,
+      ],
+      again,
+    );
+    expect(twice.state).toMatchObject({
+      stage: "merge",
+      phase: "gate",
+      reason: "it conflicts with main; 2 runs did not resolve the conflicts",
+    });
+    // Other reasons it cannot merge go to a person at once.
+    const checks = run(config, [{ type: "change.merge_failed", reason: "checks failed" }], merging);
+    expect(checks.state).toMatchObject({ phase: "gate", reason: "checks failed" });
+  });
+
+  it("goes on at once when there is nothing to merge", () => {
+    const config = stages();
+    const { state, commands } = run(config, [
+      { type: "ticket.imported" },
+      { type: "run.succeeded", ...ref(1), unchanged: true },
+    ]);
+    expect(commands).toContainEqual({
+      type: "notify",
+      stage: "announce",
+      to: ["releases"],
+      message: "It is in main.",
+    });
+    expect(state).toMatchObject({ stage: "sign-off", phase: "manual" });
+  });
+});

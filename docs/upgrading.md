@@ -10,6 +10,8 @@ Before any update, back up: `docker compose run --rm backup now` (see [Backups](
 
 **A ticket keeps the order of its stages:** a ticket now goes through its stages in the order they had when it started. Stages added, removed or moved in `factory.yaml` count from the next ticket on, not for tickets under way; what each stage does, and the company's policies, still count as they are now. A ticket whose next stage was taken out waits for a person. Tickets that started before the update go on as before. See [Orchestrator](orchestrator.md#persistence-and-the-job-queue).
 
+**What you can now turn on:** a **merge stage** (`kind: merge`) puts the merge where you want it in a project's stages, so that stages follow it; and **notify stages** (`kind: notify`) tell notification channels that a ticket got somewhere, such as into main. See [Merging at a stage](factory-yaml.md#merging-at-a-stage) and [Telling channels](factory-yaml.md#telling-channels). Without them, everything works as before.
+
 ## From 0.10 to 0.11
 
 **What you have to do:**

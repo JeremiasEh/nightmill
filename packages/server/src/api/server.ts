@@ -4246,16 +4246,19 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
   ): void => {
     const definition = config.stages.find((candidate) => candidate.name === stage);
     // A task may have been changed from an agent to a command, which has no gate.
-    if (definition === undefined || definition.kind === "command") {
+    if (definition === undefined || definition.kind === "command" || definition.kind === "notify") {
       throw new ApiError(409, `there is no stage \`${stage}\` to decide now`);
     }
-    // A deploy stage has approvers per environment: those of the one it waits at.
+    // A deploy stage has approvers per environment: those of the one it waits at. At a
+    // `merge` stage, those who may approve code may ask for changes.
     const gates =
       "gate" in definition
         ? [definition.gate]
-        : definition.environments
-            .filter(({ name }) => state.environment === undefined || name === state.environment)
-            .map((environment) => environment.gate);
+        : definition.kind === "merge"
+          ? [{ mode: "review" as const, approvers: [] }]
+          : definition.environments
+              .filter(({ name }) => state.environment === undefined || name === state.environment)
+              .map((environment) => environment.gate);
     let named = false;
     for (const gate of gates) {
       const approvers = resolveApprovers(
