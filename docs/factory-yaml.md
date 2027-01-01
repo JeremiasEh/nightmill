@@ -531,7 +531,9 @@ stages:
 - **Once the pull request is merged**, by nightmill or a person, the stages after the merge stage begin; stages before it that were not done yet are left out. The ticket is done at the end of its stages.
 - **A review that requests changes** while it waits sends the work back to the last agent stage before the merge, with the review's comments.
 - **Merge conflicts** go to that agent stage too, which merges the target branch into its own, as above; after `orchestrator.maxConflictRounds` such runs, a person decides.
-- A pipeline merges once. After the merge come only `notify` stages and stages a person does (`gate: manual`), for now: the ticket's branch is gone, and stages that would change files there come later.
+- **Stages after the merge** work from the default branch, with the merge in it: tests and deployments run there.
+- **Stages that change files after a merge** open a **follow-up pull request** of the same ticket, on the branch `<branch>-follow-up` (and `-follow-up-2`, … after further merges), titled like the ticket with "(follow-up)". The next `merge` stage merges it, as above. So after the last `merge` stage come only stages that change nothing: `notify`, tests, deployments and stages a person does.
+- Only the pull request that the last `merge` stage merges closes the tracker's issue: the stages before still read it.
 
 ### Reviewing at a stage
 

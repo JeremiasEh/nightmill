@@ -798,11 +798,6 @@ export const FactoryInput = z
     for (const [name, stage] of stages) {
       checkStage(config, ["stages", name], stage, ctx);
     }
-    const merges = stages.filter(([, stage]) => stage.kind === "merge").map(([name]) => name);
-    for (const name of merges.slice(1)) {
-      const message = `the pipeline merges once, in \`${merges[0]}\``;
-      ctx.addIssue({ code: "custom", path: ["stages", name, "kind"], message });
-    }
     // A review looks at what an agent did before it, with that stage's settings.
     for (const [index, [name, stage]] of stages.entries()) {
       if (stage.kind !== "review") continue;
@@ -816,12 +811,18 @@ export const FactoryInput = z
         ctx.addIssue({ code: "custom", path: ["stages", name, "kind"], message });
       }
     }
-    const merge = stages.findIndex(([, stage]) => stage.kind === "merge");
-    // After the merge, the ticket's branch is gone: what changes files there comes later.
-    for (const [name, stage] of merge === -1 ? [] : stages.slice(merge + 1)) {
-      if (stage.kind !== "notify" && stage.gate !== "manual") {
+    // What the ticket changes after the last merge would never be merged: after it come only
+    // stages that change nothing, such as deployments from the default branch.
+    const last = stages.findLastIndex(([, stage]) => stage.kind === "merge");
+    for (const [name, stage] of last === -1 ? [] : stages.slice(last + 1)) {
+      const changesNothing =
+        stage.kind === "notify" ||
+        stage.gate === "manual" ||
+        stage.suites !== undefined ||
+        stage.environments !== undefined;
+      if (!changesNothing) {
         const message =
-          "after the merge come only `notify` stages and stages a person does (`gate: manual`)";
+          "after the last merge come only stages that change nothing: `notify`, tests, deployments and stages a person does; put a `merge` stage after this one";
         ctx.addIssue({ code: "custom", path: ["stages", name], message });
       }
     }

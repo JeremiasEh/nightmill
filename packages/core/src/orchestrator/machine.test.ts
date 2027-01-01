@@ -1866,3 +1866,55 @@ describe("a review stage", () => {
     expect(unchanged).toMatchObject({ stage: "sign-off" });
   });
 });
+
+describe("stages after a merge that change files", () => {
+  const config = factory(`stages:
+  implement: { agent: developer, gate: auto }
+  merge: { kind: merge }
+  changelog: { agent: developer, gate: review }
+  again: { kind: merge }
+  tell: { kind: notify, to: releases }
+`);
+  const merged = run(config, [
+    { type: "ticket.imported" },
+    { type: "run.succeeded", ...ref(1) },
+    { type: "change.published", ...ref(1) },
+    { type: "change.merged" },
+  ]).state;
+
+  it("publish a follow-up, which the next merge stage merges", () => {
+    expect(merged).toMatchObject({ stage: "changelog", phase: "running", merged: true });
+    const atGate = run(
+      config,
+      [
+        { type: "run.succeeded", ...ref(1, "changelog") },
+        { type: "change.published", ...ref(1, "changelog") },
+      ],
+      merged,
+    ).state;
+    // A new pull request: not merged yet.
+    expect(atGate).toMatchObject({ stage: "changelog", phase: "gate" });
+    expect(atGate.merged).toBeUndefined();
+    const waiting = run(
+      config,
+      [{ type: "gate.decided", stage: "changelog", decision: "approved", feedback: [] }],
+      atGate,
+    ).state;
+    expect(waiting).toMatchObject({ stage: "again", phase: "merge", status: "waiting" });
+    const done = run(config, [{ type: "change.merged" }], waiting);
+    expect(done.commands).toContainEqual({ type: "notify", stage: "tell", to: ["releases"] });
+    expect(done.state.status).toBe("done");
+    // Merged early, the follow-up goes on after its own merge stage.
+    const early = run(config, [{ type: "change.merged" }], atGate).state;
+    expect(early.status).toBe("done");
+  });
+
+  it("go on past the next merge stage when they change nothing", () => {
+    const unchanged = run(
+      config,
+      [{ type: "run.succeeded", ...ref(1, "changelog"), unchanged: true }],
+      merged,
+    );
+    expect(unchanged.state.status).toBe("done");
+  });
+});

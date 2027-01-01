@@ -286,6 +286,8 @@ interface TicketRow {
   replay: Replay | null;
   /** The tracker's; some make the risk higher. */
   labels: string[];
+  /** How often its pull requests were merged: after a merge, stages work on a follow-up. */
+  merges: number;
 }
 
 interface RunRow {
@@ -454,7 +456,11 @@ export class Factory {
 
   async #ticket(ticketId: string): Promise<TicketRow> {
     const { rows } = await this.#options.pool.query<TicketRow>(
-      `select external_id as "externalId", title, external_url as url, task, cause, replay, labels from tickets where id = $1`,
+      `select external_id as "externalId", title, external_url as url, task, cause, replay, labels,
+         (select count(*)::int from ticket_events e
+          where e.ticket_id = tickets.id and e.type = 'change.merged'
+            and not e.payload ? 'ignored') as merges
+       from tickets where id = $1`,
       [ticketId],
     );
     const row = rows[0];
@@ -470,7 +476,23 @@ export class Factory {
   #ownBranch(ticket: TicketRow): string {
     // Apart from the tracker's tickets, which may have the same id.
     const directory = ticket.replay ? "replays/" : ticket.task === null ? "" : "tasks/";
-    return `${this.#prefix}${directory}${branchSegment(ticket.externalId)}`;
+    // After a merge, what it changes goes into a follow-up pull request of its own.
+    const followUp =
+      ticket.merges === 0 ? "" : ticket.merges === 1 ? "-follow-up" : `-follow-up-${ticket.merges}`;
+    return `${this.#prefix}${directory}${branchSegment(ticket.externalId)}${followUp}`;
+  }
+
+  /**
+   * Whether the pull request the ticket works on now is the last it merges:
+   * only that one closes the tracker's issue, which later stages still read.
+   */
+  #mergesLast(project: Project, ticket: TicketRow): boolean {
+    const config = this.#pipeline(project, ticket);
+    const { stages } = flowOf(config);
+    const merges = config.stages.filter(
+      (stage) => stage.kind === "merge" && stages.includes(stage.name),
+    ).length;
+    return ticket.merges + 1 >= merges;
   }
 
   #pipeline(project: Project, ticket: TicketRow): FactoryConfig {
@@ -2450,11 +2472,13 @@ export class Factory {
       change = await scm.openChangeRequest(repo, {
         head: branch,
         base: main,
-        title: ticket.title,
+        title: ticket.merges === 0 ? ticket.title : `${ticket.title} (follow-up)`,
         body: this.#body(
           ticket,
           [summary, ...note].join("\n"),
-          ticket.task === null ? project.tracker.closes?.(ticket.externalId) : undefined,
+          ticket.task === null && this.#mergesLast(project, ticket)
+            ? project.tracker.closes?.(ticket.externalId)
+            : undefined,
         ),
       });
     } else {
