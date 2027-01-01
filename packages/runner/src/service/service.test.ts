@@ -67,12 +67,21 @@ class FakeRunner implements Runner {
     removeProvider: async (name) => {
       this.providers.delete(name);
     },
+    setRegistry: async (name, registry) => {
+      if (name === "files")
+        throw new ModelAccessError(409, "files is set in the proxy's config file");
+      this.packageRegistries.set(name, registry);
+    },
+    removeRegistry: async (name) => {
+      this.packageRegistries.delete(name);
+    },
     models: async (name) => {
       if (name === "down") throw new ModelAccessError(502, "cannot reach the model provider down");
       return ["claude-opus-5-5", "claude-haiku-5-5"];
     },
   };
   readonly providers = new Map<string, unknown>();
+  readonly packageRegistries = new Map<string, unknown>();
   readonly runs = new Map<string, { events: Channel<RunnerEvent>; cancelled: boolean }>();
 
   async start(run: RunSpec): Promise<RunHandle> {
@@ -306,6 +315,17 @@ describe("RunnerService with RemoteRunner", () => {
     });
     await client.modelAccess.removeProvider?.("ollama");
     expect(fake.providers.has("ollama")).toBe(false);
+  });
+
+  it("passes package registries set up in the web interface on to the egress proxy", async () => {
+    const registry = { url: "https://npm.acme.test/", credential: "bearer", sealed: { v: 1 } };
+    await client.modelAccess.setRegistry?.("npm", registry);
+    expect(fake.packageRegistries.get("npm")).toEqual(registry);
+    await expect(
+      client.modelAccess.setRegistry?.("files", { url: "https://x/", credential: "none" }),
+    ).rejects.toMatchObject({ status: 409, message: "files is set in the proxy's config file" });
+    await client.modelAccess.removeRegistry?.("npm");
+    expect(fake.packageRegistries.has("npm")).toBe(false);
   });
 
   it("passes on the models a provider lists", async () => {

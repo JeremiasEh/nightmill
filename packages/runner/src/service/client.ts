@@ -109,6 +109,20 @@ export class RemoteRunner implements Runner, ImageBuilder {
         throw accessError(error);
       }
     },
+    setRegistry: async (name, registry) => {
+      try {
+        await this.#call("PUT", `/models/registries/${encodeURIComponent(name)}`, registry);
+      } catch (error) {
+        throw accessError(error);
+      }
+    },
+    removeRegistry: async (name) => {
+      try {
+        await this.#call("DELETE", `/models/registries/${encodeURIComponent(name)}`);
+      } catch (error) {
+        throw accessError(error);
+      }
+    },
   };
 
   /** Connects and asks the service which isolations it offers. */

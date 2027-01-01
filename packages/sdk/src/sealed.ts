@@ -187,3 +187,15 @@ export function imageRegistry(image: string): string | undefined {
  */
 export const registryLoginSeal = (registry: string, username: string) =>
   `registry login ${registry} for ${username}`;
+
+/** The credential of a package registry set up in the web interface, as the egress proxy names it. */
+export const packageRegistryCredential = (name: string) =>
+  `registry_${name.replace(/-/g, "_")}_token`;
+
+/**
+ * What a package registry's credential is sealed under for the egress proxy:
+ * the credential and the registry's address, so that a registry whose address
+ * is changed afterwards has no credential.
+ */
+export const packageRegistrySeal = (name: string, url: string) =>
+  `${packageRegistryCredential(name)} for ${url}`;

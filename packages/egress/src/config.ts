@@ -81,6 +81,12 @@ export const EgressConfig = z
      */
     webProviders: z.enum(["all", "known", "none"]).default("all"),
     /**
+     * Whether nightmill's web interface may set up private package registries
+     * besides those of `registries`, at addresses an admin chooses (never the
+     * proxy's own host, link-local or metadata addresses).
+     */
+    webRegistries: z.boolean().default(true),
+    /**
      * Model providers by the name models have in `factory.yaml`, and their
      * settings. `plugin` says which plugin serves one, if not that of its name:
      * built in are `anthropic`, `openai`, for any OpenAI-compatible API,

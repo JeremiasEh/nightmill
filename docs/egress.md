@@ -214,6 +214,12 @@ A company's own npm, PyPI, Maven, NuGet or Go registry usually needs a login, an
 
 A name in `nightmill.yaml` that the proxy does not know makes runs fail to start, with `no such package registry`. `GET /v1/health` lists the registries the proxy knows.
 
+### Set up in the web interface
+
+Administrators can also add package registries under Agents → **Registries**, without touching this file: a name, the address, the kind of login and the token or password. The browser encrypts the credential for the proxy's `sealing_key`, bound to the registry's name and address (`registry_<name>_token for <url>`, with `-` as `_`), so nightmill's server passes it on but cannot read it, and a registry whose address is changed afterwards has no credential. The proxy keeps the registry in `registries.json` and the credential sealed, both in its state directory, and other replicas take them up within seconds; runs that start from then on can use it. Everything else is as above: the Policies and projects choose who may read it, and runs reach it the same way.
+
+Because an administrator chooses the address there, the proxy checks it, as for a [model of your own](#entered-in-the-web-interface-sealed-for-the-proxy): never its own host, link-local addresses or metadata services, also after the name is looked up, and without TLS only addresses in your own network. Registries of this file keep their names: the web interface can neither change nor remove them. An operator who wants package registries in this file only sets `webRegistries: false`.
+
 ## Admin API
 
 The runner registers runs over a unix socket that only it shares with the
@@ -226,6 +232,8 @@ proxy, or, in Kubernetes, over `adminPort`. Every request needs
 | PUT    | `/v1/credentials/:name`      | Keeps `{ sealed }` as a provider's credential, such as `anthropic_api_key`. 409 if a file of the name exists                                         |
 | PUT    | `/v1/providers/:name`        | Sets up a provider, such as `{ "kind": "custom", "upstream": "http://ollama:11434/v1", "credential": "none" }`. 409 if the config file sets the name |
 | DELETE | `/v1/providers/:name`        | Removes a provider set up that way, and its sealed credential                                                                                        |
+| PUT    | `/v1/registries/:name`       | Sets up a package registry: `{ url, credential, sealed }`, the credential sealed for the proxy. 409 if the config file sets the name                 |
+| DELETE | `/v1/registries/:name`       | Removes a package registry set up that way, and its sealed credential                                                                                |
 | GET    | `/v1/providers/:name/models` | The models a provider lists (`ModelProvider.models`: Anthropic, and APIs in OpenAI's form), with its credential; kept for 10 minutes                 |
 | PUT    | `/v1/runs/:id`               | Registers a run: address, hosts, providers, allowed models, MCP servers, package registries, what it is for                                          |
 | DELETE | `/v1/runs/:id`               | Unregisters it and returns its traffic and tokens                                                                                                    |
@@ -261,6 +269,7 @@ way out, which fails closed.
 | `maxConnectionsPerRun` | `64`                               | Open connections per run                                                                                                                                             |
 | `allowSubscription`    | `false`                            | Allows `credential: oauth`                                                                                                                                           |
 | `webProviders`         | `all`                              | What the web interface may set up: `all`, `known` (no model of your own), `none`                                                                                     |
+| `webRegistries`        | `true`                             | Whether the web interface may set up package registries, besides those of `registries`                                                                               |
 | `models`               | `{}`                               | Providers by name and their settings (`credential`, `upstream`; `plugin`, if not that of the name)                                                                   |
 | `mcp`                  | `{}`                               | [MCP servers](mcp.md) by name                                                                                                                                        |
 | `policies`             | `/etc/nightmill/policies.cedar`    | File with [policies](mcp.md#policies). Only the default one may be missing                                                                                           |

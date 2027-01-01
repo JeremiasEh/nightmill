@@ -13,13 +13,13 @@ import { EgressConfig } from "./config.js";
 import { ManagedProviders } from "./managed-providers.js";
 import type { McpServer } from "./mcp.js";
 import openai from "./openai.js";
-import type { PackageRegistry } from "./package-registry.js";
 import { readPolicies } from "./policies.js";
 import { ProviderSet } from "./provider-set.js";
 import { EgressProxy } from "./proxy.js";
 import { Registry } from "./registry.js";
 import { SealedCredentials } from "./sealed-credentials.js";
 import vertex from "./vertex.js";
+import { PackageRegistries } from "./web-registries.js";
 
 function jsonLogger(): Logger {
   const write =
@@ -98,24 +98,24 @@ async function main(): Promise<void> {
     await headers();
     mcp.set(name, { url, tools, headers });
   }
-  const packageRegistries = new Map<string, PackageRegistry>();
-  for (const [name, { url, credential }] of Object.entries(config.registries)) {
-    // Read for each request, so a rotated secret takes effect without a restart.
-    const token = () => fileSecrets(config.secretsDirectory, `registry_${name}`)("token");
-    const headers = async (): Promise<Record<string, Secret>> => {
-      if (credential === "none") return {};
-      if (credential === "bearer") {
-        return { authorization: new Secret(`Bearer ${(await token()).reveal()}`) };
-      }
-      if (credential === "basic") {
-        const encoded = Buffer.from((await token()).reveal().trim()).toString("base64");
-        return { authorization: new Secret(`Basic ${encoded}`) };
-      }
-      return { [credential.header.toLowerCase()]: await token() };
-    };
-    await headers();
-    packageRegistries.set(name, { url, headers });
-  }
+  // The config file's package registries, and those set up in nightmill's web interface.
+  const registries = new PackageRegistries({
+    file: config.registries,
+    secretsDirectory: config.secretsDirectory,
+    sealed: credentials,
+    stateDirectory: config.stateDirectory,
+    web: config.webRegistries,
+    logger,
+  });
+  await registries.init();
+  const refreshRegistries = setInterval(() => {
+    registries
+      .refresh()
+      .catch((error: unknown) =>
+        logger.warn("could not read the package registries again", { error: String(error) }),
+      );
+  }, 5_000);
+  refreshRegistries.unref();
   const policies = await readPolicies(config.policies, (error) =>
     logger.error("a policy failed, so the request is refused", { error }),
   );
@@ -129,7 +129,7 @@ async function main(): Promise<void> {
     identifyBy: config.identifyBy,
     providers,
     mcp,
-    packageRegistries,
+    packageRegistries: registries.live,
     policies,
     logger,
     ports: config.ports,
@@ -142,7 +142,8 @@ async function main(): Promise<void> {
     // With `webProviders: none`, the admin API offers no providers to set up.
     ...(config.webProviders === "none" ? {} : { managed: set.managed() }),
     mcp: [...mcp.keys()],
-    registries: [...packageRegistries.keys()],
+    registries: () => registries.names(),
+    ...(config.webRegistries ? { webRegistries: registries } : {}),
     credentials: {
       publicKey: credentials.publicKey,
       status: () => set.status(),

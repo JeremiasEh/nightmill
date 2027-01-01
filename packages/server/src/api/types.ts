@@ -721,6 +721,24 @@ export interface AgentView {
 /** Agents → Registries: where agents' images come from, and their logins (never the passwords). */
 export interface RegistriesView {
   images: { registry: string; username: string; agents: string[] }[];
+  /** The egress proxy's package registries; null where there is no proxy, or it cannot be reached. */
+  packages: {
+    /** The proxy's public key to seal credentials for; null if it has none. */
+    sealingKey: string | null;
+    /** Whether the web interface may set them up. */
+    changeable: boolean;
+    registries: {
+      name: string;
+      /** `file`: the proxy's config file sets it; `web`: set up here. */
+      source: "file" | "web";
+      url?: string;
+      credential?: "none" | "bearer" | "basic" | { header: string };
+      /** Who may read it: `every project`, `group <name>`, or project slugs. */
+      grantedTo: string[];
+    }[];
+  } | null;
+  /** Why `packages` is null, if the proxy could not be asked. */
+  packageProblem?: string;
   /** The runner's public key to seal logins for; null if it has none. */
   sealingKey: string | null;
   changeable: boolean;

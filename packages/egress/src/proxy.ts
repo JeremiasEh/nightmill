@@ -678,13 +678,28 @@ export class EgressProxy {
       return refuse(502, `no credential for the package registry ${name}`);
     }
     const secure = target.protocol === "https:";
+    // One set up in the web interface: only to addresses it may reach, also after a lookup.
+    const allow = registry.allowAddress;
+    if (allow !== undefined) {
+      const host = target.hostname.replace(/^\[|\]$/g, "");
+      if (isIP(host) !== 0 && !allow(host)) {
+        return refuse(403, `the package registry ${name} points at an address it may not reach`);
+      }
+    }
     let status = 0;
     let bytesReceived = 0;
     const outgoing = (secure ? httpsRequest : httpRequest)(target, {
       method: request.method,
       headers,
-      agent: secure ? this.#agents.https : this.#agents.http,
+      agent: allow
+        ? secure
+          ? this.#agents.checkedHttps
+          : this.#agents.checkedHttp
+        : secure
+          ? this.#agents.https
+          : this.#agents.http,
       timeout: this.#idleMs,
+      ...(allow ? { lookup: checkedLookup(allow) } : {}),
     });
     response.on("close", () => {
       if (!response.writableFinished) outgoing.destroy();

@@ -5565,4 +5565,75 @@ describe("the logins of private image registries", () => {
       (await screen.findByRole("region", { name: "registry.example.com" })).textContent,
     ).toContain("Forours");
   });
+
+  it("and package registries, their credential sealed for the egress proxy and its address", async () => {
+    const proxy = await SealingKey.fromPem((await newSealingKey()).privateKey);
+    answers["GET /agents"] = () => [
+      200,
+      {
+        agents: [],
+        plugins: ["claude-code"],
+        missingImages: [],
+        versions: {},
+        changeable: true,
+        source: "store",
+      },
+    ];
+    let registries: unknown[] = [{ name: "files", source: "file", grantedTo: ["every project"] }];
+    answers["GET /registries"] = () => [
+      200,
+      {
+        images: [],
+        sealingKey: "runner",
+        changeable: true,
+        source: "store",
+        packages: { sealingKey: proxy.publicKey, changeable: true, registries },
+      },
+    ];
+    const sent: { url: string; credential: unknown; sealed?: unknown }[] = [];
+    answers["PUT /registries/packages/npm-internal"] = ({ body }) => {
+      sent.push(body as (typeof sent)[number]);
+      registries = [
+        ...registries,
+        {
+          name: "npm-internal",
+          source: "web",
+          url: "https://npm.acme.test/",
+          credential: "basic",
+          grantedTo: [],
+        },
+      ];
+      return [204, undefined];
+    };
+    open("/registries");
+    const user = userEvent.setup();
+    const files = await screen.findByRole("region", { name: "files" });
+    expect(files.textContent).toContain("Atset in egress.json");
+    expect(files.textContent).toContain("Forevery project");
+    // The file's are changed in the file.
+    expect(within(files).queryByRole("button", { name: "Remove" })).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: /Add a package registry/ }));
+    await user.type(screen.getByLabelText("Name"), "npm-internal");
+    await user.type(screen.getByLabelText("Address"), "https://npm.acme.test/");
+    await user.selectOptions(screen.getByLabelText("Login"), "basic");
+    await user.type(screen.getByLabelText("User"), "ci");
+    await user.type(screen.getByLabelText("Password"), "s3cret");
+    await user.click(screen.getByRole("button", { name: "Save registry" }));
+    expect((await screen.findByRole("status")).textContent).toContain(
+      "The package registry npm-internal is saved.",
+    );
+    expect(JSON.stringify(sent)).not.toContain("s3cret");
+    expect(sent[0]).toMatchObject({ url: "https://npm.acme.test/", credential: "basic" });
+    // Only the proxy opens it, and only for that address.
+    expect(
+      await proxy.open("registry_npm_internal_token for https://npm.acme.test/", sent[0]?.sealed),
+    ).toBe("ci:s3cret");
+    await expect(
+      proxy.open("registry_npm_internal_token for https://evil.test/", sent[0]?.sealed),
+    ).rejects.toThrow();
+    const added = await screen.findByRole("region", { name: "npm-internal" });
+    expect(added.textContent).toContain("Loginuser and password (Basic)");
+    expect(added.textContent).toContain("Forno project yet");
+  });
 });

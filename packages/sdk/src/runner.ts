@@ -147,11 +147,18 @@ export interface ModelAccess {
     allowSubscription?: boolean;
     /** Whether the operator allows a model of your own, at an address an admin chooses. */
     allowCustom?: boolean;
+    /** The private package registries runs may read, by name. */
+    registries?: string[];
+    /** Those set up in the web interface: address and kind of credential; absent where none may be. */
+    webRegistries?: Record<string, Record<string, unknown>>;
   }>;
   set(name: string, sealed: unknown): Promise<void>;
   /** Sets up a model provider, such as `{ kind: "openai" }`; the proxy checks it. */
   setProvider?(name: string, provider: unknown): Promise<void>;
   removeProvider?(name: string): Promise<void>;
+  /** Sets up a package registry, such as `{ url, credential, sealed }`; the proxy checks it. */
+  setRegistry?(name: string, registry: unknown): Promise<void>;
+  removeRegistry?(name: string): Promise<void>;
   /** The models a provider offers, as it lists them, such as `claude-opus-5-5`. */
   models?(name: string): Promise<string[]>;
 }

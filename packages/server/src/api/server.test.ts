@@ -4190,6 +4190,7 @@ describe.skipIf(!databaseUrl)("API", () => {
       const sealed = { v: 1, key: "k", nonce: "n", data: "d" };
       // Without the runner's key, nothing can be sealed for it.
       expect(await view()).toEqual({
+        packages: null,
         images: [],
         sealingKey: null,
         changeable: true,
@@ -4246,6 +4247,117 @@ describe.skipIf(!databaseUrl)("API", () => {
             "PUT",
             "/registries/images/ghcr.io",
             { body: { username: "x", password: sealed }, headers },
+            api,
+          )
+        ).statusCode,
+      ).toBe(403);
+      await accounts.remove("r@example.com");
+    });
+
+    it("sets up package registries in the egress proxy, with who may read them", async () => {
+      await start();
+      const passed: unknown[] = [];
+      const web: Record<string, Record<string, unknown>> = {};
+      let down = false;
+      await api.close();
+      api = await createApi({
+        ...options,
+        settings: settingsStore,
+        modelAccess: {
+          status: async () => {
+            if (down) throw new Error("connect ENOENT /run/nightmill/runner.sock");
+            return {
+              sealingKey: "proxy-key",
+              credentials: {},
+              registries: ["files", ...Object.keys(web)],
+              webRegistries: web,
+            };
+          },
+          set: async () => {},
+          setRegistry: async (name, registry) => {
+            if (name === "files") throw new ModelAccessError(409, "files is set in the file");
+            const { sealed: _, ...rest } = registry as Record<string, unknown>;
+            web[name] = rest;
+            passed.push({ name, registry });
+          },
+          removeRegistry: async (name) => {
+            delete web[name];
+            passed.push({ removed: name });
+          },
+        },
+      });
+      const sealed = { v: 1, key: "k", nonce: "n", data: "d" };
+      const put = (name: string, body: unknown) =>
+        call("PUT", `/registries/packages/${name}`, { body }, api);
+      expect(
+        (await put("npm", { url: "https://npm.acme.test/", credential: "bearer", sealed }))
+          .statusCode,
+      ).toBe(204);
+      expect(passed).toEqual([
+        {
+          name: "npm",
+          registry: { url: "https://npm.acme.test/", credential: "bearer", sealed },
+        },
+      ]);
+      // A credential that is not sealed never leaves the server.
+      expect(
+        (
+          await put("npm", {
+            url: "https://npm.acme.test/",
+            credential: "bearer",
+            sealed: "plain-token",
+          })
+        ).statusCode,
+      ).toBe(400);
+      expect((await put("Bad Name", { url: "https://x/", credential: "none" })).statusCode).toBe(
+        400,
+      );
+      expect((await put("files", { url: "https://x/", credential: "none" })).statusCode).toBe(409);
+      const view = (await call("GET", "/registries", {}, api)).json();
+      expect(view.packages).toEqual({
+        sealingKey: "proxy-key",
+        changeable: true,
+        registries: [
+          { name: "files", source: "file", grantedTo: [] },
+          {
+            name: "npm",
+            source: "web",
+            url: "https://npm.acme.test/",
+            credential: "bearer",
+            grantedTo: [],
+          },
+        ],
+      });
+      expect(JSON.stringify(view)).not.toContain('"data"');
+      const events = await db.pool.query<{ action: string; subject: string; details: unknown }>(
+        "select action, subject, details from audit_events where action like 'package_registry.%' order by id",
+      );
+      expect(events.rows).toEqual([
+        {
+          action: "package_registry.set",
+          subject: "npm",
+          details: { url: "https://npm.acme.test/", credential: "bearer" },
+        },
+      ]);
+      expect((await call("DELETE", "/registries/packages/npm", {}, api)).statusCode).toBe(204);
+      expect(passed.at(-1)).toEqual({ removed: "npm" });
+
+      // Without the proxy, the image registries still show.
+      down = true;
+      const without = (await call("GET", "/registries", {}, api)).json();
+      expect(without.packages).toBeNull();
+      expect(without.packageProblem).toMatch(/cannot be reached/);
+
+      const as = await login("r@example.com", await accounts.add("r@example.com", "R", "reviewer"));
+      expect(
+        (
+          await call(
+            "PUT",
+            "/registries/packages/npm",
+            {
+              body: { url: "https://npm.acme.test/", credential: "none" },
+              headers: { cookie: as.cookie },
+            },
             api,
           )
         ).statusCode,

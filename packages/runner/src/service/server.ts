@@ -227,6 +227,30 @@ export class RunnerService {
           throw error;
         }
       }
+      if (runId === "registries" && action !== undefined && parts.length === 3) {
+        const name = decodeURIComponent(action);
+        if (access.setRegistry === undefined || access.removeRegistry === undefined) {
+          throw new HttpError(404, {
+            error: "this egress proxy takes its package registries from its config file",
+          });
+        }
+        try {
+          if (method === "PUT") {
+            await access.setRegistry(name, await readJson(request, this.#settings.maxRequestBytes));
+          } else if (method === "DELETE") {
+            await access.removeRegistry(name);
+          } else {
+            throw new HttpError(405, { error: "use PUT or DELETE" });
+          }
+        } catch (error) {
+          if (error instanceof ModelAccessError) {
+            throw new HttpError(error.status, { error: error.message });
+          }
+          throw error;
+        }
+        response.writeHead(204).end();
+        return;
+      }
       if (runId === "providers" && action !== undefined && parts.length === 3) {
         const name = decodeURIComponent(action);
         if (access.setProvider === undefined || access.removeProvider === undefined) {

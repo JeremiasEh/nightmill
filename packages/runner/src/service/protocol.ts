@@ -131,6 +131,8 @@ export const ModelAccessStatusSchema = z.strictObject({
   managed: z.record(z.string(), z.record(z.string(), z.unknown())).optional(),
   allowSubscription: z.boolean().optional(),
   allowCustom: z.boolean().optional(),
+  registries: z.array(z.string()).optional(),
+  webRegistries: z.record(z.string(), z.record(z.string(), z.unknown())).optional(),
 });
 
 /** `PUT /v1/models/credentials/<name>`: a credential sealed for the egress proxy. */

@@ -4596,6 +4596,151 @@
         }
       }
     },
+    "/api/v1/registries/packages/{name}": {
+      "put": {
+        "operationId": "putRegistriesPackagesName",
+        "tags": ["Other"],
+        "summary": "Sets up a private package registry in the egress proxy",
+        "description": "`sealed` is the credential, sealed in the browser for the egress proxy's key under `registry_<name>_token for <url>` (dashes as underscores); none for `credential: none`. The proxy checks the address and opens the credential once. 409 where the proxy's file sets it, or where its operator turned this off.\n\nNeeds the role admin.\n\nAnswers 204.",
+        "x-nightmill-role": "admin",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "url": {
+                    "type": "string",
+                    "maxLength": 2000
+                  },
+                  "credential": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": ["none", "bearer", "basic"]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "header": {
+                            "type": "string",
+                            "maxLength": 100
+                          }
+                        },
+                        "required": ["header"],
+                        "additionalProperties": false
+                      }
+                    ]
+                  },
+                  "sealed": {
+                    "type": "object",
+                    "properties": {
+                      "v": {
+                        "type": "number",
+                        "const": 1
+                      },
+                      "key": {
+                        "type": "string"
+                      },
+                      "nonce": {
+                        "type": "string"
+                      },
+                      "data": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["v", "key", "nonce", "data"],
+                    "additionalProperties": false
+                  }
+                },
+                "required": ["url", "credential"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "204",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteRegistriesPackagesName",
+        "tags": ["Other"],
+        "summary": "Removes a package registry set up in the web interface, and its credential",
+        "description": "Needs the role admin.\n\nAnswers 204.",
+        "x-nightmill-role": "admin",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "204",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/roles": {
       "get": {
         "operationId": "getRoles",

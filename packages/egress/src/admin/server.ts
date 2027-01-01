@@ -19,6 +19,13 @@ export interface Credentials {
   set(name: string, sealed: unknown): Promise<void>;
 }
 
+/** Package registries set up in the web interface; errors carry `code` `invalid`, `conflict` or `missing`. */
+export interface WebRegistries {
+  webRegistries(): Record<string, Record<string, unknown>>;
+  set(name: string, input: unknown): Promise<void>;
+  remove(name: string): Promise<void>;
+}
+
 /** Model providers set up in the web interface; errors carry `code` `invalid` or `conflict`. */
 export interface Managed {
   all(): Readonly<Record<string, Record<string, unknown>>>;
@@ -49,7 +56,8 @@ export class AdminServer {
   readonly #providers: () => readonly string[];
   readonly #managed: Managed | undefined;
   readonly #mcp: readonly string[];
-  readonly #registries: readonly string[];
+  readonly #registries: () => readonly string[];
+  readonly #webRegistries: WebRegistries | undefined;
   readonly #credentials: Credentials | undefined;
   readonly #models: ((name: string) => Promise<string[]>) | undefined;
   readonly #token: Buffer;
@@ -63,7 +71,9 @@ export class AdminServer {
     managed?: Managed;
     /** Names of the MCP servers. */
     mcp?: readonly string[];
-    registries?: readonly string[];
+    /** The package registries' names; a function where they can change. */
+    registries?: readonly string[] | (() => readonly string[]);
+    webRegistries?: WebRegistries;
     credentials?: Credentials;
     /** The models a provider lists; throws an error with a `status` if it cannot. */
     models?: (name: string) => Promise<string[]>;
@@ -77,7 +87,9 @@ export class AdminServer {
     this.#providers = typeof providers === "function" ? providers : () => providers;
     this.#managed = options.managed;
     this.#mcp = options.mcp ?? [];
-    this.#registries = options.registries ?? [];
+    const registries = options.registries ?? [];
+    this.#registries = typeof registries === "function" ? registries : () => registries;
+    this.#webRegistries = options.webRegistries;
     this.#credentials = options.credentials;
     this.#models = options.models;
     this.#token = digest(token);
@@ -160,7 +172,8 @@ export class AdminServer {
       const health: AdminHealth = {
         providers: [...this.#providers()],
         mcp: [...this.#mcp],
-        registries: [...this.#registries],
+        registries: [...this.#registries()],
+        ...(this.#webRegistries ? { webRegistries: this.#webRegistries.webRegistries() } : {}),
         ...(credentials?.publicKey ? { sealingKey: credentials.publicKey } : {}),
         ...(credentials ? { credentials: await credentials.status() } : {}),
         ...(this.#managed
@@ -201,6 +214,30 @@ export class AdminServer {
         throw error;
       }
       this.#logger.info(method === "PUT" ? "model provider set up" : "model provider removed", {
+        name,
+      });
+      response.writeHead(204).end();
+      return;
+    }
+    const webRegistry = new RegExp(`^${ADMIN_PREFIX}/registries/([a-z0-9-]+)$`).exec(path);
+    if (webRegistry) {
+      const name = webRegistry[1] as string;
+      if (this.#webRegistries === undefined) {
+        throw new HttpError(404, "package registries are set in the proxy's config file");
+      }
+      try {
+        if (method === "PUT") await this.#webRegistries.set(name, await readJson(request));
+        else if (method === "DELETE") await this.#webRegistries.remove(name);
+        else throw new HttpError(405, "use PUT or DELETE");
+      } catch (error) {
+        const code = (error as { code?: unknown }).code;
+        if (code === "invalid") throw new HttpError(400, (error as Error).message);
+        if (code === "conflict") throw new HttpError(409, (error as Error).message);
+        if (code === "missing") throw new HttpError(404, (error as Error).message);
+        throw error;
+      }
+      // Its name only: the address is in the audit log, the credential nowhere.
+      this.#logger.info(method === "PUT" ? "package registry set up" : "package registry removed", {
         name,
       });
       response.writeHead(204).end();
@@ -259,7 +296,7 @@ export class AdminServer {
         throw new HttpError(400, `no such MCP server(s): ${unknownServers.join(", ")}`);
       }
       const unknownRegistries = (parsed.data.registries ?? []).filter(
-        (name) => !this.#registries.includes(name),
+        (name) => !this.#registries().includes(name),
       );
       if (unknownRegistries.length > 0) {
         throw new HttpError(400, `no such package registry(s): ${unknownRegistries.join(", ")}`);

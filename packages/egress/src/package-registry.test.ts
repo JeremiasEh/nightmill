@@ -9,6 +9,7 @@ import type { AddressInfo } from "node:net";
 import { Secret } from "@nightmill/sdk";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { EgressConfig } from "./config.js";
+import { customAddressAllowed } from "./managed-providers.js";
 import { rewritable, rewriteAddresses, rewriteLocation } from "./package-registry.js";
 import { EgressProxy } from "./proxy.js";
 import { Registry } from "./registry.js";
@@ -137,7 +138,7 @@ describe("package registries through the proxy", () => {
       hosts: [],
       models: [],
       mcp: [],
-      registries: ["npm"],
+      registries: ["npm", "web"],
       about: ABOUT,
     });
     const headers = async () => ({ authorization: new Secret("Bearer registry-secret") });
@@ -147,6 +148,8 @@ describe("package registries through the proxy", () => {
       packageRegistries: new Map([
         ["npm", { url: `${base}/`, headers }],
         ["other", { url: `${base}/`, headers }],
+        // As one set up in the web interface: not to the proxy's own host.
+        ["web", { url: `${base}/`, headers, allowAddress: customAddressAllowed }],
       ]),
       logger: {
         debug() {},
@@ -203,5 +206,12 @@ describe("package registries through the proxy", () => {
       seen.length === 2 ? ["GET", "HEAD"] : ["HEAD"],
     );
     expect(seen.every(({ path }) => path.startsWith("/repo/"))).toBe(true);
+  });
+
+  it("keeps one set up in the web interface away from addresses it may not reach", async () => {
+    const answer = await call(port, "/registry/web/left-pad");
+    expect(answer.status).toBe(403);
+    expect(answer.body).toContain("may not reach");
+    expect(seen).toEqual([]);
   });
 });

@@ -30,6 +30,8 @@ Before any update, back up: `docker compose run --rm backup now` (see [Backups](
 
 **Private image registries:** under Agents → **Registries**, a login to a private registry lets agents of your own image come from there, on Docker and on Kubernetes. The password is encrypted in the browser for the runner, which gets a key of its own: `setup.sh` makes `secrets/runner/sealing_key`, and the Helm chart adds one to its `-internal` Secret. **On Kubernetes**, the runner's Role now also allows `create` on `secrets` in the runs namespace, for one Secret per run with such a login, which the run's pod owns; it never reads, lists or changes Secrets. `helm upgrade` applies it.
 
+**Package registries from the web interface:** the same tab lists the egress proxy's package registries, and administrators can add them there, with the credential encrypted in the browser for the proxy; they no longer have to be in `egress.json`. Those of `egress.json` stay as they are, and are only shown. The proxy checks addresses added so as it does for a model of your own. To keep package registries in `egress.json` only, set `webRegistries: false` in it.
+
 **Ways of working:** Projects → Propose changes… starts with three ways of working, the same a new project chooses from ("Every change waits for me", "Small changes merge by themselves", "Low and medium risk merge by themselves"), which set the gates, `risk.autoApprove` and `risk.autoMerge` at once. Each project's card says which it follows. Nothing changes in a project until such a pull request is merged.
 
 **Projects show how they work as steps:** a sentence, then a card per stage and one for the merge, in plain words, instead of a line of settings per stage.

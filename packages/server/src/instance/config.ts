@@ -359,7 +359,7 @@ const ProjectConfig = z.strictObject({
   mcp: z.array(Name).default([]),
   /**
    * Private package registries its runs may read, besides those of its groups
-   * and the policies. Where they are and their credentials are in `egress.json`.
+   * and the policies. Where they are and their credentials: Agents → Registries, or `egress.json`.
    */
   registries: z.array(Name).default([]),
   /**
@@ -424,7 +424,7 @@ const POLICIES = {
    * under their own `mcp`. How to reach them is in `egress.json`.
    */
   mcp: z.array(Name).default([]),
-  /** Private package registries its projects' runs may read; see `egress.json`. */
+  /** Private package registries its projects' runs may read; set up under Agents → Registries or in `egress.json`. */
   registries: z.array(Name).default([]),
   /**
    * What none of its projects' `factory.yaml` can go below. The defaults allow
