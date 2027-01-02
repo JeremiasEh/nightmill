@@ -567,6 +567,13 @@ export interface PoliciesContentView {
   stages: { name: string; stage: Record<string, unknown> }[];
   /** The organization's flows: projects take them as `flows: { default: org://<name> }`. */
   flows: LibraryFlowView[];
+  /** Which flows its projects may take; null: as the level above, or any. */
+  flowPolicy: {
+    mode: "open" | "choose" | "enforced";
+    offer: string[];
+    flow?: string | undefined;
+    rules: { labels: string[]; flow: string }[];
+  } | null;
   /** What none of its projects can go below. */
   minimum: {
     gate: "auto" | "review";

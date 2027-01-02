@@ -287,6 +287,45 @@ describe("InstanceConfig", () => {
     ).toThrow(/colour/);
   });
 
+  it("gives a project its flow policy: its groups' before the company's, the strictest of them", () => {
+    const config = InstanceConfig.parse({
+      scm: { github: {} },
+      projects: [project, { slug: "blog", repository: "example.com/acme/blog" }],
+      policies: {
+        flowPolicy: { mode: "choose", offer: ["nightmill://quick"] },
+        groups: {
+          a: { projects: ["shop"], flowPolicy: { mode: "open" } },
+          b: { projects: ["shop"], flowPolicy: { mode: "enforced", flow: "org://standard" } },
+        },
+        exceptions: [
+          {
+            project: "blog",
+            rule: "flow",
+            reason: "migrating",
+            owner: "ada",
+            expires: new Date(Date.now() + 86_400_000).toISOString().slice(0, 10),
+          },
+        ],
+      },
+    });
+    expect(factoryOptions(config, "shop").flowPolicy).toEqual({
+      mode: "enforced",
+      flow: "org://standard",
+      rules: [],
+    });
+    // Let off it.
+    expect(factoryOptions(config, "blog").flowPolicy).toBeUndefined();
+    const other = InstanceConfig.parse({
+      scm: { github: {} },
+      projects: [project],
+      policies: { flowPolicy: { mode: "choose", offer: ["nightmill://quick"] } },
+    });
+    expect(factoryOptions(other, "shop").flowPolicy).toEqual({
+      mode: "choose",
+      offer: ["nightmill://quick"],
+    });
+  });
+
   it("gives a project the organization's published flows, not their drafts", () => {
     const build = { build: { agent: "developer" } };
     const config = InstanceConfig.parse({
@@ -470,7 +509,7 @@ describe("InstanceConfig", () => {
     expect(
       result.error?.issues.map(({ path, message }) => `${path.join(".")}: ${message}`),
     ).toEqual([
-      "policies.exceptions.0.rule: use principle:<name>, skill:<name>, stage:<name>, check:<name>, network:<profile>, gate, autoApprove or autoMerge",
+      "policies.exceptions.0.rule: use principle:<name>, skill:<name>, stage:<name>, check:<name>, network:<profile>, gate, autoApprove, autoMerge or flow",
     ]);
     const twice = InstanceConfig.safeParse({
       scm: { github: {} },

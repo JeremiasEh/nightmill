@@ -39,6 +39,28 @@ stages: # only needed for `own`
 - `default: own`, or no `default`, is the project's own `stages` and `edges`. A group's flow of a name comes before the one for all projects.
 - The project's page shows which flow its stages are, and the rules.
 
+#### Which flows a project may take
+
+Under **Policies → Guardrails → Which flows projects may take**, or `policies.flowPolicy`, an administrator says it for all projects, and a [project group](deployment.md#project-groups) for its own projects in place of that:
+
+```yaml
+policies:
+  flowPolicy: { mode: choose, offer: [org://standard, nightmill://quick] }
+  groups:
+    payments:
+      projects: [checkout]
+      flowPolicy:
+        mode: enforced
+        flow: org://regulated
+        rules: [{ labels: [bug], flow: org://regulated-bugfix }]
+```
+
+- **`open`** (the default): any flow, and stages of the project's own.
+- **`choose`**: only the flows in `offer`, as `default` and in `rules`. `org://standard` offers each of its versions, `org://standard@3` only that one; stages of the project's own are not among them.
+- **`enforced`**: every ticket takes `flow`, or the flow of the first rule whose labels it has. The project's `factory.yaml` leaves out `stages`, `edges` and `flows`, except `flows.agent`.
+- Of several groups of a project, the strictest counts. A project the policy refuses stops, and **Compliance** shows why; an [exception](deployment.md#exceptions) with the rule `flow` lets one project off it. The project's page notes what the policy sets.
+- Tasks keep their own stages.
+
 #### nightmill's flows
 
 nightmill comes with flows a project takes as `nightmill://<name>`, in `default` or in a rule, and pins with `@<version>`; Policies → Guardrails → Flows shows them. Their agent stages are done by `flows.agent`, or else the first agent under `agents`:

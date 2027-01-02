@@ -3833,6 +3833,87 @@ describe("audit log", () => {
     expect(screen.getByText(/agent: \$agent/)).toBeTruthy();
   });
 
+  it("sets which flows projects may take", async () => {
+    let flowPolicy: unknown = null;
+    answers["GET /policies"] = () => [
+      200,
+      {
+        principles: [],
+        skills: [],
+        mcp: [],
+        stages: [],
+        flows: [
+          {
+            name: "standard",
+            title: "Standard",
+            description: null,
+            versions: [{ version: 1, stages: {}, edges: null }],
+            draft: null,
+          },
+        ],
+        flowPolicy,
+        minimum: { gate: "auto", autoApprove: "medium", autoMerge: true, stages: [] },
+        models: { aliases: {}, allowed: [] },
+        runs: {},
+        budget: null,
+        costs: {},
+        limited: [],
+        builtinStages: [],
+        builtinFlows: [
+          {
+            name: "quick",
+            title: "Straight to code",
+            description: "",
+            version: 1,
+            stages: {},
+            edges: null,
+          },
+        ],
+        groups: [],
+        projects: ["shop"],
+        projectModels: {},
+        projectRuns: {},
+        projectCosts: {},
+        costDefaults: { ticketUsd: 50, unusual: 3 },
+        autonomyDefaults: { failureRate: 0.2, reworkRate: 0.5, window: 20 },
+        exceptions: [],
+        changeable: true,
+      },
+    ];
+    const sent: unknown[] = [];
+    answers["PUT /policies/flow-policy"] = ({ body }) => {
+      sent.push(body);
+      flowPolicy = { rules: [], offer: [], ...(body as object) };
+      return [200, { version: 2 }];
+    };
+    open("/library?part=guardrails");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("radio", { name: /^Choose/ }));
+    await user.click(screen.getByRole("button", { name: "Save the policy" }));
+    expect(screen.getByRole("alert").textContent).toBe("Offer at least one flow.");
+    await user.click(screen.getByRole("checkbox", { name: /org:\/\/standard/ }));
+    await user.click(screen.getByRole("checkbox", { name: /nightmill:\/\/quick/ }));
+    await user.click(screen.getByRole("button", { name: "Save the policy" }));
+    await waitFor(() =>
+      expect(sent).toEqual([{ mode: "choose", offer: ["org://standard", "nightmill://quick"] }]),
+    );
+    await user.click(screen.getByRole("radio", { name: /^Enforced/ }));
+    const rules = screen.getByLabelText(/^Other flows by labels/);
+    await user.type(rules, "bug");
+    await user.click(screen.getByRole("button", { name: "Save the policy" }));
+    expect(screen.getByRole("alert").textContent).toMatch(/^Write each rule as labels -> flow/);
+    await user.clear(rules);
+    await user.type(rules, "bug, defect -> nightmill://quick");
+    await user.click(screen.getByRole("button", { name: "Save the policy" }));
+    await waitFor(() =>
+      expect(sent.at(-1)).toEqual({
+        mode: "enforced",
+        flow: "org://standard",
+        rules: [{ labels: ["bug", "defect"], flow: "nightmill://quick" }],
+      }),
+    );
+  });
+
   it("lets a project off a rule until a day, and shows each project's compliance", async () => {
     let exceptions: unknown[] = [];
     answers["GET /policies"] = () => [

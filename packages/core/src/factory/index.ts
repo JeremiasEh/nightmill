@@ -36,6 +36,7 @@ export {
   type FactoryConfig,
   type FactoryDefaults,
   type FlowPipeline,
+  type FlowPolicy,
   type Gate,
   gateKindOf,
   gatePrincipals,
@@ -105,7 +106,14 @@ export {
   rateRisk,
 } from "./risk.js";
 export { isTimeZone, nextTime, type Schedule } from "./schedule.js";
-export { FACTORY_SCHEMA_ID, FactoryInput, RiskInput, StageInput, TaskInput } from "./schema.js";
+export {
+  FACTORY_SCHEMA_ID,
+  FactoryInput,
+  FLOW_REF,
+  RiskInput,
+  StageInput,
+  TaskInput,
+} from "./schema.js";
 export {
   type Cause,
   describeTrigger,

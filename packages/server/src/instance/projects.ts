@@ -7,6 +7,7 @@ import { openCodePlugin } from "@nightmill/agent-opencode";
 import {
   agentsOf,
   type FactoryConfig,
+  type FlowPolicy,
   formatFactoryError,
   type Minimum,
   modelsOf,
@@ -648,6 +649,14 @@ function withExceptions(
   return { ...config, limited: [...(config.limited ?? []), ...notes] };
 }
 
+/** The flow policy as `factory.yaml` resolution takes it; `open` limits nothing. */
+function flowPolicyOption(policy: PoliciesContent["flowPolicy"]): { flowPolicy?: FlowPolicy } {
+  if (policy === undefined || policy.mode === "open") return {};
+  if (policy.mode === "choose") return { flowPolicy: { mode: "choose", offer: policy.offer } };
+  if (policy.flow === undefined) return {};
+  return { flowPolicy: { mode: "enforced", flow: policy.flow, rules: policy.rules } };
+}
+
 /** The minimum as `factory.yaml` resolution takes it: only what limits anything. */
 /** How a project's `factory.yaml` is read: with the company's risk, minimum gates and models. */
 export function factoryOptions(config: InstanceConfig, slug: string) {
@@ -670,6 +679,7 @@ export function factoryOptions(config: InstanceConfig, slug: string) {
         agent.model === undefined ? [] : [[name, agent.model]],
       ),
     ),
+    ...flowPolicyOption(policies.flowPolicy),
     // nightmill's flows are done by the first agent, unless a project names one.
     ...(Object.keys(config.agents)[0] !== undefined && {
       flowAgent: Object.keys(config.agents)[0],

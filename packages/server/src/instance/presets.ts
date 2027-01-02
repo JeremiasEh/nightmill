@@ -1,4 +1,4 @@
-import type { BuiltinFlowName } from "@nightmill/core";
+import type { BuiltinFlowName, FlowPolicy } from "@nightmill/core";
 /** How a new project works, as the project wizard offers it. */
 export const PRESETS = {
   /** A ticket goes straight to code; a human reviews the pull request. */
@@ -56,8 +56,10 @@ export function projectFiles(options: {
   model?: string;
   /** Rates each change, if anything may go in without a human; without it, the stage's model. */
   rater?: string;
+  /** Which flows the organization lets the project take. */
+  flowPolicy?: FlowPolicy | undefined;
 }): Record<string, string> {
-  const { preset, autonomy, agent, model, rater } = options;
+  const { preset, autonomy, agent, model, rater, flowPolicy } = options;
   const lines = [
     SCHEMA,
     "# How nightmill works on this repository. Changes take effect once merged.",
@@ -81,11 +83,28 @@ export function projectFiles(options: {
     );
   }
   // The way of working is one of nightmill's flows, linked: it follows nightmill's versions.
+  const own = `nightmill://${PRESET_FLOWS[preset]}`;
+  if (flowPolicy?.mode === "enforced") {
+    lines.push(
+      "flows: # your organization sets the flow (Policies → Flows)",
+      `  agent: ${agent} # does the work of nightmill's flows`,
+    );
+  } else {
+    // Among those the organization offers, the preset's if it is one.
+    const offered = flowPolicy?.offer.find((ref) => ref.replace(/@\d+$/, "") === own);
+    const flow = flowPolicy === undefined ? own : (offered ?? flowPolicy.offer[0] ?? own);
+    lines.push(
+      "flows:",
+      flow === own || flow === offered
+        ? `  default: ${flow} # ${PRESETS[preset].toLowerCase()}; its stages are on the project's page`
+        : `  default: ${flow} # of those your organization offers; its stages are on the project's page`,
+      `  agent: ${agent} # does the work of nightmill's flows`,
+      ...(flowPolicy === undefined
+        ? ["# Stages of your own instead: stages: { … }, and leave out flows."]
+        : []),
+    );
+  }
   lines.push(
-    "flows:",
-    `  default: nightmill://${PRESET_FLOWS[preset]} # ${PRESETS[preset].toLowerCase()}; its stages are on the project's page`,
-    `  agent: ${agent} # does the flow's work`,
-    "# Stages of your own instead: stages: { … }, and leave out flows.",
     "tasks:",
     "  readiness: # Projects makes tickets of what the readiness check finds missing",
     `    agent: ${agent}`,

@@ -561,7 +561,7 @@ const ExceptionInput = z.strictObject({
     .string()
     .regex(
       EXCEPTION_RULE,
-      "use principle:<name>, skill:<name>, stage:<name>, check:<name>, network:<profile>, gate, autoApprove or autoMerge",
+      "use principle:<name>, skill:<name>, stage:<name>, check:<name>, network:<profile>, gate, autoApprove, autoMerge or flow",
     ),
   reason: z.string().trim().min(1).max(500),
   owner: z.string().trim().min(1).max(200),
@@ -582,6 +582,18 @@ const GroupInput = z.strictObject({
 const SkillInput = PrincipleInput.extend({ description: z.string().trim().min(1).max(1024) });
 /** A stage of the library, as `factory.yaml` writes one; the settings check it in full. */
 const LibraryStageInput = z.record(z.string(), z.unknown());
+/** Which flows projects may take; the settings check it in full. */
+const FlowPolicyInput = z.strictObject({
+  mode: z.enum(["open", "choose", "enforced"]),
+  offer: z.array(z.string().max(200)).max(50).optional(),
+  flow: z.string().max(200).nullable().optional(),
+  rules: z
+    .array(
+      z.strictObject({ labels: z.array(z.string().max(100)).max(20), flow: z.string().max(200) }),
+    )
+    .max(50)
+    .optional(),
+});
 /** A flow's next version: its stages and edges as `factory.yaml` writes them. */
 const LibraryFlowInput = z.strictObject({
   title: z.string().trim().min(1).max(200).nullable().optional(),
@@ -1784,6 +1796,7 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
                 },
         }))
         .sort(byName),
+      flowPolicy: part.flowPolicy ?? null,
       minimum: part.minimum,
       models: part.models,
       runs: part.runs,
@@ -1871,6 +1884,7 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
         | "registries"
         | "stages"
         | "flows"
+        | "flowPolicy"
         | "minimum"
         | "models"
         | "runs"
@@ -2101,6 +2115,29 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
           return [{ ...entries, [name]: rest }, `flow ${name}: draft dropped`];
         });
       });
+      app.put(`${prefix}/flow-policy`, admin, async (request) => {
+        const { mode, offer = [], flow, rules = [] } = parse(FlowPolicyInput, request.body);
+        const said =
+          mode === "open"
+            ? "projects choose any flow"
+            : mode === "choose"
+              ? `projects choose among ${offer.join(", ")}`
+              : `flow ${flow ?? "(none)"} enforced${rules.length > 0 ? `, ${rules.length} by labels` : ""}`;
+        return changePolicies(request, groupOf(request), "flowPolicy", objectOf, () => [
+          mode === "open"
+            ? { mode }
+            : mode === "choose"
+              ? { mode, offer }
+              : { mode, ...(flow && { flow }), rules },
+          `flow policy: ${said}`,
+        ]);
+      });
+      app.delete(`${prefix}/flow-policy`, admin, async (request) =>
+        changePolicies(request, groupOf(request), "flowPolicy", objectOf, () => [
+          undefined,
+          "flow policy removed",
+        ]),
+      );
       app.delete(`${prefix}/flows/:name`, admin, async (request) => {
         const { name } = parse(LibraryStageName, request.params);
         return changePolicies(request, groupOf(request), "flows", objectOf, (entries) => {
@@ -4769,6 +4806,17 @@ function policiesDocs(prefix: string, part: string): Record<string, RouteDoc> {
     },
     [`DELETE ${prefix}/flows/:name/draft`]: {
       summary: `Drops the draft of a flow${part}`,
+      answer: "`{ version }`",
+    },
+    [`PUT ${prefix}/flow-policy`]: {
+      summary: `Sets which flows projects may take${part}`,
+      description:
+        "`open`: any, and stages of their own. `choose`: only those in `offer` (`org://<name>` or `nightmill://<name>`, each version, or one with `@<version>`). `enforced`: `flow` for every ticket, or the `flow` of the first of `rules` whose `labels` the ticket has; projects name none. A group's policy replaces the company's for its projects. `?preview=true` names the projects it changes.",
+      body: FlowPolicyInput,
+      answer: "`{ version }`",
+    },
+    [`DELETE ${prefix}/flow-policy`]: {
+      summary: `Removes the flow policy${part}: a group's projects then follow the company's`,
       answer: "`{ version }`",
     },
     [`DELETE ${prefix}/flows/:name`]: {

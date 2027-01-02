@@ -529,6 +529,7 @@ export class ProjectSetup {
           agent,
           ...(company ? {} : { model: MODEL }),
           ...(company ? (aliases[FAST] !== undefined ? { rater: FAST } : {}) : { rater: RATER }),
+          flowPolicy: factoryOptions(config, input.slug).flowPolicy,
         });
         const sha = await mirror.commitFiles(repo, {
           parent: base,
