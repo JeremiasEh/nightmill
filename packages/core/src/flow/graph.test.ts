@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { FactoryConfig } from "../factory/config.js";
+import { pipelineOf } from "../factory/config.js";
 import { parseFactoryYaml } from "../factory/parse.js";
 import {
   compileStages,
@@ -249,5 +250,21 @@ edges:
     expect(result.ok ? [] : result.errors.map(({ message }) => message)).toEqual([
       "`build` leads on past the organization's required `security-review`: lead its ways through the stages that come after the last stage that changes code",
     ]);
+  });
+});
+
+describe("a task in a project with edges", () => {
+  it("is its one stage, without the pipeline's ways", () => {
+    const config = factory(`stages:
+  build: { agent: developer }
+  docs: { agent: writer }
+edges:
+  - start -> docs
+tasks:
+  update: { on: { schedule: "0 6 * * 1" }, agent: developer, prompt: repo://update.md }
+`);
+    const flow = flowOf(pipelineOf(config, "update"));
+    expect(first(flow)).toBe("update");
+    expect(next(flow, "update", "passed")).toBe(END);
   });
 });

@@ -404,7 +404,9 @@ export function isProtected(config: Pick<FactoryConfig, "protected">, path: stri
 export function pipelineOf(config: FactoryConfig, task: string | null): FactoryConfig {
   if (task === null) return config;
   const found = config.tasks.find(({ name }) => name === task);
-  return { ...config, stages: found === undefined ? [] : [found.stage] };
+  // Its one stage is its whole flow: the pipeline's ways do not count for it.
+  const { edges: _, ...rest } = config;
+  return { ...rest, stages: found === undefined ? [] : [found.stage] };
 }
 
 /** The principals that may decide a gate about a change of this risk. */
