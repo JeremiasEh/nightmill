@@ -4935,8 +4935,21 @@ describe.skipIf(!databaseUrl)("API", () => {
       const first = await put("pci-review", stage);
       expect(first.json()).toEqual({ version: 1 });
       expect((await call("GET", "/policies", {}, api)).json().stages).toEqual([
-        { name: "pci-review", stage },
+        { name: "pci-review", stage, version: 1, earlier: [] },
       ]);
+      // A change makes the next version; the one before stays, for projects that pin it.
+      const stricter = { ...stage, onFail: { block: true } };
+      await put("pci-review", stricter);
+      await put("pci-review", stricter);
+      const [versioned] = (await call("GET", "/policies", {}, api)).json().stages;
+      expect(versioned).toEqual({
+        name: "pci-review",
+        stage: stricter,
+        version: 2,
+        earlier: [
+          { version: 1, stage, replacedBy: expect.any(String), replacedAt: expect.any(String) },
+        ],
+      });
       const unknown = await put("other", { kind: "review", colour: "red" });
       expect(unknown.statusCode).toBe(400);
       expect(unknown.json().error).toContain("colour");
@@ -4946,7 +4959,15 @@ describe.skipIf(!databaseUrl)("API", () => {
       expect((await call("DELETE", "/policies/stages/pci-review", {}, api)).statusCode).toBe(200);
       expect((await settingsStore.history()).map((version) => version.comment)).toEqual([
         "library stage pci-review removed",
+        "library stage pci-review saved unchanged",
+        "library stage pci-review changed: version 2",
         "library stage pci-review added",
+      ]);
+      // Its versions went with it.
+      expect((await settingsStore.latest())?.document).not.toHaveProperty([
+        "policies",
+        "stageVersions",
+        "pci-review",
       ]);
     });
 

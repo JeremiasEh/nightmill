@@ -3765,7 +3765,12 @@ describe("audit log", () => {
   });
 
   it("keeps a library of stages that projects use as org://<name>", async () => {
-    let stages: { name: string; stage: Record<string, unknown> }[] = [];
+    let stages: {
+      name: string;
+      stage: Record<string, unknown>;
+      version: number;
+      earlier: unknown[];
+    }[] = [];
     answers["GET /policies"] = () => [
       200,
       {
@@ -3794,7 +3799,21 @@ describe("audit log", () => {
     const sent: unknown[] = [];
     answers["PUT /policies/stages/pci-review"] = ({ body }) => {
       sent.push(body);
-      stages = [{ name: "pci-review", stage: body as Record<string, unknown> }];
+      stages = [
+        {
+          name: "pci-review",
+          stage: body as Record<string, unknown>,
+          version: 2,
+          earlier: [
+            {
+              version: 1,
+              stage: { kind: "review" },
+              replacedBy: "ada@example.com",
+              replacedAt: "2027-01-02T10:00:00.000Z",
+            },
+          ],
+        },
+      ];
       return [200, { version: 2 }];
     };
     answers["DELETE /policies/stages/pci-review"] = () => {
@@ -3816,6 +3835,10 @@ describe("audit log", () => {
     const card = (await screen.findByRole("heading", { name: "pci-review" })).closest("div");
     if (card === null) throw new Error("no card");
     expect(within(card).getByText("uses: org://pci-review")).toBeTruthy();
+    // Its versions: the one now, and the one a project can still pin.
+    expect(within(card).getByText("version 2")).toBeTruthy();
+    expect(screen.getByText(/^Earlier versions \(1\)/)).toBeTruthy();
+    expect(screen.getByText(/by ada@example.com/)).toBeTruthy();
     vi.spyOn(window, "confirm").mockReturnValue(true);
     await user.click(within(card).getByRole("button", { name: "Remove" }));
     expect(await screen.findByText(/^No stages yet/)).toBeTruthy();
@@ -3976,7 +3999,9 @@ describe("audit log", () => {
       skills: [],
       mcp: [],
       registries: [],
-      stages: [{ name: "pci", stage: { agent: "reviewer", verifies: true } }],
+      stages: [
+        { name: "pci", stage: { agent: "reviewer", verifies: true }, version: 1, earlier: [] },
+      ],
       flows: [],
       flowPolicy: null,
       minimum: { gate: "auto", autoApprove: "medium", autoMerge: true, stages: [], library: [] },

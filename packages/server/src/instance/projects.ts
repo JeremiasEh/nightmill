@@ -658,6 +658,33 @@ function flowPolicyOption(policy: PoliciesContent["flowPolicy"]): { flowPolicy?:
 }
 
 /** The minimum as `factory.yaml` resolution takes it: only what limits anything. */
+/** The version the library's stage is now: the one after its last earlier one. */
+export function currentVersion(versions: readonly { version: number }[] | undefined): number {
+  return (versions?.at(-1)?.version ?? 0) + 1;
+}
+
+/**
+ * The library as projects take it: each stage by its name, the current one,
+ * and by `<name>@<version>` each version, the current one too.
+ */
+function libraryWithVersions(
+  stages: Readonly<Record<string, Readonly<Record<string, unknown>>>>,
+  versions: Readonly<
+    Record<string, readonly { version: number; stage: Readonly<Record<string, unknown>> }[]>
+  >,
+) {
+  return Object.fromEntries(
+    Object.entries(stages).flatMap(([name, stage]) => [
+      [name, stage],
+      [`${name}@${currentVersion(versions[name])}`, stage],
+      ...(versions[name] ?? []).map(({ version, stage: earlier }) => [
+        `${name}@${version}`,
+        earlier,
+      ]),
+    ]),
+  );
+}
+
 /** How a project's `factory.yaml` is read: with the company's risk, minimum gates and models. */
 export function factoryOptions(config: InstanceConfig, slug: string) {
   const policies = policiesFor(config.policies, slug);
@@ -667,7 +694,7 @@ export function factoryOptions(config: InstanceConfig, slug: string) {
     minimum: minimumOf(policies.minimum),
     models: models.aliases,
     modelLimits: { allowed: models.allowed },
-    stages: policies.stages,
+    stages: libraryWithVersions(policies.stages, policies.stageVersions),
     flows: Object.fromEntries(
       Object.entries(policies.flows).map(([name, { versions }]) => [
         name,

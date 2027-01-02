@@ -489,6 +489,17 @@ stages:
 - A `prompt` is still a `repo://` path: each repository has the file.
 - The organization can require a stage of the library in every pipeline: see [Minimum gates](deployment.md#minimum-gates).
 - Projects read the library's stages as they are now, and pick up a change the next time nightmill reads their `factory.yaml`. The project's pipeline shows each stage from the library with its `org://` name.
+- **Versions.** Each change of a stage in the web interface makes its next version, and keeps the one before under `policies.stageVersions`, with who replaced it and when; the library shows them. A project, or a flow, that should not change with the library pins one: `uses: org://pci-review@2`. A pinned version never changes; the [minimum gates](deployment.md#minimum-gates) count only the current one. Removing a stage removes its versions. In `nightmill.yaml`, write the earlier versions yourself if projects are to pin them:
+
+  ```yaml
+  policies:
+    stages:
+      pci-review: { kind: review, prompt: repo://.nightmill/pci.md, onFail: { block: true } } # version 2
+    stageVersions:
+      pci-review:
+        - version: 1
+          stage: { kind: review, prompt: repo://.nightmill/pci.md }
+  ```
 
 ## Documents
 

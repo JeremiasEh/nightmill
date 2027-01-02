@@ -588,9 +588,13 @@ function fromLibrary(
       // Without the library, as when an editor checks the file, validation says so.
       if (library === undefined) return [name, stage];
       if (found === undefined) {
+        const [stageName, version] = uses.slice(6).split("@");
         errors.push({
           path: ["stages", name, "uses"],
-          message: `your organization's library has no stage \`${uses.slice(6)}\``,
+          message:
+            version !== undefined && library[stageName as string] !== undefined
+              ? `your organization's library has no version ${version} of \`${stageName}\``
+              : `your organization's library has no stage \`${stageName}\``,
         });
         return [name, stage];
       }
