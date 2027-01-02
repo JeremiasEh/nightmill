@@ -1,6 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
-import { parse } from "yaml";
 import {
   dropFlowDraft,
   type PoliciesView,
@@ -8,26 +7,17 @@ import {
   removeFlow,
   setFlowDraft,
 } from "../lib/api.js";
-import { FlowDrawn, FlowShown, yamlOf } from "./flow/shown.js";
+import type { FlowDraft } from "../lib/flow-model.js";
+import { FlowCompare } from "./flow/compare.js";
+import { FlowEditor } from "./flow/editor.js";
+import { FlowDrawn, FlowShown } from "./flow/shown.js";
 import { Badge } from "./ui/badge.js";
 import { Button } from "./ui/button.js";
 import { Card } from "./ui/card.js";
 import { Input } from "./ui/input.js";
-import { Textarea } from "./ui/textarea.js";
 
 type LibraryFlow = PoliciesView["flows"][number];
 type BuiltinFlow = PoliciesView["builtinFlows"][number];
-
-const EXAMPLE = `stages:
-  build: { agent: developer }
-  tests: { suites: [unit] }
-  review: { agent: reviewer, verifies: true }
-  merge: { kind: merge }
-edges:
-  - build -> tests
-  - tests -> review
-  - review -> merge
-`;
 
 /**
  * The organization's flows: a project takes one with `flows: { default:
@@ -39,8 +29,14 @@ export function FlowLibrarySection({
   builtin,
   group,
   changeable,
+  library = [],
+  builtinStages = [],
 }: {
   flows: LibraryFlow[];
+  /** The stages of the scope's library, by name, to add to a flow. */
+  library?: string[];
+  /** nightmill's stages an agent can take the instructions of. */
+  builtinStages?: { name: string; title: string }[];
   /** nightmill's own flows, shown to choose from; none in a group's part. */
   builtin: BuiltinFlow[];
   /** The project group it belongs to; left out: all projects. */
@@ -66,6 +62,8 @@ export function FlowLibrarySection({
           flow={editing === "new" ? undefined : editing}
           taken={flows.map(({ name }) => name)}
           group={group}
+          library={library}
+          builtinStages={builtinStages}
           onDone={() => setEditing(undefined)}
         />
       )}
@@ -139,6 +137,7 @@ function FlowCard({
   const remove = useMutation({ mutationFn: () => removeFlow(flow.name, group), onSuccess: done });
   const latest = flow.versions.at(-1);
   const [shown, setShown] = useState<number | "draft" | undefined>(undefined);
+  const [comparing, setComparing] = useState(false);
   const showing =
     shown === "draft" ? flow.draft : (flow.versions.find((each) => each.version === shown) ?? null);
   const reference = `org://${flow.name}`;
@@ -223,7 +222,18 @@ function FlowCard({
             Draft
           </Button>
         )}
+        {flow.versions.length + (flow.draft ? 1 : 0) >= 2 && (
+          <Button
+            className="h-7"
+            variant={comparing ? "default" : "outline"}
+            aria-pressed={comparing}
+            onClick={() => setComparing(!comparing)}
+          >
+            Compare
+          </Button>
+        )}
       </div>
+      {comparing && <FlowCompare flow={flow} />}
       {showing && <FlowShown content={showing} group={group} />}
       {error && (
         <p role="alert" className="mt-2 text-destructive text-sm">
@@ -238,15 +248,20 @@ function FlowForm({
   flow,
   taken,
   group,
+  library,
+  builtinStages,
   onDone,
 }: {
   flow: LibraryFlow | undefined;
   taken: string[];
   group: string | undefined;
+  library: string[];
+  builtinStages: { name: string; title: string }[];
   onDone: () => void;
 }) {
   const client = useQueryClient();
   const [problem, setProblem] = useState<string>();
+  const [yamlProblem, setYamlProblem] = useState<string>();
   const save = useMutation({
     mutationFn: ({ name, value }: { name: string; value: Parameters<typeof setFlowDraft>[1] }) =>
       setFlowDraft(name, value, group),
@@ -257,6 +272,10 @@ function FlowForm({
   });
   // A change starts from the draft, or else from the latest version.
   const start = flow?.draft ?? flow?.versions.at(-1);
+  const [draft, setDraft] = useState<FlowDraft>(() => ({
+    stages: (start?.stages ?? {}) as FlowDraft["stages"],
+    ...(Array.isArray(start?.edges) && { edges: start.edges }),
+  }));
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setProblem(undefined);
@@ -266,29 +285,12 @@ function FlowForm({
       setProblem(`There is a flow ${name} already: change that one.`);
       return;
     }
-    let value: unknown;
-    try {
-      value = parse(String(data.get("flow") ?? ""));
-    } catch (error) {
-      setProblem(`That is no YAML: ${error instanceof Error ? error.message : String(error)}`);
+    if (yamlProblem !== undefined) {
+      setProblem(yamlProblem);
       return;
     }
-    if (typeof value !== "object" || value === null || Array.isArray(value)) {
-      setProblem("Write the flow's stages, and its edges if it has any.");
-      return;
-    }
-    const { stages, edges, ...rest } = value as Record<string, unknown>;
-    const others = Object.keys(rest);
-    if (others.length > 0) {
-      setProblem(`A flow has only stages and edges, not ${others.join(", ")}.`);
-      return;
-    }
-    if (typeof stages !== "object" || stages === null || Array.isArray(stages)) {
-      setProblem("Write the flow's stages under stages:.");
-      return;
-    }
-    if (edges !== undefined && !Array.isArray(edges)) {
-      setProblem("Write the edges as a list, such as - build -> tests.");
+    if (Object.keys(draft.stages).length === 0) {
+      setProblem("Add its stages first.");
       return;
     }
     const title = String(data.get("title") ?? "").trim();
@@ -298,8 +300,8 @@ function FlowForm({
       value: {
         title: title || null,
         description: description || null,
-        stages: stages as Record<string, unknown>,
-        ...(edges !== undefined && { edges }),
+        stages: draft.stages,
+        ...(draft.edges !== undefined && { edges: draft.edges }),
       },
     });
   };
@@ -345,20 +347,14 @@ function FlowForm({
             />
           </div>
         </div>
-        <div className="space-y-1">
-          <label htmlFor="library-flow-yaml" className="block text-sm">
-            Its <code>stages</code> and <code>edges</code>, as in <code>factory.yaml</code>
-          </label>
-          <Textarea
-            id="library-flow-yaml"
-            name="flow"
-            required
-            rows={12}
-            className="font-mono"
-            defaultValue={start ? yamlOf(start) : ""}
-            placeholder={EXAMPLE}
-          />
-        </div>
+        <FlowEditor
+          value={draft}
+          onChange={setDraft}
+          group={group}
+          library={library}
+          builtin={builtinStages}
+          onYamlProblem={setYamlProblem}
+        />
         {(problem ?? (save.isError ? save.error.message : undefined)) && (
           <p role="alert" className="text-destructive text-sm">
             {problem ?? save.error?.message}

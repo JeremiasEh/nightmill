@@ -12,7 +12,7 @@ import type {
   TicketView,
 } from "@nightmill/server/api";
 import { createMemoryHistory } from "@tanstack/react-router";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App, createAppState } from "./app.js";
@@ -3932,6 +3932,207 @@ describe("audit log", () => {
     await user.click(screen.getByText(/^nightmill's flows/));
     expect(screen.getByText("nightmill://quick")).toBeTruthy();
     expect(await screen.findByRole("img", { name: "The flow: implementation." })).toBeTruthy();
+  });
+
+  it("builds a flow in the editor's panel, with the YAML view and the checks following", async () => {
+    const part = {
+      principles: [],
+      skills: [],
+      mcp: [],
+      registries: [],
+      stages: [{ name: "pci", stage: { agent: "reviewer", verifies: true } }],
+      flows: [],
+      flowPolicy: null,
+      minimum: { gate: "auto", autoApprove: "medium", autoMerge: true, stages: [], library: [] },
+      models: { aliases: {}, allowed: [] },
+      runs: {},
+      costs: {},
+      autonomy: {},
+    };
+    answers["GET /policies"] = () => [
+      200,
+      {
+        ...part,
+        budget: null,
+        limited: [],
+        builtinStages: [{ name: "security", title: "Security review", description: "" }],
+        builtinFlows: [],
+        groups: [],
+        maintains: [],
+        projects: ["shop"],
+        projectModels: {},
+        projectRuns: {},
+        projectCosts: {},
+        costDefaults: { ticketUsd: 50, unusual: 3 },
+        autonomyDefaults: { failureRate: 0.2, reworkRate: 0.5, window: 20 },
+        exceptions: [],
+        changeable: true,
+      },
+    ];
+    const checked: { stages: object; edges?: unknown[] }[] = [];
+    answers["POST /policies/flows/check"] = ({ body }) => {
+      checked.push(body as { stages: object });
+      const stages = Object.keys((body as { stages: object }).stages);
+      return [
+        200,
+        {
+          problems: stages.includes("merge")
+            ? []
+            : [{ path: "stages.build", message: "nothing merges its work" }],
+          picture: null,
+        },
+      ];
+    };
+    const sent: unknown[] = [];
+    answers["PUT /policies/flows/standard"] = ({ body }) => {
+      sent.push(body);
+      return [200, { version: 2 }];
+    };
+    open("/library?part=guardrails");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Add a flow" }));
+    await user.type(screen.getByLabelText(/^Name, as projects name it/), "standard");
+    // An agent stage, then one of the library, then a merge: each comes last.
+    await user.click(screen.getByRole("button", { name: "Add the stage" }));
+    expect(await screen.findByRole("group", { name: "The stage build" })).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Done" }));
+    expect(await screen.findByText(/nothing merges its work/)).toBeTruthy();
+    await user.selectOptions(screen.getByLabelText("What it is"), "org://pci");
+    await user.click(screen.getByRole("button", { name: "Add the stage" }));
+    await user.click(await screen.findByRole("button", { name: "Done" }));
+    await user.selectOptions(screen.getByLabelText("What it is"), "merge");
+    await user.click(screen.getByRole("button", { name: "Add the stage" }));
+    // Failed work from the check goes back to the agent: the edges are written out.
+    await user.click(screen.getByRole("button", { name: "Done" }));
+    const yaml = screen.getByLabelText(/stages and edges, as in/) as HTMLTextAreaElement;
+    expect(yaml.value).toBe(
+      "stages:\n  build:\n    agent: developer\n  pci:\n    uses: org://pci\n  merge:\n    kind: merge\n",
+    );
+    expect(await screen.findByText("Projects can take it as it is.")).toBeTruthy();
+    expect(checked.at(-1)).toEqual({
+      stages: {
+        build: { agent: "developer" },
+        pci: { uses: "org://pci" },
+        merge: { kind: "merge" },
+      },
+    });
+    // Choosing a stage without the canvas: through the YAML view, then its panel.
+    await user.clear(yaml);
+    await user.type(
+      yaml,
+      "stages:{enter}  build: {{ agent: developer }{enter}  pci: {{ uses: org://pci }{enter}  merge: {{ kind: merge }",
+    );
+    yaml.blur();
+    expect(screen.queryByText(/That is no YAML yet/)).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Save the draft" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toEqual({
+      title: null,
+      description: null,
+      stages: {
+        build: { agent: "developer" },
+        pci: { uses: "org://pci" },
+        merge: { kind: "merge" },
+      },
+    });
+  });
+
+  it("compares two versions of a flow, or a version and the draft", async () => {
+    const { FlowCompare } = await import("./components/flow/compare.js");
+    const stages = { build: { agent: "developer" }, merge: { kind: "merge" } };
+    render(
+      <FlowCompare
+        flow={{
+          name: "standard",
+          title: null,
+          description: null,
+          versions: [
+            { version: 1, stages, edges: null, author: null, at: null },
+            {
+              version: 2,
+              stages: { ...stages, tests: { suites: ["unit"] } },
+              edges: null,
+              author: null,
+              at: null,
+            },
+          ],
+          draft: {
+            stages,
+            edges: ["start -> build", "build -> merge", "merge -> end"],
+            author: null,
+            at: null,
+          },
+        }}
+      />,
+    );
+    const user = userEvent.setup();
+    // The two latest: version 2 and the draft.
+    expect(screen.getByText(/^Stages removed/).textContent).toBe("Stages removed: tests");
+    await user.selectOptions(screen.getByLabelText("From"), "1");
+    await user.selectOptions(screen.getByLabelText("to"), "2");
+    expect(screen.getByText(/^Stages added/).textContent).toBe("Stages added: tests");
+    expect(screen.getByText(/^Ways added/).textContent).toBe(
+      "Ways added: merge on to tests; tests on to end",
+    );
+    expect(screen.getByText("+ tests:")).toBeTruthy();
+    await user.selectOptions(screen.getByLabelText("to"), "1");
+    expect(screen.getByText("Nothing changed.")).toBeTruthy();
+  });
+
+  it("connects stages and sets conditions in the panel of a stage and of a way", async () => {
+    const { FlowEditor } = await import("./components/flow/editor.js");
+    const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
+    answers["POST /policies/flows/check"] = () => [200, { problems: [], picture: null }];
+    let draft: { stages: Record<string, Record<string, unknown>>; edges?: unknown[] } = {
+      stages: {
+        build: { agent: "developer" },
+        tests: { suites: ["unit"] },
+        merge: { kind: "merge" },
+      },
+    };
+    const client = new QueryClient();
+    const view = () => (
+      <QueryClientProvider client={client}>
+        <FlowEditor
+          value={draft}
+          onChange={(next) => {
+            draft = next;
+            rendered.rerender(view());
+          }}
+          group={undefined}
+          library={[]}
+          builtin={[]}
+          onYamlProblem={() => {}}
+        />
+      </QueryClientProvider>
+    );
+    const rendered = render(view());
+    const user = userEvent.setup();
+    const stages = await screen.findByRole("group", { name: /^The flow to change/ });
+    // A click alone: jsdom's mouse events lack the window the canvas's panning looks for.
+    fireEvent.click(within(stages).getAllByText("tests")[0] as HTMLElement);
+    expect(await screen.findByRole("group", { name: "The stage tests" })).toBeTruthy();
+    await user.selectOptions(screen.getByLabelText("Where failed work goes back"), "build");
+    await user.click(screen.getByRole("button", { name: "Back to it if it fails" }));
+    expect(draft.edges).toEqual([
+      "start -> build",
+      "build -> tests",
+      "tests -> merge",
+      "merge -> end",
+      { from: "tests", to: "build", on: "failed" },
+    ]);
+    expect(screen.getByRole("group", { name: "The stage tests" }).textContent).toContain(
+      "From it: on to merge; back to build.",
+    );
+    // Renamed, in its place and in its edges.
+    const name = screen.getByLabelText("Name");
+    await user.clear(name);
+    await user.type(name, "unit{enter}");
+    expect(Object.keys(draft.stages)).toEqual(["build", "unit", "merge"]);
+    expect(draft.edges?.[4]).toEqual({ from: "unit", to: "build", on: "failed" });
+    await user.click(screen.getByRole("button", { name: "Remove the stage" }));
+    expect(draft.edges).toEqual(["start -> build", "merge -> end"]);
+    expect(await screen.findByRole("group", { name: "Add a stage" })).toBeTruthy();
   });
 
   it("lets a group's maintainer change its flows, and nothing else", async () => {

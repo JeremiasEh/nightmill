@@ -354,6 +354,11 @@ export function PoliciesPage() {
               />
               <FlowLibrarySection
                 flows={content.flows ?? []}
+                library={uniqueNames([
+                  ...(policies.data.stages ?? []).map(({ name }) => name),
+                  ...(group ? (content.stages ?? []).map(({ name }) => name) : []),
+                ])}
+                builtinStages={policies.data.builtinStages ?? []}
                 builtin={group ? [] : (policies.data.builtinFlows ?? [])}
                 group={group?.name}
                 changeable={changeable || maintained}
@@ -1672,6 +1677,11 @@ function EntryForm({
 }
 
 /** Each flow once, the last of a name: a group's before the company's. */
+/** Each name once, in order. */
+function uniqueNames(names: string[]): string[] {
+  return [...new Set(names)].sort();
+}
+
 function uniqueRefs(flows: { ref: string; title: string }[]) {
   return [...new Map(flows.map((flow) => [flow.ref, flow])).values()];
 }

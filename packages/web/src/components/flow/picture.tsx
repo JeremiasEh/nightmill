@@ -14,8 +14,8 @@ import {
   ReactFlow,
 } from "@xyflow/react";
 
-/** A stage's kind, in a word. */
-const KIND: Record<PictureStage["kind"], string> = {
+/** A stage's kind, in a word; the editor's own words, such as `library`, as they are. */
+const KIND: Record<string, string> = {
   agent: "agent",
   tests: "tests",
   deploy: "deploy",
@@ -51,9 +51,11 @@ function sizeOf(node: PictureNode): { width: number; height: number } {
   return { width: STAGE_WIDTH, height: 36 + linesOf(node.stage as PictureStage) * LINE };
 }
 
-type StageData = { stage: PictureStage; wrong: boolean };
-type GroupData = { members: PictureStage[]; join: "all" | "any"; wrong: Set<string> };
-type EndData = { type: "start" | "end" };
+/** In the editor: handles to connect stages, and the one that is chosen. */
+type Editing = { editable?: boolean; chosen?: boolean };
+type StageData = { stage: PictureStage; wrong: boolean } & Editing;
+type GroupData = { members: PictureStage[]; join: "all" | "any"; wrong: Set<string> } & Editing;
+type EndData = { type: "start" | "end" } & Editing;
 
 /**
  * Where each node goes: top to bottom along the ways work passes; the ways
@@ -62,13 +64,15 @@ type EndData = { type: "start" | "end" };
 export function layout(
   picture: FlowPicture,
   wrong: ReadonlySet<string> = new Set(),
+  editing?: { chosen?: string | undefined; chosenEdge?: number | undefined },
 ): { nodes: Node[]; edges: Edge[]; width: number; height: number } {
+  const editable = editing !== undefined;
   const graph = new dagre.graphlib.Graph({ multigraph: true });
   graph.setGraph({ rankdir: "TB", nodesep: 36, ranksep: 44, marginx: 8, marginy: 8 });
   graph.setDefaultEdgeLabel(() => ({}));
   for (const node of picture.nodes) graph.setNode(node.id, sizeOf(node));
   picture.edges.forEach((edge, index) => {
-    if (edge.on === "passed") {
+    if (edge.on === "passed" && graph.hasNode(edge.from) && graph.hasNode(edge.to)) {
       graph.setEdge(
         edge.from,
         edge.to,
@@ -87,8 +91,9 @@ export function layout(
     };
     const position = { x: x - width / 2, y: y - height / 2 };
     const common = { id: node.id, position, width, height, draggable: false, selectable: false };
+    const chosen = editing?.chosen === node.id;
     if (node.type === "start" || node.type === "end") {
-      return { ...common, type: "end", data: { type: node.type } satisfies EndData };
+      return { ...common, type: "end", data: { type: node.type, editable } satisfies EndData };
     }
     if (node.type === "group") {
       return {
@@ -98,6 +103,8 @@ export function layout(
           members: node.members ?? [],
           join: node.join ?? "all",
           wrong: new Set(wrong),
+          editable,
+          chosen,
         } satisfies GroupData,
       };
     }
@@ -105,12 +112,20 @@ export function layout(
     return {
       ...common,
       type: "stage",
-      data: { stage, wrong: wrong.has(stage.name) } satisfies StageData,
+      data: { stage, wrong: wrong.has(stage.name), editable, chosen } satisfies StageData,
     };
   });
-  const edges = picture.edges.map((edge, index): Edge => {
+  const known = new Set(picture.nodes.map(({ id }) => id));
+  const edges = picture.edges.flatMap((edge, index): Edge[] => {
+    // An edge to a stage that is not there is drawn once it is.
+    if (!known.has(edge.from) || !known.has(edge.to)) return [];
     const failed = edge.on === "failed";
-    const color = failed ? "var(--destructive)" : "var(--muted-foreground)";
+    const color =
+      editing?.chosenEdge === index
+        ? "var(--primary)"
+        : failed
+          ? "var(--destructive)"
+          : "var(--muted-foreground)";
     const common = {
       id: `${index}`,
       source: edge.from,
@@ -118,55 +133,110 @@ export function layout(
       markerEnd: { type: MarkerType.ArrowClosed, color, width: 14, height: 14 },
       focusable: false,
       selectable: false,
+      ...(editable && { interactionWidth: 16 }),
     };
     if (failed) {
       // Where failed work goes back: beside the stages, and fainter than the way on.
-      return {
-        ...common,
-        sourceHandle: "back-out",
-        targetHandle: "back-in",
-        style: { stroke: color, strokeWidth: 1, strokeDasharray: "4 4", opacity: 0.7 },
-      };
+      return [
+        {
+          ...common,
+          sourceHandle: "back-out",
+          targetHandle: "back-in",
+          style: { stroke: color, strokeWidth: 1, strokeDasharray: "4 4", opacity: 0.7 },
+        },
+      ];
     }
     // Along the way dagre found around the stages, with the condition where it placed it.
     const route = graph.edge({ v: edge.from, w: edge.to, name: String(index) }) as
       | { points?: { x: number; y: number }[]; x?: number; y?: number }
       | undefined;
-    return {
-      ...common,
-      type: "routed",
-      style: { stroke: color, strokeWidth: 1.5 },
-      data: {
-        points: route?.points ?? [],
-        ...(edge.when && { label: edge.when, labelX: route?.x, labelY: route?.y }),
-      } satisfies RoutedData,
-    };
+    return [
+      {
+        ...common,
+        type: "routed",
+        style: { stroke: color, strokeWidth: editing?.chosenEdge === index ? 2.5 : 1.5 },
+        data: {
+          points: route?.points ?? [],
+          ...(edge.when && { label: edge.when, labelX: route?.x, labelY: route?.y }),
+        } satisfies RoutedData,
+      },
+    ];
   });
   const { width = 0, height = 0 } = graph.graph() as { width?: number; height?: number };
   return { nodes, edges, width, height };
 }
 
 const hidden = "!h-1 !w-1 !min-w-0 !border-0 !bg-transparent";
+/** In the editor: a dot to drag a way from; amber for the way on, red for the way back. */
+const onward = "!h-3 !w-3 !rounded-full !border-2 !border-card !bg-primary";
+const backward = "!h-3 !w-3 !rounded-full !border-2 !border-card !bg-destructive";
 
-function Ends() {
+function Ends({
+  editable = false,
+  type,
+}: {
+  editable?: boolean | undefined;
+  type?: "start" | "end" | undefined;
+}) {
+  if (!editable) {
+    return (
+      <>
+        <Handle type="target" position={Position.Top} className={hidden} isConnectable={false} />
+        <Handle type="source" position={Position.Bottom} className={hidden} isConnectable={false} />
+        <Handle
+          id="back-out"
+          type="source"
+          position={Position.Right}
+          className={hidden}
+          isConnectable={false}
+        />
+        <Handle
+          id="back-in"
+          type="target"
+          position={Position.Right}
+          className={hidden}
+          isConnectable={false}
+        />
+      </>
+    );
+  }
+  // Nothing leads back to `start`, nothing comes after `end`, and neither fails.
   return (
     <>
-      <Handle type="target" position={Position.Top} className={hidden} isConnectable={false} />
-      <Handle type="source" position={Position.Bottom} className={hidden} isConnectable={false} />
-      <Handle
-        id="back-out"
-        type="source"
-        position={Position.Right}
-        className={hidden}
-        isConnectable={false}
-      />
-      <Handle
-        id="back-in"
-        type="target"
-        position={Position.Right}
-        className={hidden}
-        isConnectable={false}
-      />
+      {type !== "start" && (
+        <Handle
+          type="target"
+          position={Position.Top}
+          className={hidden}
+          isConnectableStart={false}
+        />
+      )}
+      {type !== "end" && (
+        <Handle
+          type="source"
+          position={Position.Bottom}
+          className={onward}
+          title="Drag to where the work goes once it passed"
+        />
+      )}
+      {type === undefined && (
+        <>
+          <Handle
+            id="back-out"
+            type="source"
+            position={Position.Right}
+            className={backward}
+            title="Drag to where failed work goes back"
+          />
+          <Handle
+            id="back-in"
+            type="target"
+            position={Position.Right}
+            className={hidden}
+            isConnectableStart={false}
+          />
+        </>
+      )}
     </>
   );
 }
@@ -176,7 +246,9 @@ function StageLines({ stage }: { stage: PictureStage }) {
     <>
       <div className="flex items-baseline gap-2">
         <span className="truncate font-medium text-sm">{stage.name}</span>
-        <span className="ml-auto font-mono text-muted-foreground text-xs">{KIND[stage.kind]}</span>
+        <span className="ml-auto font-mono text-muted-foreground text-xs">
+          {KIND[stage.kind] ?? stage.kind}
+        </span>
       </div>
       {stage.detail && <div className="truncate text-muted-foreground text-xs">{stage.detail}</div>}
       {stage.when && <div className="truncate text-info text-xs">only if {stage.when}</div>}
@@ -190,9 +262,9 @@ function StageLines({ stage }: { stage: PictureStage }) {
 function StageNode({ data }: NodeProps<Node<StageData>>) {
   return (
     <div
-      className={`h-full rounded-md border bg-card px-3 py-2 text-left ${data.wrong ? "border-destructive" : "border-border"}`}
+      className={`h-full rounded-md border bg-card px-3 py-2 text-left ${data.chosen ? "ring-2 ring-primary" : ""} ${data.editable ? "cursor-pointer" : ""} ${data.wrong ? "border-destructive" : "border-border"}`}
     >
-      <Ends />
+      <Ends editable={data.editable} />
       <StageLines stage={data.stage} />
     </div>
   );
@@ -200,8 +272,10 @@ function StageNode({ data }: NodeProps<Node<StageData>>) {
 
 function GroupNode({ data }: NodeProps<Node<GroupData>>) {
   return (
-    <div className="h-full rounded-md border border-border border-dashed bg-muted/50 p-2 text-left">
-      <Ends />
+    <div
+      className={`h-full rounded-md border border-border border-dashed bg-muted/50 p-2 text-left ${data.chosen ? "ring-2 ring-primary" : ""}`}
+    >
+      <Ends editable={data.editable} />
       <div className="mb-1 text-muted-foreground text-xs">
         Side by side: {data.join === "all" ? "on once all passed" : "on once one passed"}
       </div>
@@ -222,7 +296,7 @@ function GroupNode({ data }: NodeProps<Node<GroupData>>) {
 function EndNode({ data }: NodeProps<Node<EndData>>) {
   return (
     <div className="flex h-full items-center justify-center rounded-full border border-border bg-muted font-mono text-muted-foreground text-xs">
-      <Ends />
+      <Ends editable={data.editable} type={data.type} />
       {data.type === "start" ? "start" : "end"}
     </div>
   );
@@ -286,11 +360,11 @@ function RoutedEdge({
   );
 }
 
-const NODE_TYPES = { stage: StageNode, group: GroupNode, end: EndNode };
-const EDGE_TYPES = { routed: RoutedEdge };
+export const NODE_TYPES = { stage: StageNode, group: GroupNode, end: EndNode };
+export const EDGE_TYPES = { routed: RoutedEdge };
 
 /** The stages in the order they are drawn, for those who do not see the picture. */
-function summaryOf(picture: FlowPicture): string {
+export function summaryOf(picture: FlowPicture): string {
   const names = picture.nodes.flatMap((node) =>
     node.type === "stage" && node.stage
       ? [node.stage.name]
