@@ -359,6 +359,9 @@ export const setStagePack = (
   request<{ version: number }>("PUT", `/policies/packs/${encodeURIComponent(name)}`, {
     body: pack,
   });
+/** Where group maintainers' checks may take their images from. */
+export const setCheckRegistries = (registries: string[]) =>
+  request<{ version: number }>("PUT", "/policies/check-registries", { body: { registries } });
 export const removeStagePack = (name: string) =>
   request<{ version: number }>("DELETE", `/policies/packs/${encodeURIComponent(name)}`);
 export const stagePackTags = (name: string) =>

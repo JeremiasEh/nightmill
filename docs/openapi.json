@@ -2083,6 +2083,64 @@
         }
       }
     },
+    "/api/v1/policies/check-registries": {
+      "put": {
+        "operationId": "putPoliciesCheckRegistries",
+        "tags": ["Policies"],
+        "summary": "Sets the registries whose images group maintainers may run as checks",
+        "description": "The body is `{ registries }`, each a registry or a path in one, such as `ghcr.io/acme/`. A group's maintainers may then add `check` stages with images from them, pinned by digest; administrators choose any image.\n\nNeeds the role admin.\n\nAnswers `{ version }`.",
+        "x-nightmill-role": "admin",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "registries": {
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 200,
+                      "pattern": "^[a-z0-9.-]+\\.[a-z0-9.-]+(:\\d+)?(\\/[a-z0-9._-]+)*\\/?$"
+                    }
+                  }
+                },
+                "required": ["registries"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`{ version }`",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/policies/costs": {
       "put": {
         "operationId": "putPoliciesCosts",
