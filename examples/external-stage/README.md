@@ -21,7 +21,9 @@ answer once it is decided.
 
 3. Start the receiver with the same secret, behind HTTPS:
    `NIGHTMILL_STAGE_SECRET=... node receiver.mjs`.
-4. A project uses it in its `factory.yaml`: `board: { uses: org://change-board }`.
+4. **Send a test call** beside the stage in the library: the receiver prints
+   that the secret matches.
+5. A project uses it in its `factory.yaml`: `board: { uses: org://change-board }`.
 
 ## Approvals in the CI/CD
 

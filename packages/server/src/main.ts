@@ -19,6 +19,7 @@ import { autonomyView, restore as restoreAutonomy } from "./factory/autonomy.js"
 import { readChanges } from "./factory/changes.js";
 import { startEval } from "./factory/evals.js";
 import { EvidenceSigner, readEvidence } from "./factory/evidence.js";
+import { testExternal } from "./factory/external.js";
 import { Factory } from "./factory/factory.js";
 import { Notifier } from "./factory/notify.js";
 import { type RecordingStorage, Recordings } from "./factory/recordings.js";
@@ -148,6 +149,7 @@ async function main(): Promise<void> {
     },
   );
   const projects = new ConfiguredProjects({ config, pool, mirror, logger, secrets });
+  const stageSecret = pluginSecrets(config.secretsDirectory, "stages", secrets);
   // The stage packs' stages and flows join the library before a project is read.
   const packs = new StagePacks({
     pool,
@@ -192,7 +194,7 @@ async function main(): Promise<void> {
     notifier,
     push,
     checkImages: checkImages(),
-    stageSecret: pluginSecrets(config.secretsDirectory, "stages", secrets),
+    stageSecret,
   });
   const engine: Engine = new Engine({
     pool,
@@ -247,6 +249,18 @@ async function main(): Promise<void> {
       return true;
     },
     stageAnswer: (runId, delivery) => factory.answerExternal(engine.store, runId, delivery),
+    testStage: async (name, system) => {
+      const secret =
+        system.kind === "pipeline"
+          ? undefined
+          : await stageSecret(system.secret).catch(() => undefined);
+      if (system.kind !== "pipeline" && secret === undefined) {
+        throw new Error(
+          `the secret \`stages_${system.secret}\` is not set: set it under Settings → Secrets`,
+        );
+      }
+      return testExternal(name, system, secret as Secret);
+    },
     packs,
     pool,
     store: engine.store,

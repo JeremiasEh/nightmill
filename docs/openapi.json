@@ -5016,6 +5016,67 @@
         }
       }
     },
+    "/api/v1/policies/stages/test": {
+      "post": {
+        "operationId": "postPoliciesStagesTest",
+        "tags": ["Policies"],
+        "summary": "Tries an `external` stage's system, changing nothing there",
+        "description": "The body is `{ name, stage }`, the stage as `factory.yaml` writes one. An address gets a signed `{ \"type\": \"stage.test\" }` request, which its receiver answers with 2xx; Jira is asked for the project and its issue type, ServiceNow for change requests, with the stage's secret. The stage need not be saved.\n\nNeeds the role admin.\n\nAnswers `{ ok, said }`: whether it worked, and what the system answered or why it failed.",
+        "x-nightmill-role": "admin",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "maxLength": 63,
+                    "pattern": "^[a-z0-9][a-z0-9-]*$"
+                  },
+                  "stage": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {}
+                  }
+                },
+                "required": ["name", "stage"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`{ ok, said }`: whether it worked, and what the system answered or why it failed",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/prices": {
       "get": {
         "operationId": "getPrices",

@@ -62,6 +62,11 @@ createServer((request, response) => {
     response.writeHead(202).end();
     try {
       const call = JSON.parse(body.toString("utf8"));
+      // "Send a test call" in nightmill: the signature checked out, nothing to decide.
+      if (call.type === "stage.test") {
+        console.log(`test call for the stage ${call.stage}: the secret matches`);
+        return;
+      }
       console.log(`${call.ticket.key}: ${call.ticket.title}`);
       console.log(
         `  ${call.change.pullRequest ?? call.change.branch}, answer by ${call.answer.by}`,

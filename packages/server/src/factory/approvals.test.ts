@@ -1,6 +1,7 @@
 import { Secret } from "@nightmill/sdk";
 import { describe, expect, it } from "vitest";
 import { ApprovalError, jiraApproval, serviceNowApproval } from "./approvals.js";
+import { externallySigned, testExternal } from "./external.js";
 
 const jira = {
   kind: "jira" as const,
@@ -87,5 +88,72 @@ describe("approvals in Jira and ServiceNow", () => {
     await expect(
       jiraApproval.open({ ...jira, url: "http://acme.example" }, new Secret("t"), request, fetcher),
     ).rejects.toThrow("the address must start with https://");
+  });
+});
+
+describe("test calls of external stages", () => {
+  it("read Jira's project and its issue types, and ServiceNow's change requests, changing nothing", async () => {
+    const asked: { url: string; method: string }[] = [];
+    const fetcher = (answer: unknown) =>
+      (async (url: URL, init: RequestInit) => {
+        asked.push({ url: String(url), method: init.method ?? "GET" });
+        return Response.json(answer);
+      }) as unknown as typeof fetch;
+    const project = { name: "Change board", issueTypes: [{ name: "Task" }, { name: "Change" }] };
+    expect(await testExternal("cab", jira, new Secret("t"), fetcher(project))).toBe(
+      "Jira answered: the account reads the project CAB (Change board), which has the issue type Task",
+    );
+    await expect(
+      testExternal("cab", { ...jira, issueType: "Bug" }, new Secret("t"), fetcher(project)),
+    ).rejects.toThrow("the project CAB has no issue type Bug: it has Task, Change");
+    const servicenow = {
+      kind: "servicenow" as const,
+      url: "https://acme.service-now.com",
+      fields: {},
+      secret: "sn",
+    };
+    expect(await testExternal("cab", servicenow, new Secret("t"), fetcher({ result: [] }))).toBe(
+      "ServiceNow answered: the account reads change requests",
+    );
+    expect(asked.every(({ method }) => method === "GET")).toBe(true);
+    expect(asked[0]?.url).toBe("https://acme.atlassian.net/rest/api/2/project/CAB");
+  });
+
+  it("send an address a signed test request its receiver can check", async () => {
+    let sent: { headers: Record<string, string>; body: string } | undefined;
+    const fetcher = (async (_url: URL, init: RequestInit) => {
+      sent = { headers: init.headers as Record<string, string>, body: String(init.body) };
+      return new Response(null, { status: 204 });
+    }) as unknown as typeof fetch;
+    const webhook = {
+      kind: "webhook" as const,
+      url: "https://changes.example.com/n",
+      secret: "board",
+    };
+    expect(
+      await testExternal("cab", webhook, new Secret("s3cret"), fetcher, 1_700_000_000_000),
+    ).toBe("changes.example.com took the signed test request (204)");
+    expect(JSON.parse(sent?.body ?? "")).toEqual({ type: "stage.test", version: 1, stage: "cab" });
+    const headers = sent?.headers ?? {};
+    const timestamp = headers["x-nightmill-timestamp"] ?? "";
+    expect(
+      externallySigned(
+        "s3cret",
+        timestamp,
+        headers["x-nightmill-signature"],
+        Buffer.from(sent?.body ?? ""),
+        1_700_000_000_000,
+      ),
+    ).toBe(true);
+    await expect(
+      testExternal("cab", webhook, new Secret("s"), answering(new Response("", { status: 500 }))),
+    ).rejects.toThrow("changes.example.com answered 500");
+    await expect(
+      testExternal(
+        "cab",
+        { kind: "pipeline", pipeline: { ref: "branch", inputs: {}, timeout: 60 } },
+        new Secret("s"),
+      ),
+    ).rejects.toThrow("a stage that starts the pipeline is tried on a ticket, not here");
   });
 });

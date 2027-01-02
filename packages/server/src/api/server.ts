@@ -7,7 +7,10 @@ import {
   BUILTIN_STAGES,
   type BuiltinFlow,
   checkFlow,
+  checkLibraryStage,
   deployName,
+  type ExternalSystem,
+  externalSystemOf,
   type FactoryConfig,
   flowPicture,
   GATE_KINDS,
@@ -240,6 +243,11 @@ export interface ApiOptions {
   scim?: { directory: ScimDirectory; token: () => Promise<Secret | undefined> } | undefined;
   /** The client secret of the Sentry integration that sends alerts, if there is one. */
   sentrySecret?: (() => Promise<Secret | undefined>) | undefined;
+  /**
+   * Tries an `external` stage's system without changing anything there; says
+   * what it found, or throws why it failed.
+   */
+  testStage?: (name: string, system: ExternalSystem) => Promise<string>;
   /** The stage packs: as the server read them, and to read one at another ref. */
   packs?: {
     list(): LoadedPack[];
@@ -661,6 +669,13 @@ const PackName = z.object({
 });
 const StagePackInput = StagePack;
 const CheckRegistriesInput = z.strictObject({ registries: z.array(CheckRegistry).max(50) });
+const StageTestInput = z.strictObject({
+  name: z
+    .string()
+    .max(63)
+    .regex(/^[a-z0-9][a-z0-9-]*$/),
+  stage: z.record(z.string(), z.unknown()),
+});
 const CopiesSetup = z.strictObject({
   /** One of them, as under `backups.copies` in nightmill.yaml. */
   s3: z.record(z.string(), z.unknown()).optional(),
@@ -2216,6 +2231,33 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       !includesRole(accountOf(request).role, "admin");
     /** The company's own part of the policies, as they count now. */
     const companyPolicies = async () => (await policies.load()).config.policies;
+    // A test call of an `external` stage, as the editor has it: only administrators define those.
+    app.post("/api/v1/policies/stages/test", { config: { role: "admin" } }, async (request) => {
+      const { name, stage } = parse(StageTestInput, request.body);
+      const problems = checkLibraryStage(stage);
+      if (problems.length > 0) {
+        throw new ApiError(
+          400,
+          problems.map(({ path, message }) => `${path}: ${message}`).join("; "),
+        );
+      }
+      if (stage.kind !== "external")
+        throw new ApiError(400, "only an `external` stage is tried here");
+      const system = externalSystemOf(stage);
+      if (system === undefined) {
+        throw new ApiError(
+          400,
+          "say whom it asks, one of `url`, `jira`, `servicenow` or `pipeline`, and its `secret`",
+        );
+      }
+      if (options.testStage === undefined)
+        throw new ApiError(404, "this nightmill tries no stages");
+      try {
+        return { ok: true, said: await options.testStage(name, system) };
+      } catch (error) {
+        return { ok: false, said: error instanceof Error ? error.message : String(error) };
+      }
+    });
     // Stage packs: git repositories of stages and flows, for all projects; only administrators.
     const packOf = async (name: string) => {
       const pack = (await companyPolicies()).packs[name];
@@ -5279,6 +5321,13 @@ const PACK_DOCS: Record<string, RouteDoc> = {
       "The body is `{ registries }`, each a registry or a path in one, such as `ghcr.io/acme/`. A group's maintainers may then add `check` stages with images from them, pinned by digest; administrators choose any image.",
     body: CheckRegistriesInput,
     answer: "`{ version }`",
+  },
+  "POST /api/v1/policies/stages/test": {
+    summary: "Tries an `external` stage's system, changing nothing there",
+    description:
+      'The body is `{ name, stage }`, the stage as `factory.yaml` writes one. An address gets a signed `{ "type": "stage.test" }` request, which its receiver answers with 2xx; Jira is asked for the project and its issue type, ServiceNow for change requests, with the stage\'s secret. The stage need not be saved.',
+    body: StageTestInput,
+    answer: "`{ ok, said }`: whether it worked, and what the system answered or why it failed",
   },
   "DELETE /api/v1/policies/packs/:name": {
     summary: "Removes a stage pack",

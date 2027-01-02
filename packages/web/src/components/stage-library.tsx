@@ -1,7 +1,12 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 import { parse, stringify } from "yaml";
-import { type PoliciesView, removeLibraryStage, setLibraryStage } from "../lib/api.js";
+import {
+  type PoliciesView,
+  removeLibraryStage,
+  setLibraryStage,
+  testLibraryStage,
+} from "../lib/api.js";
 import { Badge } from "./ui/badge.js";
 import { Button } from "./ui/button.js";
 import { Card } from "./ui/card.js";
@@ -184,6 +189,26 @@ function StageForm({
 }) {
   const client = useQueryClient();
   const [problem, setProblem] = useState<string>();
+  const [text, setText] = useState(stage ? stringify(stage.stage) : "");
+  const [nameText, setNameText] = useState("");
+  // An external stage can be tried before it is saved: nothing changes in the other system.
+  const external = (() => {
+    try {
+      const value = parse(text) as unknown;
+      return typeof value === "object" &&
+        value !== null &&
+        !Array.isArray(value) &&
+        (value as { kind?: unknown }).kind === "external"
+        ? (value as Record<string, unknown>)
+        : undefined;
+    } catch {
+      return undefined;
+    }
+  })();
+  const test = useMutation({
+    mutationFn: (value: Record<string, unknown>) =>
+      testLibraryStage(stage?.name ?? (nameText.trim() || "test"), value),
+  });
   const save = useMutation({
     mutationFn: ({ name, value }: { name: string; value: Record<string, unknown> }) =>
       setLibraryStage(name, value, group),
@@ -229,6 +254,8 @@ function StageForm({
               maxLength={63}
               pattern="[a-z][a-z0-9]*(-[a-z0-9]+)*"
               placeholder="pci-review"
+              value={nameText}
+              onChange={(event) => setNameText(event.target.value)}
             />
           </div>
         )}
@@ -242,10 +269,22 @@ function StageForm({
             required
             rows={8}
             className="font-mono"
-            defaultValue={stage ? stringify(stage.stage) : ""}
+            value={text}
+            onChange={(event) => setText(event.target.value)}
             placeholder={EXAMPLE}
           />
         </div>
+        {test.data && (
+          <p role="status" className={test.data.ok ? "text-sm" : "text-destructive text-sm"}>
+            {test.data.ok ? "The test call worked: " : "The test call failed: "}
+            {test.data.said}
+          </p>
+        )}
+        {test.isError && (
+          <p role="alert" className="text-destructive text-sm">
+            {test.error.message}
+          </p>
+        )}
         {(problem ?? (save.isError ? save.error.message : undefined)) && (
           <p role="alert" className="text-destructive text-sm">
             {problem ?? save.error?.message}
@@ -255,6 +294,16 @@ function StageForm({
           <Button type="submit" disabled={save.isPending}>
             Save
           </Button>
+          {external && external.pipeline === undefined && (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={test.isPending}
+              onClick={() => test.mutate(external)}
+            >
+              {test.isPending ? "Calling…" : "Send a test call"}
+            </Button>
+          )}
           <Button type="button" variant="outline" onClick={onDone}>
             Cancel
           </Button>

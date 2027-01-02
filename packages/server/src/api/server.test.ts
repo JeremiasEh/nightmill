@@ -4978,6 +4978,43 @@ describe.skipIf(!databaseUrl)("API", () => {
       ]);
     });
 
+    it("tries an external stage as the editor has it, without saving it", async () => {
+      await start();
+      const tried: unknown[] = [];
+      const testApi = await createApi({
+        ...options,
+        settings: settingsStore,
+        testStage: async (name, system) => {
+          tried.push({ name, system });
+          if (system.kind === "servicenow") throw new Error("acme.service-now.com answered 401");
+          return "changes.example.com took the signed test request (200)";
+        },
+      });
+      const test = (body: unknown) => call("POST", "/policies/stages/test", { body }, testApi);
+      const board = { kind: "external", url: "https://changes.example.com/n", secret: "board" };
+      expect((await test({ name: "cab", stage: board })).json()).toEqual({
+        ok: true,
+        said: "changes.example.com took the signed test request (200)",
+      });
+      expect(tried).toEqual([
+        { name: "cab", system: { kind: "webhook", url: board.url, secret: "board" } },
+      ]);
+      const servicenow = {
+        kind: "external",
+        secret: "sn",
+        servicenow: { url: "https://acme.service-now.com" },
+      };
+      expect((await test({ name: "cab", stage: servicenow })).json()).toEqual({
+        ok: false,
+        said: "acme.service-now.com answered 401",
+      });
+      expect((await test({ name: "cab", stage: { kind: "review" } })).json().error).toBe(
+        "only an `external` stage is tried here",
+      );
+      expect((await test({ name: "cab", stage: { kind: "external" } })).statusCode).toBe(400);
+      await testApi.close();
+    });
+
     it("takes stage packs once it could read them, and shows what another tag changes", async () => {
       await start();
       const content = (prompt: string) => ({

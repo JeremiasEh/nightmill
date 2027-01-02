@@ -429,6 +429,9 @@ stages:
 - **No answer in time.** After `answerWithin` hours the try fails; nightmill asks once more, then leaves it to a person, who can retry the stage or take the ticket on. Stopping the ticket ends the wait, and a late answer gets `409`.
 - **What it needs.** nightmill's public address (`http.publicUrl`), for the answer to come back to, and the secret, under Settings → Secrets; Settings lists the secrets the stages need. The other system must be able to reach nightmill's address.
 
+- **Trying it.** **Send a test call**, beside the stage in the library, tries it before it is saved: an address gets a signed `POST` of `{ "type": "stage.test", "version": 1, "stage" }`, which the receiver checks like any call, answers with 2xx, and otherwise ignores; Jira is asked for the project and whether it has the issue type, ServiceNow for its change requests. Nothing is opened or changed there. A stage that starts the pipeline is tried on a ticket.
+- **Where the calls come from.** nightmill's server makes them, not the runs: they never pass the egress proxy, so no network profile is needed, and the server has to reach the other system. Only administrators define such stages.
+
 [`examples/external-stage`](https://github.com/JeremiasEh/nightmill/tree/main/examples/external-stage) has a small receiver that checks the signature and answers, to start from.
 
 #### Jira, ServiceNow and the CI/CD's environments
