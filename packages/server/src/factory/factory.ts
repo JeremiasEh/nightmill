@@ -44,6 +44,7 @@ import {
   reviewName,
   riskRules,
   type Stage,
+  type StageLimits,
   type TicketEvent,
   type TicketState,
   withProviderHint,
@@ -255,6 +256,13 @@ export function registryEnv(names: readonly string[]): Record<string, string> {
 const taskNote = (cause: Cause | null) =>
   "If there is nothing to do, change nothing and say so in your summary. Otherwise commit your " +
   `changes; they ${cause?.change === undefined ? "become a" : "are added to the"} pull request.`;
+
+/** The instance's run limits, with a stage's own where they are stricter. */
+export function stageLimits(instance: RunLimits, stage: StageLimits | undefined): RunLimits {
+  const timeout = stage?.timeout;
+  if (timeout === undefined) return instance;
+  return { ...instance, timeoutSeconds: Math.min(instance.timeoutSeconds, timeout * 60) };
+}
 
 /** What publishing tells about a change: its risk and size, and for conditions its files and the ticket's labels. */
 interface Rated {
@@ -539,7 +547,13 @@ export class Factory {
     }
     // Its suites run as one command, at the ticket's branch.
     if (stage?.kind === "tests" && stage.run !== undefined) {
-      return { kind: "command", name, ...stage.run, atBranch: true };
+      return {
+        kind: "command",
+        name,
+        ...stage.run,
+        atBranch: true,
+        ...(stage.limits && { limits: stage.limits }),
+      };
     }
     // So do an environment's deploy and check.
     for (const deploy of stages) {
@@ -592,7 +606,9 @@ export class Factory {
         network: review.network,
         rounds: review.rounds,
       };
-      return { ...writer, agentReview };
+      // Its runs have its own limits, not those of the stage it looks at.
+      const { limits: _, ...rest } = writer;
+      return { ...rest, agentReview, ...(review.limits && { limits: review.limits }) };
     }
     return stages.find(
       (stage): stage is AgentStage =>
@@ -1345,7 +1361,7 @@ export class Factory {
         task: ticket.task ?? "",
       },
       isolation: this.#options.run.isolation,
-      limits: this.#options.run.limits,
+      limits: stageLimits(this.#options.run.limits, stage.limits),
       ...this.#registryLogin(image),
     };
 

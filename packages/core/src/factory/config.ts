@@ -27,11 +27,31 @@ export interface Gate {
   approvers: string[];
 }
 
+/** What happens when a stage fails: tests fail, a review asks for changes, people reject. */
+export interface OnFail {
+  /** The agent stage before it that gets the work back; default: the last one. */
+  sendBackTo?: string | undefined;
+  /** No stage gets it back: a person decides. */
+  block?: true | undefined;
+  /** How often it may send the work back, within the instance's limits. */
+  rounds?: number | undefined;
+}
+
+/** Limits of a stage's runs; they can only be stricter than the instance's. */
+export interface StageLimits {
+  /** Minutes a run may take. */
+  timeout?: number | undefined;
+}
+
 interface StageBase {
   name: string;
   description?: string;
   /** Whether it runs; otherwise it is skipped. */
   when?: Condition;
+  /** Where its failures send the work, and how often. */
+  onFail?: OnFail;
+  /** Limits of its runs, within the instance's. */
+  limits?: StageLimits;
   gate: Gate;
   network: string[];
   /** Plugin settings from `with`, passed through unchanged. */
@@ -194,8 +214,11 @@ export interface PipelineStep {
 export interface CommandStage {
   kind: "command";
   name: string;
-  /** Never set: only stages of the pipeline have conditions. */
+  /** Never set: only stages of the pipeline have conditions, or send work back. */
   when?: undefined;
+  onFail?: undefined;
+  /** From the stage of the pipeline it runs for, such as a tests stage's suites. */
+  limits?: StageLimits;
   command: string;
   network: string[];
   /** Instead of `command`, nightmill starts and follows this pipeline of the CI. */
@@ -216,6 +239,8 @@ export interface MergeStage {
   name: string;
   description?: string;
   when?: Condition;
+  onFail?: OnFail;
+  limits?: StageLimits;
   network: string[];
   settings: Record<string, unknown>;
 }
@@ -243,6 +268,8 @@ export interface ReviewStage {
   name: string;
   description?: string;
   when?: Condition;
+  onFail?: OnFail;
+  limits?: StageLimits;
   /** Default: the agent of the stage before it that did the work. */
   agent?: string;
   /** Resolved, `<provider>/<model>`. Default: the model of that stage. */
@@ -263,6 +290,8 @@ export interface RiskStage {
   name: string;
   description?: string;
   when?: Condition;
+  onFail?: OnFail;
+  limits?: StageLimits;
   network: string[];
   settings: Record<string, unknown>;
 }
@@ -273,6 +302,8 @@ export interface NotifyStage {
   name: string;
   description?: string;
   when?: Condition;
+  onFail?: OnFail;
+  limits?: StageLimits;
   /** Names of the instance's notification channels (`notifications.<name>`). */
   to: string[];
   /** What it says; without it, where the ticket is. */
@@ -395,6 +426,8 @@ function normalizeStage(input: ValidInput, name: string, stage: ValidStage): Sta
     name,
     ...optional("description", stage.description),
     ...optional("when", stage.when),
+    ...optional("onFail", stage.onFail),
+    ...optional("limits", stage.limits),
     network: list(stage.network),
     settings: stage.with ?? {},
   };

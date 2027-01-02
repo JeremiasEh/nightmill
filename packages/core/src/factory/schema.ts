@@ -399,6 +399,41 @@ export const StageInput = z
           "`approval` waits until people approve, or passes by itself where `risk.autoApprove` " +
           "lets the rated risk pass.",
       }),
+    onFail: z
+      .object({
+        sendBackTo: Name.optional().meta({
+          description: "The agent stage before it that gets the work back. Default: the last one.",
+        }),
+        block: z.literal(true).optional().meta({
+          description: "No stage gets the work back: a person decides.",
+        }),
+        rounds: z
+          .int()
+          .min(0)
+          .max(5)
+          .optional()
+          .meta({
+            description:
+              "How often it may send the work back before a person decides, within the " +
+              "instance's `orchestrator` limits.",
+          }),
+      })
+      .strict()
+      .optional()
+      .meta({
+        description:
+          "What happens when the stage fails: its tests fail, its check finds problems, or people " +
+          "reject at it.",
+      }),
+    limits: z
+      .object({
+        timeout: z.int().min(1).max(720).optional().meta({
+          description: "Minutes a run of the stage may take, within the instance's run timeout.",
+        }),
+      })
+      .strict()
+      .optional()
+      .meta({ description: "Limits of the stage's runs; only stricter than the instance's." }),
     when: ConditionInput.optional().meta({
       description:
         "Whether the stage runs: by the changed files (`paths`), the ticket's `labels` and the " +
@@ -831,6 +866,22 @@ export const FactoryInput = z
     for (const [name, stage] of stages) {
       checkStage(config, ["stages", name], stage, ctx);
     }
+    // A stage sends failed work back to an agent stage before it that does the work.
+    for (const [index, [name, stage]] of stages.entries()) {
+      const back = stage.onFail?.sendBackTo;
+      if (back === undefined) continue;
+      const found = stages.slice(0, index).find(([other]) => other === back)?.[1];
+      const writes =
+        found !== undefined &&
+        found.agent !== undefined &&
+        found.kind === undefined &&
+        !found.verifies &&
+        found.uses === undefined;
+      if (!writes) {
+        const message = `\`${back}\` is no stage before this one in which an agent does the work`;
+        ctx.addIssue({ code: "custom", path: ["stages", name, "onFail", "sendBackTo"], message });
+      }
+    }
     // A review looks at what an agent did before it, with that stage's settings.
     for (const [index, [name, stage]] of stages.entries()) {
       if (stage.kind !== "review") continue;
@@ -1001,6 +1052,34 @@ function checkStage(
     }
   }
   if (stage.rounds !== undefined && !review) issue("rounds", "only a `review` stage has `rounds`");
+  const { onFail, limits } = stage;
+  if (onFail !== undefined) {
+    // Only what can fail and has work to send back: tests, checks, reviews, people's rejections.
+    const fails =
+      stage.suites !== undefined ||
+      stage.verifies === true ||
+      stage.uses !== undefined ||
+      stage.kind === "review" ||
+      stage.kind === "approval" ||
+      stage.kind === "merge";
+    if (!fails) {
+      issue("onFail", "only tests, checks, reviews, approvals and merges send work back");
+    }
+    if (onFail.block && onFail.sendBackTo !== undefined) {
+      issue("onFail", "either `sendBackTo` or `block`, not both");
+    }
+    if (review && onFail.rounds !== undefined) {
+      issue("onFail", "a `review` stage says how often in its own `rounds`");
+    }
+  }
+  if (limits !== undefined) {
+    const runs =
+      (stage.agent !== undefined && stage.kind === undefined) ||
+      stage.suites !== undefined ||
+      review;
+    if (!runs)
+      issue("limits", "only stages with runs of their own have `limits`: agents, tests, reviews");
+  }
   if (review) {
     // It looks and changes nothing: what it is told, and by which agent and model, is all.
     for (const field of [

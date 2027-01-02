@@ -120,3 +120,19 @@ describe("flowProblems", () => {
     );
   });
 });
+
+describe("onFail", () => {
+  it("sends failed work where it says, or nowhere", () => {
+    const config = factory(`suites: { unit: { command: "true" } }
+stages:
+  spec: { agent: developer }
+  build: { agent: developer }
+  tests: { suites: [unit], onFail: { sendBackTo: spec } }
+  review: { kind: review, onFail: { block: true } }
+`);
+    const flow = compileStages(config.stages);
+    expect(next(flow, "tests", "failed")).toBe("spec");
+    expect(next(flow, "review", "failed")).toBeUndefined();
+    expect(next(flow, "build", "failed")).toBe("spec");
+  });
+});

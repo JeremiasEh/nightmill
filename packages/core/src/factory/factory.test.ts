@@ -284,6 +284,32 @@ describe("errors", () => {
       { path: "stages.merge.gate", message: "a `merge` stage has no `gate`", line: 6 },
     ],
     [
+      "work sent back to a later stage",
+      withStages(
+        "  tests: { kind: approval, onFail: { sendBackTo: build } }\n  build: { agent: developer }\n",
+      ),
+      { path: "stages.tests.onFail.sendBackTo", message: "`build` is no stage before", line: 5 },
+    ],
+    [
+      "onFail on a stage that cannot fail",
+      withStages("  build: { agent: developer, onFail: { block: true } }\n"),
+      { path: "stages.build.onFail", message: "only tests, checks, reviews", line: 5 },
+    ],
+    [
+      "limits on a stage without runs",
+      withStages(
+        "  build: { agent: developer }\n  ok: { kind: approval, limits: { timeout: 5 } }\n",
+      ),
+      { path: "stages.ok.limits", message: "only stages with runs", line: 6 },
+    ],
+    [
+      "rounds twice on a review",
+      withStages(
+        "  build: { agent: developer }\n  look: { kind: review, onFail: { rounds: 1 } }\n",
+      ),
+      { path: "stages.look.onFail", message: "in its own `rounds`", line: 6 },
+    ],
+    [
       "a misspelled condition",
       withStages("  build: { agent: developer, when: { path: [src] } }\n"),
       { path: "stages.build.when.path", message: "unknown field", line: 5 },

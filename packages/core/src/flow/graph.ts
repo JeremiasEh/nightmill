@@ -46,10 +46,18 @@ export function compileStages(stages: readonly Stage[]): FlowGraph {
     .slice(0, -1)
     .map((from, index) => ({ from, to: order[index + 1] as string, on: "passed" }));
   const failed: FlowEdge[] = stages.flatMap((stage, index) => {
+    // Its `onFail` says where failed work goes: a stage it names, or none, for a person.
+    const { onFail } = stage;
+    if (onFail?.block) return [];
     const back = stages
       .slice(0, index)
       .reverse()
-      .find((earlier) => earlier.kind === "agent" && !earlier.verifies);
+      .find(
+        (earlier) =>
+          earlier.kind === "agent" &&
+          !earlier.verifies &&
+          (onFail?.sendBackTo === undefined || earlier.name === onFail.sendBackTo),
+      );
     return back === undefined ? [] : [{ from: stage.name, to: back.name, on: "failed" }];
   });
   return { stages: names, edges: [...passed, ...failed] };
