@@ -37,8 +37,22 @@ const OTHER_KEY = ["AKIA", "ZXRQPWNB7KJHGFDS"].join("");
 describe.skipIf(!enabled)("nightmill's check images", () => {
   const dir = mkdtempSync(path.join(tmpdir(), "nightmill-checks-"));
   const repo = path.join(dir, "repo");
-  const home = path.join(dir, "home");
-  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+  // What the sandbox's user wrote is its own: taken away by root in a container.
+  afterAll(() => {
+    execFileSync("docker", [
+      "run",
+      "--rm",
+      "--user=0:0",
+      "--network=none",
+      `--volume=${dir}:/done`,
+      "--entrypoint=/bin/sh",
+      images.secrets as string,
+      "-c",
+      "rm -rf /done/*",
+    ]);
+    rmSync(dir, { recursive: true, force: true });
+  });
+  let runs = 0;
 
   const git = (...args: string[]) =>
     execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], {
@@ -94,6 +108,11 @@ describe.skipIf(!enabled)("nightmill's check images", () => {
   );
 
   const check = (image: string, settings: Record<string, unknown> = {}): CheckEvent[] => {
+    // Each run on a copy of its own, as each run gets its workspace.
+    runs += 1;
+    const workspace = path.join(dir, `workspace-${runs}`);
+    const home = path.join(dir, `home-${runs}`);
+    execFileSync("cp", ["-a", repo, workspace]);
     mkdirSync(path.join(home, ".nightmill"), { recursive: true });
     writeFileSync(
       path.join(home, ".nightmill", "task.json"),
@@ -106,7 +125,7 @@ describe.skipIf(!enabled)("nightmill's check images", () => {
       }),
     );
     // As the runner's workspace is: the sandbox's user writes it.
-    execFileSync("chmod", ["-R", "a+rwX", dir]);
+    execFileSync("chmod", ["-R", "a+rwX", workspace, home]);
     chmodSync(dir, 0o777);
     const output = execFileSync(
       "docker",
@@ -120,7 +139,7 @@ describe.skipIf(!enabled)("nightmill's check images", () => {
         "--security-opt=no-new-privileges:true",
         "--network=none",
         "--tmpfs=/tmp:rw,nosuid,nodev,size=256m",
-        `--volume=${repo}:/workspace`,
+        `--volume=${workspace}:/workspace`,
         `--volume=${home}:/home/nightmill`,
         "--workdir=/workspace",
         "--env=HOME=/home/nightmill",
