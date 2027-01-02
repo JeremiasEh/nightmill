@@ -31,16 +31,20 @@ const KINDS = {
   agent: { label: "An agent does the work", name: "build" },
   verify: { label: "An agent verifies the work", name: "verify" },
   tests: { label: "Tests", name: "tests" },
-  review: { label: "People review the pull request", name: "review" },
+  review: { label: "An agent reviews the work", name: "review" },
   approval: { label: "A person approves", name: "approval" },
   risk: { label: "nightmill rates the risk", name: "risk" },
+  check: { label: "An image checks the change", name: "check" },
   merge: { label: "Merge", name: "merge" },
   notify: { label: "Tell people", name: "notify" },
 } as const;
 type Kind = keyof typeof KINDS;
 
 /** The stage a choice of the add form writes, such as `{ uses: org://pci }`. */
-function stageFor(what: string, fields: { agent: string; suites: string; to: string }) {
+function stageFor(
+  what: string,
+  fields: { agent: string; suites: string; to: string; image: string },
+) {
   const list = (text: string) =>
     text
       .split(/[\s,]+/)
@@ -57,6 +61,8 @@ function stageFor(what: string, fields: { agent: string; suites: string; to: str
       return { suites: list(fields.suites) };
     case "notify":
       return { kind: "notify", to: list(fields.to) };
+    case "check":
+      return { kind: "check", image: fields.image.trim() };
     default:
       return { kind: what };
   }
@@ -78,6 +84,7 @@ export function FlowEditor({
   scope,
   library,
   builtin,
+  checks = true,
   onYamlProblem,
 }: {
   value: FlowDraft;
@@ -90,6 +97,8 @@ export function FlowEditor({
   library: string[];
   /** nightmill's stages an agent can take the instructions of. */
   builtin: { name: string; title: string }[];
+  /** Whether it may have `check` stages of its own: a project's file only uses the library's. */
+  checks?: boolean;
   /** Why the YAML view cannot be read, or undefined once it can. */
   onYamlProblem: (problem: string | undefined) => void;
 }) {
@@ -161,6 +170,7 @@ export function FlowEditor({
               draft={value}
               library={library}
               builtin={builtin}
+              checks={checks}
               onAdd={(name, stage) => change(addStage(value, name, stage), { type: "stage", name })}
             />
           )}
@@ -271,11 +281,13 @@ function AddPanel({
   draft,
   library,
   builtin,
+  checks,
   onAdd,
 }: {
   draft: FlowDraft;
   library: string[];
   builtin: { name: string; title: string }[];
+  checks: boolean;
   onAdd: (name: string, stage: Record<string, unknown>) => void;
 }) {
   const id = useId();
@@ -284,6 +296,7 @@ function AddPanel({
   const [agent, setAgent] = useState("developer");
   const [suites, setSuites] = useState("");
   const [to, setTo] = useState("");
+  const [image, setImage] = useState("");
   const suggested = freeName(
     draft,
     what.startsWith("org://")
@@ -294,12 +307,14 @@ function AddPanel({
   );
   const needsAgent = what === "agent" || what === "verify" || what.startsWith("nightmill:");
   const missing =
-    (what === "tests" && suites.trim() === "") || (what === "notify" && to.trim() === "");
+    (what === "tests" && suites.trim() === "") ||
+    (what === "notify" && to.trim() === "") ||
+    (what === "check" && image.trim() === "");
   const add = () => {
     if (missing) return;
     onAdd(
       freeName(draft, name.trim() || suggested),
-      stageFor(what, { agent: agent.trim() || "developer", suites, to }),
+      stageFor(what, { agent: agent.trim() || "developer", suites, to, image }),
     );
     setName("");
   };
@@ -322,11 +337,13 @@ function AddPanel({
           value={what}
           onChange={(event) => setWhat(event.target.value)}
         >
-          {Object.entries(KINDS).map(([kind, { label }]) => (
-            <option key={kind} value={kind}>
-              {label}
-            </option>
-          ))}
+          {Object.entries(KINDS)
+            .filter(([kind]) => checks || kind !== "check")
+            .map(([kind, { label }]) => (
+              <option key={kind} value={kind}>
+                {label}
+              </option>
+            ))}
           {library.length > 0 && (
             <optgroup label="From the library">
               {library.map((stage) => (
@@ -387,6 +404,17 @@ function AddPanel({
             value={to}
             onChange={(event) => setTo(event.target.value)}
             placeholder="releases"
+          />
+        </label>
+      )}
+      {what === "check" && (
+        <label className="block space-y-1" htmlFor={`${id}-5`}>
+          <span className="block text-xs">Image, pinned by its digest</span>
+          <Input
+            id={`${id}-5`}
+            value={image}
+            onChange={(event) => setImage(event.target.value)}
+            placeholder="ghcr.io/acme/scanner@sha256:…"
           />
         </label>
       )}

@@ -87,6 +87,17 @@ export function parseFactoryYaml(text: string, defaults?: FactoryDefaults): Fact
     }));
     if (fixed.length > 0) return { ok: false, errors: fixed };
   }
+  const checks = ownCheckStages(raw);
+  if (checks.length > 0) {
+    return {
+      ok: false,
+      errors: checks.map(({ path, message }) => ({
+        path: path.join("."),
+        message,
+        ...at(locate(doc.contents, path, "value")),
+      })),
+    };
+  }
   const policy = underFlowPolicy(raw, defaults?.flowPolicy);
   if (policy.errors.length > 0) {
     return {
@@ -509,6 +520,26 @@ function withFlows(
     alternatives,
     errors,
   };
+}
+
+/**
+ * A `check` stage runs an image of someone's choosing on the project's code:
+ * administrators and maintainers of project groups define them, in the
+ * organization's library and its flows. A project's own file only uses them.
+ */
+export function ownCheckStages(input: unknown): { path: PathKey[]; message: string }[] {
+  if (!isObject(input) || !isObject(input.stages)) return [];
+  return Object.entries(input.stages).flatMap(([name, stage]) =>
+    isObject(stage) && stage.kind === "check"
+      ? [
+          {
+            path: ["stages", name, "kind"],
+            message:
+              "a `check` stage runs an image on the code, so your organization defines it: use one of its library with `uses: org://<name>`, or a flow of its own",
+          },
+        ]
+      : [],
+  );
 }
 
 /**

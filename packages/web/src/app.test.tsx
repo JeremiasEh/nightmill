@@ -4115,6 +4115,47 @@ describe("audit log", () => {
     expect(screen.getByText("Nothing changed.")).toBeTruthy();
   });
 
+  it("adds a check by its image, where the flow may have checks of its own", async () => {
+    const { FlowEditor } = await import("./components/flow/editor.js");
+    const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
+    let draft: { stages: Record<string, Record<string, unknown>>; edges?: unknown[] } = {
+      stages: { build: { agent: "developer" } },
+    };
+    const client = new QueryClient();
+    const view = (checks: boolean) => (
+      <QueryClientProvider client={client}>
+        <FlowEditor
+          value={draft}
+          onChange={(next) => {
+            draft = next;
+            rendered.rerender(view(checks));
+          }}
+          check={async () => ({ problems: [], picture: null })}
+          scope="test"
+          library={[]}
+          builtin={[]}
+          checks={checks}
+          onYamlProblem={() => {}}
+        />
+      </QueryClientProvider>
+    );
+    const rendered = render(view(true));
+    const user = userEvent.setup();
+    const kind = await screen.findByLabelText("What it is");
+    await user.selectOptions(kind, "check");
+    const add = screen.getByRole<HTMLButtonElement>("button", { name: "Add the stage" });
+    expect(add.disabled).toBe(true);
+    const image = `ghcr.io/acme/scanner@sha256:${"a".repeat(64)}`;
+    await user.type(screen.getByLabelText("Image, pinned by its digest"), image);
+    await user.click(add);
+    expect(draft.stages.check).toEqual({ kind: "check", image });
+    // A project's own flow only uses the library's checks.
+    rendered.rerender(view(false));
+    await user.click(await screen.findByRole("button", { name: "Done" }));
+    const options = within(await screen.findByLabelText("What it is")).getAllByRole("option");
+    expect(options.map((option) => option.getAttribute("value"))).not.toContain("check");
+  });
+
   it("connects stages and sets conditions in the panel of a stage and of a way", async () => {
     const { FlowEditor } = await import("./components/flow/editor.js");
     const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");

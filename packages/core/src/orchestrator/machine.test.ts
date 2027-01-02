@@ -742,6 +742,118 @@ describe("verification stages", () => {
   });
 });
 
+describe("check stages", () => {
+  const image = `ghcr.io/acme/scanner@sha256:${"a".repeat(64)}`;
+  const result = parseFactoryYaml(
+    `version: 1\nmodels: { default: anthropic/claude-opus-5-5 }\nstages:
+  implement: { agent: developer, gate: auto }
+  secrets: { uses: org://secrets }
+  ok: { kind: approval }
+`,
+    { stages: { secrets: { kind: "check", image } } },
+  );
+  if (!result.ok) throw new Error(JSON.stringify(result.errors));
+  const config = result.config;
+  const toCheck = [
+    { type: "ticket.imported" },
+    { type: "run.succeeded", ...ref(1) },
+    { type: "change.published", ...ref(1) },
+  ] satisfies TicketEvent[];
+  const finding = {
+    author: "the check `secrets`",
+    body: "high: An AWS key",
+    path: "a.ts",
+    line: 3,
+  };
+  const verdict = (approved: boolean) => ({
+    type: "run.succeeded" as const,
+    ...ref(1, "secrets"),
+    review: { approved, feedback: approved ? [] : [finding] },
+  });
+
+  it("run once the work is published, and go on when nothing bad enough was found", () => {
+    const at = run(config, toCheck);
+    expect(at.state).toMatchObject({ stage: "secrets", phase: "running", attempt: 1 });
+    expect(at.commands).toContainEqual({ type: "start-run", ...ref(1, "secrets"), feedback: [] });
+    expect(run(config, [verdict(true)], at.state).state).toMatchObject({
+      stage: "ok",
+      phase: "gate",
+    });
+  });
+
+  it("send the findings back to the stage that does the work", () => {
+    const back = run(config, [...toCheck, verdict(false)]);
+    expect(back.state).toMatchObject({ stage: "implement", phase: "running", attempt: 2 });
+    const start = back.commands.filter((command) => command.type === "start-run").at(-1);
+    expect(start?.type === "start-run" && start.feedback).toEqual([finding]);
+  });
+
+  it("leave it to a human without a verdict, and try again when the check could not run", () => {
+    const { review: _, ...without } = verdict(true);
+    expect(run(config, [...toCheck, without]).state).toMatchObject({
+      stage: "secrets",
+      phase: "gate",
+      reason: "the check `secrets` gave no verdict",
+    });
+    const failed = { type: "run.failed" as const, ...ref(1, "secrets"), reason: "no result" };
+    const again = run(config, [...toCheck, failed]);
+    expect(again.commands.at(-1)).toEqual({
+      type: "start-run",
+      ...ref(2, "secrets"),
+      feedback: [],
+    });
+    const twice = run(config, [{ ...failed, attempt: 2 }], again.state);
+    expect(twice.state).toMatchObject({ stage: "secrets", status: "waiting" });
+  });
+});
+
+describe("check stages side by side", () => {
+  it("run together, and the findings of one send the work back", () => {
+    const image = `ghcr.io/acme/scanner@sha256:${"a".repeat(64)}`;
+    const result = parseFactoryYaml(
+      `version: 1\nmodels: { default: anthropic/claude-opus-5-5 }\nstages:
+  implement: { agent: developer, gate: auto }
+  secrets: { uses: org://scan }
+  licences: { uses: org://scan }
+  ok: { kind: approval }
+edges:
+  - start -> implement
+  - implement -> [secrets, licences]
+  - "[secrets, licences] -> ok"
+  - ok -> end
+`,
+      { stages: { scan: { kind: "check", image } } },
+    );
+    if (!result.ok) throw new Error(JSON.stringify(result.errors));
+    const config = result.config;
+    const at = run(config, [
+      { type: "ticket.imported" },
+      { type: "run.succeeded", ...ref(1) },
+      { type: "change.published", ...ref(1) },
+    ]);
+    expect(at.commands.filter(({ type }) => type === "start-run").slice(-2)).toEqual([
+      { type: "start-run", ...ref(1, "secrets"), feedback: [] },
+      { type: "start-run", ...ref(1, "licences"), feedback: [] },
+    ]);
+    const finding = { author: "the check `licences`", body: "high: GPL-3.0 in a dependency" };
+    const back = run(
+      config,
+      [
+        { type: "run.succeeded", ...ref(1, "secrets"), review: { approved: true, feedback: [] } },
+        {
+          type: "run.succeeded",
+          ...ref(1, "licences"),
+          review: { approved: false, feedback: [finding] },
+        },
+      ],
+      at.state,
+    );
+    expect(back.state).toMatchObject({ stage: "implement", phase: "running", attempt: 2 });
+    const start = back.commands.filter((command) => command.type === "start-run").at(-1);
+    expect(start?.type === "start-run" && start.feedback).toEqual([finding]);
+  });
+});
+
 describe("unknown events", () => {
   it("are ignored, not crashed on", () => {
     const state = run(phase1, [{ type: "ticket.imported" }]).state;

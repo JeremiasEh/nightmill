@@ -13,6 +13,7 @@ import {
   gateKindOf,
   gatePrincipals,
   givenBackFeedback,
+  ownCheckStages,
   previewUrl,
   TICKET_STATUSES,
   type TicketEvent,
@@ -2063,7 +2064,15 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
         }
         const flow = parse(FlowCheckInput, request.body);
         const { errors, picture } = checkFlow(flow, factoryOptions(config, slug));
-        return { problems: errors.map(({ path, message }) => ({ path, message })), picture };
+        // As in its factory.yaml: checks come from the organization.
+        const own = ownCheckStages(flow).map(({ path, message }) => ({
+          path: path.join("."),
+          message,
+        }));
+        return {
+          problems: [...own, ...errors.map(({ path, message }) => ({ path, message }))],
+          picture,
+        };
       },
     );
     // The same routes for what all projects get, and for each project group.
@@ -2160,11 +2169,29 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
           return [rest, `${KIND_NAMES[kind]} ${name} removed`];
         });
       });
+      // A check runs an image of its author's choosing on the projects' code. Maintainers of a
+      // group may not choose one yet: that waits for registries the organization allows.
+      const checksByAdmins = (request: FastifyRequest, stages: unknown[]) => {
+        if (includesRole(accountOf(request).role, "admin")) return;
+        const check = stages.some(
+          (stage) =>
+            typeof stage === "object" &&
+            stage !== null &&
+            (stage as { kind?: unknown }).kind === "check",
+        );
+        if (check) {
+          throw new ApiError(
+            403,
+            "a `check` stage runs an image on the projects' code: an administrator adds it",
+          );
+        }
+      };
       // The library of stages: projects use them as `uses: org://<name>`.
       app.put(`${prefix}/stages/:name`, maintained, async (request) => {
         const { name } = parse(LibraryStageName, request.params);
         await notTheCompanys(request, "stages", name);
         const stage = parse(LibraryStageInput, request.body);
+        checksByAdmins(request, [stage]);
         return changePolicies(request, groupOf(request), "stages", objectOf, (entries) => [
           { ...entries, [name]: stage },
           `library stage ${name} ${Object.hasOwn(entries, name) ? "changed" : "added"}`,
@@ -2202,6 +2229,7 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
         const { name } = parse(LibraryStageName, request.params);
         await notTheCompanys(request, "flows", name);
         const { title, description, stages, edges } = parse(LibraryFlowInput, request.body);
+        checksByAdmins(request, Object.values(stages));
         const author = accountOf(request).email;
         return changePolicies(request, groupOf(request), "flows", objectOf, (entries) => {
           const flow = objectOf(entries[name]);
@@ -4623,11 +4651,15 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
     }
     // A deploy stage has approvers per environment: those of the one it waits at. At a
     // `merge` stage, those who may approve code may ask for changes; at a `risk` or
-    // `review` stage whose agent gave no answer, or still asks for changes, they decide.
+    // `review` stage whose agent gave no answer, or still asks for changes, and at a `check`
+    // that gave none, they decide.
     const gates =
       "gate" in definition
         ? [definition.gate]
-        : definition.kind === "merge" || definition.kind === "risk" || definition.kind === "review"
+        : definition.kind === "merge" ||
+            definition.kind === "risk" ||
+            definition.kind === "review" ||
+            definition.kind === "check"
           ? [{ mode: "review" as const, approvers: [] }]
           : definition.environments
               .filter(({ name }) => state.environment === undefined || name === state.environment)

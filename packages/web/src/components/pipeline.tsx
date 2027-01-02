@@ -38,6 +38,7 @@ const KIND: Record<Step["kind"], string> = {
   risk: "Risk",
   approval: "People approve",
   review: "Agent review",
+  check: "Check",
 };
 
 /**

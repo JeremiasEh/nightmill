@@ -40,7 +40,7 @@ stages: # only needed for `own`
 - The project's page shows which flow its stages are, and the rules; **Show the flow as a picture** draws the flow its tickets take, and each rule's flow, as they run.
 - **As a picture.** Under **Flows**, each version and draft shows as a picture of how it runs for projects of its scope: the stages top to bottom, those side by side in one box, arrows where work goes once a stage passed (with the condition, where an edge has one), dashed where failed work goes back, and the stages the organization requires added where projects get them. Below it is what would stop projects from taking it, with the stages it is about marked; **YAML** shows it as written. nightmill's own flows are drawn the same way, with the agent that does the work.
 - **The editor.** **Add a flow** and **Change…** open a canvas, a panel beside it and the YAML view, which all show the same flow:
-  - **Add a stage** in the panel: an agent that does the work or verifies it, tests, a review of the pull request, a person's approval, the risk rating, a merge, a message, a stage of the library, or one of nightmill's stages that check one concern. It comes last.
+  - **Add a stage** in the panel: an agent that does the work or verifies it, tests, an agent's review, a person's approval, the risk rating, an image that [checks](#checks) the change (by its digest), a merge, a message, a stage of the library, or one of nightmill's stages that check one concern. It comes last. A project's own flow takes checks from the library only.
   - **Connect stages** by dragging from a stage's amber dot to where its work goes once it passed, and from its red dot to where failed work goes back; the first way written out writes out the order the stages had.
   - **Click a stage** to rename it, change its settings as YAML, remove it, or lead ways from it without the canvas. **Click an arrow** to give it a condition on labels (or any condition, as YAML), to say whether stages side by side go on once all or one of them passed, or to remove it.
   - **Write in the YAML view**, and the canvas follows once it reads.
@@ -128,6 +128,7 @@ What a stage does is defined by exactly one of these fields:
 | Risk     | `kind: risk`     | `rate: { kind: risk }` — see [Rating and approving at stages](#rating-and-approving-at-stages) |
 | Approval | `kind: approval` | `approve: { kind: approval, approvers: [role:lead] }` — people approve                         |
 | Review   | `kind: review`   | `look: { kind: review, model: smart }` — see [Reviewing at a stage](#reviewing-at-a-stage)     |
+| Check    | `kind: check`    | `secrets: { uses: org://secret-scan }` — an image checks the change; see [Checks](#checks)     |
 
 Further fields:
 
@@ -147,7 +148,7 @@ Further fields:
 | `network`     | all                                       | Network profiles the stage may use. Without it, the sandbox has no network.                                                      |
 | `when`        | all                                       | Whether the stage runs; otherwise it is skipped. See [Conditions](#conditions).                                                  |
 | `onFail`      | tests, checks, reviews, approvals, merges | Where failed work goes, and how often; see [When a stage fails](#when-a-stage-fails).                                            |
-| `limits`      | agent, tests, review                      | `timeout`: minutes a run may take, within the instance's run timeout.                                                            |
+| `limits`      | agent, tests, review, check               | `timeout`: minutes a run may take, within the instance's run timeout.                                                            |
 | `uses`        | any                                       | A [built-in stage](#built-in-stages), or `org://<name>` for one of the organization's [library of stages](#a-library-of-stages). |
 | `description` | all                                       | Free text.                                                                                                                       |
 | `with`        | all                                       | Settings for the plugin that runs the stage, passed through unchanged.                                                           |
@@ -344,6 +345,38 @@ stages:
 | `docs-review`          | That the documentation says what the change does, and nothing there is wrong now                                       |
 
 They work as a stage that [verifies](#verification): the agent changes nothing, and what has to be fixed goes back to the last stage that does the work. One whose concern the change does not touch, such as `migration-review` for a change without migrations, approves at once. They take no `prompt`, `delivers`, `questions` or `agentReview`. The organization can require them for all projects or a [project group](deployment.md#minimum-gates); then nightmill adds those a pipeline does not have after its last stage that changes code.
+
+### Checks
+
+A `check` stage runs a container image that looks at the change and reports findings: a scanner or a compliance tool that is not an agent, such as a secret scanner or a licence check. An image runs code on the project's repository, so administrators define check stages, in the organization's [library](#a-library-of-stages) or its [flows](#flows), for all projects or a project group; a project's own file uses them and writes none itself, and [group maintainers](deployment.md#project-groups) add none either:
+
+```yaml
+# In the library (Policies → Guardrails → Library of stages, or policies.stages):
+secret-scan:
+  kind: check
+  image: ghcr.io/acme/secret-scan@sha256:…
+  failOn: high
+  with: { paths: [src] }
+
+# In the project's factory.yaml:
+stages:
+  implementation: { agent: developer }
+  secrets: { uses: org://secret-scan }
+```
+
+| Field     | Description                                                                                        |
+| --------- | -------------------------------------------------------------------------------------------------- |
+| `image`   | The image, pinned by its digest: `<registry>/<name>@sha256:<digest>`. Required.                    |
+| `command` | What runs in it, as a list. Default: `[nightmill-check]`.                                          |
+| `failOn`  | `critical`, `high`, `medium` or `low`: findings this bad or worse fail the stage. Default: `high`. |
+| `with`    | Settings for the image, in its task.                                                               |
+| `network` | Network profiles it may reach, such as a vulnerability database. Without it, none.                 |
+
+- **It runs at the ticket's branch**, in the sandbox agents run in: no capabilities, gVisor where the runner has it, and the network closed but for its `network`. It changes nothing: what it writes is dropped. It gets no credentials, and no project sandbox image: it brings its own.
+- **Its findings decide.** With none as bad as `failOn`, the ticket goes on; the others come along as hints. Otherwise the work goes back to the last stage that does the work, or its `onFail`, with the findings, the worst first, as after a [verification](#verification). The pull request gets a comment with what it found.
+- **A check that could not do its work**, such as one whose image cannot be pulled, is tried again; then a person looks. That is not a finding.
+- Checks change nothing, so they can run [side by side](#stages-side-by-side) with tests and with each other. They have no gate, and `limits.timeout` holds for their runs.
+- Its image keeps to the [check contract](custom-agents.md#the-check-contract). A private registry needs a login under **Agents → Registries**.
 
 ### A library of stages
 
@@ -667,7 +700,7 @@ edges:
 ```
 
 - Quote an edge that starts with a list: YAML reads `[` at the start of an item as a list of its own. Or write `{ from: [a, b], to: c }`.
-- Only tests stages and agent stages that [verify](#verification), such as the [built-in stages](#built-in-stages), run side by side, each with an `auto` gate and no `when` (put the condition on the edge to the group). They change nothing, so no two agents ever push to the branch at once.
+- Only tests stages, [checks](#checks) and agent stages that [verify](#verification), such as the [built-in stages](#built-in-stages), run side by side, each with an `auto` gate and no `when` (put the condition on the edge to the group). They change nothing, so no two agents ever push to the branch at once.
 - The same stages make one group, whatever order they are named in. A stage runs in one group only, and edges lead to and from the group, not its stages.
 - `join: all` (the default) goes on once all of them passed; `join: any` once one did. A stage that fails sends the work back as it would alone (its `onFail`, or the last agent stage before it that does the work), and the others stop; with `join: any`, only once none of them can pass any more.
 - A run that could not start, such as while the project runs as many as it may, starts again once another stage of the group is through; only when nothing runs any more does the ticket wait. An agent's run that failed holds the ticket for a person. A retry runs the stages of the group that have not passed.

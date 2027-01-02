@@ -630,6 +630,12 @@ function enter(
       const after = inPhase(stage.name, "running", { ...ticketWide, attempt, tries: 1, rework });
       return to(before, after, [startRun(after, stage.name, attempt, [], false)]);
     }
+    case "check": {
+      const attempt =
+        (before.stage === stage.name ? before.attempt : (attempts?.[stage.name] ?? 0)) + 1;
+      const after = inPhase(stage.name, "running", { ...ticketWide, attempt, tries: 1, rework });
+      return to(before, after, [startRun(after, stage.name, attempt, [], false)]);
+    }
     case "deploy": {
       const attempt =
         (before.stage === stage.name ? before.attempt : (attempts?.[stage.name] ?? 0)) + 1;
@@ -1117,6 +1123,13 @@ function atMember(
   if (event.type === "run.failed") {
     const hidden = stage.kind === "tests" && stage.hidden === true;
     failure = () => testsFailed(config, alone, event.reason, options, hidden);
+  } else if (stage.kind === "check") {
+    const review = event.review;
+    if (review === undefined) {
+      failure = () => askHuman(config, alone, `the check \`${stage.name}\` gave no verdict`);
+    } else if (!review.approved) {
+      failure = () => notVerified(config, alone, review, options, checkTitle(stage.name));
+    }
   } else if (stage.kind === "agent" && stage.verifies) {
     const check = stage.uses && BUILTIN_STAGES[stage.uses].title;
     const review = event.review;
@@ -1334,6 +1347,9 @@ function passed(
   return to(before, { ...before, phase: "gate", status: "waiting", reason }, []);
 }
 
+/** How a check stage names itself where it sends work back: "the check `secrets` found problems". */
+const checkTitle = (name: string) => `check \`${name}\``;
+
 /** Who sends work back when the acceptance criteria are not met. */
 export const VERIFIER = "nightmill's verification";
 
@@ -1478,6 +1494,16 @@ export function decide(
       // The tests passed; they change nothing, so there is nothing to publish.
       if (stage?.kind === "tests") return passed(config, state, stage, "the tests passed");
       if (stage?.kind === "deploy") return deployed(config, state, stage);
+      // A check changes nothing either: its findings decide.
+      if (stage?.kind === "check") {
+        if (event.review === undefined) {
+          return askHuman(config, state, `the check \`${stage.name}\` gave no verdict`);
+        }
+        if (!event.review.approved) {
+          return notVerified(config, state, event.review, options, checkTitle(stage.name));
+        }
+        return advance(config, state);
+      }
       if (stage?.kind === "agent" && stage.verifies) {
         const check = stage.uses && BUILTIN_STAGES[stage.uses].title;
         if (event.review === undefined) {

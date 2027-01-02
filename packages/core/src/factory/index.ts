@@ -26,6 +26,8 @@ export {
   type AgentReview,
   type AgentStage,
   assessName,
+  CHECK_COMMAND,
+  type CheckStage,
   type CommandStage,
   chooseFlow,
   DEFAULT_GATE,
@@ -36,6 +38,8 @@ export {
   type Environment,
   type FactoryConfig,
   type FactoryDefaults,
+  FINDING_SEVERITIES,
+  type FindingSeverity,
   type FlowPipeline,
   type FlowPolicy,
   type Gate,
@@ -91,6 +95,7 @@ export {
   type FactoryError,
   type FactoryResult,
   formatFactoryError,
+  ownCheckStages,
   parseFactoryYaml,
 } from "./parse.js";
 export { type Replay, replayPipeline, ticketPipeline } from "./replay.js";

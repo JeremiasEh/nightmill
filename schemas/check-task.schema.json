@@ -1,0 +1,82 @@
+{
+  "$id": "https://nightmill.io/schemas/check-task.schema.json",
+  "title": "nightmill check task, contract 1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "contract": {
+      "type": "number",
+      "const": 1,
+      "description": "The contract's version"
+    },
+    "kind": {
+      "type": "string",
+      "const": "check"
+    },
+    "home": {
+      "type": "string",
+      "format": "starts_with",
+      "pattern": "^\\/.*",
+      "description": "The run's home directory, which it may write"
+    },
+    "settings": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {},
+      "description": "The stage's settings (`with` in factory.yaml or the library)"
+    },
+    "task": {
+      "type": "object",
+      "properties": {
+        "runId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "The run's id"
+        },
+        "stage": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "The check stage the run is for"
+        },
+        "workspace": {
+          "type": "string",
+          "description": "The git working copy's absolute path, at the ticket's branch"
+        },
+        "base": {
+          "type": "string",
+          "description": "The commit the ticket's work starts from: `git diff <base> HEAD` is the change to check"
+        },
+        "failOn": {
+          "type": "string",
+          "enum": [
+            "critical",
+            "high",
+            "medium",
+            "low"
+          ],
+          "description": "Findings this bad or worse fail the stage; a check may report all it finds"
+        }
+      },
+      "required": [
+        "runId",
+        "stage",
+        "workspace",
+        "base",
+        "failOn"
+      ],
+      "description": "What a check looks at in one run"
+    }
+  },
+  "required": [
+    "contract",
+    "kind",
+    "home",
+    "settings",
+    "task"
+  ],
+  "description": "What nightmill gives a check's container for one run (`$NIGHTMILL_TASK`)"
+}

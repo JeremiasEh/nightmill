@@ -57,6 +57,11 @@ function detailOf(stage: Stage): string {
       return stage.to.join(", ");
     case "manual":
       return "a person";
+    case "check": {
+      // The image's name, without its registry and digest: `gitleaks`, fails on `high`.
+      const image = stage.image.split("@")[0]?.split("/").at(-1) ?? stage.image;
+      return `${image}, fails on ${stage.failOn}`;
+    }
     default:
       return "";
   }

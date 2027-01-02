@@ -813,6 +813,31 @@ describe.skipIf(!databaseUrl)("API", () => {
       // A position that is none: from the beginning.
       expect((await read(first.next + 3)).start).toBe(0);
 
+      // A check's run has no agent: its findings and result read as what it says.
+      const checkRun = (
+        await db.pool.query(
+          `insert into runs (org_id, ticket_id, stage, attempt) values ($1, $2, 'scan', 1) returning id`,
+          [ids.org, await ticket()],
+        )
+      ).rows[0].id as string;
+      const checkLog = await logs.open(checkRun);
+      await db.pool.query("update runs set log_uri = $2 where id = $1", [
+        checkRun,
+        checkLog.location,
+      ]);
+      await checkLog.write("stdout", "scanning");
+      await checkLog.write(
+        "stdout",
+        '{"type":"finding","severity":"high","title":"A key","path":"a.ts","line":3,"rule":"keys"}',
+      );
+      await checkLog.write("stdout", '{"type":"result","outcome":"succeeded","summary":"Done."}');
+      await checkLog.close();
+      expect((await read(0, checkRun)).entries).toMatchObject([
+        { kind: "output", stream: "stdout", text: "scanning" },
+        { kind: "message", text: "high: A key (a.ts:3) [keys]" },
+        { kind: "result", outcome: "succeeded", text: "Done." },
+      ]);
+
       await rm(join(directory, `${run}.ndjson`));
       expect(await read(0)).toMatchObject({ entries: [], deleted: true });
 
@@ -5049,6 +5074,19 @@ describe.skipIf(!databaseUrl)("API", () => {
         (await put("/policies/groups/web/flows/fast", { stages: { a: { agent: "developer" } } }))
           .statusCode,
       ).toBe(200);
+      // Not a check: it runs an image of its author's choosing on the projects' code.
+      const scan = { kind: "check", image: `registry.example.com/s@sha256:${"a".repeat(64)}` };
+      const check = await put("/policies/groups/web/stages/scan", scan);
+      expect(check.statusCode).toBe(403);
+      expect(check.json().error).toBe(
+        "a `check` stage runs an image on the projects' code: an administrator adds it",
+      );
+      expect(
+        (await put("/policies/groups/web/flows/scanned", { stages: { scan } })).statusCode,
+      ).toBe(403);
+      expect(
+        (await call("PUT", "/policies/groups/web/stages/scan", { body: scan }, api)).statusCode,
+      ).toBe(200);
       expect(
         (await call("POST", "/policies/groups/web/flows/fast/publish", { headers }, api))
           .statusCode,
@@ -5123,6 +5161,19 @@ describe.skipIf(!databaseUrl)("API", () => {
       expect(
         (await call("POST", "/setup/projects/none/flow/check", { body: list }, api)).statusCode,
       ).toBe(404);
+      const inline = {
+        stages: {
+          build: { agent: "developer" },
+          scan: { kind: "check", image: `registry.example.com/s@sha256:${"a".repeat(64)}` },
+        },
+      };
+      const refused = (
+        await call("POST", "/setup/projects/shop/flow/check", { body: inline }, api)
+      ).json();
+      expect(refused.problems[0]).toEqual({
+        path: "stages.scan.kind",
+        message: expect.stringContaining("your organization defines it"),
+      });
       const as = await login("v@example.com", await accounts.add("v@example.com", "V", "viewer"));
       expect(
         (
