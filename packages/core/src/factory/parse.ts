@@ -11,6 +11,7 @@ import {
   type FactoryConfig,
   type FactoryDefaults,
   type FlowPipeline,
+  type FlowPolicy,
   type LibraryFlow,
   normalizeFactory,
 } from "./config.js";
@@ -78,7 +79,18 @@ export function parseFactoryYaml(text: string, defaults?: FactoryDefaults): Fact
     }));
     if (fixed.length > 0) return { ok: false, errors: fixed };
   }
-  const flows = withFlows(raw, defaults?.flows, defaults?.flowAgent);
+  const policy = underFlowPolicy(raw, defaults?.flowPolicy);
+  if (policy.errors.length > 0) {
+    return {
+      ok: false,
+      errors: policy.errors.map(({ path, message }) => ({
+        path: path.join("."),
+        message,
+        ...at(locate(doc.contents, path, "key")),
+      })),
+    };
+  }
+  const flows = withFlows(policy.input, defaults?.flows, defaults?.flowAgent);
   if (flows.errors.length > 0) {
     return {
       ok: false,
@@ -123,8 +135,73 @@ export function parseFactoryYaml(text: string, defaults?: FactoryDefaults): Fact
       ...(flowRef && { flowRef }),
     };
   }
-  if (flows.alternatives.size === 0) return main;
-  return { ok: true, config: { ...main.config, alternatives } };
+  const limited =
+    policy.note === undefined ? main.config.limited : [...(main.config.limited ?? []), policy.note];
+  const config = {
+    ...main.config,
+    ...(limited && { limited }),
+    ...(flows.alternatives.size > 0 && { alternatives }),
+  };
+  return { ok: true, config };
+}
+
+/**
+ * A `factory.yaml` under the organization's flow policy: with the flow it
+ * enforces, or refused where it names a flow the organization does not
+ * offer.
+ */
+function underFlowPolicy(
+  input: unknown,
+  policy: FlowPolicy | undefined,
+): { input: unknown; errors: { path: PathKey[]; message: string }[]; note?: string } {
+  if (policy === undefined || !isObject(input)) return { input, errors: [] };
+  const flows = isObject(input.flows) ? input.flows : {};
+  if (policy.mode === "enforced") {
+    // The project names no flow: it may only say which agent does the work of nightmill's.
+    const own = [
+      ...(["stages", "edges"] as const)
+        .filter((key) => input[key] !== undefined)
+        .map((key) => [key]),
+      ...Object.keys(flows)
+        .filter((key) => key !== "agent")
+        .map((key) => ["flows", key]),
+    ];
+    const message =
+      "your organization sets the flow of this project's tickets (Policies → Flows): leave it out";
+    if (own.length > 0) return { input, errors: own.map((path) => ({ path, message })) };
+    const rules = (policy.rules ?? []).map(({ labels, flow }) => ({ when: { labels }, flow }));
+    return {
+      input: {
+        ...input,
+        flows: { ...flows, default: policy.flow, ...(rules.length > 0 && { rules }) },
+      },
+      errors: [],
+      note: `flows: your organization sets the flow, ${policy.flow}${rules.length > 0 ? ", and others by labels" : ""}`,
+    };
+  }
+  const offered = (ref: string) =>
+    policy.offer.some(
+      (offer) => offer === ref || (!offer.includes("@") && ref.replace(/@\d+$/, "") === offer),
+    );
+  const list = policy.offer.join(", ");
+  const errors: { path: PathKey[]; message: string }[] = [];
+  const check = (ref: unknown, path: PathKey[]) => {
+    if (typeof ref !== "string" || offered(ref)) return;
+    errors.push({
+      path,
+      message:
+        ref === "own"
+          ? `your organization offers flows to choose from, not stages of the project's own: ${list}`
+          : `your organization does not offer ${ref}: choose one of ${list}`,
+    });
+  };
+  check(flows.default ?? "own", flows.default === undefined ? ["stages"] : ["flows", "default"]);
+  if (Array.isArray(flows.rules)) {
+    for (const [index, rule] of flows.rules.entries()) {
+      if (isObject(rule)) check(rule.flow, ["flows", "rules", index, "flow"]);
+    }
+  }
+  return { input, errors, note: `flows: chosen among those your organization offers: ${list}` };
 }
 
 /**

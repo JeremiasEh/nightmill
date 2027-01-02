@@ -5,6 +5,7 @@ import { AutonomySection } from "../components/autonomy-rules.js";
 import { CostRulesSection } from "../components/costs-rules.js";
 import { ComplianceSection, ExceptionsSection } from "../components/exceptions.js";
 import { FlowLibrarySection } from "../components/flow-library.js";
+import { FlowPolicySection } from "../components/flow-policy.js";
 import { Message } from "../components/message.js";
 import { PageHeader } from "../components/page-header.js";
 import { StageLibrarySection } from "../components/stage-library.js";
@@ -121,6 +122,7 @@ export const PART_OF: Record<string, PolicyPart> = {
   "minimum-title": "guardrails",
   "stages-title": "guardrails",
   "flows-title": "guardrails",
+  "flow-policy-title": "guardrails",
   "exceptions-title": "guardrails",
   "compliance-title": "compliance",
 };
@@ -321,6 +323,21 @@ export function PoliciesPage() {
               />
               <StageLibrarySection
                 stages={content.stages ?? []}
+                group={group?.name}
+                changeable={changeable}
+              />
+              <FlowPolicySection
+                key={`${group?.name ?? ""} ${JSON.stringify(content.flowPolicy ?? null)}`}
+                policy={content.flowPolicy ?? null}
+                flows={uniqueRefs([
+                  ...[...(policies.data.flows ?? []), ...(group ? (content.flows ?? []) : [])]
+                    .filter((flow) => flow.versions.length > 0)
+                    .map((flow) => ({ ref: `org://${flow.name}`, title: flow.title ?? flow.name })),
+                  ...(policies.data.builtinFlows ?? []).map((flow) => ({
+                    ref: `nightmill://${flow.name}`,
+                    title: flow.title,
+                  })),
+                ])}
                 group={group?.name}
                 changeable={changeable}
               />
@@ -1588,4 +1605,9 @@ function EntryForm({
       </form>
     </Card>
   );
+}
+
+/** Each flow once, the last of a name: a group's before the company's. */
+function uniqueRefs(flows: { ref: string; title: string }[]) {
+  return [...new Map(flows.map((flow) => [flow.ref, flow])).values()];
 }

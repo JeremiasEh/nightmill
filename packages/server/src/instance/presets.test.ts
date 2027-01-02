@@ -1,4 +1,4 @@
-import { parseFactoryYaml } from "@nightmill/core";
+import { type FlowPolicy, parseFactoryYaml } from "@nightmill/core";
 import { describe, expect, it } from "vitest";
 import { readModel } from "../architecture/read.js";
 import {
@@ -51,6 +51,24 @@ describe("project presets", () => {
       });
     }
   }
+
+  it("takes a flow the organization lets it take", () => {
+    const read = (flowPolicy: FlowPolicy) => {
+      const text = projectFiles({ preset: "story", autonomy: "none", ...models, flowPolicy })[
+        "factory.yaml"
+      ] as string;
+      const parsed = parseFactoryYaml(text, { flowPolicy, flows: {} });
+      if (!parsed.ok) throw new Error(JSON.stringify(parsed.errors));
+      return parsed.config.flowRef;
+    };
+    expect(read({ mode: "enforced", flow: "nightmill://quick" })).toBe("nightmill://quick@1");
+    expect(read({ mode: "choose", offer: ["nightmill://reviewed", "nightmill://story@1"] })).toBe(
+      "nightmill://story@1",
+    );
+    expect(read({ mode: "choose", offer: ["nightmill://reviewed"] })).toBe(
+      "nightmill://reviewed@1",
+    );
+  });
 
   it("follows the company's models where it has them", () => {
     const company = { default: "openai/gpt-a", fast: "openai/gpt-mini" };

@@ -330,6 +330,15 @@ export const removeFlow = (name: string, group?: string) =>
     "DELETE",
     `${policiesPath(group)}/flows/${encodeURIComponent(name)}`,
   );
+export const setFlowPolicy = (
+  policy:
+    | { mode: "open" }
+    | { mode: "choose"; offer: string[] }
+    | { mode: "enforced"; flow: string; rules: { labels: string[]; flow: string }[] },
+  group?: string,
+) => request<{ version: number }>("PUT", `${policiesPath(group)}/flow-policy`, { body: policy });
+export const removeFlowPolicy = (group?: string) =>
+  request<{ version: number }>("DELETE", `${policiesPath(group)}/flow-policy`);
 export const removeLibraryStage = (name: string, group?: string) =>
   request<{ version: number }>(
     "DELETE",

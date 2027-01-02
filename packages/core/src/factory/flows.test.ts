@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { BUILTIN_FLOWS } from "./builtin-flows.js";
-import { chooseFlow, pipelineFor } from "./config.js";
+import { chooseFlow, type FlowPolicy, pipelineFor } from "./config.js";
 import { parseFactoryYaml } from "./parse.js";
 
 const HEAD = "version: 1\nmodels: { default: anthropic/claude-opus-5-5 }\n";
@@ -136,6 +136,58 @@ flows:
       expect(errors("stages: { s: { agent: a, prompt: nightmill://other } }\n")[0]).toMatch(
         /^stages.s.prompt: must be `repo:\/\/<path>`, or one of nightmill's prompts/,
       );
+    });
+  });
+
+  describe("under the organization's policy", () => {
+    const under = (yaml: string, flowPolicy: FlowPolicy) =>
+      parseFactoryYaml(HEAD + yaml, { flows, flowPolicy, flowAgent: "developer" });
+    const refused = (yaml: string, flowPolicy: FlowPolicy) => {
+      const result = under(yaml, flowPolicy);
+      return result.ok ? [] : result.errors.map(({ path, message }) => `${path}: ${message}`);
+    };
+
+    it("gives every ticket the flow it enforces, and lets the project name none", () => {
+      const policy: FlowPolicy = {
+        mode: "enforced",
+        flow: "org://standard@1",
+        rules: [{ labels: ["bug"], flow: "nightmill://quick" }],
+      };
+      const result = under("flows: { agent: coder }\n", policy);
+      if (!result.ok) throw new Error(JSON.stringify(result.errors));
+      expect(result.config.flowRef).toBe("org://standard@1");
+      expect(chooseFlow(result.config, ["bug"])).toBe("nightmill://quick@1");
+      expect(pipelineFor(result.config, "nightmill://quick@1")?.stages[0]).toMatchObject({
+        agent: "coder",
+      });
+      expect(result.config.limited?.at(-1)).toMatch(/^flows: your organization sets the flow/);
+      expect(under("", policy).ok).toBe(true);
+      expect(
+        refused("stages: { a: { agent: x } }\nflows: { default: org://bugfix }\n", policy),
+      ).toEqual([
+        "stages: your organization sets the flow of this project's tickets (Policies → Flows): leave it out",
+        "flows.default: your organization sets the flow of this project's tickets (Policies → Flows): leave it out",
+      ]);
+    });
+
+    it("lets the project choose only among the flows it offers", () => {
+      const policy: FlowPolicy = {
+        mode: "choose",
+        offer: ["org://standard", "nightmill://quick@1"],
+      };
+      expect(under("flows: { default: org://standard@1 }\n", policy).ok).toBe(true);
+      expect(under("flows: { default: nightmill://quick@1 }\n", policy).ok).toBe(true);
+      expect(refused("stages: { a: { agent: x } }\n", policy)).toEqual([
+        "stages: your organization offers flows to choose from, not stages of the project's own: org://standard, nightmill://quick@1",
+      ]);
+      expect(
+        refused(
+          "flows: { default: org://standard, rules: [{ when: { labels: [bug] }, flow: org://bugfix }] }\n",
+          policy,
+        ),
+      ).toEqual([
+        "flows.rules.0.flow: your organization does not offer org://bugfix: choose one of org://standard, nightmill://quick@1",
+      ]);
     });
   });
 });

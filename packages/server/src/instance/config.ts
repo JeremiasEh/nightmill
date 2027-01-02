@@ -5,6 +5,7 @@ import {
   checkLibraryFlow,
   checkLibraryStage,
   DEFAULT_OPTIONS,
+  FLOW_REF,
   GATE_KINDS,
   RiskInput,
 } from "@nightmill/core";
@@ -23,6 +24,38 @@ const Name = z
   .string()
   .regex(/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/, "use lowercase letters, digits and dashes");
 const PluginSettings = z.record(z.string(), z.unknown());
+/** A flow of the organization's or of nightmill's, as projects name it; not their own stages. */
+const PolicyFlowRef = z
+  .string()
+  .regex(FLOW_REF, "`org://<name>` or `nightmill://<name>`, with `@<version>` to pin one")
+  .refine((ref) => ref !== "own", "name a flow of the organization's or of nightmill's");
+const FlowPolicySchema = z
+  .strictObject({
+    mode: z.enum(["open", "choose", "enforced"]).default("open"),
+    /** `choose`: the flows projects choose among. */
+    offer: z.array(PolicyFlowRef).max(50).default([]),
+    /** `enforced`: the flow of every ticket, unless a rule gives it another. */
+    flow: PolicyFlowRef.optional(),
+    /** `enforced`: by their labels, the first that matches. */
+    rules: z
+      .array(
+        z.strictObject({
+          labels: z.array(z.string().trim().min(1).max(100)).min(1).max(20),
+          flow: PolicyFlowRef,
+        }),
+      )
+      .max(50)
+      .default([]),
+  })
+  .superRefine((policy, ctx) => {
+    if (policy.mode === "choose" && policy.offer.length === 0) {
+      ctx.addIssue({ code: "custom", path: ["offer"], message: "offer at least one flow" });
+    }
+    if (policy.mode === "enforced" && policy.flow === undefined) {
+      ctx.addIssue({ code: "custom", path: ["flow"], message: "name the flow it enforces" });
+    }
+  });
+
 /** A flow's stages and edges, as `factory.yaml` writes them; checked on their own here. */
 const FlowContent = z
   .object({ stages: z.record(z.string(), z.unknown()), edges: z.array(z.unknown()).optional() })
@@ -490,6 +523,12 @@ const POLICIES = {
    */
   flows: z.record(Name.max(63), LibraryFlowSchema).default({}),
   /**
+   * Which flows its projects' tickets may take: `open`, any, their own stages
+   * too; `choose`, only those it offers; `enforced`, the one it sets. A
+   * group's replaces the company's for its projects.
+   */
+  flowPolicy: FlowPolicySchema.optional(),
+  /**
    * What none of its projects' `factory.yaml` can go below. The defaults allow
    * everything; each setting only ever makes pipelines stricter.
    */
@@ -537,18 +576,18 @@ const POLICIES = {
 /**
  * What a project may leave out of the policies' rules: `principle:<name>`,
  * `skill:<name>` (required ones), `stage:<built-in stage>`, `check:<name>`
- * (required checks), `network:<profile>`, or the minimum's `gate`,
- * `autoApprove` and `autoMerge`.
+ * (required checks), `network:<profile>`, the minimum's `gate`,
+ * `autoApprove` and `autoMerge`, or `flow`, the flow policy.
  */
 export const EXCEPTION_RULE =
-  /^(?:(?:principle|skill|stage|check|network):[a-z][a-z0-9]*(?:-[a-z0-9]+)*|gate|autoApprove|autoMerge)$/;
+  /^(?:(?:principle|skill|stage|check|network):[a-z][a-z0-9]*(?:-[a-z0-9]+)*|gate|autoApprove|autoMerge|flow)$/;
 const PolicyException = z.strictObject({
   project: Name,
   rule: z
     .string()
     .regex(
       EXCEPTION_RULE,
-      "use principle:<name>, skill:<name>, stage:<name>, check:<name>, network:<profile>, gate, autoApprove or autoMerge",
+      "use principle:<name>, skill:<name>, stage:<name>, check:<name>, network:<profile>, gate, autoApprove, autoMerge or flow",
     ),
   reason: z.string().trim().min(1).max(500),
   /** Who answers for it: an e-mail address or a name. */
@@ -1146,9 +1185,12 @@ function exempt<L extends PoliciesContent>(policies: L, exceptions: readonly Pol
         names.has(name) ? { ...entry, required: false } : entry,
       ]),
     );
-  const { minimum } = policies;
+  const { minimum, flowPolicy: _, ...rest } = policies;
   return {
-    ...policies,
+    ...(rest as L),
+    // Let off the flow policy, the project chooses its flows as it likes.
+    ...(!off.has("flow") &&
+      policies.flowPolicy !== undefined && { flowPolicy: policies.flowPolicy }),
     principles: notRequired(policies.principles, principles),
     skills: notRequired(policies.skills, skills),
     minimum: {
@@ -1199,6 +1241,7 @@ function mergedPolicies(
     // Of two groups with a stage of the same name, the one later by name.
     stages: Object.assign({}, ...parts.map((part) => part.stages)),
     flows: Object.assign({}, ...parts.map((part) => part.flows)),
+    ...flowPolicyOf(parts),
     minimum: {
       gate: parts.some((part) => part.minimum.gate === "review") ? "review" : "auto",
       autoApprove:
@@ -1213,6 +1256,22 @@ function mergedPolicies(
     },
   };
 }
+
+/**
+ * The flow policy of a project: its groups' replace the company's; of
+ * several groups, the strictest, and of those the one later by name.
+ */
+function flowPolicyOf(parts: readonly PoliciesContent[]): { flowPolicy?: FlowPolicyContent } {
+  const [company, ...groups] = parts;
+  const set = groups.flatMap((group) => (group.flowPolicy ? [group.flowPolicy] : []));
+  const strictness = { open: 0, choose: 1, enforced: 2 } as const;
+  const chosen =
+    set.length === 0
+      ? company?.flowPolicy
+      : set.reduce((a, b) => (strictness[b.mode] >= strictness[a.mode] ? b : a));
+  return chosen === undefined ? {} : { flowPolicy: chosen };
+}
+type FlowPolicyContent = NonNullable<PoliciesContent["flowPolicy"]>;
 
 /** Only the profiles every list that is there allows; no list: any. */
 function strictestNetworks(lists: (string[] | undefined)[]): { networks?: string[] } {

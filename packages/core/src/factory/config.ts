@@ -749,7 +749,23 @@ export interface FactoryDefaults {
   flows?: Readonly<Record<string, LibraryFlow>>;
   /** The agent that does the work of nightmill's flows where `flows.agent` names none. */
   flowAgent?: string;
+  /** Which flows the organization lets the project's tickets take; none: any. */
+  flowPolicy?: FlowPolicy;
 }
+
+/**
+ * `enforced`: the project's tickets take `flow`, or that of the first rule
+ * their labels match, and the project names none. `choose`: the project
+ * names its flows, only among `offer`: `org://<name>` or `nightmill://<name>`
+ * offers each version of it, one with `@<version>` only that one.
+ */
+export type FlowPolicy =
+  | {
+      mode: "enforced";
+      flow: string;
+      rules?: readonly { labels: readonly string[]; flow: string }[];
+    }
+  | { mode: "choose"; offer: readonly string[] };
 
 /** A flow of the organization's, as projects read it. */
 export interface LibraryFlow {

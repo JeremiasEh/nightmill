@@ -3947,6 +3947,7 @@ describe.skipIf(!databaseUrl)("API", () => {
         registries: [],
         stages: [],
         flows: [],
+        flowPolicy: null,
         minimum: {
           gate: "auto",
           autoApprove: "medium",
@@ -4013,6 +4014,7 @@ describe.skipIf(!databaseUrl)("API", () => {
         registries: [],
         stages: [],
         flows: [],
+        flowPolicy: null,
         minimum: {
           gate: "auto",
           autoApprove: "medium",
@@ -4084,6 +4086,7 @@ describe.skipIf(!databaseUrl)("API", () => {
           registries: [],
           stages: [],
           flows: [],
+          flowPolicy: null,
           minimum: { ...minimum, stages: [], suites: {}, fixedAgents: false },
           models: { aliases: {}, allowed: [], fallbacks: {} },
           runs: {},
@@ -4894,6 +4897,39 @@ describe.skipIf(!databaseUrl)("API", () => {
         "flow standard: draft changed",
         "flow standard: version 1 published",
         "flow standard: draft added",
+      ]);
+    });
+
+    it("keeps a flow policy, for all projects and per group", async () => {
+      await start();
+      const set = (body: unknown, path = "/policies/flow-policy") =>
+        call("PUT", path, { body }, api);
+      expect((await set({ mode: "choose", offer: ["nightmill://quick"] })).statusCode).toBe(200);
+      expect((await call("GET", "/policies", {}, api)).json().flowPolicy).toEqual({
+        mode: "choose",
+        offer: ["nightmill://quick"],
+        rules: [],
+      });
+      const empty = await set({ mode: "choose", offer: [] });
+      expect(empty.statusCode).toBe(400);
+      expect(empty.json().error).toContain("offer at least one flow");
+      expect((await set({ mode: "enforced" })).json().error).toContain("name the flow it enforces");
+      expect((await set({ mode: "choose", offer: ["own"] })).statusCode).toBe(400);
+      expect(
+        (
+          await set({
+            mode: "enforced",
+            flow: "org://standard",
+            rules: [{ labels: ["bug"], flow: "nightmill://quick@1" }],
+          })
+        ).statusCode,
+      ).toBe(200);
+      expect((await call("DELETE", "/policies/flow-policy", {}, api)).statusCode).toBe(200);
+      expect((await call("GET", "/policies", {}, api)).json().flowPolicy).toBeNull();
+      expect((await settingsStore.history()).map((version) => version.comment)).toEqual([
+        "flow policy removed",
+        "flow policy: flow org://standard enforced, 1 by labels",
+        "flow policy: projects choose among nightmill://quick",
       ]);
     });
 
