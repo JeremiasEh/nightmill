@@ -4166,12 +4166,41 @@ describe("audit log", () => {
       url: "https://changes.example.com/n",
       secret: "board",
     });
+    // Or Jira, by its site, project and statuses.
+    await user.click(await screen.findByRole("button", { name: "Done" }));
+    await user.selectOptions(await screen.findByLabelText("What it is"), "external");
+    await user.selectOptions(screen.getByLabelText("What it asks"), "jira");
+    await user.type(screen.getByLabelText("Jira site"), "https://acme.atlassian.net");
+    await user.type(screen.getByLabelText("Project key"), "cab");
+    await user.type(
+      screen.getByLabelText("Account's e-mail address (Jira Cloud)"),
+      "bot@acme.example",
+    );
+    await user.type(screen.getByLabelText("Secret to sign in with, stages_…"), "jira");
+    await user.click(screen.getByRole("button", { name: "Add the stage" }));
+    expect(draft.stages["external-2"]).toEqual({
+      kind: "external",
+      secret: "jira",
+      jira: {
+        url: "https://acme.atlassian.net",
+        email: "bot@acme.example",
+        project: "CAB",
+        approved: ["Approved"],
+        rejected: ["Declined"],
+      },
+    });
     // A project's own flow only uses the library's checks.
     rendered.rerender(view(false));
     await user.click(await screen.findByRole("button", { name: "Done" }));
     const options = within(await screen.findByLabelText("What it is")).getAllByRole("option");
     expect(options.map((option) => option.getAttribute("value"))).not.toContain("check");
-    expect(options.map((option) => option.getAttribute("value"))).not.toContain("external");
+    // Another system only as the project's own CI/CD: the others send its data out.
+    await user.selectOptions(screen.getByLabelText("What it is"), "external");
+    expect(
+      within(screen.getByLabelText("What it asks"))
+        .getAllByRole("option")
+        .map((option) => option.getAttribute("value")),
+    ).toEqual(["pipeline"]);
     // nightmill's own: its image, so no agent.
     await user.selectOptions(screen.getByLabelText("What it is"), "nightmill-check:secret-scan");
     expect(screen.queryByLabelText("Agent")).toBeNull();

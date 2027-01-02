@@ -528,6 +528,17 @@ const ORGANIZATION_KINDS: Record<string, string> = {
   external: "an `external` stage sends the ticket's data to another system, signed with a secret",
 };
 
+/** An `external` stage that asks only the project's own CI/CD. */
+export function ownPipeline(stage: Record<string, unknown>): boolean {
+  return (
+    stage.kind === "external" &&
+    stage.pipeline !== undefined &&
+    stage.url === undefined &&
+    stage.jira === undefined &&
+    stage.servicenow === undefined
+  );
+}
+
 /**
  * A `check` stage runs an image of someone's choosing on the project's code,
  * and an `external` one sends its data out: administrators define them, in
@@ -536,8 +547,9 @@ const ORGANIZATION_KINDS: Record<string, string> = {
 export function ownCheckStages(input: unknown): { path: PathKey[]; message: string }[] {
   if (!isObject(input) || !isObject(input.stages)) return [];
   return Object.entries(input.stages).flatMap(([name, stage]) => {
+    // One that asks the project's own CI/CD sends nothing out: the project may write it.
     const why =
-      isObject(stage) && typeof stage.kind === "string"
+      isObject(stage) && typeof stage.kind === "string" && !ownPipeline(stage)
         ? ORGANIZATION_KINDS[stage.kind]
         : undefined;
     return why === undefined

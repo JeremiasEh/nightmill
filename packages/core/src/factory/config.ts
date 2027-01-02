@@ -356,10 +356,8 @@ export interface ExternalStage {
   from?: string;
   onFail?: OnFail;
   limits?: StageLimits;
-  /** Where nightmill sends the request: `https://…`. */
-  url: string;
-  /** The secret that signs both ways: `stages_<secret>` in nightmill's secrets. */
-  secret: string;
+  /** The system it asks, and how. */
+  system: ExternalSystem;
   /** Hours to wait for the answer. */
   answerWithin: number;
   /** None: the server calls, not a sandbox. */
@@ -367,6 +365,33 @@ export interface ExternalStage {
   /** Sent along in the request. */
   settings: Record<string, unknown>;
 }
+
+/**
+ * What an `external` stage asks: an address that answers at nightmill's
+ * callback, a pipeline of the repository's CI/CD, a Jira issue or a
+ * ServiceNow change request. `secret` is `stages_<secret>` in nightmill's secrets.
+ */
+export type ExternalSystem =
+  | { kind: "webhook"; url: string; secret: string }
+  | { kind: "pipeline"; pipeline: PipelineStep }
+  | {
+      kind: "jira";
+      url: string;
+      email?: string;
+      project: string;
+      issueType: string;
+      approved: string[];
+      rejected: string[];
+      fields: Record<string, unknown>;
+      secret: string;
+    }
+  | {
+      kind: "servicenow";
+      url: string;
+      user?: string;
+      fields: Record<string, string>;
+      secret: string;
+    };
 
 /** Tells channels that the ticket got here, and goes on at once. */
 export interface NotifyStage {
@@ -669,8 +694,7 @@ function normalizeStage(input: ValidInput, name: string, stage: ValidStage): Sta
       ...base,
       network: [],
       kind: "external",
-      url: stage.url as string,
-      secret: stage.secret as string,
+      system: externalSystem(stage),
       answerWithin: stage.answerWithin ?? 72,
     };
   }
@@ -1077,4 +1101,47 @@ export function suitesScript(
     )
     .concat(`echo "nightmill: all ${word}s passed"`)
     .join("\n");
+}
+
+function externalSystem(stage: ValidStage): ExternalSystem {
+  const secret = stage.secret as string;
+  const origin = (url: string) => url.replace(/\/$/, "");
+  if (stage.pipeline !== undefined) {
+    const { workflow, ref, inputs } = stage.pipeline;
+    return {
+      kind: "pipeline",
+      pipeline: {
+        ...(workflow !== undefined && { workflow }),
+        ref: ref ?? "branch",
+        inputs: inputs ?? {},
+        // Unused: the stage waits `answerWithin`.
+        timeout: (stage.answerWithin ?? 72) * 60,
+      },
+    };
+  }
+  if (stage.jira !== undefined) {
+    const { url, email, project, issueType, approved, rejected, fields } = stage.jira;
+    return {
+      kind: "jira",
+      url: origin(url),
+      ...(email !== undefined && { email }),
+      project,
+      issueType: issueType ?? "Task",
+      approved,
+      rejected,
+      fields: fields ?? {},
+      secret,
+    };
+  }
+  if (stage.servicenow !== undefined) {
+    const { url, user, fields } = stage.servicenow;
+    return {
+      kind: "servicenow",
+      url: origin(url),
+      ...(user !== undefined && { user }),
+      fields: fields ?? {},
+      secret,
+    };
+  }
+  return { kind: "webhook", url: stage.url as string, secret };
 }

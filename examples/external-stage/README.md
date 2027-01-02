@@ -22,3 +22,13 @@ answer once it is decided.
 3. Start the receiver with the same secret, behind HTTPS:
    `NIGHTMILL_STAGE_SECRET=... node receiver.mjs`.
 4. A project uses it in its `factory.yaml`: `board: { uses: org://change-board }`.
+
+## Approvals in the CI/CD
+
+An external stage with a `pipeline` starts a pipeline whose job waits for an
+environment's reviewers:
+
+- [`approve.github.yml`](approve.github.yml): a GitHub Actions workflow, for
+  GitHub Environments with required reviewers;
+- [`approve.gitlab-ci.yml`](approve.gitlab-ci.yml): a GitLab job, for protected
+  environments with approvals.

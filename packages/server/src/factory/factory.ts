@@ -99,6 +99,7 @@ import {
   reviewComment,
   reviewPrompt,
 } from "./agent-review.js";
+import { ApprovalError, jiraApproval, type Opened, serviceNowApproval } from "./approvals.js";
 import { assessPrompt, DEFAULT_ASSESS_PROMPT, parseRating } from "./assessment.js";
 import {
   hasAutonomy,
@@ -212,6 +213,19 @@ export interface FactoryOptions {
   stageSecret?: (name: string) => Promise<Secret>;
   /** For `external` stages' requests; `fetch` by default. */
   fetch?: typeof fetch;
+}
+
+/** What an `external` stage's run keeps: whom it asked, until when, and what it opened there. */
+interface ExternalState {
+  system: string;
+  host: string;
+  sentAt: string;
+  answerBy: string;
+  /** The pipeline, issue or change request it looks at. */
+  ref?: string;
+  url?: string;
+  label?: string;
+  lookedAt?: string;
 }
 
 /** What a run is of: an agent's work, a command, a check, or a call to another system. */
@@ -2006,10 +2020,6 @@ export class Factory {
     });
   }
 
-  /**
-   * Starts the pipeline once (its id is kept, so a restart follows the same
-   * one), then asks the host how it goes until it ends or its time is up.
-   */
   /** Asks the system of an `external` stage; the run waits, with no sandbox, for its answer. */
   async #askExternal(
     context: CommandContext,
@@ -2021,15 +2031,52 @@ export class Factory {
   ): Promise<void> {
     const { publicUrl, stageSecret, pool, mirror } = this.#options;
     const fail = (reason: string) => this.#finish(context, runId, ref, { ok: false, reason });
-    if (publicUrl === undefined) {
+    const { system } = stage;
+    const answerBy = new Date(Date.now() + stage.answerWithin * 3_600_000);
+    const waiting = async (external: ExternalState, what: string) => {
+      await pool.query(
+        `update runs set status = 'running', started_at = now(), external = $2
+         where id = $1 and status = 'queued'`,
+        [runId, external],
+      );
+      await this.#reportCheck(context, ref, {
+        state: "pending",
+        description: `Waiting for ${what}`,
+      });
+      context.logger.info("asked another system, and waits for its answer", {
+        runId,
+        system: system.kind,
+        host: external.host,
+      });
+    };
+    const base = {
+      system: system.kind,
+      sentAt: new Date().toISOString(),
+      answerBy: answerBy.toISOString(),
+    };
+
+    if (system.kind === "pipeline") {
+      let started: { id: string; url: string };
+      try {
+        started = await this.#startPipeline(project, ticket, system.pipeline);
+      } catch (error) {
+        if (isRateLimited(error)) throw error;
+        return fail(errorMessage(error));
+      }
+      const external = { ...base, host: project.repo.host, ref: started.id, url: started.url };
+      await waiting(external, "the pipeline's reviewers");
+      return;
+    }
+
+    if (publicUrl === undefined && system.kind === "webhook") {
       return fail(
         "nightmill has no public address (`http.publicUrl`), so the other system has nowhere to answer",
       );
     }
-    const secret = await stageSecret?.(stage.secret).catch(() => undefined);
+    const secret = await stageSecret?.(system.secret).catch(() => undefined);
     if (secret === undefined) {
       return fail(
-        `the secret \`stages_${stage.secret}\` is not set: set it under Settings → Secrets`,
+        `the secret \`stages_${system.secret}\` is not set: set it under Settings → Secrets`,
       );
     }
     const branch = this.#branch(ticket);
@@ -2037,7 +2084,7 @@ export class Factory {
       ticket.cause?.change ??
       (await project.scm.findChangeRequest(project.repo, branch).catch(() => undefined));
     const commit = (await mirror.head(project.repo, branch).catch(() => undefined)) ?? null;
-    const answerBy = new Date(Date.now() + stage.answerWithin * 3_600_000);
+    const address = publicUrl ?? "https://nightmill.invalid";
     const request: ExternalRequest = {
       type: "stage.waiting",
       version: 1,
@@ -2050,25 +2097,41 @@ export class Factory {
         key: ticket.externalId,
         title: ticket.title,
         url: ticket.url,
-        link: new URL(`/tickets/${context.ticketId}`, publicUrl).href,
+        link: new URL(`/tickets/${context.ticketId}`, address).href,
       },
       change: { branch, commit, pullRequest: change?.url ?? null },
       settings: stage.settings,
       answer: {
-        url: new URL(`/api/v1/hooks/stages/${runId}`, publicUrl).href,
+        url: new URL(`/api/v1/hooks/stages/${runId}`, address).href,
         by: answerBy.toISOString(),
       },
     };
-    const refused = await sendExternal(stage.url, secret.reveal(), request, this.#options.fetch);
-    if (refused !== undefined) return fail(refused);
-    const host = new URL(stage.url).host;
-    await pool.query(
-      `update runs set status = 'running', started_at = now(), external = $2
-       where id = $1 and status = 'queued'`,
-      [runId, { host, sentAt: new Date().toISOString(), answerBy: answerBy.toISOString() }],
+    const host = new URL(system.url).host;
+    if (system.kind === "webhook") {
+      const refused = await sendExternal(system.url, secret.reveal(), request, this.#options.fetch);
+      if (refused !== undefined) return fail(refused);
+      await waiting({ ...base, host }, host);
+      return;
+    }
+    let opened: Opened;
+    try {
+      opened =
+        system.kind === "jira"
+          ? await jiraApproval.open(system, secret, request, this.#options.fetch)
+          : await serviceNowApproval.open(system, secret, request, this.#options.fetch);
+    } catch (error) {
+      return fail(`could not open the approval: ${errorMessage(error)}`);
+    }
+    await waiting(
+      { ...base, host, ref: opened.ref, url: opened.url, label: opened.label },
+      opened.label,
     );
-    await this.#reportCheck(context, ref, { state: "pending", description: `Waiting for ${host}` });
-    context.logger.info("asked another system, and waits for its answer", { runId, host });
+    await this.#say(
+      context,
+      project,
+      ticket,
+      `\`${stage.name}\` waits for approval in ${system.kind === "jira" ? "Jira" : "ServiceNow"}: [${opened.label}](${opened.url}).`,
+    );
   }
 
   /**
@@ -2092,26 +2155,18 @@ export class Factory {
       projectId: string;
       stage: string;
       attempt: number;
-      status: string;
-      external: unknown;
+      external: ExternalState | null;
     }>(
-      `select r.ticket_id as "ticketId", t.project_id as "projectId", r.stage, r.attempt,
-         r.status, r.external
+      `select r.ticket_id as "ticketId", t.project_id as "projectId", r.stage, r.attempt, r.external
        from runs r join tickets t on t.id = r.ticket_id where r.id = $1`,
       [runId],
     );
     const run = rows[0];
     if (run === undefined || run.external === null) return refused;
-    const project = await this.#options.projects.get(run.projectId);
-    const ticket = await this.#ticket(run.ticketId);
-    let stage: RunStage;
-    try {
-      stage = this.#stage(project, ticket, run.stage);
-    } catch {
-      return refused;
-    }
-    if (stage.kind !== "external") return refused;
-    const secret = await stageSecret?.(stage.secret).catch(() => undefined);
+    const stage = await this.#externalStage(run.projectId, run.ticketId, run.stage);
+    // Only an address answers here; Jira, ServiceNow and pipelines are looked at.
+    if (stage?.system.kind !== "webhook") return refused;
+    const secret = await stageSecret?.(stage.system.secret).catch(() => undefined);
     if (
       secret === undefined ||
       !externallySigned(secret.reveal(), delivery.timestamp, delivery.signature, delivery.body)
@@ -2130,7 +2185,33 @@ export class Factory {
     }
     // Signed for another run of the same secret: not for this one.
     if (answer.run !== runId) return refused;
-    // Once, and only while the run waits.
+    const taken = await this.#takeAnswer(store, { id: runId, ...run }, answer);
+    if (!taken) {
+      return { ok: false, status: 409, reason: "the run does not wait for an answer any more" };
+    }
+    return { ok: true };
+  }
+
+  async #externalStage(
+    projectId: string,
+    ticketId: string,
+    name: string,
+  ): Promise<ExternalStage | undefined> {
+    try {
+      const project = await this.#options.projects.get(projectId);
+      const stage = this.#stage(project, await this.#ticket(ticketId), name);
+      return stage.kind === "external" ? stage : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** Takes a decision, once and only while the run waits; false if it came too late. */
+  async #takeAnswer(
+    store: TicketStore,
+    run: { id: string; ticketId: string; stage: string; attempt: number },
+    answer: Omit<ExternalAnswer, "run">,
+  ): Promise<boolean> {
     const approved = answer.outcome === "approved";
     const summary = [
       `${approved ? "Approved" : "Rejected"}${answer.by ? ` by ${answer.by}` : ""}`,
@@ -2139,25 +2220,118 @@ export class Factory {
     ]
       .filter(Boolean)
       .join("\n");
-    const taken = await pool.query(
+    const taken = await this.#options.pool.query(
       `update runs set status = 'succeeded', finished_at = now() where id = $1 and status = 'running'`,
-      [runId],
+      [run.id],
     );
-    if (taken.rowCount === 0) {
-      return { ok: false, status: 409, reason: "the run does not wait for an answer any more" };
-    }
-    const ref = { stage: run.stage, attempt: run.attempt };
+    if (taken.rowCount === 0) return false;
     await store.submit(
       run.ticketId,
       {
         type: "run.succeeded",
-        ...ref,
+        stage: run.stage,
+        attempt: run.attempt,
         summary: summary.slice(0, 20_000),
         review: { approved, feedback: answerFeedback(run.stage, answer) },
       },
       AGENT,
     );
-    return { ok: true };
+    return true;
+  }
+
+  /**
+   * `external` stages nightmill looks at, Jira, ServiceNow and pipelines: each
+   * at most once a minute, by one server, until it is decided.
+   */
+  async #lookExternal(store: TicketStore): Promise<void> {
+    const { pool, logger, stageSecret, fetch: fetcher } = this.#options;
+    const { rows } = await pool.query<{
+      id: string;
+      ticketId: string;
+      projectId: string;
+      stage: string;
+      attempt: number;
+      external: ExternalState;
+    }>(
+      `update runs r set external = r.external || jsonb_build_object('lookedAt', now())
+       from tickets t
+       where t.id = r.ticket_id and r.status = 'running' and r.external ? 'ref'
+         and coalesce((r.external->>'lookedAt')::timestamptz, 'epoch') < now() - interval '50 seconds'
+       returning r.id, r.ticket_id as "ticketId", t.project_id as "projectId", r.stage, r.attempt,
+         r.external`,
+    );
+    for (const run of rows) {
+      const ref = run.external.ref as string;
+      const fail = async (reason: string) => {
+        const failed = await pool.query(
+          `update runs set status = 'failed', finished_at = now(), error = $2
+           where id = $1 and status = 'running'`,
+          [run.id, reason],
+        );
+        if ((failed.rowCount ?? 0) > 0) {
+          await store.submit(
+            run.ticketId,
+            { type: "run.failed", stage: run.stage, attempt: run.attempt, reason },
+            AGENT,
+          );
+        }
+      };
+      try {
+        const stage = await this.#externalStage(run.projectId, run.ticketId, run.stage);
+        if (stage === undefined) {
+          await fail(`the stage \`${run.stage}\` asks no other system any more`);
+          continue;
+        }
+        const { system } = stage;
+        if (system.kind === "webhook") continue;
+        if (system.kind === "pipeline") {
+          const project = await this.#options.projects.get(run.projectId);
+          const pipeline = await project.scm.pipeline?.(project.repo, ref);
+          if (pipeline === undefined) continue;
+          const url = run.external.url;
+          if (pipeline.state === "succeeded") {
+            await this.#takeAnswer(store, run, { outcome: "approved", ...(url && { url }) });
+          } else if (pipeline.state === "failed") {
+            await this.#takeAnswer(store, run, {
+              outcome: "rejected",
+              comment:
+                "The pipeline failed, or its environment's reviewers rejected the deployment.",
+              ...(url && { url }),
+            });
+          } else if (pipeline.state === "cancelled") {
+            await fail("the pipeline was cancelled");
+          }
+          continue;
+        }
+        const secret = await stageSecret?.(system.secret).catch(() => undefined);
+        if (secret === undefined) continue;
+        const looked =
+          system.kind === "jira"
+            ? await jiraApproval.look(system, secret, ref, fetcher)
+            : await serviceNowApproval.look(system, secret, ref, fetcher);
+        if (looked.outcome !== undefined) {
+          const url = run.external.url;
+          await this.#takeAnswer(store, run, {
+            outcome: looked.outcome,
+            ...(looked.comment !== undefined && { comment: looked.comment }),
+            ...(looked.by !== undefined && { by: looked.by }),
+            ...(url && { url }),
+          });
+        }
+      } catch (error) {
+        if (error instanceof ApprovalError && error.final) {
+          await fail(`${run.external.label ?? "the approval"} is gone: ${error.message}`).catch(
+            () => {},
+          );
+          continue;
+        }
+        // A hiccup there: look again in a minute.
+        logger.warn("cannot look at an external stage's approval", {
+          runId: run.id,
+          reason: errorMessage(error),
+        });
+      }
+    }
   }
 
   /** `external` stages whose answer did not come in time: their runs fail, and a person looks. */
@@ -2192,6 +2366,52 @@ export class Factory {
     }
   }
 
+  /** Starts a pipeline of the repository's CI/CD at the step's ref; throws why it could not. */
+  async #startPipeline(
+    project: Project,
+    ticket: TicketRow,
+    step: PipelineStep,
+  ): Promise<{ id: string; url: string; ref: string; commit: string }> {
+    const { mirror } = this.#options;
+    const { scm, repo } = project;
+    if (scm.startPipeline === undefined || scm.pipeline === undefined) {
+      throw new Error(`${repo.host} cannot start pipelines`);
+    }
+    const branch = this.#branch(ticket);
+    const at =
+      step.ref === "branch"
+        ? branch
+        : step.ref === "default"
+          ? await scm.defaultBranch(repo)
+          : step.ref;
+    await mirror.sync(repo, await scm.remote(repo));
+    const commit = (await mirror.head(repo, at)) ?? "";
+    const inputs = Object.fromEntries(
+      Object.entries(step.inputs).map(([key, value]) => [
+        key,
+        value
+          .replaceAll("<ticket>", branchSegment(ticket.externalId))
+          .replaceAll("<branch>", branch)
+          .replaceAll("<commit>", commit),
+      ]),
+    );
+    try {
+      const run = await scm.startPipeline(repo, {
+        ...(step.workflow !== undefined && { workflow: step.workflow }),
+        ref: at,
+        inputs,
+      });
+      return { id: run.id, url: run.url, ref: at, commit };
+    } catch (error) {
+      if (isRateLimited(error)) throw error;
+      throw new Error(`could not start the pipeline: ${errorMessage(error)}`);
+    }
+  }
+
+  /**
+   * Starts the pipeline once (its id is kept, so a restart follows the same
+   * one), then asks the host how it goes until it ends or its time is up.
+   */
   async #runPipeline(
     context: CommandContext,
     project: Project,
@@ -2200,7 +2420,7 @@ export class Factory {
     ref: RunRef,
     step: PipelineStep,
   ): Promise<void> {
-    const { pool, mirror } = this.#options;
+    const { pool } = this.#options;
     const { scm, repo } = project;
     if (scm.startPipeline === undefined || scm.pipeline === undefined) {
       const reason = `${repo.host} cannot start pipelines: deploy with a \`command\` instead`;
@@ -2214,42 +2434,19 @@ export class Factory {
     let started = rows[0]?.pipeline ?? null;
     let since = rows[0]?.startedAt ?? new Date();
     if (started === null) {
-      const branch = this.#branch(ticket);
-      const at =
-        step.ref === "branch"
-          ? branch
-          : step.ref === "default"
-            ? await scm.defaultBranch(repo)
-            : step.ref;
-      await mirror.sync(repo, await scm.remote(repo));
-      const commit = (await mirror.head(repo, at)) ?? "";
-      const inputs = Object.fromEntries(
-        Object.entries(step.inputs).map(([key, value]) => [
-          key,
-          value
-            .replaceAll("<ticket>", branchSegment(ticket.externalId))
-            .replaceAll("<branch>", branch)
-            .replaceAll("<commit>", commit),
-        ]),
-      );
-      let run: { id: string; url: string };
+      let run: { id: string; url: string; ref: string; commit: string };
       try {
-        run = await scm.startPipeline(repo, {
-          ...(step.workflow !== undefined && { workflow: step.workflow }),
-          ref: at,
-          inputs,
-        });
+        run = await this.#startPipeline(project, ticket, step);
       } catch (error) {
         if (isRateLimited(error)) throw error;
-        const reason = `could not start the pipeline: ${error instanceof Error ? error.message : String(error)}`;
-        await this.#finish(context, runId, ref, { ok: false, reason });
+        await this.#finish(context, runId, ref, { ok: false, reason: errorMessage(error) });
         return;
       }
       started = { id: run.id, url: run.url };
       since = new Date();
       await pool.query(
         `update runs set status = 'running', started_at = now(), pipeline = $2 where id = $1`,
-        [runId, { id: run.id, url: run.url, ref: at, commit }],
+        [runId, { id: run.id, url: run.url, ref: run.ref, commit: run.commit }],
       );
       context.logger.info("started a pipeline of the repository's CI/CD", {
         runId,
@@ -2435,7 +2632,8 @@ export class Factory {
 
   /**
    * The runs of these projects that wait for the runner or go on, of tickets
-   * still at work. With `before`, only those that began before that run.
+   * still at work. With `before`, only those that began before that run. Not
+   * those that wait for another system's answer: they hold no sandbox.
    */
   async #activeRuns(projects: readonly string[], before?: string): Promise<number> {
     const { rows } = await this.#options.pool.query<{ count: number }>(
@@ -2443,6 +2641,7 @@ export class Factory {
        join tickets t on t.id = r.ticket_id join projects p on p.id = t.project_id
        left join runs own on own.id = $2
        where p.slug = any($1) and r.status in ('queued', 'running') and t.status = 'running'
+         and r.external is null
          and ($2::uuid is null or (r.id <> own.id and (r.created_at, r.id) < (own.created_at, own.id)))`,
       [projects, before ?? null],
     );
@@ -2456,7 +2655,7 @@ export class Factory {
        join tickets t on t.id = r.ticket_id
        join runs own on own.id = $2
        where r.agent_runtime = $1 and r.status in ('queued', 'running') and t.status = 'running'
-         and r.id <> own.id and (r.created_at, r.id) < (own.created_at, own.id)`,
+         and r.external is null and r.id <> own.id and (r.created_at, r.id) < (own.created_at, own.id)`,
       [agent, before],
     );
     return rows[0]?.count ?? 0;
@@ -3130,6 +3329,9 @@ export class Factory {
    * tickets that were waiting for the budget, and starts tasks that are due.
    */
   async poll(store: TicketStore): Promise<void> {
+    await this.#lookExternal(store).catch((error: unknown) =>
+      this.#options.logger.warn("cannot look at external stages", { reason: errorMessage(error) }),
+    );
     await this.#overdueExternal(store).catch((error: unknown) =>
       this.#options.logger.warn("cannot look for answers that did not come", {
         reason: errorMessage(error),

@@ -44,6 +44,7 @@ export {
   deployScript,
   type Environment,
   type ExternalStage,
+  type ExternalSystem,
   type FactoryConfig,
   type FactoryDefaults,
   FINDING_SEVERITIES,
@@ -104,6 +105,7 @@ export {
   type FactoryResult,
   formatFactoryError,
   ownCheckStages,
+  ownPipeline,
   parseFactoryYaml,
 } from "./parse.js";
 export { type Replay, replayPipeline, ticketPipeline } from "./replay.js";
