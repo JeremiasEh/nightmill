@@ -387,7 +387,7 @@
               },
               {
                 "type": "string",
-                "pattern": "^org:\\/\\/[a-z0-9][a-z0-9-]{0,62}(@[1-9][0-9]{0,5})?$"
+                "pattern": "^org:\\/\\/[a-z0-9][a-z0-9-]{0,62}(\\/[a-z0-9][a-z0-9-]{0,62})?(@[1-9][0-9]{0,5})?$"
               }
             ]
           },
@@ -961,7 +961,7 @@
         "default": {
           "description": "The flow of the project's tickets: `org://<name>` of the organization's flows, `nightmill://<name>` of nightmill's, `@<version>` to pin one, or `own` for the project's `stages`. Default: `own`.",
           "type": "string",
-          "pattern": "^(own|(org|nightmill):\\/\\/([a-z0-9][a-z0-9-]{0,62})(?:@([1-9][0-9]{0,5}))?)$"
+          "pattern": "^(own|(org|nightmill):\\/\\/([a-z0-9][a-z0-9-]{0,62}(?:\\/[a-z0-9][a-z0-9-]{0,62})?)(?:@([1-9][0-9]{0,5}))?)$"
         },
         "rules": {
           "description": "The first rule whose `when` holds gives a ticket its flow.",
@@ -977,7 +977,7 @@
               },
               "flow": {
                 "type": "string",
-                "pattern": "^(own|(org|nightmill):\\/\\/([a-z0-9][a-z0-9-]{0,62})(?:@([1-9][0-9]{0,5}))?)$"
+                "pattern": "^(own|(org|nightmill):\\/\\/([a-z0-9][a-z0-9-]{0,62}(?:\\/[a-z0-9][a-z0-9-]{0,62})?)(?:@([1-9][0-9]{0,5}))?)$"
               }
             },
             "required": [

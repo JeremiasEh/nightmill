@@ -19,6 +19,8 @@ import type {
   NewPasswordView,
   NotificationChannelView,
   OnboardingView,
+  PackPreviewView,
+  PackView,
   PersonalTokenView,
   PoliciesPreviewView,
   PoliciesView,
@@ -349,6 +351,26 @@ export const setFlowPolicy = (
 ) => request<{ version: number }>("PUT", `${policiesPath(group)}/flow-policy`, { body: policy });
 export const removeFlowPolicy = (group?: string) =>
   request<{ version: number }>("DELETE", `${policiesPath(group)}/flow-policy`);
+/** A stage pack: a git repository of stages and flows, at a tag or commit. */
+export const setStagePack = (
+  name: string,
+  pack: { repository: string; ref: string; scm?: string },
+) =>
+  request<{ version: number }>("PUT", `/policies/packs/${encodeURIComponent(name)}`, {
+    body: pack,
+  });
+export const removeStagePack = (name: string) =>
+  request<{ version: number }>("DELETE", `/policies/packs/${encodeURIComponent(name)}`);
+export const stagePackTags = (name: string) =>
+  request<{ tags: { name: string; commit: string }[] }>(
+    "GET",
+    `/policies/packs/${encodeURIComponent(name)}/tags`,
+  );
+export const previewStagePack = (name: string, ref: string) =>
+  request<PackPreviewView>("POST", `/policies/packs/${encodeURIComponent(name)}/preview`, {
+    body: { ref },
+  });
+export type { PackPreviewView, PackView };
 export const removeLibraryStage = (name: string, group?: string) =>
   request<{ version: number }>(
     "DELETE",

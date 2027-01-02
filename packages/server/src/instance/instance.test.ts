@@ -698,6 +698,15 @@ describe.skipIf(!databaseUrl)("ConfiguredProjects", () => {
         plugins,
       });
     const projects = open();
+    // Stage packs are read with the code host of the projects on their host, or the one named.
+    await expect(projects.scmFor("example.com/acme/stages", undefined)).resolves.toBeDefined();
+    await expect(projects.scmFor("other.example/acme/stages", undefined)).rejects.toThrow(
+      "no project is on other.example: say with `scm` which SCM host reads other.example/acme/stages",
+    );
+    await expect(projects.scmFor("other.example/acme/stages", "local")).resolves.toBeDefined();
+    await expect(projects.scmFor("other.example/acme/stages", "gitlab")).rejects.toThrow(
+      "there is no SCM host gitlab under scm",
+    );
     await projects.prepare();
 
     await commit({ "README.md": "# Shop\n" });

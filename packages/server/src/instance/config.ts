@@ -114,6 +114,27 @@ const FlowPolicySchema = z
     }
   });
 
+/** A git repository of stages and flows, pinned: a tag, or a commit. */
+export const StagePack = z.strictObject({
+  /** Such as `github.com/acme/nightmill-stages`, on a host nightmill has under `scm`. */
+  repository: z
+    .string()
+    .trim()
+    .regex(
+      /^[a-z0-9.-]+(:\d+)?(\/[A-Za-z0-9._-]+){2,}$/,
+      "a repository such as `github.com/acme/stages`",
+    ),
+  /** A tag, such as `v1.2.0`, or a commit: read once, so it should not move. */
+  ref: z
+    .string()
+    .trim()
+    .min(1)
+    .max(200)
+    .regex(/^[A-Za-z0-9][A-Za-z0-9._/-]*$/, "a tag such as `v1.2.0`, or a commit"),
+  /** The SCM host of `scm` it is read with; default: that of the projects on its host. */
+  scm: Name.optional(),
+});
+
 /** A flow's stages and edges, as `factory.yaml` writes them; checked on their own here. */
 const FlowContent = z
   .object({ stages: z.record(z.string(), z.unknown()), edges: z.array(z.unknown()).optional() })
@@ -637,7 +658,18 @@ const POLICIES = {
        * Stages of the library each pipeline has, by name: added after the last
        * stage that changes code, where the pipeline does not use them yet.
        */
-      library: z.array(Name.max(63)).max(20).default([]),
+      library: z
+        .array(
+          z
+            .string()
+            .max(104)
+            .regex(
+              /^[a-z0-9][a-z0-9-]{0,62}(\/[a-z0-9][a-z0-9-]{0,62})?$/,
+              "a stage of the library, or `<pack>/<stage>` of a stage pack",
+            ),
+        )
+        .max(20)
+        .default([]),
       /**
        * Checks every pipeline runs and no project can drop, such as secret
        * scanning or licence checks: a shell command each, run in the project's
@@ -1059,6 +1091,16 @@ export const InstanceConfig = z
         /** What all projects together may spend, besides each project's own budget. */
         budget: BudgetRules.optional(),
         /**
+         * Stage packs: git repositories with `stages/*.yaml` and `flows/*.yaml`,
+         * at a tag or commit. Projects use their stages as
+         * `uses: org://<pack>/<stage>` and their flows as `org://<pack>/<flow>`.
+         * Only for all projects: a pack may bring checks and external stages.
+         */
+        packs: z
+          .record(Name.max(40), StagePack)
+          .refine((packs) => Object.keys(packs).length <= 50, "at most 50")
+          .default({}),
+        /**
          * Project groups, such as `regulated` or `internal-tools`: what their
          * projects get besides what all projects get.
          */
@@ -1232,7 +1274,7 @@ export const InstanceConfig = z
     });
   });
 export type InstanceConfig = z.infer<typeof InstanceConfig>;
-export type PoliciesContent = Omit<InstanceConfig["policies"], "groups" | "exceptions">;
+export type PoliciesContent = Omit<InstanceConfig["policies"], "groups" | "exceptions" | "packs">;
 export type PolicyException = z.infer<typeof PolicyException>;
 
 /** Whether an exception still counts on `now`: until the end of its last day, in UTC. */

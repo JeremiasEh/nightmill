@@ -28,6 +28,7 @@ import {
   SecretStore,
   SecretsFileError,
   SettingsStore,
+  StagePacks,
   tarOf,
   VaultClient,
   WRAPPED_KEY_FILE,
@@ -37,6 +38,7 @@ import type { Pool } from "pg";
 import { runAuditCommand } from "./audit-command.js";
 import { runTicketCommand, runUserCommand, USAGE, UsageError } from "./commands.js";
 import { runConfigCommand } from "./config-command.js";
+import { runPackCommand } from "./pack-command.js";
 import { runSecretCommand } from "./secret-command.js";
 
 const write = (text: string) => {
@@ -256,8 +258,46 @@ async function main(): Promise<void> {
       if (!whole) process.exitCode = 1;
       return;
     }
-    const { config } = await store.load();
+    const { config: stored } = await store.load();
+    // The packs the server read; the command line reads none itself, but `pack update`.
+    const packs = new StagePacks({
+      pool,
+      mirror: openMirror(stored, pool),
+      host: () => Promise.reject(new Error("the command line reads no stage packs")),
+      logger,
+    });
+    await packs.load(stored, { read: false });
+    const config = packs.apply(stored);
+    store.extend = (read) => packs.apply(read);
     if (command === "check") return await check(config, pool, secrets);
+    if (command === "pack") {
+      // Into a git copy of its own: the server fetches into the shared one.
+      const gitDirectory = await mkdtemp(join(tmpdir(), "nightmill-pack-"));
+      try {
+        const projects = new ConfiguredProjects({
+          config,
+          pool,
+          mirror: openMirror(config),
+          logger,
+          secrets,
+        });
+        const reader = new StagePacks({
+          pool,
+          mirror: openMirror({ ...config, gitDirectory }),
+          host: (repository, scm) => projects.scmFor(repository, scm),
+          logger,
+        });
+        return await runPackCommand(args.slice(1), {
+          store,
+          loaded: async () => packs.list(),
+          read: (name, repository, ref, scm) => reader.read(name, repository, ref, scm),
+          tags: (repository, scm) => reader.tags(repository, scm),
+          write,
+        });
+      } finally {
+        await rm(gitDirectory, { recursive: true, force: true });
+      }
+    }
     if (command === "user") {
       return await runUserCommand(args.slice(1), {
         pool,

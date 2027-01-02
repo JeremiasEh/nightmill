@@ -106,7 +106,7 @@ const ORGANIZATION = "default";
  * once it is merged, and never from a run's branch.
  */
 export class ConfiguredProjects implements Projects {
-  readonly #options: ConfiguredProjectsOptions;
+  #options: ConfiguredProjectsOptions;
   readonly #plugins: PluginRegistry;
   readonly #scm = new Map<string, Promise<ScmHost>>();
   #agents: Promise<Map<string, ConfiguredAgent>> | undefined;
@@ -297,6 +297,33 @@ export class ConfiguredProjects implements Projects {
       host: trackerHost(plugin, settings, this.#scmName(project)),
     });
     return tracker;
+  }
+
+  /**
+   * The configuration with what nightmill adds to it, such as the stage
+   * packs' stages in the library: before a project is read.
+   */
+  useConfig(config: InstanceConfig): void {
+    this.#options = { ...this.#options, config };
+  }
+
+  /**
+   * The SCM host a repository outside the projects is read with: `scm` by its
+   * name, or that of a project on the same host. Never a guess: an SCM host
+   * of another server would read another repository.
+   */
+  async scmFor(repository: string, scm: string | undefined): Promise<ScmHost> {
+    const { config } = this.#options;
+    const host = repository.split("/")[0];
+    const onHost = config.projects.find((project) => project.repository.split("/")[0] === host);
+    const name = scm ?? (onHost && this.#scmName(onHost));
+    if (name === undefined) {
+      throw new Error(
+        `no project is on ${host}: say with \`scm\` which SCM host reads ${repository}`,
+      );
+    }
+    if (config.scm[name] === undefined) throw new Error(`there is no SCM host ${name} under scm`);
+    return this.#host(name);
   }
 
   /** The SCM host of that name, if a project uses it. */

@@ -36,6 +36,7 @@ import { COPY_SECRETS, copyKind, copyTarget, copyWhere } from "./instance/copy-t
 import { jsonLogger, openMirror, openPool, openRunLogs, readSecret } from "./instance/instance.js";
 import { VaultClient } from "./instance/kms.js";
 import { neededSecrets } from "./instance/needed-secrets.js";
+import { StagePacks } from "./instance/packs.js";
 import { joinServers } from "./instance/presence.js";
 import { ProjectSetup } from "./instance/project-setup.js";
 import { ConfiguredProjects } from "./instance/projects.js";
@@ -147,6 +148,16 @@ async function main(): Promise<void> {
     },
   );
   const projects = new ConfiguredProjects({ config, pool, mirror, logger, secrets });
+  // The stage packs' stages and flows join the library before a project is read.
+  const packs = new StagePacks({
+    pool,
+    mirror,
+    host: (repository, scm) => projects.scmFor(repository, scm),
+    logger,
+  });
+  await packs.load(config);
+  projects.useConfig(packs.apply(config));
+  store.extend = (read) => packs.apply(read);
   await projects.prepare();
   const logs = openRunLogs(config, logger, shared?.logs);
   if (shared) logger.info("servers share their work through storage", { where: shared.where });
@@ -236,6 +247,7 @@ async function main(): Promise<void> {
       return true;
     },
     stageAnswer: (runId, delivery) => factory.answerExternal(engine.store, runId, delivery),
+    packs,
     pool,
     store: engine.store,
     accounts,

@@ -2,6 +2,7 @@ export * from "./config.js";
 export { CopyDecryptionError, decryptCopy, ENCRYPTED } from "./copy-crypto.js";
 export * from "./instance.js";
 export * from "./kms.js";
+export * from "./packs.js";
 export * from "./presets.js";
 export * from "./project-setup.js";
 export * from "./projects.js";

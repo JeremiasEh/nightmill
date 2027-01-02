@@ -501,6 +501,30 @@ stages:
           stage: { kind: review, prompt: repo://.nightmill/pci.md }
   ```
 
+### Stage packs
+
+A stage pack is a git repository of library stages and flows, for when they go through pull requests of their own, or more than one nightmill uses them. Administrators add it under **Policies → Guardrails → Stage packs**, or in `nightmill.yaml`:
+
+```yaml
+policies:
+  packs:
+    acme: { repository: github.com/acme/nightmill-stages, ref: v1.4.0 }
+```
+
+The repository has a file per stage under `stages/` and per flow under `flows/`:
+
+```text
+stages/pci-review.yaml   # kind: review, prompt: repo://.nightmill/pci.md, onFail: { block: true }
+flows/regulated.yaml     # title: Regulated, stages: { build: { agent: developer }, pci: { uses: ./pci-review } }
+```
+
+- Projects use its stages as `uses: org://acme/pci-review` and its flows as `flows: { default: org://acme/regulated }`; the [flow policy](#which-flows-a-project-may-take) and the [minimum gates](deployment.md#minimum-gates) name them the same way. A flow of the pack names the pack's own stages as `uses: ./<name>`, so the pack works under any name.
+- Each file is what the library holds: a stage as `factory.yaml` writes one, a flow with `title`, `description`, `stages` and `edges`. nightmill checks them as it checks the library; a pack with a mistake is refused, with the file and what is wrong.
+- **`ref` is a tag or a full commit**, never a branch: the pack changes only when an administrator takes another tag. nightmill reads the pack with the code host of the projects on the repository's host, or the one `scm` names (`github`, `gitlab` or `bitbucket`, as under `scm`), reads it once per ref, and keeps what it read in its database. The tag or commit has to be on a branch of the repository.
+- **Updates**: **Check for updates** lists the repository's tags, and shows what the chosen one changes in the library before it is taken; `nightmill pack update acme v1.5.0` does the same on the server. Taking another ref is a change of the settings, with who and when in their history, and counts once nightmill restarts, which it does by itself. Git keeps the pack's history, so its stages and flows have no versions of their own in nightmill.
+- Prompts stay `repo://` paths, in each project's repository, or nightmill's own.
+- Packs are for all projects; a [project group](deployment.md#project-groups) uses them as any project does.
+
 ## Documents
 
 A stage can write a document instead of code, such as a story, a plan or an architecture decision. Later stages build on it:

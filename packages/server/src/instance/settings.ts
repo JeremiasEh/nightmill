@@ -214,11 +214,15 @@ export class SettingsStore {
     }
   }
 
+  /** What nightmill adds to the configuration it reads, such as the stage packs' stages. */
+  extend: ((config: InstanceConfig) => InstanceConfig) | undefined;
+
   /** The configuration that counts now. */
   async load(): Promise<Settings> {
     const latest = await this.latest();
     const settings = combine(this.#file, latest?.document ?? {}, this.#describe(latest));
-    return { ...settings, version: latest?.version ?? 0 };
+    const config = this.extend === undefined ? settings.config : this.extend(settings.config);
+    return { ...settings, config, version: latest?.version ?? 0 };
   }
 
   /**

@@ -401,7 +401,7 @@ export const FlowDefinition = z
 
 /** A flow: of the organization's, pinned or not, or the project's own `stages`. */
 export const FLOW_REF =
-  /^(own|(org|nightmill):\/\/([a-z0-9][a-z0-9-]{0,62})(?:@([1-9][0-9]{0,5}))?)$/;
+  /^(own|(org|nightmill):\/\/([a-z0-9][a-z0-9-]{0,62}(?:\/[a-z0-9][a-z0-9-]{0,62})?)(?:@([1-9][0-9]{0,5}))?)$/;
 const FlowRef = z
   .string()
   .regex(
@@ -467,7 +467,7 @@ const ConditionInput: z.ZodType<Condition> = z.lazy(() =>
 );
 
 /** What `uses` may say. */
-const USES_MESSAGE = `one of nightmill's built-in stages (${[...BUILTIN_STAGE_NAMES, ...BUILTIN_CHECK_NAMES].join(", ")}), or \`org://<name>\` for one of your organization's library, \`org://<name>@<version>\` for one of its versions`;
+const USES_MESSAGE = `one of nightmill's built-in stages (${[...BUILTIN_STAGE_NAMES, ...BUILTIN_CHECK_NAMES].join(", ")}), or \`org://<name>\` for one of your organization's library, \`org://<name>@<version>\` for one of its versions, \`org://<pack>/<name>\` for one of a stage pack`;
 
 export const StageInput = z
   .object({
@@ -544,7 +544,12 @@ export const StageInput = z
           ]),
           z
             .string()
-            .regex(/^org:\/\/[a-z0-9][a-z0-9-]{0,62}(@[1-9][0-9]{0,5})?$/, { error: USES_MESSAGE }),
+            .regex(
+              /^org:\/\/[a-z0-9][a-z0-9-]{0,62}(\/[a-z0-9][a-z0-9-]{0,62})?(@[1-9][0-9]{0,5})?$/,
+              {
+                error: USES_MESSAGE,
+              },
+            ),
         ],
         { error: USES_MESSAGE },
       )
