@@ -39,6 +39,14 @@ stages: # only needed for `own`
 - `default: own`, or no `default`, is the project's own `stages` and `edges`. A group's flow of a name comes before the one for all projects.
 - The project's page shows which flow its stages are, and the rules; **Show the flow as a picture** draws the flow its tickets take, and each rule's flow, as they run.
 - **As a picture.** Under **Flows**, each version and draft shows as a picture of how it runs for projects of its scope: the stages top to bottom, those side by side in one box, arrows where work goes once a stage passed (with the condition, where an edge has one), dashed where failed work goes back, and the stages the organization requires added where projects get them. Below it is what would stop projects from taking it, with the stages it is about marked; **YAML** shows it as written. nightmill's own flows are drawn the same way, with the agent that does the work.
+- **The editor.** **Add a flow** and **Change…** open a canvas, a panel beside it and the YAML view, which all show the same flow:
+  - **Add a stage** in the panel: an agent that does the work or verifies it, tests, a review of the pull request, a person's approval, the risk rating, a merge, a message, a stage of the library, or one of nightmill's stages that check one concern. It comes last.
+  - **Connect stages** by dragging from a stage's amber dot to where its work goes once it passed, and from its red dot to where failed work goes back; the first way written out writes out the order the stages had.
+  - **Click a stage** to rename it, change its settings as YAML, remove it, or lead ways from it without the canvas. **Click an arrow** to give it a condition on labels (or any condition, as YAML), to say whether stages side by side go on once all or one of them passed, or to remove it.
+  - **Write in the YAML view**, and the canvas follows once it reads.
+  - While it changes, nightmill checks it as projects would take it, and says what would stop them, with the stages it is about marked.
+  - A project with stages of its own changes them in the same editor: **Projects → Change its flow…** checks them with the project's groups and minimum, and proposes them as a pull request of its `factory.yaml`.
+  - **Compare** shows what changed between two versions, or a version and the draft: the stages and ways added, removed and changed, and the YAML line by line.
 
 #### Which flows a project may take
 

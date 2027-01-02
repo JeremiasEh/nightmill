@@ -4,9 +4,9 @@ import { z } from "zod";
 
 /**
  * What the web interface can change of a project's `factory.yaml`, by
- * proposing a pull request: the gates and models of its stages, and how much
- * nightmill approves and merges by itself. Everything else stays as written,
- * comments included.
+ * proposing a pull request: the gates and models of its stages, how much
+ * nightmill approves and merges by itself, and its own flow, its stages and
+ * edges as a whole. Everything else stays as written, comments included.
  */
 const Gate = z.enum(GATE_MODES);
 export const FactoryChange = z.strictObject({
@@ -34,6 +34,15 @@ export const FactoryChange = z.strictObject({
       comments: z.boolean().optional(),
     })
     .optional(),
+  /** Its own flow in place of the one it has: its `stages` and `edges`, as the editor writes them. */
+  flow: z
+    .strictObject({
+      stages: z
+        .record(z.string().max(100), z.record(z.string(), z.unknown()))
+        .refine((stages) => Object.keys(stages).length <= 100, "a flow has 100 stages at most"),
+      edges: z.array(z.unknown()).max(200).optional(),
+    })
+    .optional(),
 });
 export type FactoryChange = z.infer<typeof FactoryChange>;
 
@@ -53,6 +62,45 @@ export function editFactory(
     doc.setIn(path, value);
     changes.push(what);
   };
+  if (change.flow !== undefined) {
+    if (change.stages !== undefined) {
+      throw new FactoryEditError(
+        "change the flow, or the gates and models of its stages: not both",
+      );
+    }
+    const taken = doc.getIn(["flows", "default"]);
+    if (taken !== undefined && taken !== "own") {
+      throw new FactoryEditError(
+        `the project takes the flow ${String(taken)}: its own stages count only with \`flows: { default: own }\``,
+      );
+    }
+    const before = doc.toJS() as { stages?: Record<string, unknown>; edges?: unknown[] };
+    const [old, now] = [Object.keys(before.stages ?? {}), Object.keys(change.flow.stages)];
+    const same = (name: string) =>
+      JSON.stringify(before.stages?.[name]) === JSON.stringify(change.flow?.stages[name]);
+    const words = [
+      ...now.filter((name) => !old.includes(name)).map((name) => `stage ${name} added`),
+      ...old.filter((name) => !now.includes(name)).map((name) => `stage ${name} removed`),
+      ...now
+        .filter((name) => old.includes(name) && !same(name))
+        .map((name) => `stage ${name} changed`),
+    ];
+    const order =
+      JSON.stringify(old.filter((name) => now.includes(name))) !==
+      JSON.stringify(now.filter((name) => old.includes(name)));
+    if (words.length > 0 || order) doc.set("stages", doc.createNode(change.flow.stages));
+    if (order) words.push("the stages in another order");
+    if (change.flow.edges === undefined) {
+      if (doc.has("edges")) {
+        doc.delete("edges");
+        words.push("no edges: the stages run in the order they are listed");
+      }
+    } else if (JSON.stringify(before.edges) !== JSON.stringify(change.flow.edges)) {
+      doc.set("edges", doc.createNode(change.flow.edges));
+      words.push("the ways between the stages changed");
+    }
+    changes.push(...words);
+  }
   for (const [name, stage] of Object.entries(change.stages ?? {})) {
     const node = doc.getIn(["stages", name], true);
     // Only what the file has: a stage of `extends` or of a task is changed where it is.

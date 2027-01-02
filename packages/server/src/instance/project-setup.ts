@@ -12,6 +12,7 @@ import type { GitMirror } from "@nightmill/git";
 import type { Logger, RepoRef, ScmHost } from "@nightmill/sdk";
 import { JiraSettings } from "@nightmill/tracker-jira";
 import { LinearSettings } from "@nightmill/tracker-linear";
+import { parseDocument } from "yaml";
 import { z } from "zod";
 import type { ProjectSettingsView, ProjectsSettingsView } from "../api/types.js";
 import {
@@ -365,12 +366,9 @@ export class ProjectSetup {
    * Proposes a change of a project's `factory.yaml` as a pull request: the
    * file is in the repository, and changes there once it is merged.
    */
-  async proposeFactory(
-    slug: string,
-    change: FactoryChange,
-    author: { id?: string; name: string },
-  ): Promise<{ pullRequest: string; changes: string[] }> {
-    const { config, mirror, logger } = this.#options;
+  /** Its `factory.yaml` as its default branch has it now, and where that is. */
+  async #factoryFile(slug: string) {
+    const { config, mirror } = this.#options;
     const project = config.projects.find((each) => each.slug === slug);
     if (project === undefined)
       throw new ProjectSetupError(`there is no project ${slug}`, "invalid");
@@ -388,6 +386,50 @@ export class ProjectSetup {
         "conflict",
       );
     }
+    return { project, repo, host, branch, base, text };
+  }
+
+  /**
+   * Its own flow as `factory.yaml` writes it, to change in the editor: its
+   * `stages` and `edges`, and the flow it takes instead, if it names one.
+   */
+  async ownFlow(slug: string): Promise<{
+    stages: Record<string, Record<string, unknown>>;
+    edges: unknown[] | null;
+    takes: string | null;
+  }> {
+    const { text } = await this.#factoryFile(slug);
+    const doc = parseDocument(text);
+    if (doc.errors.length > 0) {
+      throw new ProjectSetupError("factory.yaml cannot be read: fix it first", "invalid");
+    }
+    const { stages, edges, flows } = (doc.toJS() ?? {}) as {
+      stages?: unknown;
+      edges?: unknown;
+      flows?: { default?: unknown };
+    };
+    const own = (value: unknown): value is Record<string, Record<string, unknown>> =>
+      typeof value === "object" &&
+      value !== null &&
+      !Array.isArray(value) &&
+      Object.values(value).every(
+        (stage) => typeof stage === "object" && stage !== null && !Array.isArray(stage),
+      );
+    const takes = flows?.default;
+    return {
+      stages: own(stages) ? stages : {},
+      edges: Array.isArray(edges) ? edges : null,
+      takes: typeof takes === "string" && takes !== "own" ? takes : null,
+    };
+  }
+
+  async proposeFactory(
+    slug: string,
+    change: FactoryChange,
+    author: { id?: string; name: string },
+  ): Promise<{ pullRequest: string; changes: string[] }> {
+    const { config, mirror, logger } = this.#options;
+    const { project, repo, host, branch, base, text } = await this.#factoryFile(slug);
     let edited: { text: string; changes: string[] };
     try {
       edited = editFactory(text, change);

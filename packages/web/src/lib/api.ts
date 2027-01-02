@@ -507,7 +507,24 @@ export interface FactoryChange {
   >;
   risk?: { autoApprove?: "none" | "low" | "medium"; autoMerge?: boolean };
   pullRequest?: { failedChecks?: boolean; comments?: boolean };
+  /** Its own flow as a whole: its stages and edges, in place of those it has. */
+  flow?: { stages: Record<string, Record<string, unknown>>; edges?: unknown[] };
 }
+/** A project's own flow as its factory.yaml writes it, and the flow it takes instead, if any. */
+export const ownFlow = (slug: string) =>
+  request<{
+    stages: Record<string, Record<string, unknown>>;
+    edges: unknown[] | null;
+    takes: string | null;
+  }>("GET", `/setup/projects/${encodeURIComponent(slug)}/flow`);
+/** A project's own flow as the project would take it. */
+export const checkProjectFlow = (
+  slug: string,
+  flow: { stages: Record<string, unknown>; edges?: unknown[] | null },
+) =>
+  request<FlowCheckView>("POST", `/setup/projects/${encodeURIComponent(slug)}/flow/check`, {
+    body: { stages: flow.stages, ...(Array.isArray(flow.edges) && { edges: flow.edges }) },
+  });
 /** How a project works, as nightmill read its `factory.yaml` last. */
 export type PipelineView = NonNullable<ProjectSettingsView["pipeline"]>;
 export const proposeFactory = (slug: string, change: FactoryChange) =>

@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { type FormEvent, useRef, useState } from "react";
 import { ExternalLink } from "../components/external-link.js";
+import { FlowEditor } from "../components/flow/editor.js";
 import { PictureOf } from "../components/flow/shown.js";
 import { Flow, FlowStep, StepNumber } from "../components/flow.js";
 import { Message } from "../components/message.js";
@@ -26,11 +27,14 @@ import { Card } from "../components/ui/card.js";
 import { Input } from "../components/ui/input.js";
 import {
   changeProject,
+  checkProjectFlow,
   checkReadiness,
   type FactoryChange,
+  ownFlow,
   type PipelineView,
   type ProjectChange,
   type ProjectSettingsView,
+  policiesQuery,
   projectSettingsQuery,
   projectsQuery,
   proposeFactory,
@@ -43,6 +47,7 @@ import {
   sessionQuery,
 } from "../lib/api.js";
 import { useDocs } from "../lib/docs.js";
+import type { FlowDraft } from "../lib/flow-model.js";
 import { formatCost, formatDateTime } from "../lib/format.js";
 import { PRESETS, type PresetName, presetOf } from "../lib/presets.js";
 import { matchesSearch, SEARCH_PROJECTS_FROM } from "../lib/project-search.js";
@@ -477,7 +482,7 @@ function ReadinessCheck({ slug, hasTask }: { slug: string; hasTask: boolean }) {
 
 function Pipeline({ project }: { project: ProjectSettingsView }) {
   const { pipeline } = project;
-  const [proposing, setProposing] = useState(false);
+  const [proposing, setProposing] = useState<"settings" | "flow" | false>(false);
   const [proposed, setProposed] = useState<{ pullRequest: string; changes: string[] }>();
   const [drawn, setDrawn] = useState(false);
   return (
@@ -589,7 +594,7 @@ function Pipeline({ project }: { project: ProjectSettingsView }) {
               </ul>
             </div>
           )}
-          {proposing ? (
+          {proposing === "settings" ? (
             <FactoryForm
               project={project}
               pipeline={pipeline}
@@ -598,21 +603,127 @@ function Pipeline({ project }: { project: ProjectSettingsView }) {
                 setProposed(done);
               }}
             />
-          ) : (
-            <Button
-              variant="outline"
-              className="mt-3"
-              onClick={() => {
-                setProposed(undefined);
-                setProposing(true);
+          ) : proposing === "flow" ? (
+            <ProjectFlowForm
+              project={project}
+              onDone={(done) => {
+                setProposing(false);
+                setProposed(done);
               }}
-            >
-              Propose changes…
-            </Button>
+            />
+          ) : (
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setProposed(undefined);
+                  setProposing("settings");
+                }}
+              >
+                Propose changes…
+              </Button>
+              {pipeline.flow === null && (
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    setProposed(undefined);
+                    setProposing("flow");
+                  }}
+                >
+                  Change its flow…
+                </Button>
+              )}
+            </div>
           )}
         </>
       )}
     </div>
+  );
+}
+
+/**
+ * The project's own flow on the canvas, proposed as a whole as a pull request
+ * of factory.yaml, checked as the project would take it while it changes.
+ */
+function ProjectFlowForm({
+  project,
+  onDone,
+}: {
+  project: ProjectSettingsView;
+  onDone: (done: { pullRequest: string; changes: string[] } | undefined) => void;
+}) {
+  const written = useQuery({
+    queryKey: ["own-flow", project.slug],
+    queryFn: () => ownFlow(project.slug),
+    staleTime: 0,
+  });
+  const policies = useQuery(policiesQuery);
+  const [draft, setDraft] = useState<FlowDraft>();
+  const [yamlProblem, setYamlProblem] = useState<string>();
+  const propose = useMutation({
+    mutationFn: (flow: FlowDraft) =>
+      proposeFactory(project.slug, {
+        flow: { stages: flow.stages, ...(flow.edges !== undefined && { edges: flow.edges }) },
+      }),
+    onSuccess: (done) => onDone(done),
+  });
+  if (written.isPending) return <p className="mt-3 text-muted-foreground">Reading its flow…</p>;
+  if (written.isError) {
+    return (
+      <p role="alert" className="mt-3 text-destructive">
+        {written.error.message}
+      </p>
+    );
+  }
+  if (written.data.takes !== null) {
+    return (
+      <p className="mt-3">
+        It takes the flow <code>{written.data.takes}</code>: change that flow under Policies, or
+        write stages of its own.
+      </p>
+    );
+  }
+  const shown: FlowDraft = draft ?? {
+    stages: written.data.stages,
+    ...(written.data.edges !== null && { edges: written.data.edges }),
+  };
+  const groups = (policies.data?.groups ?? []).filter((group) =>
+    group.projects.includes(project.slug),
+  );
+  return (
+    <Card className="mt-3 p-4">
+      <h4 className="mb-2 font-medium">Its flow, as a pull request of {project.factory}</h4>
+      <FlowEditor
+        value={shown}
+        onChange={setDraft}
+        check={(flow) => checkProjectFlow(project.slug, flow)}
+        scope={`project:${project.slug}`}
+        library={[
+          ...new Set([
+            ...(policies.data?.stages ?? []).map(({ name }) => name),
+            ...groups.flatMap((group) => (group.stages ?? []).map(({ name }) => name)),
+          ]),
+        ].sort()}
+        builtin={policies.data?.builtinStages ?? []}
+        onYamlProblem={setYamlProblem}
+      />
+      {(yamlProblem ?? (propose.isError ? propose.error.message : undefined)) && (
+        <p role="alert" className="mt-2 text-destructive text-sm">
+          {yamlProblem ?? propose.error?.message}
+        </p>
+      )}
+      <div className="mt-3 flex gap-2">
+        <Button
+          disabled={propose.isPending || yamlProblem !== undefined || draft === undefined}
+          onClick={() => draft && propose.mutate(draft)}
+        >
+          Propose as a pull request
+        </Button>
+        <Button variant="outline" onClick={() => onDone(undefined)}>
+          Cancel
+        </Button>
+      </div>
+    </Card>
   );
 }
 

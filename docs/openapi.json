@@ -7802,7 +7802,7 @@
         "operationId": "postSetupProjectsSlugFactory",
         "tags": ["Setup"],
         "summary": "Proposes a change of a project's factory.yaml as a pull request",
-        "description": "Gates and models of the stages it defines itself, risk.autoApprove and risk.autoMerge, and pullRequest.failedChecks and pullRequest.comments. Checked as nightmill reads the file; it takes effect once merged.\n\nNeeds the role admin.\n\nAnswers `{ pullRequest, changes }`.",
+        "description": "Gates and models of the stages it defines itself, risk.autoApprove and risk.autoMerge, and pullRequest.failedChecks and pullRequest.comments; or `flow`, its own stages and edges as a whole. Checked as nightmill reads the file; it takes effect once merged.\n\nNeeds the role admin.\n\nAnswers `{ pullRequest, changes }`.",
         "x-nightmill-role": "admin",
         "x-nightmill-token": false,
         "security": [
@@ -7891,6 +7891,32 @@
                       }
                     },
                     "additionalProperties": false
+                  },
+                  "flow": {
+                    "type": "object",
+                    "properties": {
+                      "stages": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string",
+                          "maxLength": 100
+                        },
+                        "additionalProperties": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {}
+                        }
+                      },
+                      "edges": {
+                        "maxItems": 200,
+                        "type": "array",
+                        "items": {}
+                      }
+                    },
+                    "required": ["stages"],
+                    "additionalProperties": false
                   }
                 },
                 "additionalProperties": false
@@ -7901,6 +7927,122 @@
         "responses": {
           "200": {
             "description": "`{ pullRequest, changes }`",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/setup/projects/{slug}/flow": {
+      "get": {
+        "operationId": "getSetupProjectsSlugFlow",
+        "tags": ["Setup"],
+        "summary": "A project's own flow, as its factory.yaml writes it",
+        "description": "Its `stages` and `edges` as written, to change in the flow editor, and `takes`: the flow it takes instead (`flows.default`), or null.\n\nNeeds the role admin.\n\nAnswers `{ stages, edges, takes }`.",
+        "x-nightmill-role": "admin",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ stages, edges, takes }`",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/setup/projects/{slug}/flow/check": {
+      "post": {
+        "operationId": "postSetupProjectsSlugFlowCheck",
+        "tags": ["Setup"],
+        "summary": "Checks a flow as a project would take it, and how it runs",
+        "description": "The body has the flow's `stages` and `edges`. Checked with the project's groups' library, models, minimum gates and required stages. Stores nothing.\n\nNeeds the role admin.\n\nAnswers `FlowCheckView`: `{ problems: [{ path, message }], picture: { nodes, edges } | null }`.",
+        "x-nightmill-role": "admin",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "stages": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {}
+                  },
+                  "edges": {
+                    "maxItems": 200,
+                    "type": "array",
+                    "items": {}
+                  }
+                },
+                "required": ["stages"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`FlowCheckView`: `{ problems: [{ path, message }], picture: { nodes, edges } | null }`",
             "content": {
               "application/json": {
                 "schema": {}

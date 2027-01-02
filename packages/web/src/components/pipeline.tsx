@@ -9,10 +9,13 @@ import {
   Minus,
   TriangleAlert,
 } from "lucide-react";
+import { useState } from "react";
 import { type Step, type StepState, stepsOf } from "../lib/steps.js";
 import { cn } from "../lib/utils.js";
 import { ExternalLink } from "./external-link.js";
+import { PictureOf } from "./flow/shown.js";
 import { Flow, FlowStep, StepNumber } from "./flow.js";
+import { Button } from "./ui/button.js";
 
 const LOOK: Record<StepState, { icon: LucideIcon; tone: string; label: string }> = {
   done: { icon: Check, tone: "text-success", label: "done" },
@@ -43,21 +46,59 @@ const KIND: Record<Step["kind"], string> = {
  */
 export function Pipeline({ ticket }: { ticket: TicketDetailView }) {
   const steps = stepsOf(ticket);
+  const [drawn, setDrawn] = useState(false);
   if (steps.length === 0) return null;
+  const picture = ticket.flow;
+  const toggle = picture && (
+    <div className="mb-2 flex gap-2">
+      <Button
+        className="h-7"
+        variant={drawn ? "outline" : "default"}
+        aria-pressed={!drawn}
+        onClick={() => setDrawn(false)}
+      >
+        Steps
+      </Button>
+      <Button
+        className="h-7"
+        variant={drawn ? "default" : "outline"}
+        aria-pressed={drawn}
+        onClick={() => setDrawn(true)}
+      >
+        Its flow
+      </Button>
+    </div>
+  );
+  if (drawn && picture) {
+    const progress = Object.fromEntries(
+      steps.map((step) => [step.name, { state: step.state, status: step.status }]),
+    );
+    return (
+      <>
+        {toggle}
+        <PictureOf picture={picture} progress={progress} />
+      </>
+    );
+  }
   return (
-    <Flow label="Steps">
-      {steps.map((step, index) => (
-        <FlowStep
-          key={step.name}
-          first={index === 0}
-          arrow={arrowOf(steps[index - 1])}
-          label={step.name}
-          current={step.state === "working" || step.state === "waiting" || step.state === "failed"}
-        >
-          <StepCard step={step} ticket={ticket} number={index + 1} />
-        </FlowStep>
-      ))}
-    </Flow>
+    <>
+      {toggle}
+      <Flow label="Steps">
+        {steps.map((step, index) => (
+          <FlowStep
+            key={step.name}
+            first={index === 0}
+            arrow={arrowOf(steps[index - 1])}
+            label={step.name}
+            current={
+              step.state === "working" || step.state === "waiting" || step.state === "failed"
+            }
+          >
+            <StepCard step={step} ticket={ticket} number={index + 1} />
+          </FlowStep>
+        ))}
+      </Flow>
+    </>
   );
 }
 

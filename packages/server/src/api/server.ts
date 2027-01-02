@@ -8,6 +8,7 @@ import {
   checkFlow,
   deployName,
   type FactoryConfig,
+  flowPicture,
   GATE_KINDS,
   gateKindOf,
   gatePrincipals,
@@ -101,7 +102,7 @@ import {
   type ProjectSetup,
   ProjectSetupError,
 } from "../instance/project-setup.js";
-import { scopeFactoryOptions } from "../instance/projects.js";
+import { factoryOptions, scopeFactoryOptions } from "../instance/projects.js";
 import { S3Error } from "../instance/s3.js";
 import { type SecretStore, SecretStoreError } from "../instance/secrets.js";
 import {
@@ -301,7 +302,7 @@ export interface ApiOptions {
   projectSetup?:
     | Pick<
         ProjectSetup,
-        "repositories" | "create" | "overview" | "update" | "proposeFactory" | "remove"
+        "repositories" | "create" | "overview" | "update" | "proposeFactory" | "ownFlow" | "remove"
       >
     | undefined;
   /** For tests: how the code from GitHub becomes an app. */
@@ -2049,6 +2050,22 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
         ];
       });
     });
+    // A project's own flow, as the project would take it: with its groups' library, models,
+    // minimum and required stages.
+    app.post(
+      "/api/v1/setup/projects/:slug/flow/check",
+      { config: { role: "admin" } },
+      async (request): Promise<FlowCheckView> => {
+        const { slug } = parse(Slug, request.params);
+        const { config } = await policies.load();
+        if (!config.projects.some((project) => project.slug === slug)) {
+          throw new ApiError(404, "no such project");
+        }
+        const flow = parse(FlowCheckInput, request.body);
+        const { errors, picture } = checkFlow(flow, factoryOptions(config, slug));
+        return { problems: errors.map(({ path, message }) => ({ path, message })), picture };
+      },
+    );
     // The same routes for what all projects get, and for each project group.
     const scopes = [
       { prefix: "/api/v1/policies", groupOf: (_: FastifyRequest) => undefined },
@@ -4266,6 +4283,14 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
         return hostProblem(error);
       }
     });
+    app.get("/api/v1/setup/projects/:slug/flow", { config: { role: "admin" } }, async (request) => {
+      const { slug } = parse(Slug, request.params);
+      try {
+        return await projectSetup.ownFlow(slug);
+      } catch (error) {
+        return hostProblem(error);
+      }
+    });
     app.post(
       "/api/v1/setup/projects/:slug/factory",
       { config: { role: "admin" } },
@@ -4431,6 +4456,7 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
     const failure = await readFailure(pool, ticket.id);
     if (!options.isConfigured(ticket.project)) return { ...ticket, failure, pipeline: null };
     const stages = await store.pipeline(ticket.id).catch(() => undefined);
+    const config = await store.config(ticket.id).catch(() => undefined);
     const state = await store.state(ticket.id).catch(() => undefined);
     const skipped = state?.skipped ?? {};
     // Stages side by side run at once: each has its own progress.
@@ -4470,6 +4496,8 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
                 : ("running" as const),
           }),
         })) ?? null,
+      // The flow it takes, to draw with how far it got.
+      flow: config === undefined ? null : flowPicture(config),
       may,
     };
   };
@@ -5342,9 +5370,23 @@ export const ROUTE_DOCS: Readonly<Record<string, RouteDoc>> = {
   "POST /api/v1/setup/projects/:slug/factory": {
     summary: "Proposes a change of a project's factory.yaml as a pull request",
     description:
-      "Gates and models of the stages it defines itself, risk.autoApprove and risk.autoMerge, and pullRequest.failedChecks and pullRequest.comments. Checked as nightmill reads the file; it takes effect once merged.",
+      "Gates and models of the stages it defines itself, risk.autoApprove and risk.autoMerge, and pullRequest.failedChecks and pullRequest.comments; or `flow`, its own stages and edges as a whole. Checked as nightmill reads the file; it takes effect once merged.",
     body: FactoryChange,
     answer: "`{ pullRequest, changes }`",
+  },
+  "GET /api/v1/setup/projects/:slug/flow": {
+    summary: "A project's own flow, as its factory.yaml writes it",
+    description:
+      "Its `stages` and `edges` as written, to change in the flow editor, and `takes`: the flow it takes instead (`flows.default`), or null.",
+    answer: "`{ stages, edges, takes }`",
+  },
+  "POST /api/v1/setup/projects/:slug/flow/check": {
+    summary: "Checks a flow as a project would take it, and how it runs",
+    description:
+      "The body has the flow's `stages` and `edges`. Checked with the project's groups' library, models, minimum gates and required stages. Stores nothing.",
+    body: FlowCheckInput,
+    answer:
+      "`FlowCheckView`: `{ problems: [{ path, message }], picture: { nodes, edges } | null }`",
   },
   "POST /api/v1/projects": {
     summary: "Adds a project, and proposes its factory.yaml as a pull request",
