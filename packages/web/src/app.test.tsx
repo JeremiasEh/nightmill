@@ -3833,6 +3833,59 @@ describe("audit log", () => {
     expect(screen.getByText(/agent: \$agent/)).toBeTruthy();
   });
 
+  it("lets a group's maintainer change its flows, and nothing else", async () => {
+    answers["GET /session"] = () => [200, { ...USER, role: "viewer", roles: ["viewer"] }];
+    const part = {
+      principles: [],
+      skills: [],
+      mcp: [],
+      registries: [],
+      stages: [],
+      flows: [],
+      flowPolicy: null,
+      minimum: { gate: "auto", autoApprove: "medium", autoMerge: true, stages: [], library: [] },
+      models: { aliases: {}, allowed: [] },
+      runs: {},
+      costs: {},
+      autonomy: {},
+    };
+    answers["GET /policies"] = () => [
+      200,
+      {
+        ...part,
+        budget: null,
+        limited: [],
+        builtinStages: [],
+        builtinFlows: [],
+        groups: [
+          {
+            ...part,
+            name: "web",
+            description: null,
+            projects: ["shop"],
+            maintainers: ["user:viewer@example.com"],
+            budget: null,
+          },
+        ],
+        maintains: ["web"],
+        projects: ["shop"],
+        projectModels: {},
+        projectRuns: {},
+        projectCosts: {},
+        costDefaults: { ticketUsd: 50, unusual: 3 },
+        autonomyDefaults: { failureRate: 0.2, reworkRate: 0.5, window: 20 },
+        exceptions: [],
+        changeable: true,
+      },
+    ];
+    open("/library?part=guardrails&scope=web");
+    expect(await screen.findByRole("button", { name: "Add a flow" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Add a stage" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Save the policy" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Save the minimum" })).toBeNull();
+    expect(screen.getByText("Maintained by user:viewer@example.com.")).toBeTruthy();
+  });
+
   it("sets which flows projects may take", async () => {
     let flowPolicy: unknown = null;
     answers["GET /policies"] = () => [
@@ -4298,9 +4351,14 @@ describe("audit log", () => {
     await user.type(screen.getByLabelText("Name"), "regulated");
     await user.type(screen.getByLabelText("What it is for"), "Payments");
     await user.click(screen.getByLabelText("shop"));
+    await user.type(screen.getByLabelText(/^Maintainers/), "user:ada@example.com");
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByText("Project group regulated")).toBeTruthy();
-    expect(sent.at(-1)).toEqual({ description: "Payments", projects: ["shop"] });
+    expect(sent.at(-1)).toEqual({
+      description: "Payments",
+      projects: ["shop"],
+      maintainers: ["user:ada@example.com"],
+    });
     expect(screen.getByRole("button", { name: "regulated", pressed: true })).toBeTruthy();
     // A group has no compliance of its own; the scope stays when the tab changes.
     expect(screen.queryByRole("link", { name: "Compliance" })).toBeNull();

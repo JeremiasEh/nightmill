@@ -667,9 +667,13 @@ export interface PoliciesView extends PoliciesContentView {
     name: string;
     description: string | null;
     projects: string[];
+    /** Who may change its flows, library stages and flow policy besides administrators. */
+    maintainers: string[];
     /** What all of its projects together may spend. */
     budget: BudgetView | null;
   })[];
+  /** The groups the reader maintains: it may change their flows, library stages and flow policy. */
+  maintains: string[];
   /** The slugs of all projects, to put into groups. */
   projects: string[];
   /** Projects with a limit of runs or a priority of their own, by slug. */

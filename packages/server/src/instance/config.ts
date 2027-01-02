@@ -24,6 +24,64 @@ const Name = z
   .string()
   .regex(/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/, "use lowercase letters, digits and dashes");
 const PluginSettings = z.record(z.string(), z.unknown());
+/** Who maintains a project group: `user:<e-mail address>` or `group:<provider group>`. */
+export const Maintainer = z
+  .string()
+  .trim()
+  .max(300)
+  .regex(/^(user:[^\s@]+@[^\s@]+|group:\S+)$/, "use user:<e-mail address> or group:<group>");
+
+/** Whether an account maintains a project group, by its maintainers. */
+export function maintains(
+  maintainers: readonly string[],
+  account: { email: string; groups?: readonly string[] | undefined },
+): boolean {
+  return maintainers.some(
+    (rule) =>
+      rule.toLowerCase() === `user:${account.email.toLowerCase()}` ||
+      (rule.startsWith("group:") && (account.groups ?? []).includes(rule.slice("group:".length))),
+  );
+}
+
+/**
+ * Why a maintainer's flow policy for a group would be looser than the
+ * company's; undefined if it is as strict or stricter.
+ */
+export function looserFlowPolicy(
+  company: PoliciesContent["flowPolicy"],
+  policy: {
+    mode: "open" | "choose" | "enforced";
+    offer: string[];
+    flow?: string | undefined;
+    rules: { flow: string }[];
+  },
+): string | undefined {
+  if (company === undefined || company.mode === "open") return undefined;
+  if (company.mode === "enforced") {
+    return "the organization enforces the flow of all projects: only an administrator changes it";
+  }
+  const offered = (ref: string) =>
+    company.offer.some(
+      (offer) => offer === ref || (!offer.includes("@") && ref.replace(/@\d+$/, "") === offer),
+    );
+  const named =
+    policy.mode === "choose"
+      ? policy.offer
+      : policy.mode === "enforced"
+        ? [
+            ...(policy.flow === undefined ? [] : [policy.flow]),
+            ...policy.rules.map(({ flow }) => flow),
+          ]
+        : undefined;
+  if (named === undefined) {
+    return "the organization lets projects choose only among the flows it offers: a group cannot open that";
+  }
+  const others = named.filter((ref) => !offered(ref));
+  return others.length === 0
+    ? undefined
+    : `the organization does not offer ${others.join(", ")}: choose among ${company.offer.join(", ")}`;
+}
+
 /** A flow of the organization's or of nightmill's, as projects name it; not their own stages. */
 const PolicyFlowRef = z
   .string()
@@ -981,6 +1039,12 @@ export const InstanceConfig = z
               description: z.string().trim().max(500).optional(),
               /** Slugs of its projects, as under `projects`. */
               projects: z.array(Name).default([]),
+              /**
+               * Who may change its flows, library stages and flow policy, as
+               * strict as the company's or stricter: `user:<e-mail address>`
+               * or `group:<identity provider group>`.
+               */
+              maintainers: z.array(Maintainer).max(100).default([]),
               ...POLICIES,
               /** What all of its projects together may spend. */
               budget: BudgetRules.optional(),
