@@ -687,6 +687,30 @@ export function factoryOptions(config: InstanceConfig, slug: string) {
   };
 }
 
+/**
+ * What a project gets in a scope of the policies: all projects, or a project
+ * in `group` alone; to check a flow of that scope's library as projects would
+ * take it. Without the flow policy, which is for projects' own choices.
+ */
+export function scopeFactoryOptions(config: InstanceConfig, group: string | undefined) {
+  // No project is called so: its slug has no `@`.
+  const slug = "@scope";
+  const part = group === undefined ? undefined : config.policies.groups[group];
+  const { flowPolicy: _, ...options } = factoryOptions(
+    {
+      ...config,
+      projects: [],
+      policies: {
+        ...config.policies,
+        groups: part === undefined ? {} : { [group as string]: { ...part, projects: [slug] } },
+        exceptions: [],
+      },
+    },
+    slug,
+  );
+  return options;
+}
+
 export function minimumOf(settings: PoliciesContent["minimum"]): Minimum {
   return {
     ...(settings.gate === "review" && { gate: "review" as const }),

@@ -37,7 +37,8 @@ stages: # only needed for `own`
 - **Tickets keep theirs.** A ticket gets its flow as it starts, by its labels: the first rule whose `when` holds, or else `default`. It keeps that flow and version to the end, whatever is published meanwhile. Rules look at labels only; what the change touches and its risk are not known when it starts.
 - **Checked where used.** The library checks a flow on its own when it is saved; each project that uses it checks it with the rest of its `factory.yaml`: its suites, the minimum gates and the required stages. An error in a flow names it, such as `org://bugfix@3: stages.fix: …`. **Compliance** shows projects that no longer read; removing a flow stops those that name it.
 - `default: own`, or no `default`, is the project's own `stages` and `edges`. A group's flow of a name comes before the one for all projects.
-- The project's page shows which flow its stages are, and the rules.
+- The project's page shows which flow its stages are, and the rules; **Show the flow as a picture** draws the flow its tickets take, and each rule's flow, as they run.
+- **As a picture.** Under **Flows**, each version and draft shows as a picture of how it runs for projects of its scope: the stages top to bottom, those side by side in one box, arrows where work goes once a stage passed (with the condition, where an edge has one), dashed where failed work goes back, and the stages the organization requires added where projects get them. Below it is what would stop projects from taking it, with the stages it is about marked; **YAML** shows it as written. nightmill's own flows are drawn the same way, with the agent that does the work.
 
 #### Which flows a project may take
 

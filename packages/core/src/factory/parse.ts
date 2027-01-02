@@ -1,6 +1,7 @@
 import { isMap, isNode, isScalar, isSeq, LineCounter, type Node, parseDocument } from "yaml";
 import type { z } from "zod";
 import { flowChecks } from "../flow/graph.js";
+import { type FlowPicture, flowPicture } from "../flow/picture.js";
 import {
   BUILTIN_FLOWS,
   type BuiltinFlow,
@@ -30,7 +31,13 @@ export interface FactoryError {
 }
 
 export type FactoryResult =
-  { ok: true; config: FactoryConfig } | { ok: false; errors: FactoryError[] };
+  | { ok: true; config: FactoryConfig }
+  | {
+      ok: false;
+      errors: FactoryError[];
+      /** The pipeline as far as it could be read, when only the flow its `edges` make is wrong. */
+      config?: FactoryConfig;
+    };
 
 /** Formats an error as `file:line:column path: message`, like compilers do. */
 export function formatFactoryError(error: FactoryError, file = "factory.yaml"): string {
@@ -298,6 +305,7 @@ function parseInput(
             message,
             ...at(locate(root, ["edges"], "key")),
           })),
+          config,
         };
       }
     }
@@ -321,6 +329,33 @@ export function checkLibraryFlow(value: unknown): FactoryError[] {
   return result.success
     ? []
     : result.error.issues.flatMap((issue) => toErrors(issue, null, () => ({})));
+}
+
+/**
+ * Checks a flow as a project would get it: its stages and edges with the
+ * organization's library, models and minimum, and the flow they make. The
+ * picture shows it as it runs, also when only its graph is wrong; null if it
+ * cannot be read that far.
+ */
+export function checkFlow(
+  flow: { stages: unknown; edges?: unknown },
+  defaults?: FactoryDefaults,
+): { errors: FactoryError[]; picture: FlowPicture | null } {
+  const shape = checkLibraryFlow(flow);
+  if (shape.length > 0) return { errors: shape, picture: null };
+  const { flowPolicy: _, ...rest } = defaults ?? {};
+  // Without a default model of the organization's, each project names its own: one stands in.
+  const { modelLimits, ...others } = rest;
+  const options: FactoryDefaults =
+    rest.models?.default === undefined
+      ? { ...others, models: { ...rest.models, default: "project/default" } }
+      : { ...others, ...(modelLimits !== undefined && { modelLimits }) };
+  const result = parseInput({ version: 1, ...flow }, options, null, () => ({}));
+  if (result.ok) return { errors: [], picture: flowPicture(result.config) };
+  return {
+    errors: result.errors,
+    picture: result.config === undefined ? null : flowPicture(result.config),
+  };
 }
 
 /**

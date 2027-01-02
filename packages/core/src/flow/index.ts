@@ -1,5 +1,6 @@
 export {
   type Condition,
+  describeCondition,
   type Facts,
   holds,
   looksAtChange,
@@ -23,3 +24,10 @@ export {
   type Outcome,
   START,
 } from "./graph.js";
+export {
+  type FlowPicture,
+  flowPicture,
+  type PictureEdge,
+  type PictureNode,
+  type PictureStage,
+} from "./picture.js";

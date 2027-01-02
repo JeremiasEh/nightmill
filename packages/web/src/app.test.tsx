@@ -161,6 +161,15 @@ function open(address: string) {
 
 beforeEach(() => {
   vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+  // What pictures of flows need, which jsdom does not have.
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
   answers = {
     "GET /session": () => [200, USER],
     "GET /setup/model": () => [
@@ -2211,6 +2220,45 @@ describe("people", () => {
         pullRequest: { failedChecks: false, comments: false },
         tasks: ["nightly"],
         limited: [],
+        flowRules: [
+          {
+            flow: "org://hotfix@2",
+            when: "labels bug or hotfix",
+            picture: {
+              nodes: [
+                { id: "@start", type: "start" },
+                {
+                  id: "fix",
+                  type: "stage",
+                  stage: { name: "fix", kind: "agent", detail: "developer" },
+                },
+                { id: "@end", type: "end" },
+              ],
+              edges: [],
+            },
+          },
+        ],
+        picture: {
+          nodes: [
+            { id: "@start", type: "start" },
+            {
+              id: "story",
+              type: "stage",
+              stage: { name: "story", kind: "agent", detail: "developer" },
+            },
+            {
+              id: "deploy",
+              type: "stage",
+              stage: { name: "deploy", kind: "deploy", detail: "production" },
+            },
+            { id: "@end", type: "end" },
+          ],
+          edges: [
+            { from: "@start", to: "story", on: "passed" },
+            { from: "story", to: "deploy", on: "passed" },
+            { from: "deploy", to: "@end", on: "passed" },
+          ],
+        },
       },
       problem: null,
     };
@@ -2277,6 +2325,14 @@ describe("people", () => {
     );
     expect(flow.textContent).toContain("A person merges the pull request.");
     expect(within(shop).getByRole("link", { name: "nightly" }).getAttribute("href")).toBe("/tasks");
+    // The flow as a picture, and that of each flow a rule chooses.
+    await user.click(within(shop).getByRole("button", { name: "Show the flow as a picture" }));
+    expect(
+      await within(shop).findByRole("img", { name: "The flow: story, then deploy." }),
+    ).toBeTruthy();
+    expect(shop.textContent).toContain("org://hotfix@2 for tickets with the labels bug or hotfix");
+    await user.click(within(shop).getByText("As a picture"));
+    expect(await within(shop).findByRole("img", { name: "The flow: fix." })).toBeTruthy();
     const other = screen.getByRole("region", { name: "blog" });
     expect(within(other).getByRole("alert").textContent).toBe(
       "nightmill cannot read it: factory.yaml does not exist on main",
@@ -3761,6 +3817,21 @@ describe("audit log", () => {
             version: 1,
             stages: { implementation: { agent: "$agent", gate: "review" } },
             edges: null,
+            picture: {
+              nodes: [
+                { id: "@start", type: "start" },
+                {
+                  id: "implementation",
+                  type: "stage",
+                  stage: { name: "implementation", kind: "agent", detail: "developer" },
+                },
+                { id: "@end", type: "end" },
+              ],
+              edges: [
+                { from: "@start", to: "implementation", on: "passed" },
+                { from: "implementation", to: "@end", on: "passed" },
+              ],
+            },
           },
         ],
         groups: [],
@@ -3826,11 +3897,41 @@ describe("audit log", () => {
     await waitFor(() => expect(within(card).queryByText("not published")).toBeNull());
     expect(within(card).getByText("version 1")).toBeTruthy();
     expect(within(card).queryByText("draft")).toBeNull();
+    // A version shows as a picture of how it runs for projects, with what is wrong with it.
+    const checked: unknown[] = [];
+    answers["POST /policies/flows/check"] = ({ body }) => {
+      checked.push(body);
+      return [
+        200,
+        {
+          problems: [{ path: "stages.fix.agent", message: "is no agent of this instance" }],
+          picture: {
+            nodes: [
+              { id: "@start", type: "start" },
+              {
+                id: "fix",
+                type: "stage",
+                stage: { name: "fix", kind: "agent", detail: "developer" },
+              },
+              { id: "@end", type: "end" },
+            ],
+            edges: [
+              { from: "@start", to: "fix", on: "passed" },
+              { from: "fix", to: "@end", on: "passed" },
+            ],
+          },
+        },
+      ];
+    };
     await user.click(screen.getByRole("button", { name: "@1" }));
+    expect(await screen.findByRole("img", { name: "The flow: fix." })).toBeTruthy();
+    expect(checked).toEqual([{ stages: { fix: { agent: "developer" } } }]);
+    expect(screen.getByText(/is no agent of this instance/)).toBeTruthy();
+    await user.click(screen.getAllByRole("button", { name: "YAML" })[0] as HTMLElement);
     expect(await screen.findByText(/fix:/)).toBeTruthy();
     await user.click(screen.getByText(/^nightmill's flows/));
     expect(screen.getByText("nightmill://quick")).toBeTruthy();
-    expect(screen.getByText(/agent: \$agent/)).toBeTruthy();
+    expect(await screen.findByRole("img", { name: "The flow: implementation." })).toBeTruthy();
   });
 
   it("lets a group's maintainer change its flows, and nothing else", async () => {

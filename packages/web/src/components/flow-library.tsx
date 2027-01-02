@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
-import { parse, stringify } from "yaml";
+import { parse } from "yaml";
 import {
   dropFlowDraft,
   type PoliciesView,
@@ -8,6 +8,7 @@ import {
   removeFlow,
   setFlowDraft,
 } from "../lib/api.js";
+import { FlowDrawn, FlowShown, yamlOf } from "./flow/shown.js";
 import { Badge } from "./ui/badge.js";
 import { Button } from "./ui/button.js";
 import { Card } from "./ui/card.js";
@@ -19,7 +20,7 @@ type BuiltinFlow = PoliciesView["builtinFlows"][number];
 
 const EXAMPLE = `stages:
   build: { agent: developer }
-  tests: { kind: tests, suites: [unit] }
+  tests: { suites: [unit] }
   review: { agent: reviewer, verifies: true }
   merge: { kind: merge }
 edges:
@@ -110,9 +111,7 @@ export function FlowLibrarySection({
                   <Badge tone="info">version {flow.version}</Badge>
                 </div>
                 <p className="mt-1 text-muted-foreground text-sm">{flow.description}</p>
-                <pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap text-muted-foreground text-sm">
-                  {yamlOf(flow)}
-                </pre>
+                <FlowDrawn picture={flow.picture ?? null} content={flow} />
               </Card>
             ))}
           </div>
@@ -120,11 +119,6 @@ export function FlowLibrarySection({
       )}
     </section>
   );
-}
-
-/** A flow's stages and edges, as `factory.yaml` writes them. */
-function yamlOf(content: { stages: Record<string, unknown>; edges: unknown[] | null }) {
-  return stringify(content.edges === null ? { stages: content.stages } : content);
 }
 
 function FlowCard({
@@ -230,11 +224,7 @@ function FlowCard({
           </Button>
         )}
       </div>
-      {showing && (
-        <pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap text-muted-foreground text-sm">
-          {yamlOf(showing)}
-        </pre>
-      )}
+      {showing && <FlowShown content={showing} group={group} />}
       {error && (
         <p role="alert" className="mt-2 text-destructive text-sm">
           {error.message}

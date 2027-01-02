@@ -95,3 +95,37 @@ export function looksAtRisk(condition: Condition): boolean {
     (condition.not !== undefined && looksAtRisk(condition.not))
   );
 }
+
+/** A condition in words, such as `label bug or hotfix, and risk at most low`. */
+export function describeCondition(condition: Condition): string {
+  const parts: string[] = [];
+  const either = (values: readonly string[]) => values.join(" or ");
+  if (condition.labels !== undefined) {
+    parts.push(`${condition.labels.length === 1 ? "label" : "labels"} ${either(condition.labels)}`);
+  }
+  if (condition.paths !== undefined) parts.push(`changes ${either(condition.paths)}`);
+  if (condition.risk !== undefined) {
+    const { atLeast, atMost: upTo } = condition.risk;
+    if (atLeast !== undefined && upTo !== undefined) {
+      parts.push(atLeast === upTo ? `risk ${atLeast}` : `risk ${atLeast} to ${upTo}`);
+    } else if (atLeast !== undefined) parts.push(`risk at least ${atLeast}`);
+    else if (upTo !== undefined) parts.push(`risk at most ${upTo}`);
+  }
+  // In parentheses where it joins words of its own at its top, outside those it has already.
+  const grouped = (each: Condition) => {
+    const text = describeCondition(each);
+    let top = text;
+    for (
+      let inner = top.replace(/\([^()]*\)/g, "");
+      inner !== top;
+      inner = top.replace(/\([^()]*\)/g, "")
+    ) {
+      top = inner;
+    }
+    return top.includes(" and ") || top.includes(" or ") ? `(${text})` : text;
+  };
+  if (condition.any !== undefined) parts.push(condition.any.map(grouped).join(" or "));
+  if (condition.all !== undefined) parts.push(condition.all.map(grouped).join(" and "));
+  if (condition.not !== undefined) parts.push(`not ${grouped(condition.not)}`);
+  return parts.join(", and ");
+}

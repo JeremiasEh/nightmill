@@ -21,6 +21,7 @@ const pipeline = (over: Partial<PipelineView>): PipelineView => ({
   tasks: [],
   flow: null,
   flowRules: [],
+  picture: { nodes: [], edges: [] },
   readinessTask: false,
   limited: [],
   ...over,
