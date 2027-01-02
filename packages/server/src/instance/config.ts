@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import {
   BUILTIN_STAGE_NAMES,
   type BuiltinStage,
+  checkLibraryStage,
   DEFAULT_OPTIONS,
   GATE_KINDS,
   RiskInput,
@@ -21,6 +22,12 @@ const Name = z
   .string()
   .regex(/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/, "use lowercase letters, digits and dashes");
 const PluginSettings = z.record(z.string(), z.unknown());
+/** A stage of the library, as `factory.yaml` writes one; checked on its own here. */
+const LibraryStage = z.record(z.string(), z.unknown()).superRefine((stage, ctx) => {
+  for (const { path, message } of checkLibraryStage(stage)) {
+    ctx.addIssue({ code: "custom", path: path === "" ? [] : path.split("."), message });
+  }
+});
 
 const RoleRule = z
   .string()
@@ -426,6 +433,12 @@ const POLICIES = {
   mcp: z.array(Name).default([]),
   /** Private package registries its projects' runs may read; set up under Agents → Registries or in `egress.json`. */
   registries: z.array(Name).default([]),
+  /**
+   * The library of stages: a stage of a project's `factory.yaml` that
+   * `uses: org://<name>` is the one here, with all its settings, as
+   * `factory.yaml` writes a stage.
+   */
+  stages: z.record(Name.max(63), LibraryStage).default({}),
   /**
    * What none of its projects' `factory.yaml` can go below. The defaults allow
    * everything; each setting only ever makes pipelines stricter.
@@ -1133,6 +1146,8 @@ function mergedPolicies(
     skills: Object.assign({}, ...parts.map((part) => part.skills)),
     mcp: [...new Set(parts.flatMap((part) => part.mcp))],
     registries: [...new Set(parts.flatMap((part) => part.registries))],
+    // Of two groups with a stage of the same name, the one later by name.
+    stages: Object.assign({}, ...parts.map((part) => part.stages)),
     minimum: {
       gate: parts.some((part) => part.minimum.gate === "review") ? "review" : "auto",
       autoApprove:

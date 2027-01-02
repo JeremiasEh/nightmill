@@ -371,14 +371,22 @@
             "const": true
           },
           "uses": {
-            "description": "One of nightmill's built-in stages: the agent checks the earlier stages' work for one concern, with nightmill's instructions, changes nothing, and sends back what has to be fixed, as a stage that `verifies` does.",
-            "type": "string",
-            "enum": [
-              "security-review",
-              "migration-review",
-              "api-compatibility",
-              "accessibility-review",
-              "docs-review"
+            "description": "One of nightmill's built-in stages: the agent checks the earlier stages' work for one concern, with nightmill's instructions, changes nothing, and sends back what has to be fixed, as a stage that `verifies` does. Or `org://<name>`: a stage of your organization's library, with all its settings.",
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "security-review",
+                  "migration-review",
+                  "api-compatibility",
+                  "accessibility-review",
+                  "docs-review"
+                ]
+              },
+              {
+                "type": "string",
+                "pattern": "^org:\\/\\/[a-z0-9][a-z0-9-]{0,62}$"
+              }
             ]
           },
           "approvers": {

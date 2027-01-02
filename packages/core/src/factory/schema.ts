@@ -297,6 +297,9 @@ const ConditionInput: z.ZodType<Condition> = z.lazy(() =>
     .strict(),
 );
 
+/** What `uses` may say. */
+const USES_MESSAGE = `one of nightmill's built-in stages (${BUILTIN_STAGE_NAMES.join(", ")}), or \`org://<name>\` for one of your organization's library`;
+
 export const StageInput = z
   .object({
     description: z.string().optional(),
@@ -358,13 +361,20 @@ export const StageInput = z
           "and changes nothing. What is not met goes back to the last agent stage before it.",
       }),
     uses: z
-      .enum(BUILTIN_STAGE_NAMES as [BuiltinStage, ...BuiltinStage[]])
+      .union(
+        [
+          z.enum(BUILTIN_STAGE_NAMES as [BuiltinStage, ...BuiltinStage[]]),
+          z.string().regex(/^org:\/\/[a-z0-9][a-z0-9-]{0,62}$/, { error: USES_MESSAGE }),
+        ],
+        { error: USES_MESSAGE },
+      )
       .optional()
       .meta({
         description:
           "One of nightmill's built-in stages: the agent checks the earlier stages' work for one " +
           "concern, with nightmill's instructions, changes nothing, and sends back what has to be " +
-          "fixed, as a stage that `verifies` does.",
+          "fixed, as a stage that `verifies` does. Or `org://<name>`: a stage of your " +
+          "organization's library, with all its settings.",
       }),
     approvers: Approvers.optional(),
     mcp: z
@@ -1052,6 +1062,10 @@ function checkStage(
     }
   }
   if (stage.rounds !== undefined && !review) issue("rounds", "only a `review` stage has `rounds`");
+  // Resolved before validation where the organization's library is known: here it is not.
+  if (stage.uses?.startsWith("org://")) {
+    issue("uses", `your organization's library has no stage \`${stage.uses.slice(6)}\` here`);
+  }
   const { onFail, limits } = stage;
   if (onFail !== undefined) {
     // Only what can fail and has work to send back: tests, checks, reviews, people's rejections.

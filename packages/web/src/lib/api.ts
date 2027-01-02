@@ -296,6 +296,16 @@ export const setPoliciesRegistries = (registries: string[], group?: string) =>
   });
 export const setPoliciesMcp = (servers: string[], group?: string) =>
   request<{ version: number }>("PUT", `${policiesPath(group)}/mcp`, { body: { servers } });
+/** A stage of the organization's library, as `factory.yaml` writes one. */
+export const setLibraryStage = (name: string, stage: Record<string, unknown>, group?: string) =>
+  request<{ version: number }>("PUT", `${policiesPath(group)}/stages/${encodeURIComponent(name)}`, {
+    body: stage,
+  });
+export const removeLibraryStage = (name: string, group?: string) =>
+  request<{ version: number }>(
+    "DELETE",
+    `${policiesPath(group)}/stages/${encodeURIComponent(name)}`,
+  );
 export const removePoliciesEntry = (kind: PoliciesKind, name: string, group?: string) =>
   request<{ version: number }>(
     "DELETE",

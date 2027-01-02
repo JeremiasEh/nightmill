@@ -884,6 +884,11 @@ function StageCard({ stage, number }: { stage: StageView; number: number }) {
           {stage.model && (
             <span className="block break-all text-muted-foreground text-xs">{stage.model}</span>
           )}
+          {stage.from && (
+            <span className="block break-all text-muted-foreground text-xs">
+              from the library: {stage.from}
+            </span>
+          )}
         </span>
       </p>
       {stage.kind === "deploy" ? (

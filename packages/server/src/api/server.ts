@@ -578,6 +578,14 @@ const GroupInput = z.strictObject({
   projects: z.array(z.string()).max(1000),
 });
 const SkillInput = PrincipleInput.extend({ description: z.string().trim().min(1).max(1024) });
+/** A stage of the library, as `factory.yaml` writes one; the settings check it in full. */
+const LibraryStageInput = z.record(z.string(), z.unknown());
+const LibraryStageName = z.object({
+  name: z
+    .string()
+    .max(63)
+    .regex(/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/, "use lowercase letters, digits and dashes"),
+});
 const CopiesSetup = z.strictObject({
   /** One of them, as under `backups.copies` in nightmill.yaml. */
   s3: z.record(z.string(), z.unknown()).optional(),
@@ -1739,6 +1747,9 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
         .sort(byName),
       mcp: part.mcp,
       registries: part.registries,
+      stages: Object.entries(part.stages)
+        .map(([name, stage]) => ({ name, stage }))
+        .sort(byName),
       minimum: part.minimum,
       models: part.models,
       runs: part.runs,
@@ -1813,6 +1824,7 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
         | PoliciesKind
         | "mcp"
         | "registries"
+        | "stages"
         | "minimum"
         | "models"
         | "runs"
@@ -1963,6 +1975,25 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
           }
           const { [name]: _, ...rest } = entries;
           return [rest, `${KIND_NAMES[kind]} ${name} removed`];
+        });
+      });
+      // The library of stages: projects use them as `uses: org://<name>`.
+      app.put(`${prefix}/stages/:name`, admin, async (request) => {
+        const { name } = parse(LibraryStageName, request.params);
+        const stage = parse(LibraryStageInput, request.body);
+        return changePolicies(request, groupOf(request), "stages", objectOf, (entries) => [
+          { ...entries, [name]: stage },
+          `library stage ${name} ${Object.hasOwn(entries, name) ? "changed" : "added"}`,
+        ]);
+      });
+      app.delete(`${prefix}/stages/:name`, admin, async (request) => {
+        const { name } = parse(LibraryStageName, request.params);
+        return changePolicies(request, groupOf(request), "stages", objectOf, (entries) => {
+          if (!Object.hasOwn(entries, name)) {
+            throw new ApiError(404, `there is no library stage ${name} stored in nightmill`);
+          }
+          const { [name]: _, ...rest } = entries;
+          return [rest, `library stage ${name} removed`];
         });
       });
       app.put(`${prefix}/minimum`, admin, async (request) => {
@@ -4585,6 +4616,17 @@ function policiesDocs(prefix: string, part: string): Record<string, RouteDoc> {
     },
     [`DELETE ${prefix}/:kind/:name`]: {
       summary: `Removes a principle or skill${part}`,
+      answer: "`{ version }`",
+    },
+    [`PUT ${prefix}/stages/:name`]: {
+      summary: `Adds or changes a stage of the library${part}`,
+      description:
+        'The body is the stage as `factory.yaml` writes one, such as `{ "kind": "review", "prompt": "…" }`. Projects use it as `uses: org://<name>`; what depends on their pipeline is checked there. `?preview=true` answers which projects it changes, without storing it.',
+      body: LibraryStageInput,
+      answer: "`{ version }`",
+    },
+    [`DELETE ${prefix}/stages/:name`]: {
+      summary: `Removes a stage of the library${part}`,
       answer: "`{ version }`",
     },
     [`PUT ${prefix}/minimum`]: {

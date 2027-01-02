@@ -146,6 +146,8 @@ export interface ProjectSettingsView {
       gate: GateMode | null;
       approvers: string[];
       gateKind: GateKind;
+      /** The stage of the organization's library it is, as `org://<name>`. */
+      from: string | null;
       agent: string | null;
       model: string | null;
       environments: { name: string; gate: GateMode }[];
@@ -537,6 +539,8 @@ export interface PoliciesContentView {
   mcp: string[];
   /** Private package registries its projects' runs may read. */
   registries: string[];
+  /** The library of stages, as `factory.yaml` writes them; projects use them as `uses: org://<name>`. */
+  stages: { name: string; stage: Record<string, unknown> }[];
   /** What none of its projects can go below. */
   minimum: {
     gate: "auto" | "review";

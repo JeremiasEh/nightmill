@@ -71,6 +71,7 @@ export {
   withProviderHint,
 } from "./model-limits.js";
 export {
+  checkLibraryStage,
   type FactoryError,
   type FactoryResult,
   formatFactoryError,

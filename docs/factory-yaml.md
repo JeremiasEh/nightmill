@@ -59,25 +59,26 @@ What a stage does is defined by exactly one of these fields:
 
 Further fields:
 
-| Field         | For                                       | Description                                                                           |
-| ------------- | ----------------------------------------- | ------------------------------------------------------------------------------------- |
-| `gate`        | all but deploy                            | `auto`, `review` or `manual`. Default: `review`.                                      |
-| `approvers`   | all but deploy                            | Who may decide a `review` or `manual` gate: `role:`, `group:` or `user:`.             |
-| `gateKind`    | documents, manual                         | What its gate decides about, for who may decide it; see [below](#gate-kinds).         |
-| `model`       | agent                                     | Alias or `<provider>/<model>`. Default: the agent's, else `models.default`.           |
-| `prompt`      | agent                                     | Prompt file in the repository, `repo://<path>`.                                       |
-| `autoApprove` | agent                                     | `false`: a human approves, however low the [risk](#risk).                             |
-| `agentReview` | agent                                     | A second agent reviews the work first; see [below](#agent-review).                    |
-| `delivers`    | agent                                     | Documents the stage writes instead of code; see [below](#documents).                  |
-| `questions`   | agent                                     | `true`: the agent may ask before it works; see [below](#questions).                   |
-| `verifies`    | agent                                     | `true`: the agent checks the acceptance criteria; see [below](#verification).         |
-| `mcp`         | agent                                     | [MCP servers](mcp.md) the agent may use, of those the project is given.               |
-| `network`     | all                                       | Network profiles the stage may use. Without it, the sandbox has no network.           |
-| `when`        | all                                       | Whether the stage runs; otherwise it is skipped. See [Conditions](#conditions).       |
-| `onFail`      | tests, checks, reviews, approvals, merges | Where failed work goes, and how often; see [When a stage fails](#when-a-stage-fails). |
-| `limits`      | agent, tests, review                      | `timeout`: minutes a run may take, within the instance's run timeout.                 |
-| `description` | all                                       | Free text.                                                                            |
-| `with`        | all                                       | Settings for the plugin that runs the stage, passed through unchanged.                |
+| Field         | For                                       | Description                                                                                                                      |
+| ------------- | ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `gate`        | all but deploy                            | `auto`, `review` or `manual`. Default: `review`.                                                                                 |
+| `approvers`   | all but deploy                            | Who may decide a `review` or `manual` gate: `role:`, `group:` or `user:`.                                                        |
+| `gateKind`    | documents, manual                         | What its gate decides about, for who may decide it; see [below](#gate-kinds).                                                    |
+| `model`       | agent                                     | Alias or `<provider>/<model>`. Default: the agent's, else `models.default`.                                                      |
+| `prompt`      | agent                                     | Prompt file in the repository, `repo://<path>`.                                                                                  |
+| `autoApprove` | agent                                     | `false`: a human approves, however low the [risk](#risk).                                                                        |
+| `agentReview` | agent                                     | A second agent reviews the work first; see [below](#agent-review).                                                               |
+| `delivers`    | agent                                     | Documents the stage writes instead of code; see [below](#documents).                                                             |
+| `questions`   | agent                                     | `true`: the agent may ask before it works; see [below](#questions).                                                              |
+| `verifies`    | agent                                     | `true`: the agent checks the acceptance criteria; see [below](#verification).                                                    |
+| `mcp`         | agent                                     | [MCP servers](mcp.md) the agent may use, of those the project is given.                                                          |
+| `network`     | all                                       | Network profiles the stage may use. Without it, the sandbox has no network.                                                      |
+| `when`        | all                                       | Whether the stage runs; otherwise it is skipped. See [Conditions](#conditions).                                                  |
+| `onFail`      | tests, checks, reviews, approvals, merges | Where failed work goes, and how often; see [When a stage fails](#when-a-stage-fails).                                            |
+| `limits`      | agent, tests, review                      | `timeout`: minutes a run may take, within the instance's run timeout.                                                            |
+| `uses`        | any                                       | A [built-in stage](#built-in-stages), or `org://<name>` for one of the organization's [library of stages](#a-library-of-stages). |
+| `description` | all                                       | Free text.                                                                                                                       |
+| `with`        | all                                       | Settings for the plugin that runs the stage, passed through unchanged.                                                           |
 
 An `agent` is one of the company's, as Agents defines it: its model, its instructions, which it reads before the stage's `prompt`, and the MCP servers and skills it always has; a stage's `mcp` and the project's skills add to them. Where the company [fixes its agents](deployment.md#minimum-gates), a stage names no `model` of its own and the file has no `models` section: choose the agent that fits.
 
@@ -271,6 +272,22 @@ stages:
 | `docs-review`          | That the documentation says what the change does, and nothing there is wrong now                                       |
 
 They work as a stage that [verifies](#verification): the agent changes nothing, and what has to be fixed goes back to the last stage that does the work. One whose concern the change does not touch, such as `migration-review` for a change without migrations, approves at once. They take no `prompt`, `delivers`, `questions` or `agentReview`. The organization can require them for all projects or a [project group](deployment.md#minimum-gates); then nightmill adds those a pipeline does not have after its last stage that changes code.
+
+### A library of stages
+
+Stages the organization writes once, for all projects or a [project group](deployment.md#project-groups), under **Policies → Guardrails → Library of stages** or `policies.stages` in `nightmill.yaml`. A project takes one with `uses: org://<name>`, and gets all its settings:
+
+```yaml
+stages:
+  implementation: { agent: developer }
+  pci: { uses: org://pci-review, description: Card data must not leave the vault }
+```
+
+- The stage is what the library says, as if the project wrote it there: its kind, agent, model, prompt, `when`, `onFail`, `limits` and gate. The project adds only a `description`; any other field is an error, so a project cannot loosen a stage it was given.
+- A group's stage of a name comes before the one for all projects.
+- The library checks each stage on its own when it is saved. What depends on the pipeline, such as the suites a tests stage names or an agent stage before a review, is checked in each project that uses it, as its own stages are; **Compliance** shows the projects that no longer read.
+- A `prompt` is still a `repo://` path: each repository has the file.
+- Projects read the library's stages as they are now, and pick up a change the next time nightmill reads their `factory.yaml`. The project's pipeline shows each stage from the library with its `org://` name.
 
 ## Documents
 

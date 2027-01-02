@@ -601,6 +601,7 @@ function pipelineView(factory: FactoryConfig): NonNullable<ProjectSettingsView["
         gate: "gate" in stage ? stage.gate.mode : null,
         approvers: "gate" in stage ? stage.gate.approvers : [],
         gateKind: gateKindOf(stage),
+        from: stage.from ?? null,
         agent: stage.kind === "agent" || stage.kind === "review" ? (stage.agent ?? null) : null,
         model: stage.kind === "agent" || stage.kind === "review" ? (stage.model ?? null) : null,
         environments:

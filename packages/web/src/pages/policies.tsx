@@ -6,6 +6,7 @@ import { CostRulesSection } from "../components/costs-rules.js";
 import { ComplianceSection, ExceptionsSection } from "../components/exceptions.js";
 import { Message } from "../components/message.js";
 import { PageHeader } from "../components/page-header.js";
+import { StageLibrarySection } from "../components/stage-library.js";
 import { Badge } from "../components/ui/badge.js";
 import { Button } from "../components/ui/button.js";
 import { Card } from "../components/ui/card.js";
@@ -117,6 +118,7 @@ export const PART_OF: Record<string, PolicyPart> = {
   "project-runs-title": "spending",
   "autonomy-title": "guardrails",
   "minimum-title": "guardrails",
+  "stages-title": "guardrails",
   "exceptions-title": "guardrails",
   "compliance-title": "compliance",
 };
@@ -313,6 +315,11 @@ export function PoliciesPage() {
                 minimum={content.minimum}
                 limited={group ? [] : policies.data.limited}
                 builtinStages={policies.data.builtinStages}
+                changeable={changeable}
+              />
+              <StageLibrarySection
+                stages={content.stages ?? []}
+                group={group?.name}
                 changeable={changeable}
               />
               {scope === undefined && (

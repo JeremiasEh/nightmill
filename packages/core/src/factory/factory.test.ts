@@ -15,7 +15,12 @@ import {
   type Stage,
 } from "./config.js";
 import { factoryJsonSchema } from "./json-schema.js";
-import { type FactoryError, formatFactoryError, parseFactoryYaml } from "./parse.js";
+import {
+  checkLibraryStage,
+  type FactoryError,
+  formatFactoryError,
+  parseFactoryYaml,
+} from "./parse.js";
 import { nextTime } from "./schedule.js";
 
 const repoRoot = path.resolve(import.meta.dirname, "../../../..");
@@ -641,6 +646,86 @@ describe("merge and notify stages", () => {
       "merge",
       "deploy",
     ]);
+  });
+});
+
+describe("stages of the organization's library", () => {
+  const library = {
+    "pci-review": {
+      kind: "review",
+      description: "PCI DSS review",
+      prompt: "repo://.nightmill/pci.md",
+      when: { paths: ["payments/**"] },
+      onFail: { block: true },
+    },
+  };
+  const parse = (stages: string, stagesOf: Record<string, Record<string, unknown>> = library) =>
+    parseFactoryYaml(withStages(stages), { stages: stagesOf });
+
+  it("are what the library says, marked as from there", () => {
+    const result = parse("  build: { agent: developer }\n  pci: { uses: org://pci-review }\n");
+    if (!result.ok) throw new Error(JSON.stringify(result.errors));
+    expect(result.config.stages[1]).toEqual({
+      kind: "review",
+      name: "pci",
+      description: "PCI DSS review",
+      prompt: "repo://.nightmill/pci.md",
+      when: { paths: ["payments/**"] },
+      onFail: { block: true },
+      rounds: 1,
+      network: [],
+      settings: {},
+      from: "org://pci-review",
+    });
+  });
+
+  it("take only a description from the project, and must exist", () => {
+    const changed = parse(
+      "  build: { agent: developer }\n  pci: { uses: org://pci-review, description: Ours, rounds: 3 }\n",
+    );
+    expect(changed.ok ? [] : changed.errors).toEqual([
+      expect.objectContaining({
+        path: "stages.pci.rounds",
+        message: expect.stringContaining("here only `description`"),
+        line: 6,
+      }),
+    ]);
+    const unknown = parse("  build: { agent: developer }\n  pci: { uses: org://nope }\n");
+    expect(unknown.ok ? [] : unknown.errors).toEqual([
+      expect.objectContaining({
+        path: "stages.pci.uses",
+        message: "your organization's library has no stage `nope`",
+      }),
+    ]);
+    // Without the library, as an editor checks the file.
+    const alone = parseFactoryYaml(
+      withStages("  build: { agent: developer }\n  pci: { uses: org://pci-review }\n"),
+    );
+    expect(alone.ok ? [] : alone.errors).toContainEqual(
+      expect.objectContaining({
+        path: "stages.pci.uses",
+        message: expect.stringContaining("has no stage `pci-review` here"),
+      }),
+    );
+  });
+
+  it("are checked on their own, as far as they can be without a pipeline", () => {
+    expect(checkLibraryStage(library["pci-review"])).toEqual([]);
+    expect(checkLibraryStage({ kind: "review", colour: "red" })).toEqual([
+      expect.objectContaining({ path: "colour" }),
+    ]);
+    expect(checkLibraryStage({ uses: "org://other" })).toEqual([
+      { path: "uses", message: "a stage of the library cannot use another one" },
+    ]);
+  });
+
+  it("are checked as the project's own stages are, where the project uses them", () => {
+    const broken = parse("  build: { agent: developer }\n  pci: { uses: org://pci-review }\n", {
+      "pci-review": { kind: "review", delivers: "docs/x.md" },
+    });
+    expect(broken.ok ? [] : broken.errors).toContainEqual(
+      expect.objectContaining({ path: "stages.pci.delivers" }),
+    );
   });
 });
 

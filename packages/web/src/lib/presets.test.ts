@@ -8,6 +8,7 @@ const stage = (name: string, gate: PipelineView["stages"][number]["gate"]) => ({
   gate,
   approvers: [],
   gateKind: "code" as const,
+  from: null,
   agent: "developer",
   model: null,
   environments: [],
