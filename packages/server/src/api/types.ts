@@ -158,6 +158,10 @@ export interface ProjectSettingsView {
     /** What sends the work back while its pull request waits, besides reviews. */
     pullRequest: { failedChecks: boolean; comments: boolean };
     tasks: string[];
+    /** The organization's flow its stages are, as `org://<name>@<version>`; null for its own. */
+    flow: string | null;
+    /** Other flows some tickets get, by their labels: the flow, and the labels that choose it. */
+    flowRules: { flow: string; when: string }[];
     /** Whether a task works on the readiness check's findings: `on: { readiness: true }`. */
     readinessTask: boolean;
     /** What the organization's minimum gates change here. */
@@ -534,6 +538,24 @@ export interface RecordingsSetupView extends Partial<RecordingsSummary> {
 
 /** The organization's policies. */
 /** What the policies give: all projects, or those of one project group. */
+/** A flow of the library: its published versions, and the draft of the next. */
+export interface LibraryFlowView {
+  name: string;
+  title: string | null;
+  description: string | null;
+  versions: FlowVersionView[];
+  draft: Omit<FlowVersionView, "version"> | null;
+}
+
+export interface FlowVersionView {
+  version: number;
+  stages: Record<string, unknown>;
+  edges: unknown[] | null;
+  /** Who wrote it, and when. */
+  author: string | null;
+  at: string | null;
+}
+
 export interface PoliciesContentView {
   principles: { name: string; text: string; required: boolean }[];
   skills: { name: string; description: string; text: string; required: boolean }[];
@@ -543,6 +565,8 @@ export interface PoliciesContentView {
   registries: string[];
   /** The library of stages, as `factory.yaml` writes them; projects use them as `uses: org://<name>`. */
   stages: { name: string; stage: Record<string, unknown> }[];
+  /** The organization's flows: projects take them as `flows: { default: org://<name> }`. */
+  flows: LibraryFlowView[];
   /** What none of its projects can go below. */
   minimum: {
     gate: "auto" | "review";

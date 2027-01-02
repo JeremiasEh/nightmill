@@ -520,6 +520,24 @@ function Pipeline({ project }: { project: ProjectSettingsView }) {
             )}
           </Flow>
           {followOf(pipeline) && <p className="mt-3">{followOf(pipeline)}</p>}
+          {pipeline.flow && (
+            <p className="mt-3 text-muted-foreground">
+              These are the stages of your organization's flow <code>{pipeline.flow}</code>.
+            </p>
+          )}
+          {(pipeline.flowRules ?? []).length > 0 && (
+            <div className="mt-3 text-muted-foreground">
+              Some tickets get another flow, by their labels; the first that fits counts:
+              <ul className="mt-1 list-disc pl-5">
+                {(pipeline.flowRules ?? []).map(({ flow, when }) => (
+                  <li key={`${flow} ${when}`}>
+                    <code>{flow === "own" ? "the project's own stages" : flow}</code> when{" "}
+                    <code>{when}</code>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           {pipeline.tasks.length > 0 && (
             <p className="mt-3 text-muted-foreground">
               It also starts work by itself:{" "}

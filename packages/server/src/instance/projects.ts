@@ -659,6 +659,12 @@ export function factoryOptions(config: InstanceConfig, slug: string) {
     models: models.aliases,
     modelLimits: { allowed: models.allowed },
     stages: policies.stages,
+    flows: Object.fromEntries(
+      Object.entries(policies.flows).map(([name, { versions }]) => [
+        name,
+        { versions: versions.map(({ version, stages, edges }) => ({ version, stages, edges })) },
+      ]),
+    ),
     agentModels: Object.fromEntries(
       Object.entries(config.agents).flatMap(([name, agent]) =>
         agent.model === undefined ? [] : [[name, agent.model]],

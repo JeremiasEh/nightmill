@@ -3946,6 +3946,7 @@ describe.skipIf(!databaseUrl)("API", () => {
         mcp: [],
         registries: [],
         stages: [],
+        flows: [],
         minimum: {
           gate: "auto",
           autoApprove: "medium",
@@ -4008,6 +4009,7 @@ describe.skipIf(!databaseUrl)("API", () => {
         mcp: [],
         registries: [],
         stages: [],
+        flows: [],
         minimum: {
           gate: "auto",
           autoApprove: "medium",
@@ -4077,6 +4079,7 @@ describe.skipIf(!databaseUrl)("API", () => {
           mcp: [],
           registries: [],
           stages: [],
+          flows: [],
           minimum: { ...minimum, stages: [], suites: {}, fixedAgents: false },
           models: { aliases: {}, allowed: [], fallbacks: {} },
           runs: {},
@@ -4836,6 +4839,57 @@ describe.skipIf(!databaseUrl)("API", () => {
       expect((await settingsStore.history()).map((version) => version.comment)).toEqual([
         "library stage pci-review removed",
         "library stage pci-review added",
+      ]);
+    });
+
+    it("keeps flows: drafts, and the versions they are published as", async () => {
+      await start();
+      const stages = { build: { agent: "developer" }, check: { gate: "manual" } };
+      const flows = async () => (await call("GET", "/policies", {}, api)).json().flows;
+      const draft = await call(
+        "PUT",
+        "/policies/flows/standard",
+        { body: { title: "Standard", stages } },
+        api,
+      );
+      expect(draft.statusCode).toBe(200);
+      expect(await flows()).toMatchObject([
+        { name: "standard", title: "Standard", versions: [], draft: { stages, edges: null } },
+      ]);
+      expect((await call("POST", "/policies/flows/standard/publish", {}, api)).statusCode).toBe(
+        200,
+      );
+      const edges = ["build -> check"];
+      await call("PUT", "/policies/flows/standard", { body: { stages, edges } }, api);
+      await call("POST", "/policies/flows/standard/publish", {}, api);
+      const [flow] = await flows();
+      expect(flow.versions.map((each: { version: number }) => each.version)).toEqual([1, 2]);
+      expect(flow.versions[1]).toMatchObject({ edges, author: expect.any(String) });
+      expect(flow.draft).toBeNull();
+      expect((await call("POST", "/policies/flows/standard/publish", {}, api)).statusCode).toBe(
+        404,
+      );
+      const wrong = await call(
+        "PUT",
+        "/policies/flows/other",
+        { body: { stages: { build: { agent: "developer", colour: "red" } } } },
+        api,
+      );
+      expect(wrong.statusCode).toBe(400);
+      expect(wrong.json().error).toContain("colour");
+      await call("PUT", "/policies/flows/standard", { body: { stages } }, api);
+      expect((await call("DELETE", "/policies/flows/standard/draft", {}, api)).statusCode).toBe(
+        200,
+      );
+      expect((await call("DELETE", "/policies/flows/standard", {}, api)).statusCode).toBe(200);
+      expect((await settingsStore.history()).map((version) => version.comment)).toEqual([
+        "flow standard removed",
+        "flow standard: draft dropped",
+        "flow standard: draft changed",
+        "flow standard: version 2 published",
+        "flow standard: draft changed",
+        "flow standard: version 1 published",
+        "flow standard: draft added",
       ]);
     });
 

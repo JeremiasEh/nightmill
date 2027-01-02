@@ -4,6 +4,7 @@ import { createContext, type FormEvent, useContext, useState } from "react";
 import { AutonomySection } from "../components/autonomy-rules.js";
 import { CostRulesSection } from "../components/costs-rules.js";
 import { ComplianceSection, ExceptionsSection } from "../components/exceptions.js";
+import { FlowLibrarySection } from "../components/flow-library.js";
 import { Message } from "../components/message.js";
 import { PageHeader } from "../components/page-header.js";
 import { StageLibrarySection } from "../components/stage-library.js";
@@ -119,6 +120,7 @@ export const PART_OF: Record<string, PolicyPart> = {
   "autonomy-title": "guardrails",
   "minimum-title": "guardrails",
   "stages-title": "guardrails",
+  "flows-title": "guardrails",
   "exceptions-title": "guardrails",
   "compliance-title": "compliance",
 };
@@ -319,6 +321,11 @@ export function PoliciesPage() {
               />
               <StageLibrarySection
                 stages={content.stages ?? []}
+                group={group?.name}
+                changeable={changeable}
+              />
+              <FlowLibrarySection
+                flows={content.flows ?? []}
                 group={group?.name}
                 changeable={changeable}
               />

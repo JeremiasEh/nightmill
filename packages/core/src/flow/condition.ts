@@ -76,6 +76,17 @@ export function holds(condition: Condition, facts: Facts): Truth {
 }
 
 /** Whether `condition` looks at the rated risk, anywhere in it. */
+/** Whether a condition looks at what a ticket changed, or its risk: not known when it starts. */
+export function looksAtChange(condition: Condition): boolean {
+  return (
+    condition.paths !== undefined ||
+    condition.risk !== undefined ||
+    (condition.any ?? []).some(looksAtChange) ||
+    (condition.all ?? []).some(looksAtChange) ||
+    (condition.not !== undefined && looksAtChange(condition.not))
+  );
+}
+
 export function looksAtRisk(condition: Condition): boolean {
   return (
     condition.risk !== undefined ||

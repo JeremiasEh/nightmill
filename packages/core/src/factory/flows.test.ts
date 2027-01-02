@@ -1,0 +1,98 @@
+import { describe, expect, it } from "vitest";
+import { chooseFlow, pipelineFor } from "./config.js";
+import { parseFactoryYaml } from "./parse.js";
+
+const HEAD = "version: 1\nmodels: { default: anthropic/claude-opus-5-5 }\n";
+const flows = {
+  standard: {
+    versions: [
+      { version: 1, stages: { build: { agent: "developer" }, review: { gate: "manual" } } },
+      {
+        version: 2,
+        stages: {
+          spec: { agent: "writer" },
+          build: { agent: "developer" },
+          review: { gate: "manual" },
+        },
+      },
+    ],
+  },
+  bugfix: {
+    versions: [{ version: 1, stages: { fix: { agent: "developer" }, check: { gate: "manual" } } }],
+  },
+  empty: { versions: [] },
+};
+const parse = (yaml: string, library: Record<string, unknown> | null = flows) =>
+  parseFactoryYaml(HEAD + yaml, library === null ? {} : { flows: library as typeof flows });
+const errors = (yaml: string, library: Record<string, unknown> | null = flows) => {
+  const result = parse(yaml, library);
+  return result.ok ? [] : result.errors.map(({ path, message }) => `${path}: ${message}`);
+};
+
+describe("flows", () => {
+  it("give the project the pipeline of the latest version, or of the one it pins", () => {
+    const latest = parse("flows: { default: org://standard }\n");
+    if (!latest.ok) throw new Error(JSON.stringify(latest.errors));
+    expect(latest.config.stages.map(({ name }) => name)).toEqual(["spec", "build", "review"]);
+    expect(latest.config.flowRef).toBe("org://standard@2");
+    const pinned = parse("flows: { default: org://standard@1 }\n");
+    expect(pinned.ok && pinned.config.stages.map(({ name }) => name)).toEqual(["build", "review"]);
+  });
+
+  it("choose a ticket's flow by its labels, with the project's own stages as one of them", () => {
+    const result = parse(`stages:
+  hotfix: { agent: developer }
+flows:
+  default: org://standard
+  rules:
+    - { when: { labels: [bug] }, flow: org://bugfix }
+    - { when: { labels: [urgent] }, flow: own }
+`);
+    if (!result.ok) throw new Error(JSON.stringify(result.errors));
+    const { config } = result;
+    expect(chooseFlow(config, ["Bug"])).toBe("org://bugfix@1");
+    expect(chooseFlow(config, ["urgent"])).toBe("own");
+    expect(chooseFlow(config, ["feature"])).toBeUndefined();
+    expect(pipelineFor(config, undefined)).toBe(config);
+    expect(pipelineFor(config, "org://bugfix@1")?.stages.map(({ name }) => name)).toEqual([
+      "fix",
+      "check",
+    ]);
+    expect(pipelineFor(config, "own")?.stages.map(({ name }) => name)).toEqual(["hotfix"]);
+    expect(pipelineFor(config, "org://gone@1")).toBeUndefined();
+  });
+
+  it("are checked where they are used, and named in what is wrong", () => {
+    expect(errors("flows: { default: org://nope }\n")).toEqual([
+      "flows.default: your organization has no flow `nope`",
+    ]);
+    expect(errors("flows: { default: org://standard@7 }\n")).toEqual([
+      "flows.default: the flow `standard` has no version 7",
+    ]);
+    expect(errors("flows: { default: org://empty }\n")).toEqual([
+      "flows.default: the flow `empty` has no published version yet",
+    ]);
+    expect(errors("flows: { default: org://standard }\n", null)).toEqual([
+      "flows.default: your organization's flows are not known here",
+    ]);
+    expect(errors("flows: { default: own }\n")).toEqual([
+      "flows.default: `own` is the project's `stages`, and it has none",
+    ]);
+    expect(
+      errors(
+        "flows: { default: org://bugfix, rules: [{ when: { paths: [a] }, flow: own }] }\nstages: { a: { gate: manual } }\n",
+      ),
+    ).toEqual([
+      "flows.rules.0.when: a flow is chosen as the ticket starts, by its labels: what it changes and its risk are not known then",
+    ]);
+    const broken = {
+      ...flows,
+      bugfix: {
+        versions: [{ version: 1, stages: { fix: { agent: "developer", colour: "red" } } }],
+      },
+    };
+    expect(errors("flows: { default: org://bugfix }\n", broken)).toEqual([
+      "flows: org://bugfix@1: stages.fix.colour: unknown field",
+    ]);
+  });
+});

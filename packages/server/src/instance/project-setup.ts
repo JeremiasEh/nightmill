@@ -616,6 +616,11 @@ function pipelineView(factory: FactoryConfig): NonNullable<ProjectSettingsView["
       comments: factory.pullRequest?.comments === true,
     },
     tasks: factory.tasks.map(({ name }) => name),
+    flow: factory.flowRef ?? null,
+    flowRules: (factory.flowRules ?? []).map(({ flow, when }) => ({
+      flow,
+      when: JSON.stringify(when),
+    })),
     readinessTask: factory.tasks.some(({ on }) => on.type === "readiness"),
     limited: factory.limited ?? [],
   };

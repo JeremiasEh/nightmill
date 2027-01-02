@@ -313,6 +313,11 @@ export const tickets = pgTable(
     cause: jsonb("cause").$type<Cause>(),
     /** Set if the ticket does a run of another ticket again; see `Replay` in `@nightmill/core`. */
     replay: jsonb("replay").$type<Replay>(),
+    /**
+     * The flow the project's rules gave the ticket as it started, as
+     * `org://<name>@<version>` or `own`; null for the project's default flow.
+     */
+    flow: text("flow"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

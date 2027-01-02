@@ -2,6 +2,7 @@ import {
   type ActorType,
   type Cause,
   type Command,
+  chooseFlow,
   DEFAULT_OPTIONS,
   decide,
   type FactoryConfig,
@@ -9,13 +10,12 @@ import {
   flowOf,
   INITIAL_STATE,
   type OrchestratorOptions,
-  pipelineOf,
   type Replay,
-  replayPipeline,
   type Task,
   type TicketEvent,
   type TicketState,
   type Transition,
+  ticketPipeline,
 } from "@nightmill/core";
 import type { TrackedTicket } from "@nightmill/sdk";
 import type { Pool, PoolClient } from "pg";
@@ -188,6 +188,14 @@ export class TicketStore {
     // Not `created`: an earlier import may have stopped before its event.
     if (!row.started) {
       const labels = input.ticket.labels.slice(0, 50).map((label) => label.slice(0, 100));
+      // The project's rules give it its flow by its labels, once: it keeps it.
+      const flow = chooseFlow(await this.#configFor(input.projectId), labels);
+      if (flow !== undefined) {
+        await this.#pool.query("update tickets set flow = $2 where id = $1 and flow is null", [
+          row.id,
+          flow,
+        ]);
+      }
       await this.submit(
         row.id,
         { type: "ticket.imported", labels },
@@ -320,14 +328,16 @@ export class TicketStore {
       project_id: string;
       task: string | null;
       replay: Replay | null;
-    }>("select org_id, project_id, task, replay from tickets where id = $1 for update", [ticketId]);
+      flow: string | null;
+    }>("select org_id, project_id, task, replay, flow from tickets where id = $1 for update", [
+      ticketId,
+    ]);
     const row = ticket.rows[0];
     if (row === undefined) throw new Error(`unknown ticket ${ticketId}`);
     const ref: TicketRef = { ticketId, orgId: row.org_id, projectId: row.project_id };
 
     const state = await this.#currentState(client, ticketId);
-    const whole = await this.#configFor(ref.projectId);
-    const pipeline = row.replay ? replayPipeline(whole, row.replay) : pipelineOf(whole, row.task);
+    const pipeline = ticketPipeline(await this.#configFor(ref.projectId), row);
     const kept = await this.#keptFlow(client, ticketId);
     const config = kept === undefined ? pipeline : { ...pipeline, flow: kept };
     check?.(state, config);
@@ -444,11 +454,13 @@ export class TicketStore {
       project_id: string;
       task: string | null;
       replay: Replay | null;
-    }>("select project_id, task, replay from tickets where id = $1", [ticketId]);
+      flow: string | null;
+    }>("select project_id, task, replay, flow from tickets where id = $1", [ticketId]);
     const row = rows[0];
     if (row === undefined) throw new Error(`unknown ticket ${ticketId}`);
-    const whole = await this.#configFor(row.project_id);
-    const pipeline = row.replay ? replayPipeline(whole, row.replay) : pipelineOf(whole, row.task);
+    // The flow its rules gave it; one its project no longer names leaves it with the default
+    // stages, where the flow it keeps finds what is gone.
+    const pipeline = ticketPipeline(await this.#configFor(row.project_id), row);
     const kept = await this.#keptFlow(this.#pool, ticketId);
     return kept === undefined ? pipeline : { ...pipeline, flow: kept };
   }

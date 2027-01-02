@@ -261,6 +261,14 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
       "stage library shared reusable org uses review check pipeline company group factory.yaml",
   },
   {
+    title: "Flows",
+    page: "Policies",
+    to: "/policies",
+    hash: "flows-title",
+    keywords:
+      "flow library version publish draft pin org default rules bug ticket type standard company group factory.yaml",
+  },
+  {
     title: "Package registries",
     page: "Policies",
     to: "/policies",

@@ -80,6 +80,30 @@ skills: [org://release-notes, org://deploy]
     ]);
   });
 
+  it("checks the stages of the other flows a project's tickets may get", () => {
+    const result = parseFactoryYaml(
+      `version: 1
+models: { default: anthropic/claude-opus-5-5 }
+stages:
+  implement: { agent: developer }
+flows:
+  rules: [{ when: { labels: [bug] }, flow: org://bugfix }]
+`,
+      {
+        flows: {
+          bugfix: {
+            versions: [{ version: 1, stages: { fix: { agent: "ghost", network: "vpn" } } }],
+          },
+        },
+      },
+    );
+    if (!result.ok) throw new Error(JSON.stringify(result.errors));
+    expect(checkOffer(result.config, offer)).toEqual([
+      "flows: org://bugfix@1: stages.fix.network: unknown network profile `vpn`",
+      "flows: org://bugfix@1: stages.fix.agent: no agent `ghost` is configured",
+    ]);
+  });
+
   it("checks the agent, model and prompt a review stage names, as those of an agent stage", () => {
     const yaml = (review: string) =>
       `stages:\n  implement: { agent: developer }\n  look: { kind: review${review} }\n`;
