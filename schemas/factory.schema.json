@@ -605,6 +605,42 @@
               "review"
             ]
           },
+          "onFail": {
+            "description": "What happens when the stage fails: its tests fail, its check finds problems, or people reject at it.",
+            "type": "object",
+            "properties": {
+              "sendBackTo": {
+                "description": "The agent stage before it that gets the work back. Default: the last one.",
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+              },
+              "block": {
+                "description": "No stage gets the work back: a person decides.",
+                "type": "boolean",
+                "const": true
+              },
+              "rounds": {
+                "description": "How often it may send the work back before a person decides, within the instance's `orchestrator` limits.",
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 5
+              }
+            },
+            "additionalProperties": false
+          },
+          "limits": {
+            "description": "Limits of the stage's runs; only stricter than the instance's.",
+            "type": "object",
+            "properties": {
+              "timeout": {
+                "description": "Minutes a run of the stage may take, within the instance's run timeout.",
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 720
+              }
+            },
+            "additionalProperties": false
+          },
           "when": {
             "description": "Whether the stage runs: by the changed files (`paths`), the ticket's `labels` and the rated `risk`, combined with `any`, `all` and `not`. Otherwise it is skipped, with why. Where a fact is not known, the stage runs.",
             "$ref": "#/$defs/__schema0"

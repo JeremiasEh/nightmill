@@ -754,7 +754,7 @@ function backToWriter(
 ): Transition {
   const back = writerBefore(config, state.stage ?? "");
   if (back === undefined) return askHuman(config, state, "a review asks for changes");
-  if (state.rework >= options.maxReworkRounds) {
+  if (state.rework >= roundsAt(config, state.stage, options.maxReworkRounds)) {
     return askHuman(config, state, `reviews sent the work back ${state.rework} times`);
   }
   return enter(config, left(state), back, state.rework + 1, feedback);
@@ -803,6 +803,12 @@ function mergeFailed(
     return { ...run, target, ...(repository !== undefined && { targetRepository: repository }) };
   });
   return { state: after, commands };
+}
+
+/** How often `stage` may send work back: its `onFail.rounds`, within the instance's `max`. */
+function roundsAt(config: FactoryConfig, stage: string | undefined, max: number): number {
+  const own = config.stages.find(({ name }) => name === stage)?.onFail?.rounds;
+  return own === undefined ? max : Math.min(own, max);
 }
 
 /** The agent stage that does the work, where the flow sends failed work from `stage`. */
@@ -971,7 +977,11 @@ function sendBack(
   const name = next(flowOf(config), before.stage ?? "", "failed");
   const back = config.stages.find((stage) => stage.name === name);
   const tested = (before.tested ?? 0) + 1;
-  const max = options.maxTestRounds ?? DEFAULT_OPTIONS.maxTestRounds ?? 0;
+  const max = roundsAt(
+    config,
+    before.stage,
+    options.maxTestRounds ?? DEFAULT_OPTIONS.maxTestRounds ?? 0,
+  );
   if (back === undefined || tested > max) {
     const why = back === undefined ? "" : ` after ${max} rounds of fixing`;
     const reason = `${what}${why}${detail === undefined ? "" : `: ${detail}`}`;

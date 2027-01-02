@@ -59,23 +59,25 @@ What a stage does is defined by exactly one of these fields:
 
 Further fields:
 
-| Field         | For               | Description                                                                     |
-| ------------- | ----------------- | ------------------------------------------------------------------------------- |
-| `gate`        | all but deploy    | `auto`, `review` or `manual`. Default: `review`.                                |
-| `approvers`   | all but deploy    | Who may decide a `review` or `manual` gate: `role:`, `group:` or `user:`.       |
-| `gateKind`    | documents, manual | What its gate decides about, for who may decide it; see [below](#gate-kinds).   |
-| `model`       | agent             | Alias or `<provider>/<model>`. Default: the agent's, else `models.default`.     |
-| `prompt`      | agent             | Prompt file in the repository, `repo://<path>`.                                 |
-| `autoApprove` | agent             | `false`: a human approves, however low the [risk](#risk).                       |
-| `agentReview` | agent             | A second agent reviews the work first; see [below](#agent-review).              |
-| `delivers`    | agent             | Documents the stage writes instead of code; see [below](#documents).            |
-| `questions`   | agent             | `true`: the agent may ask before it works; see [below](#questions).             |
-| `verifies`    | agent             | `true`: the agent checks the acceptance criteria; see [below](#verification).   |
-| `mcp`         | agent             | [MCP servers](mcp.md) the agent may use, of those the project is given.         |
-| `network`     | all               | Network profiles the stage may use. Without it, the sandbox has no network.     |
-| `when`        | all               | Whether the stage runs; otherwise it is skipped. See [Conditions](#conditions). |
-| `description` | all               | Free text.                                                                      |
-| `with`        | all               | Settings for the plugin that runs the stage, passed through unchanged.          |
+| Field         | For                                       | Description                                                                           |
+| ------------- | ----------------------------------------- | ------------------------------------------------------------------------------------- |
+| `gate`        | all but deploy                            | `auto`, `review` or `manual`. Default: `review`.                                      |
+| `approvers`   | all but deploy                            | Who may decide a `review` or `manual` gate: `role:`, `group:` or `user:`.             |
+| `gateKind`    | documents, manual                         | What its gate decides about, for who may decide it; see [below](#gate-kinds).         |
+| `model`       | agent                                     | Alias or `<provider>/<model>`. Default: the agent's, else `models.default`.           |
+| `prompt`      | agent                                     | Prompt file in the repository, `repo://<path>`.                                       |
+| `autoApprove` | agent                                     | `false`: a human approves, however low the [risk](#risk).                             |
+| `agentReview` | agent                                     | A second agent reviews the work first; see [below](#agent-review).                    |
+| `delivers`    | agent                                     | Documents the stage writes instead of code; see [below](#documents).                  |
+| `questions`   | agent                                     | `true`: the agent may ask before it works; see [below](#questions).                   |
+| `verifies`    | agent                                     | `true`: the agent checks the acceptance criteria; see [below](#verification).         |
+| `mcp`         | agent                                     | [MCP servers](mcp.md) the agent may use, of those the project is given.               |
+| `network`     | all                                       | Network profiles the stage may use. Without it, the sandbox has no network.           |
+| `when`        | all                                       | Whether the stage runs; otherwise it is skipped. See [Conditions](#conditions).       |
+| `onFail`      | tests, checks, reviews, approvals, merges | Where failed work goes, and how often; see [When a stage fails](#when-a-stage-fails). |
+| `limits`      | agent, tests, review                      | `timeout`: minutes a run may take, within the instance's run timeout.                 |
+| `description` | all                                       | Free text.                                                                            |
+| `with`        | all                                       | Settings for the plugin that runs the stage, passed through unchanged.                |
 
 An `agent` is one of the company's, as Agents defines it: its model, its instructions, which it reads before the stage's `prompt`, and the MCP servers and skills it always has; a stage's `mcp` and the project's skills add to them. Where the company [fixes its agents](deployment.md#minimum-gates), a stage names no `model` of its own and the file has no `models` section: choose the agent that fits.
 
@@ -559,6 +561,22 @@ payments-review:
 - A stage before anything was published sees no changed files.
 
 Conditions are data: they cannot run anything.
+
+### When a stage fails
+
+Failed tests, a verification or [built-in stage](#built-in-stages) that finds problems, an agent review that asks for changes, and people who reject at an approval or merge stage send the work back to the last agent stage before it that does the work. `onFail` changes that:
+
+```yaml
+tests: { suites: [unit, e2e], onFail: { sendBackTo: implementation, rounds: 2 } }
+pci: { kind: review, onFail: { block: true } }
+```
+
+- `sendBackTo`: an agent stage before it that does the work, such as the specification instead of the implementation.
+- `block: true`: no stage gets the work back; a person decides.
+- `rounds`: how often it may send the work back before a person decides; at most what the instance allows (`orchestrator.maxTestRounds` for tests and checks, `orchestrator.maxReworkRounds` for rejections). A `review` stage says this in its own `rounds`.
+- A ticket keeps where its stages send failed work from when it started.
+
+`limits.timeout` cuts the runs of an agent, tests or review stage short, in minutes; the instance's run timeout stays the longest.
 
 ### Reviewing at a stage
 

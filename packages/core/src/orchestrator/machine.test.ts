@@ -1978,3 +1978,44 @@ describe("a stage's `when`", () => {
     expect(publish({ paths: ["payments/card.ts"] })).toMatchObject({ stage: "payments" });
   });
 });
+
+describe("a stage's onFail", () => {
+  it("sends failed tests back as often as it says, within the instance's limit", () => {
+    const config = factory(`suites: { unit: { command: "true" } }
+stages:
+  spec: { agent: developer, gate: auto }
+  build: { agent: developer, gate: auto }
+  tests: { suites: [unit], gate: auto, onFail: { sendBackTo: spec, rounds: 1 } }
+`);
+    const atTests = run(config, [
+      { type: "ticket.imported" },
+      { type: "run.succeeded", ...ref(1, "spec") },
+      { type: "change.published", ...ref(1, "spec") },
+      { type: "run.succeeded", ...ref(1, "build") },
+      { type: "change.published", ...ref(1, "build") },
+    ]).state;
+    expect(atTests).toMatchObject({ stage: "tests", phase: "running" });
+    const back = run(
+      config,
+      [{ type: "run.failed", ...ref(1, "tests"), reason: "2 failed" }],
+      atTests,
+    ).state;
+    expect(back).toMatchObject({ stage: "spec", phase: "running", tested: 1 });
+    const again = run(
+      config,
+      [
+        { type: "run.succeeded", ...ref(2, "spec") },
+        { type: "change.published", ...ref(2, "spec") },
+        { type: "run.succeeded", ...ref(2, "build") },
+        { type: "change.published", ...ref(2, "build") },
+        { type: "run.failed", ...ref(2, "tests"), reason: "2 failed" },
+      ],
+      back,
+    ).state;
+    expect(again).toMatchObject({
+      stage: "tests",
+      phase: "blocked",
+      reason: "the tests failed after 1 rounds of fixing: 2 failed",
+    });
+  });
+});
