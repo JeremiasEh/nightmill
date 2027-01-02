@@ -350,7 +350,7 @@ They work as a stage that [verifies](#verification): the agent changes nothing, 
 
 ### Checks
 
-A `check` stage runs a container image that looks at the change and reports findings: a scanner or a compliance tool that is not an agent, such as a secret scanner or a licence check. nightmill brings [two of its own](#nightmills-checks), which any project may use. Any other image runs code on the project's repository, so administrators define those check stages, in the organization's [library](#a-library-of-stages) or its [flows](#flows), for all projects or a project group; a project's own file uses them and writes none itself, and [group maintainers](deployment.md#project-groups) add none either:
+A `check` stage runs a container image that looks at the change and reports findings: a scanner or a compliance tool that is not an agent, such as a secret scanner or a licence check. nightmill brings [two of its own](#nightmills-checks), which any project may use. Any other image runs code on the project's repository, so administrators define those check stages, in the organization's [library](#a-library-of-stages) or its [flows](#flows), for all projects or a project group; a project's own file uses them and writes none itself, and [group maintainers](deployment.md#project-groups) add them only with images from the registries the organization allows for checks:
 
 ```yaml
 # In the library (Policies → Guardrails → Library of stages, or policies.stages):

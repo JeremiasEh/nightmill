@@ -4070,6 +4070,7 @@ describe.skipIf(!databaseUrl)("API", () => {
         limited: [],
         exceptions: [],
         packs: [],
+        checkRegistries: [],
         builtinStages: expect.arrayContaining([
           expect.objectContaining({ name: "security-review", title: "Security review" }),
         ]),
@@ -4140,6 +4141,7 @@ describe.skipIf(!databaseUrl)("API", () => {
         limited: [],
         exceptions: [],
         packs: [],
+        checkRegistries: [],
         builtinStages: expect.any(Array),
         builtinFlows: expect.any(Array),
         changeable: false,
@@ -5255,11 +5257,36 @@ describe.skipIf(!databaseUrl)("API", () => {
       const check = await put("/policies/groups/web/stages/scan", scan);
       expect(check.statusCode).toBe(403);
       expect(check.json().error).toBe(
-        "a `check` stage runs an image on the projects' code: an administrator adds it",
+        "a `check` stage runs an image on the projects' code: an administrator adds it, or allows registries for checks",
       );
       expect(
         (await put("/policies/groups/web/flows/scanned", { stages: { scan } })).statusCode,
       ).toBe(403);
+      // Only administrators say which registries checks may come from.
+      const registries = { registries: ["ghcr.io/acme/"] };
+      expect((await put("/policies/check-registries", registries)).statusCode).toBe(403);
+      expect(
+        (await call("PUT", "/policies/check-registries", { body: { registries: ["nope"] } }, api))
+          .statusCode,
+      ).toBe(400);
+      expect(
+        (await call("PUT", "/policies/check-registries", { body: registries }, api)).statusCode,
+      ).toBe(200);
+      expect((await call("GET", "/policies", {}, api)).json().checkRegistries).toEqual([
+        "ghcr.io/acme/",
+      ]);
+      // Then a maintainer adds checks with images from them, and only those.
+      const ours = { kind: "check", image: `ghcr.io/acme/scan@sha256:${"b".repeat(64)}` };
+      expect((await put("/policies/groups/web/stages/ours", ours)).statusCode).toBe(200);
+      const lookalike = { ...ours, image: `ghcr.io/acme-evil/scan@sha256:${"b".repeat(64)}` };
+      const refused = await put("/policies/groups/web/stages/evil", lookalike);
+      expect(refused.statusCode).toBe(403);
+      expect(refused.json().error).toBe(
+        "a `check` stage's image comes from a registry for checks: ghcr.io/acme/",
+      );
+      expect((await put("/policies/groups/web/stages/scan", scan)).statusCode).toBe(403);
+      await call("PUT", "/policies/check-registries", { body: { registries: [] } }, api);
+      await call("DELETE", "/policies/groups/web/stages/ours", {}, api);
       // Nor an external stage: it sends the projects' data out.
       const board = { kind: "external", url: "https://changes.example.com/n", secret: "board" };
       const external = await put("/policies/groups/web/stages/board", board);

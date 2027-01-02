@@ -732,6 +732,8 @@ export interface PoliciesView extends PoliciesContentView {
   budget: BudgetView | null;
   /** The stage packs: their stages and flows are in the library as `<pack>/<name>`. */
   packs: PackView[];
+  /** Registries, or paths in them, whose images group maintainers may run as checks. */
+  checkRegistries: string[];
   groups: (PoliciesContentView & {
     name: string;
     description: string | null;

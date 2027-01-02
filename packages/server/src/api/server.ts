@@ -74,12 +74,14 @@ import type { BackupCopies } from "../instance/backup-copies.js";
 import {
   allSharedBudgets,
   BuiltinStages,
+  CheckRegistry,
   COPY_KINDS,
   type CopyKind,
   DEFAULT_AUTONOMY,
   DEFAULT_COSTS,
   EXCEPTION_RULE,
   exceptionActive,
+  fromCheckRegistry,
   ImageRegistryName,
   type InstanceConfig,
   InstanceCopies,
@@ -658,6 +660,7 @@ const PackName = z.object({
     .regex(/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/, "use lowercase letters, digits and dashes"),
 });
 const StagePackInput = StagePack;
+const CheckRegistriesInput = z.strictObject({ registries: z.array(CheckRegistry).max(50) });
 const CopiesSetup = z.strictObject({
   /** One of them, as under `backups.copies` in nightmill.yaml. */
   s3: z.record(z.string(), z.unknown()).optional(),
@@ -1910,11 +1913,12 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
         .filter(({ orgId }) => orgIds.includes(orgId))
         .map(({ slug, notes }) => ({ project: slug, notes }))
         .sort((a, b) => a.project.localeCompare(b.project));
-      const { groups, budget, packs, ...all } = current.config.policies;
+      const { groups, budget, packs, checkRegistries, ...all } = current.config.policies;
       const loaded = new Map((options.packs?.list() ?? []).map((pack) => [pack.name, pack]));
       return {
         ...contentView(all),
         budget: budget ?? null,
+        checkRegistries,
         packs: Object.entries(packs)
           .map(([name, { repository, ref, scm }]) => {
             // As the server read it when it started; a change counts after the restart.
@@ -2243,6 +2247,26 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
         ];
       });
     });
+    // Where group maintainers' checks may take their images from: only administrators say.
+    app.put("/api/v1/policies/check-registries", { config: { role: "admin" } }, async (request) => {
+      const { registries } = parse(CheckRegistriesInput, request.body);
+      const wanted = [...new Set(registries.map((registry) => registry.trim()))].sort();
+      return changeScope(request, undefined, (scope) => {
+        const before = Array.isArray(scope.checkRegistries)
+          ? (scope.checkRegistries as string[])
+          : [];
+        const added = wanted.filter((registry) => !before.includes(registry));
+        const removed = before.filter((registry) => !wanted.includes(registry));
+        const said = [
+          added.length > 0 && `added ${added.join(", ")}`,
+          removed.length > 0 && `removed ${removed.join(", ")}`,
+        ].filter(Boolean);
+        return [
+          { ...scope, checkRegistries: wanted },
+          `registries for checks: ${said.join("; ") || "unchanged"}`,
+        ];
+      });
+    });
     app.delete("/api/v1/policies/packs/:name", { config: { role: "admin" } }, async (request) => {
       const { name } = parse(PackName, request.params);
       return changeScope(request, undefined, (scope) => {
@@ -2370,20 +2394,27 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
         });
       });
       // A check runs an image of its author's choosing on the projects' code. Maintainers of a
-      // group may not choose one yet: that waits for registries the organization allows.
-      const checksByAdmins = (request: FastifyRequest, stages: unknown[]) => {
+      // group choose only images from the registries the organization allows.
+      const checksByAdmins = async (request: FastifyRequest, stages: unknown[]) => {
         if (includesRole(accountOf(request).role, "admin")) return;
-        const check = stages.some(
-          (stage) =>
-            typeof stage === "object" &&
-            stage !== null &&
-            (stage as { kind?: unknown }).kind === "check",
+        const images = stages.flatMap((stage) =>
+          typeof stage === "object" &&
+          stage !== null &&
+          (stage as { kind?: unknown }).kind === "check"
+            ? [String((stage as { image?: unknown }).image ?? "")]
+            : [],
         );
-        if (check) {
-          throw new ApiError(
-            403,
-            "a `check` stage runs an image on the projects' code: an administrator adds it",
-          );
+        if (images.length > 0) {
+          const { checkRegistries } = await companyPolicies();
+          const foreign = images.find((image) => !fromCheckRegistry(image, checkRegistries));
+          if (foreign !== undefined) {
+            throw new ApiError(
+              403,
+              checkRegistries.length === 0
+                ? "a `check` stage runs an image on the projects' code: an administrator adds it, or allows registries for checks"
+                : `a \`check\` stage's image comes from a registry for checks: ${checkRegistries.join(", ")}`,
+            );
+          }
         }
         const external = stages.some(
           (stage) =>
@@ -2404,7 +2435,7 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
         const { name } = parse(LibraryStageName, request.params);
         await notTheCompanys(request, "stages", name);
         const stage = parse(LibraryStageInput, request.body);
-        checksByAdmins(request, [stage]);
+        await checksByAdmins(request, [stage]);
         // The stage it replaces stays as a version, for projects that pin it.
         return changeScope(request, groupOf(request), (scope) => {
           const entries = objectOf(scope.stages);
@@ -2484,7 +2515,7 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
         const { name } = parse(LibraryStageName, request.params);
         await notTheCompanys(request, "flows", name);
         const { title, description, stages, edges } = parse(LibraryFlowInput, request.body);
-        checksByAdmins(request, Object.values(stages));
+        await checksByAdmins(request, Object.values(stages));
         const author = accountOf(request).email;
         return changePolicies(request, groupOf(request), "flows", objectOf, (entries) => {
           const flow = objectOf(entries[name]);
@@ -5240,6 +5271,13 @@ const PACK_DOCS: Record<string, RouteDoc> = {
     description:
       "The body is `{ repository, ref, scm? }`. nightmill reads the pack first: one it cannot read, or whose stages and flows are wrong, is refused with why. It counts once nightmill restarts, as after any change of the settings. See docs/factory-yaml.md#stage-packs.",
     body: StagePackInput,
+    answer: "`{ version }`",
+  },
+  "PUT /api/v1/policies/check-registries": {
+    summary: "Sets the registries whose images group maintainers may run as checks",
+    description:
+      "The body is `{ registries }`, each a registry or a path in one, such as `ghcr.io/acme/`. A group's maintainers may then add `check` stages with images from them, pinned by digest; administrators choose any image.",
+    body: CheckRegistriesInput,
     answer: "`{ version }`",
   },
   "DELETE /api/v1/policies/packs/:name": {

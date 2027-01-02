@@ -3856,6 +3856,7 @@ describe("audit log", () => {
       problem: null,
     };
     let packs: (typeof pack)[] = [];
+    let checkRegistries: string[] = [];
     answers["GET /policies"] = () => [
       200,
       {
@@ -3875,6 +3876,7 @@ describe("audit log", () => {
                 },
               ],
         packs,
+        checkRegistries,
         minimum: { gate: "auto", autoApprove: "medium", autoMerge: true, stages: [] },
         models: { aliases: {}, allowed: [] },
         runs: {},
@@ -3955,6 +3957,21 @@ describe("audit log", () => {
     await waitFor(() =>
       expect(sent.at(-1)).toEqual({ repository: "github.com/acme/stages", ref: "v2" }),
     );
+    // Where group maintainers' checks may take their images from.
+    answers["PUT /policies/check-registries"] = ({ body }) => {
+      checkRegistries = (body as { registries: string[] }).registries;
+      return [200, { version: 2 }];
+    };
+    const section = screen.getByRole("region", { name: "Registries for checks" });
+    expect(within(section).getByText("None: only administrators add checks.")).toBeTruthy();
+    await user.click(within(section).getByRole("button", { name: "Change…" }));
+    await user.type(
+      within(section).getByLabelText(/^Registries or paths/),
+      "ghcr.io/acme/ quay.io/x",
+    );
+    await user.click(within(section).getByRole("button", { name: "Save" }));
+    expect(await within(section).findByText("ghcr.io/acme/")).toBeTruthy();
+    expect(checkRegistries).toEqual(["ghcr.io/acme/", "quay.io/x"]);
   });
 
   it("keeps flows as drafts until they are published as versions", async () => {

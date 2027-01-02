@@ -114,6 +114,23 @@ const FlowPolicySchema = z
     }
   });
 
+/** Where images of checks may come from, such as `ghcr.io/acme/`: a registry, or a path in one. */
+export const CheckRegistry = z
+  .string()
+  .trim()
+  .max(200)
+  .regex(
+    /^[a-z0-9.-]+\.[a-z0-9.-]+(:\d+)?(\/[a-z0-9._-]+)*\/?$/,
+    "a registry or a path in one, such as `ghcr.io/acme/`",
+  );
+
+/** Whether an image, such as `ghcr.io/acme/scan@sha256:…`, comes from one of the registries. */
+export function fromCheckRegistry(image: string, registries: readonly string[]): boolean {
+  return registries.some((registry) =>
+    image.startsWith(registry.endsWith("/") ? registry : `${registry}/`),
+  );
+}
+
 /** A git repository of stages and flows, pinned: a tag, or a commit. */
 export const StagePack = z.strictObject({
   /** Such as `github.com/acme/nightmill-stages`, on a host nightmill has under `scm`. */
@@ -1096,6 +1113,11 @@ export const InstanceConfig = z
          * `uses: org://<pack>/<stage>` and their flows as `org://<pack>/<flow>`.
          * Only for all projects: a pack may bring checks and external stages.
          */
+        /**
+         * Registries, or paths in them, whose images group maintainers may run as
+         * `check` stages, pinned by digest. Administrators choose any image.
+         */
+        checkRegistries: z.array(CheckRegistry).max(50).default([]),
         packs: z
           .record(Name.max(40), StagePack)
           .refine((packs) => Object.keys(packs).length <= 50, "at most 50")
@@ -1274,7 +1296,10 @@ export const InstanceConfig = z
     });
   });
 export type InstanceConfig = z.infer<typeof InstanceConfig>;
-export type PoliciesContent = Omit<InstanceConfig["policies"], "groups" | "exceptions" | "packs">;
+export type PoliciesContent = Omit<
+  InstanceConfig["policies"],
+  "groups" | "exceptions" | "packs" | "checkRegistries"
+>;
 export type PolicyException = z.infer<typeof PolicyException>;
 
 /** Whether an exception still counts on `now`: until the end of its last day, in UTC. */

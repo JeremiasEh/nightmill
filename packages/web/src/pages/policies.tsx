@@ -26,6 +26,7 @@ import {
   removePoliciesEntry,
   removePoliciesGroup,
   sessionQuery,
+  setCheckRegistries,
   setPoliciesBudget,
   setPoliciesEntry,
   setPoliciesGroup,
@@ -335,6 +336,12 @@ export function PoliciesPage() {
               />
               {scope === undefined && (
                 <StagePacksSection packs={policies.data.packs ?? []} changeable={changeable} />
+              )}
+              {scope === undefined && (
+                <CheckRegistriesSection
+                  registries={policies.data.checkRegistries ?? []}
+                  changeable={changeable}
+                />
               )}
               <StageLibrarySection
                 stages={content.stages ?? []}
@@ -1157,6 +1164,80 @@ function McpSection({ servers, changeable }: { servers: string[]; changeable: bo
 }
 
 /** Private package registries the runs of every project may read, besides its own. */
+/** Where group maintainers' checks may take their images from: for all projects only. */
+function CheckRegistriesSection({
+  registries,
+  changeable,
+}: {
+  registries: string[];
+  changeable: boolean;
+}) {
+  const client = useQueryClient();
+  const [editing, setEditing] = useState(false);
+  const save = useMutation({
+    mutationFn: (list: string[]) => setCheckRegistries(list),
+    onSuccess: async () => {
+      await client.invalidateQueries({ queryKey: ["policies"] });
+      setEditing(false);
+    },
+  });
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const text = String(new FormData(event.currentTarget).get("check-registries") ?? "");
+    save.mutate(text.split(/[\s,]+/).filter((name) => name !== ""));
+  };
+  return (
+    <section className="mb-8" aria-labelledby="check-registries-title">
+      <h2 id="check-registries-title" className="font-semibold text-lg">
+        Registries for checks
+      </h2>
+      <p className="mt-1 mb-3 max-w-2xl text-muted-foreground text-sm">
+        A <code>check</code> stage runs an image on the projects' code. Administrators choose any
+        image; a project group's maintainers only images from these registries, or paths in them,
+        pinned by their digest.
+      </p>
+      {editing ? (
+        <Card className="p-4">
+          <form onSubmit={submit} className="space-y-3">
+            <label htmlFor="check-registries-list" className="block text-sm">
+              Registries or paths, such as ghcr.io/acme/, separated by spaces or commas
+            </label>
+            <Input
+              id="check-registries-list"
+              name="check-registries"
+              defaultValue={registries.join(", ")}
+            />
+            {save.isError && (
+              <p role="alert" className="text-destructive text-sm">
+                {save.error.message}
+              </p>
+            )}
+            <div className="flex gap-2">
+              <Button type="submit" disabled={save.isPending}>
+                {save.isPending ? "Saving…" : "Save"}
+              </Button>
+              <Button type="button" variant="outline" onClick={() => setEditing(false)}>
+                Cancel
+              </Button>
+            </div>
+          </form>
+        </Card>
+      ) : (
+        <Card className="flex flex-wrap items-center gap-2 p-4 text-sm">
+          {registries.length === 0
+            ? "None: only administrators add checks."
+            : registries.map((name) => <Badge key={name}>{name}</Badge>)}
+          {changeable && (
+            <Button className="ml-auto h-8" variant="outline" onClick={() => setEditing(true)}>
+              Change…
+            </Button>
+          )}
+        </Card>
+      )}
+    </section>
+  );
+}
+
 function RegistriesSection({
   registries,
   changeable,
