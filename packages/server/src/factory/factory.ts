@@ -21,6 +21,7 @@ import {
   isProtected,
   isProviderFailure,
   isReviewName,
+  MAX_PATHS,
   modelWithin,
   nextModel,
   type PipelineStep,
@@ -254,6 +255,15 @@ export function registryEnv(names: readonly string[]): Record<string, string> {
 const taskNote = (cause: Cause | null) =>
   "If there is nothing to do, change nothing and say so in your summary. Otherwise commit your " +
   `changes; they ${cause?.change === undefined ? "become a" : "are added to the"} pull request.`;
+
+/** What publishing tells about a change: its risk and size, and for conditions its files and the ticket's labels. */
+interface Rated {
+  risk: Risk;
+  size: ChangeSize;
+  paths?: string[];
+  manyPaths?: true;
+  labels?: string[];
+}
 
 /** A ticket that a pull request can move on. */
 interface Reviewable {
@@ -2537,11 +2547,12 @@ export class Factory {
     project: Project,
     runId: string,
     branch: string,
-    rated: { risk: Risk; size: ChangeSize } | undefined,
-  ): Promise<{ risk: Risk; size: ChangeSize } | undefined> {
+    rated: Rated | undefined,
+  ): Promise<Rated | undefined> {
     if (rated === undefined) return undefined;
     const { mirror } = this.#options;
     let { risk, size } = rated;
+    let elsewhere = false;
     for (const { name, repo, scm, write } of project.related ?? []) {
       if (!write) continue;
       const sha = (await mirror.result(repo, runId)) ?? (await mirror.head(repo, branch));
@@ -2550,8 +2561,14 @@ export class Factory {
       if (main === undefined) continue;
       const files = await mirror.changedFiles(repo, await mirror.mergeBase(repo, main, sha), sha);
       ({ risk, size } = riskElsewhere({ risk, size }, name, files, project.config));
+      if (files.length > 0) elsewhere = true;
     }
-    return { risk, size };
+    // Conditions on paths look at the project's repository: with changes elsewhere, they are not known.
+    if (elsewhere) {
+      const { paths: _, ...rest } = rated;
+      return { ...rest, risk, size, manyPaths: true };
+    }
+    return { ...rated, risk, size };
   }
 
   /**
@@ -2716,13 +2733,23 @@ export class Factory {
     { labels }: TicketRow,
     from: string | undefined,
     sha: string,
-  ): Promise<{ risk: Risk; size: ChangeSize } | undefined> {
+  ): Promise<Rated | undefined> {
     try {
       if (from === undefined) throw new Error("it is not known where the branch started");
       const files = await this.#options.mirror.changedFiles(repo, from, sha);
       const sum = (of: "added" | "deleted") => files.reduce((all, file) => all + file[of], 0);
       const size = { files: files.length, added: sum("added"), deleted: sum("deleted") };
-      return { risk: assessRisk(files, riskRules(config), labels), size };
+      // For stages' conditions, with the ticket's labels now.
+      const changed =
+        files.length > MAX_PATHS
+          ? { manyPaths: true as const }
+          : { paths: files.map(({ path }) => path) };
+      return {
+        risk: assessRisk(files, riskRules(config), labels),
+        size,
+        ...changed,
+        labels: labels.slice(0, 50),
+      };
     } catch (error) {
       context.logger.warn("cannot tell the risk of a change", {
         ticketId: context.ticketId,

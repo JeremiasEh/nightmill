@@ -301,6 +301,8 @@ export interface PipelineStepView {
   environments: string[];
   /** What its gate decides about, for who may decide it. */
   gate: GateKind;
+  /** Why the ticket left it out, if a condition did. */
+  skipped?: string;
 }
 
 /** The roles there are, and who may change them. */

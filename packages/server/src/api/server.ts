@@ -4099,6 +4099,7 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
     const failure = await readFailure(pool, ticket.id);
     if (!options.isConfigured(ticket.project)) return { ...ticket, failure, pipeline: null };
     const stages = await store.pipeline(ticket.id).catch(() => undefined);
+    const skipped = (await store.state(ticket.id).catch(() => undefined))?.skipped ?? {};
     const may = await mayView(accountOf(request), ticket).catch(() => NOTHING_MAY);
     const deployed = new Set(
       (ticket.runs as { stage: string; status: string }[])
@@ -4125,6 +4126,7 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
           kind: stage.kind,
           environments: stage.kind === "deploy" ? stage.environments.map(({ name }) => name) : [],
           gate: gateKindOf(stage),
+          ...(Object.hasOwn(skipped, stage.name) && { skipped: skipped[stage.name] }),
         })) ?? null,
       may,
     };

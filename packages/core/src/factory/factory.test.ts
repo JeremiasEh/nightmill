@@ -284,6 +284,16 @@ describe("errors", () => {
       { path: "stages.merge.gate", message: "a `merge` stage has no `gate`", line: 6 },
     ],
     [
+      "a misspelled condition",
+      withStages("  build: { agent: developer, when: { path: [src] } }\n"),
+      { path: "stages.build.when.path", message: "unknown field", line: 5 },
+    ],
+    [
+      "a risk that is no level",
+      withStages("  build: { agent: developer, when: { not: { risk: { atLeast: huge } } } }\n"),
+      { path: "stages.build.when.not.risk.atLeast", message: "expected one of", line: 5 },
+    ],
+    [
       "a review with nothing to review",
       withStages("  look: { kind: review }\n  build: { agent: developer }\n"),
       { path: "stages.look.kind", message: "comes after a stage an agent works in", line: 5 },
@@ -605,6 +615,33 @@ describe("merge and notify stages", () => {
       "merge",
       "deploy",
     ]);
+  });
+});
+
+describe("conditions on stages", () => {
+  it("are kept as they are written", () => {
+    const when = {
+      paths: ["payments/**"],
+      any: [{ labels: ["pci"] }, { risk: { atLeast: "medium" } }],
+    };
+    const config = valid(
+      withStages(
+        `  build: { agent: developer }\n  look: { kind: review, when: ${JSON.stringify(when)} }\n`,
+      ),
+    );
+    expect(config.stages[1]?.when).toEqual(when);
+  });
+
+  it("are only for stages of the pipeline", () => {
+    const errors = invalid(
+      `version: 1\nmodels: { default: a/b }\nstages:\n  build: { agent: developer }\ntasks:\n  nightly:\n    on: { schedule: "0 3 * * *" }\n    agent: developer\n    prompt: Tidy up.\n    when: { labels: [x] }\n`,
+    );
+    expect(errors).toContainEqual(
+      expect.objectContaining({
+        path: "tasks.nightly.when",
+        message: "unknown field",
+      }),
+    );
   });
 });
 

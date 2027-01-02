@@ -10,10 +10,11 @@
 
 import { z } from "zod";
 import { GATE_MODES } from "../domain.js";
+import type { Condition } from "../flow/condition.js";
 import { parseRule } from "./architecture-rules.js";
 import { BUILTIN_STAGE_NAMES, type BuiltinStage } from "./builtin-stages.js";
 import { deliversDocuments } from "./documents.js";
-import { AUTO_APPROVE, DEFAULT_RISK, MERGE_METHODS } from "./risk.js";
+import { AUTO_APPROVE, DEFAULT_RISK, MERGE_METHODS, RISK_LEVELS } from "./risk.js";
 import { isTimeZone, scheduleProblem } from "./schedule.js";
 import { PULL_REQUEST_EVENTS } from "./trigger.js";
 
@@ -270,6 +271,32 @@ const DeliveredPath = z
     "must be a file in the repository, such as `docs/stories/<ticket>.md`, or a folder ending in `/`; `<ticket>` is the only placeholder",
   );
 
+/** Whether a stage runs: data, never code. Every field has to hold. */
+const ConditionInput: z.ZodType<Condition> = z.lazy(() =>
+  z
+    .object({
+      paths: z.array(z.string().min(1).max(200)).min(1).max(50).optional().meta({
+        description: "Some changed file matches one of these paths or globs.",
+      }),
+      labels: z.array(z.string().min(1).max(100)).min(1).max(50).optional().meta({
+        description: "The ticket has one of these labels; case does not matter.",
+      }),
+      risk: z
+        .object({ atLeast: z.enum(RISK_LEVELS).optional(), atMost: z.enum(RISK_LEVELS).optional() })
+        .strict()
+        .optional()
+        .meta({ description: "The rated risk of the change is within these bounds." }),
+      any: z.array(ConditionInput).min(1).max(20).optional().meta({
+        description: "At least one of these holds.",
+      }),
+      all: z.array(ConditionInput).min(1).max(20).optional().meta({
+        description: "All of these hold.",
+      }),
+      not: ConditionInput.optional().meta({ description: "This does not hold." }),
+    })
+    .strict(),
+);
+
 export const StageInput = z
   .object({
     description: z.string().optional(),
@@ -372,6 +399,12 @@ export const StageInput = z
           "`approval` waits until people approve, or passes by itself where `risk.autoApprove` " +
           "lets the rated risk pass.",
       }),
+    when: ConditionInput.optional().meta({
+      description:
+        "Whether the stage runs: by the changed files (`paths`), the ticket's `labels` and the " +
+        "rated `risk`, combined with `any`, `all` and `not`. Otherwise it is skipped, with why. " +
+        "Where a fact is not known, the stage runs.",
+    }),
     rounds: z
       .int()
       .min(0)

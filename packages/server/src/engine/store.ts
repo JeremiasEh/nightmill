@@ -181,8 +181,14 @@ export class TicketStore {
     );
     const row = rows[0] as { id: string; created: boolean; started: boolean };
     // Not `created`: an earlier import may have stopped before its event.
-    if (!row.started)
-      await this.submit(row.id, { type: "ticket.imported" }, { type: "system", id: "tracker" });
+    if (!row.started) {
+      const labels = input.ticket.labels.slice(0, 50).map((label) => label.slice(0, 100));
+      await this.submit(
+        row.id,
+        { type: "ticket.imported", labels },
+        { type: "system", id: "tracker" },
+      );
+    }
     return { ticketId: row.id, created: row.created };
   }
 

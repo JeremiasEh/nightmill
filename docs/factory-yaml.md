@@ -59,22 +59,23 @@ What a stage does is defined by exactly one of these fields:
 
 Further fields:
 
-| Field         | For               | Description                                                                   |
-| ------------- | ----------------- | ----------------------------------------------------------------------------- |
-| `gate`        | all but deploy    | `auto`, `review` or `manual`. Default: `review`.                              |
-| `approvers`   | all but deploy    | Who may decide a `review` or `manual` gate: `role:`, `group:` or `user:`.     |
-| `gateKind`    | documents, manual | What its gate decides about, for who may decide it; see [below](#gate-kinds). |
-| `model`       | agent             | Alias or `<provider>/<model>`. Default: the agent's, else `models.default`.   |
-| `prompt`      | agent             | Prompt file in the repository, `repo://<path>`.                               |
-| `autoApprove` | agent             | `false`: a human approves, however low the [risk](#risk).                     |
-| `agentReview` | agent             | A second agent reviews the work first; see [below](#agent-review).            |
-| `delivers`    | agent             | Documents the stage writes instead of code; see [below](#documents).          |
-| `questions`   | agent             | `true`: the agent may ask before it works; see [below](#questions).           |
-| `verifies`    | agent             | `true`: the agent checks the acceptance criteria; see [below](#verification). |
-| `mcp`         | agent             | [MCP servers](mcp.md) the agent may use, of those the project is given.       |
-| `network`     | all               | Network profiles the stage may use. Without it, the sandbox has no network.   |
-| `description` | all               | Free text.                                                                    |
-| `with`        | all               | Settings for the plugin that runs the stage, passed through unchanged.        |
+| Field         | For               | Description                                                                     |
+| ------------- | ----------------- | ------------------------------------------------------------------------------- |
+| `gate`        | all but deploy    | `auto`, `review` or `manual`. Default: `review`.                                |
+| `approvers`   | all but deploy    | Who may decide a `review` or `manual` gate: `role:`, `group:` or `user:`.       |
+| `gateKind`    | documents, manual | What its gate decides about, for who may decide it; see [below](#gate-kinds).   |
+| `model`       | agent             | Alias or `<provider>/<model>`. Default: the agent's, else `models.default`.     |
+| `prompt`      | agent             | Prompt file in the repository, `repo://<path>`.                                 |
+| `autoApprove` | agent             | `false`: a human approves, however low the [risk](#risk).                       |
+| `agentReview` | agent             | A second agent reviews the work first; see [below](#agent-review).              |
+| `delivers`    | agent             | Documents the stage writes instead of code; see [below](#documents).            |
+| `questions`   | agent             | `true`: the agent may ask before it works; see [below](#questions).             |
+| `verifies`    | agent             | `true`: the agent checks the acceptance criteria; see [below](#verification).   |
+| `mcp`         | agent             | [MCP servers](mcp.md) the agent may use, of those the project is given.         |
+| `network`     | all               | Network profiles the stage may use. Without it, the sandbox has no network.     |
+| `when`        | all               | Whether the stage runs; otherwise it is skipped. See [Conditions](#conditions). |
+| `description` | all               | Free text.                                                                      |
+| `with`        | all               | Settings for the plugin that runs the stage, passed through unchanged.          |
 
 An `agent` is one of the company's, as Agents defines it: its model, its instructions, which it reads before the stage's `prompt`, and the MCP servers and skills it always has; a stage's `mcp` and the project's skills add to them. Where the company [fixes its agents](deployment.md#minimum-gates), a stage names no `model` of its own and the file has no `models` section: choose the agent that fits.
 
@@ -534,6 +535,30 @@ stages:
 - **Stages after the merge** work from the default branch, with the merge in it: tests and deployments run there.
 - **Stages that change files after a merge** open a **follow-up pull request** of the same ticket, on the branch `<branch>-follow-up` (and `-follow-up-2`, … after further merges), titled like the ticket with "(follow-up)". The next `merge` stage merges it, as above. So after the last `merge` stage come only stages that change nothing: `notify`, tests, deployments and stages a person does.
 - Only the pull request that the last `merge` stage merges closes the tracker's issue: the stages before still read it.
+
+### Conditions
+
+`when` decides whether a stage runs. Where its condition does not hold, the ticket leaves the stage out, and its steps say why:
+
+```yaml
+payments-review:
+  kind: review
+  prompt: repo://.nightmill/pci.md
+  when:
+    paths: ["payments/**", "billing/**"]
+    any:
+      - labels: [pci]
+      - risk: { atLeast: medium }
+```
+
+- `paths`: some file the ticket changed matches one of these paths or globs. What it changed counts from its first publication on, follow-ups included.
+- `labels`: the ticket has one of these labels, as its tracker has them now; case does not matter. Whoever may edit the ticket in the tracker may change them: to leave out a stage that protects you, such as a security review, test the changed `paths` or the `risk` rather than a label, or have the label add a stage rather than take one away.
+- `risk`: the rated risk is within `atLeast` and `atMost`. In a flow with such a condition, the rating goes along with the ticket until its code changes again.
+- `any`, `all`, `not` combine conditions. All fields of one condition have to hold.
+- **When in doubt, the stage runs.** A fact nightmill does not know makes the condition unknown, not false: the files of a change of more than 100 files, or of one that changes the project's other repositories too, or a risk that is not rated yet. A stage is left out only when its condition surely does not hold.
+- A stage before anything was published sees no changed files.
+
+Conditions are data: they cannot run anything.
 
 ### Reviewing at a stage
 

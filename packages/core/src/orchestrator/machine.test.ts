@@ -10,6 +10,7 @@ import {
   DEFAULT_OPTIONS,
   decide,
   INITIAL_STATE,
+  MAX_PATHS,
   replay,
   type TicketEvent,
   type TicketState,
@@ -1916,5 +1917,64 @@ describe("stages after a merge that change files", () => {
       merged,
     );
     expect(unchanged.state.status).toBe("done");
+  });
+});
+
+describe("a stage's `when`", () => {
+  const config = factory(`stages:
+  implement: { agent: developer, gate: auto }
+  payments: { kind: review, when: { paths: ["payments/**"], any: [{ labels: [pci] }, { risk: { atLeast: medium } }] } }
+  sign-off: { gate: manual }
+`);
+  const publish = (
+    event: Partial<Extract<TicketEvent, { type: "change.published" }>>,
+    labels?: string[],
+  ) =>
+    run(config, [
+      { type: "ticket.imported", ...(labels && { labels }) },
+      { type: "run.succeeded", ...ref(1) },
+      { type: "change.published", ...ref(1), ...event },
+    ]).state;
+  const medium = { level: "medium" as const, reasons: [] };
+
+  it("runs the stage where its condition holds", () => {
+    expect(publish({ paths: ["payments/card.ts"] }, ["PCI"])).toMatchObject({
+      stage: "payments",
+      phase: "reviewing",
+      labels: ["PCI"],
+      paths: ["payments/card.ts"],
+    });
+    expect(publish({ paths: ["payments/card.ts"], risk: medium })).toMatchObject({
+      stage: "payments",
+    });
+  });
+
+  it("skips it, with why, where it does not", () => {
+    const skipped = publish({ paths: ["README.md"] }, ["pci"]);
+    expect(skipped).toMatchObject({
+      stage: "sign-off",
+      phase: "manual",
+      skipped: { payments: "its `when` does not hold" },
+    });
+    // Labels the tracker has now count.
+    expect(
+      publish(
+        { paths: ["payments/card.ts"], labels: ["docs"], risk: { level: "low", reasons: [] } },
+        ["pci"],
+      ),
+    ).toMatchObject({
+      stage: "sign-off",
+    });
+  });
+
+  it("runs it where a fact is not known, such as the files of a large change", () => {
+    expect(publish({ manyPaths: true }, ["pci"])).toMatchObject({
+      stage: "payments",
+      manyPaths: true,
+    });
+    const many = Array.from({ length: MAX_PATHS + 1 }, (_, i) => `file-${i}.ts`);
+    expect(publish({ paths: many }, ["pci"])).toMatchObject({ stage: "payments", manyPaths: true });
+    // The risk is not known: the stage runs, as the other part of `any` does not decide.
+    expect(publish({ paths: ["payments/card.ts"] })).toMatchObject({ stage: "payments" });
   });
 });

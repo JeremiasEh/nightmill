@@ -7,6 +7,7 @@
 import { matchesGlob } from "node:path/posix";
 import type { z } from "zod";
 import type { GateKind, GateMode } from "../domain.js";
+import type { Condition } from "../flow/condition.js";
 import type { FlowGraph } from "../flow/graph.js";
 import { type ArchitectureRule, parseRule } from "./architecture-rules.js";
 import type { BuiltinStage } from "./builtin-stages.js";
@@ -29,6 +30,8 @@ export interface Gate {
 interface StageBase {
   name: string;
   description?: string;
+  /** Whether it runs; otherwise it is skipped. */
+  when?: Condition;
   gate: Gate;
   network: string[];
   /** Plugin settings from `with`, passed through unchanged. */
@@ -191,6 +194,8 @@ export interface PipelineStep {
 export interface CommandStage {
   kind: "command";
   name: string;
+  /** Never set: only stages of the pipeline have conditions. */
+  when?: undefined;
   command: string;
   network: string[];
   /** Instead of `command`, nightmill starts and follows this pipeline of the CI. */
@@ -210,6 +215,7 @@ export interface MergeStage {
   kind: "merge";
   name: string;
   description?: string;
+  when?: Condition;
   network: string[];
   settings: Record<string, unknown>;
 }
@@ -236,6 +242,7 @@ export interface ReviewStage {
   kind: "review";
   name: string;
   description?: string;
+  when?: Condition;
   /** Default: the agent of the stage before it that did the work. */
   agent?: string;
   /** Resolved, `<provider>/<model>`. Default: the model of that stage. */
@@ -255,6 +262,7 @@ export interface RiskStage {
   kind: "risk";
   name: string;
   description?: string;
+  when?: Condition;
   network: string[];
   settings: Record<string, unknown>;
 }
@@ -264,6 +272,7 @@ export interface NotifyStage {
   kind: "notify";
   name: string;
   description?: string;
+  when?: Condition;
   /** Names of the instance's notification channels (`notifications.<name>`). */
   to: string[];
   /** What it says; without it, where the ticket is. */
@@ -385,6 +394,7 @@ function normalizeStage(input: ValidInput, name: string, stage: ValidStage): Sta
   const base = {
     name,
     ...optional("description", stage.description),
+    ...optional("when", stage.when),
     network: list(stage.network),
     settings: stage.with ?? {},
   };
