@@ -60,6 +60,26 @@ function withProgress(picture: FlowPicture, progress: Progress | undefined): Flo
   };
 }
 
+/**
+ * Ways from or to a stage that runs side by side with others start and end at
+ * their box: the engine names the stage itself, such as tests failing back.
+ * Edges keep their places, which the editor chooses them by.
+ */
+function inBoxes(picture: FlowPicture): FlowPicture {
+  const box = new Map(
+    picture.nodes.flatMap((node) => (node.members ?? []).map(({ name }) => [name, node.id])),
+  );
+  if (box.size === 0) return picture;
+  return {
+    ...picture,
+    edges: picture.edges.map((edge) => ({
+      ...edge,
+      from: box.get(edge.from) ?? edge.from,
+      to: box.get(edge.to) ?? edge.to,
+    })),
+  };
+}
+
 /** The look of a stage by how far the ticket got in it. */
 const PROGRESS_LOOK: Record<Progress[string]["state"], { border: string; text: string }> = {
   done: { border: "border-success", text: "text-success" },
@@ -103,7 +123,7 @@ export function layout(
   progress?: Progress,
 ): { nodes: Node[]; edges: Edge[]; width: number; height: number } {
   const editable = editing !== undefined;
-  const picture = withProgress(given, progress);
+  const picture = inBoxes(withProgress(given, progress));
   // Where the ticket went: from a stage it passed to one it reached.
   const passed = (id: string) =>
     id === "@start" ||
@@ -469,6 +489,13 @@ export default function FlowPictureView({
 }) {
   const { nodes, edges, height } = layout(picture, wrong, undefined, progress);
   const back = picture.edges.some(({ on }) => on === "failed");
+  const conditional =
+    picture.edges.some(({ when }) => when !== undefined) ||
+    picture.nodes.some(
+      (node) =>
+        node.stage?.when !== undefined ||
+        (node.members ?? []).some(({ when }) => when !== undefined),
+    );
   return (
     <figure className="mt-2">
       <div
@@ -503,7 +530,8 @@ export default function FlowPictureView({
             Dashed: where it goes back when a stage finds it wanting
           </span>
         )}
-        <span className="text-info">Blue: only for tickets of which it holds</span>
+        {conditional && <span className="text-info">Blue: only for tickets of which it holds</span>}
+        {progress && <span className="text-success">Green: the way this ticket went</span>}
       </figcaption>
     </figure>
   );
