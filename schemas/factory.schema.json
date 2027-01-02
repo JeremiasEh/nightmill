@@ -613,7 +613,8 @@
               "risk",
               "approval",
               "review",
-              "check"
+              "check",
+              "external"
             ]
           },
           "onFail": {
@@ -700,6 +701,23 @@
               "minLength": 1,
               "maxLength": 1000
             }
+          },
+          "url": {
+            "description": "For `kind: external`: where nightmill sends the signed request, `https://…`.",
+            "type": "string",
+            "maxLength": 2000,
+            "pattern": "^https:\\/\\/[^\\s/?#@]+(?:[/?#]\\S*)?$"
+          },
+          "secret": {
+            "description": "For `kind: external`: the secret that signs the request and the answer, `stages_<secret>` under Settings → Secrets.",
+            "type": "string",
+            "pattern": "^[a-z0-9_]{1,63}$"
+          },
+          "answerWithin": {
+            "description": "For `kind: external`: hours to wait for the answer, after which a person looks. Default: 72.",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 720
           },
           "failOn": {
             "description": "For `kind: check`: findings this bad or worse fail it, and the work goes back. Default: `high`.",

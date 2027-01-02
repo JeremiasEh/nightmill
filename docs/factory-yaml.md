@@ -130,29 +130,30 @@ What a stage does is defined by exactly one of these fields:
 | Approval | `kind: approval` | `approve: { kind: approval, approvers: [role:lead] }` — people approve                         |
 | Review   | `kind: review`   | `look: { kind: review, model: smart }` — see [Reviewing at a stage](#reviewing-at-a-stage)     |
 | Check    | `kind: check`    | `secrets: { uses: org://secret-scan }` — an image checks the change; see [Checks](#checks)     |
+| External | `kind: external` | `board: { uses: org://change-board }` — another system approves; see [below](#external-stages) |
 
 Further fields:
 
-| Field         | For                                       | Description                                                                                                                      |
-| ------------- | ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `gate`        | all but deploy                            | `auto`, `review` or `manual`. Default: `review`.                                                                                 |
-| `approvers`   | all but deploy                            | Who may decide a `review` or `manual` gate: `role:`, `group:` or `user:`.                                                        |
-| `gateKind`    | documents, manual                         | What its gate decides about, for who may decide it; see [below](#gate-kinds).                                                    |
-| `model`       | agent                                     | Alias or `<provider>/<model>`. Default: the agent's, else `models.default`.                                                      |
-| `prompt`      | agent                                     | Prompt file in the repository, `repo://<path>`.                                                                                  |
-| `autoApprove` | agent                                     | `false`: a human approves, however low the [risk](#risk).                                                                        |
-| `agentReview` | agent                                     | A second agent reviews the work first; see [below](#agent-review).                                                               |
-| `delivers`    | agent                                     | Documents the stage writes instead of code; see [below](#documents).                                                             |
-| `questions`   | agent                                     | `true`: the agent may ask before it works; see [below](#questions).                                                              |
-| `verifies`    | agent                                     | `true`: the agent checks the acceptance criteria; see [below](#verification).                                                    |
-| `mcp`         | agent                                     | [MCP servers](mcp.md) the agent may use, of those the project is given.                                                          |
-| `network`     | all                                       | Network profiles the stage may use. Without it, the sandbox has no network.                                                      |
-| `when`        | all                                       | Whether the stage runs; otherwise it is skipped. See [Conditions](#conditions).                                                  |
-| `onFail`      | tests, checks, reviews, approvals, merges | Where failed work goes, and how often; see [When a stage fails](#when-a-stage-fails).                                            |
-| `limits`      | agent, tests, review, check               | `timeout`: minutes a run may take, within the instance's run timeout.                                                            |
-| `uses`        | any                                       | A [built-in stage](#built-in-stages), or `org://<name>` for one of the organization's [library of stages](#a-library-of-stages). |
-| `description` | all                                       | Free text.                                                                                                                       |
-| `with`        | all                                       | Settings for the plugin that runs the stage, passed through unchanged.                                                           |
+| Field         | For                                                 | Description                                                                                                                      |
+| ------------- | --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `gate`        | all but deploy                                      | `auto`, `review` or `manual`. Default: `review`.                                                                                 |
+| `approvers`   | all but deploy                                      | Who may decide a `review` or `manual` gate: `role:`, `group:` or `user:`.                                                        |
+| `gateKind`    | documents, manual                                   | What its gate decides about, for who may decide it; see [below](#gate-kinds).                                                    |
+| `model`       | agent                                               | Alias or `<provider>/<model>`. Default: the agent's, else `models.default`.                                                      |
+| `prompt`      | agent                                               | Prompt file in the repository, `repo://<path>`.                                                                                  |
+| `autoApprove` | agent                                               | `false`: a human approves, however low the [risk](#risk).                                                                        |
+| `agentReview` | agent                                               | A second agent reviews the work first; see [below](#agent-review).                                                               |
+| `delivers`    | agent                                               | Documents the stage writes instead of code; see [below](#documents).                                                             |
+| `questions`   | agent                                               | `true`: the agent may ask before it works; see [below](#questions).                                                              |
+| `verifies`    | agent                                               | `true`: the agent checks the acceptance criteria; see [below](#verification).                                                    |
+| `mcp`         | agent                                               | [MCP servers](mcp.md) the agent may use, of those the project is given.                                                          |
+| `network`     | all                                                 | Network profiles the stage may use. Without it, the sandbox has no network.                                                      |
+| `when`        | all                                                 | Whether the stage runs; otherwise it is skipped. See [Conditions](#conditions).                                                  |
+| `onFail`      | tests, checks, external, reviews, approvals, merges | Where failed work goes, and how often; see [When a stage fails](#when-a-stage-fails).                                            |
+| `limits`      | agent, tests, review, check                         | `timeout`: minutes a run may take, within the instance's run timeout.                                                            |
+| `uses`        | any                                                 | A [built-in stage](#built-in-stages), or `org://<name>` for one of the organization's [library of stages](#a-library-of-stages). |
+| `description` | all                                                 | Free text.                                                                                                                       |
+| `with`        | all                                                 | Settings for the plugin that runs the stage, passed through unchanged.                                                           |
 
 An `agent` is one of the company's, as Agents defines it: its model, its instructions, which it reads before the stage's `prompt`, and the MCP servers and skills it always has; a stage's `mcp` and the project's skills add to them. Where the company [fixes its agents](deployment.md#minimum-gates), a stage names no `model` of its own and the file has no `models` section: choose the agent that fits.
 
@@ -399,6 +400,36 @@ edges:
 | `licence-check` | [syft](https://github.com/anchore/syft) reads the packages of the repository's lockfiles and installed packages, before and after the change, and checks the licences of those the change adds. It asks no registry: a package whose licence the repository does not carry is "not known".                                     | `deny`: SPDX ids not allowed, `*` for anything; default `[AGPL-*, GPL-*, SSPL-*]`. `severity`: of a denied one, default `high`. `unknown`: of one whose licence is not known, default `low`, or `ignore`. `ignore`: package names to leave out, such as the project's own. |
 
 The organization can require them in every pipeline, as it requires the built-in reviews: see [Minimum gates](deployment.md#minimum-gates). Their images keep to the [check contract](custom-agents.md#the-check-contract), on nightmill's check base image, which a check of your own can start from as well.
+
+### External stages
+
+An `external` stage asks another system whether the ticket may go on, such as a change management tool where a change advisory board approves, or a compliance service. nightmill sends it the ticket and its change, signed; the system answers, signed too, at an address nightmill gave it; and its answer decides as an approval would. Since the stage sends the ticket's data to another system, administrators define it, in the organization's [library](#a-library-of-stages) or its [flows](#flows); a project's own file uses it and writes none itself, and [group maintainers](deployment.md#project-groups) add none either.
+
+```yaml
+# nightmill.yaml, or Settings → Policies → Library in the web interface
+policies:
+  stages:
+    change-board:
+      kind: external
+      url: https://changes.example.com/nightmill # https only; nightmill follows no redirects
+      secret: change_board # the secret stages_change_board signs the calls and the answers
+      answerWithin: 48 # hours; default 72, at most 720
+      with: { group: CAB } # sent along, for the other system
+```
+
+```yaml
+# factory.yaml
+stages:
+  board: { uses: org://change-board }
+```
+
+- **The call.** Once the stage's turn comes, nightmill sends a `POST` with JSON to `url`: `type: stage.waiting`, `version: 1`, `run`, `stage`, `attempt`, `project`, the `ticket` (`id`, `key`, `title`, the tracker's `url`, nightmill's `link`), the `change` (`branch`, `commit`, `pullRequest`), the stage's `settings` (its `with`), and where and until when to `answer` (`url`, `by`). A call that does not get a 2xx answer fails the stage's try.
+- **The signature.** Both ways, `x-nightmill-timestamp` is the time in Unix seconds and `x-nightmill-signature` is `sha256=` and the hex HMAC-SHA256, with the secret, of the timestamp, a `.`, and the body as sent. nightmill takes an answer only with a valid signature from the last five minutes; the other system should check the calls the same way.
+- **The answer.** The system answers with a `POST` of `{ "run", "outcome": "approved" | "rejected", "comment"?, "by"?, "url"? }` to the `answer.url` of the call, with `run` as the call said, so that a signed answer counts for that run only. nightmill takes one answer per call, while the stage waits for it, and answers `202`; any other answers get `401` (not signed for the run), `400` (not such an answer) or `409` (the stage does not wait any more). Approved, the ticket goes on. Rejected, the work goes back to the last stage that does the work, or the stage's `onFail`, with the `comment` as the reason, and the system is asked again once the work is done.
+- **No answer in time.** After `answerWithin` hours the try fails; nightmill asks once more, then leaves it to a person, who can retry the stage or take the ticket on. Stopping the ticket ends the wait, and a late answer gets `409`.
+- **What it needs.** nightmill's public address (`http.publicUrl`), for the answer to come back to, and the secret, under Settings → Secrets; Settings lists the secrets the stages need. The other system must be able to reach nightmill's address.
+
+[`examples/external-stage`](https://github.com/JeremiasEh/nightmill/tree/main/examples/external-stage) has a small receiver that checks the signature and answers, to start from.
 
 ### A library of stages
 

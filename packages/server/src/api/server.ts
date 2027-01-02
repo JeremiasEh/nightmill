@@ -49,6 +49,7 @@ import {
   readQuality,
 } from "../factory/evals.js";
 import type { EvidenceSigner, SignedEvidence } from "../factory/evidence.js";
+import { SIGNATURE_HEADER, TIMESTAMP_HEADER } from "../factory/external.js";
 import { branchSegment } from "../factory/factory.js";
 import { dismissFailure, FailureRefused, readFailure, reportFailure } from "../factory/failures.js";
 import { followUpAbout } from "../factory/follow-ups.js";
@@ -233,6 +234,11 @@ export interface ApiOptions {
   scim?: { directory: ScimDirectory; token: () => Promise<Secret | undefined> } | undefined;
   /** The client secret of the Sentry integration that sends alerts, if there is one. */
   sentrySecret?: (() => Promise<Secret | undefined>) | undefined;
+  /** Takes the signed answer of an `external` stage's system, for its run. */
+  stageAnswer?: (
+    runId: string,
+    delivery: { timestamp?: string; signature?: string; body: Buffer },
+  ) => Promise<{ ok: true } | { ok: false; status: 400 | 401 | 409; reason: string }>;
   /** Sends a span for each API request, if traces are sent anywhere. */
   tracer?: Tracer | undefined;
   /** Each project's `roles`, by slug, as in `nightmill.yaml`. */
@@ -1413,6 +1419,38 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
     );
   });
 
+  // Another system answers an `external` stage: signed with the stage's secret, over these bytes.
+  await app.register(async (scope) => {
+    scope.removeAllContentTypeParsers();
+    scope.addContentTypeParser("*", { parseAs: "buffer" }, (_request, body, done) =>
+      done(null, body),
+    );
+    scope.post(
+      "/api/v1/hooks/stages/:run",
+      { config: { public: true }, bodyLimit: 64 * 1024 },
+      async (request, reply) => {
+        const { run } = parse(z.object({ run: z.string().max(100) }), request.params);
+        const header = (name: string) => {
+          const value = request.headers[name];
+          return typeof value === "string" ? value : undefined;
+        };
+        const timestamp = header(TIMESTAMP_HEADER);
+        const signature = header(SIGNATURE_HEADER);
+        const answered = await options.stageAnswer?.(run, {
+          ...(timestamp !== undefined && { timestamp }),
+          ...(signature !== undefined && { signature }),
+          body: Buffer.isBuffer(request.body) ? request.body : Buffer.alloc(0),
+        });
+        if (answered === undefined) throw new ApiError(404, "nightmill takes no answers here");
+        if (!answered.ok) {
+          logger.warn("an answer to an external stage was refused", { run, why: answered.reason });
+          throw new ApiError(answered.status, answered.reason);
+        }
+        return reply.code(202).send({ accepted: true });
+      },
+    );
+  });
+
   const webhook = options.webhook;
   if (webhook !== undefined) {
     // The body as it came, whatever its type: its signature is over these bytes.
@@ -2193,6 +2231,18 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
           throw new ApiError(
             403,
             "a `check` stage runs an image on the projects' code: an administrator adds it",
+          );
+        }
+        const external = stages.some(
+          (stage) =>
+            typeof stage === "object" &&
+            stage !== null &&
+            (stage as { kind?: unknown }).kind === "external",
+        );
+        if (external) {
+          throw new ApiError(
+            403,
+            "an `external` stage sends the projects' data to another system: an administrator adds it",
           );
         }
       };
@@ -4662,14 +4712,15 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
     // A deploy stage has approvers per environment: those of the one it waits at. At a
     // `merge` stage, those who may approve code may ask for changes; at a `risk` or
     // `review` stage whose agent gave no answer, or still asks for changes, and at a `check`
-    // that gave none, they decide.
+    // or `external` stage that gave none, they decide.
     const gates =
       "gate" in definition
         ? [definition.gate]
         : definition.kind === "merge" ||
             definition.kind === "risk" ||
             definition.kind === "review" ||
-            definition.kind === "check"
+            definition.kind === "check" ||
+            definition.kind === "external"
           ? [{ mode: "review" as const, approvers: [] }]
           : definition.environments
               .filter(({ name }) => state.environment === undefined || name === state.environment)
@@ -5112,6 +5163,14 @@ export const ROUTE_DOCS: Readonly<Record<string, RouteDoc>> = {
     summary: "Takes a webhook delivery of an SCM host",
     description: "Such as GitHub's or GitLab's; checked by the host's signature or token.",
     rawBody: "The delivery, as the host sends it.",
+    status: 202,
+    answer: "`{ accepted: true }`",
+  },
+  "POST /api/v1/hooks/stages/:run": {
+    summary: "Takes another system's answer to an external stage",
+    description:
+      "Signed with the stage's secret (`x-nightmill-timestamp`, `x-nightmill-signature`); taken once, while the run waits. See docs/factory-yaml.md#external-stages.",
+    rawBody: "`{ run, outcome: approved | rejected, comment?, by?, url? }`",
     status: 202,
     answer: "`{ accepted: true }`",
   },

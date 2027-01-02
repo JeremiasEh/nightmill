@@ -800,6 +800,81 @@ describe("check stages", () => {
   });
 });
 
+describe("external stages", () => {
+  const board = {
+    kind: "external",
+    url: "https://changes.example.com/hook",
+    secret: "change_board",
+  };
+
+  it("come from the organization, with their address, secret and how long they wait", () => {
+    const result = parseFactoryYaml(
+      withStages("  build: { agent: developer }\n  board: { uses: org://board }\n"),
+      {
+        stages: {
+          board: { ...board, answerWithin: 24, with: { group: "CAB" }, onFail: { block: true } },
+        },
+      },
+    );
+    if (!result.ok) throw new Error(JSON.stringify(result.errors));
+    expect(result.config.stages[1]).toEqual({
+      kind: "external",
+      name: "board",
+      url: "https://changes.example.com/hook",
+      secret: "change_board",
+      answerWithin: 24,
+      onFail: { block: true },
+      network: [],
+      settings: { group: "CAB" },
+      from: "org://board",
+    });
+    expect(checkLibraryStage(board)).toEqual([]);
+  });
+
+  it("are not written in a project's own file: they send its data out", () => {
+    const own = parseFactoryYaml(
+      withStages(
+        "  build: { agent: developer }\n  board: { kind: external, url: https://x.example.com, secret: s }\n",
+      ),
+    );
+    expect(own.ok ? [] : own.errors.map(({ path, message }) => ({ path, message }))).toEqual([
+      {
+        path: "stages.board.kind",
+        message: expect.stringContaining("sends the ticket's data to another system"),
+      },
+    ]);
+  });
+
+  it("call an https address, with a secret, and only they have those", () => {
+    const used = (stage: Record<string, unknown>) => {
+      const result = parseFactoryYaml(
+        withStages("  build: { agent: developer }\n  board: { uses: org://board }\n"),
+        { stages: { board: stage } },
+      );
+      return result.ok ? [] : result.errors.map(({ path, message }) => ({ path, message }));
+    };
+    expect(used({ kind: "external" })).toEqual([
+      { path: "stages.board.url", message: "an `external` stage names the `url` it calls" },
+      {
+        path: "stages.board.secret",
+        message: "an `external` stage names the `secret` that signs its calls and answers",
+      },
+    ]);
+    expect(checkLibraryStage({ ...board, url: "http://changes.example.com" })).toEqual([
+      expect.objectContaining({
+        path: "url",
+        message: "must be an address starting with https://",
+      }),
+    ]);
+    expect(used({ agent: "developer", secret: "x" })).toEqual([
+      { path: "stages.board.secret", message: "only an `external` stage has `secret`" },
+    ]);
+    expect(used({ ...board, network: "npm" })).toEqual([
+      { path: "stages.board.network", message: "an `external` stage has no `network`" },
+    ]);
+  });
+});
+
 describe("nightmill's checks", () => {
   it("are check stages with nightmill's image, which a project may use", () => {
     const config = valid(

@@ -630,6 +630,7 @@ function enter(
       const after = inPhase(stage.name, "running", { ...ticketWide, attempt, tries: 1, rework });
       return to(before, after, [startRun(after, stage.name, attempt, [], false)]);
     }
+    case "external":
     case "check": {
       const attempt =
         (before.stage === stage.name ? before.attempt : (attempts?.[stage.name] ?? 0)) + 1;
@@ -1130,6 +1131,13 @@ function atMember(
     } else if (!review.approved) {
       failure = () => notVerified(config, alone, review, options, checkTitle(stage.name));
     }
+  } else if (stage.kind === "external") {
+    const review = event.review;
+    if (review === undefined) {
+      failure = () => askHuman(config, alone, `\`${stage.name}\` got no answer`);
+    } else if (!review.approved) {
+      failure = () => rejected(config, alone, stage.name, review.feedback, options);
+    }
   } else if (stage.kind === "agent" && stage.verifies) {
     const check = stage.uses && BUILTIN_STAGES[stage.uses].title;
     const review = event.review;
@@ -1350,6 +1358,17 @@ function passed(
 /** How a check stage names itself where it sends work back: "the check `secrets` found problems". */
 const checkTitle = (name: string) => `check \`${name}\``;
 
+/** The system an `external` stage asked said no: the work goes back with why. */
+function rejected(
+  config: FactoryConfig,
+  before: TicketState,
+  name: string,
+  feedback: Feedback[],
+  options: OrchestratorOptions,
+): Transition {
+  return sendBack(config, before, feedback, `\`${name}\` was rejected`, undefined, options);
+}
+
 /** Who sends work back when the acceptance criteria are not met. */
 export const VERIFIER = "nightmill's verification";
 
@@ -1501,6 +1520,16 @@ export function decide(
         }
         if (!event.review.approved) {
           return notVerified(config, state, event.review, options, checkTitle(stage.name));
+        }
+        return advance(config, state);
+      }
+      // The other system answered: its no goes back, as a person's at an approval.
+      if (stage?.kind === "external") {
+        if (event.review === undefined) {
+          return askHuman(config, state, `\`${stage.name}\` got no answer`);
+        }
+        if (!event.review.approved) {
+          return rejected(config, state, stage.name, event.review.feedback, options);
         }
         return advance(config, state);
       }

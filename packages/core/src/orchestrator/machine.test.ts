@@ -807,6 +807,59 @@ describe("check stages", () => {
   });
 });
 
+describe("external stages", () => {
+  const result = parseFactoryYaml(
+    `version: 1\nmodels: { default: anthropic/claude-opus-5-5 }\nstages:
+  implement: { agent: developer, gate: auto }
+  board: { uses: org://board }
+  ok: { kind: approval }
+`,
+    {
+      stages: {
+        board: { kind: "external", url: "https://changes.example.com/hook", secret: "board" },
+      },
+    },
+  );
+  if (!result.ok) throw new Error(JSON.stringify(result.errors));
+  const config = result.config;
+  const toAsk = [
+    { type: "ticket.imported" },
+    { type: "run.succeeded", ...ref(1) },
+    { type: "change.published", ...ref(1) },
+  ] satisfies TicketEvent[];
+  const why = { author: "The change board, at `board`", body: "Not during the freeze." };
+  const answer = (approved: boolean) => ({
+    type: "run.succeeded" as const,
+    ...ref(1, "board"),
+    review: { approved, feedback: approved ? [] : [why] },
+  });
+
+  it("ask the other system once the work is published, and go on when it approves", () => {
+    const at = run(config, toAsk);
+    expect(at.state).toMatchObject({ stage: "board", phase: "running", attempt: 1 });
+    expect(at.commands).toContainEqual({ type: "start-run", ...ref(1, "board"), feedback: [] });
+    expect(run(config, [answer(true)], at.state).state).toMatchObject({
+      stage: "ok",
+      phase: "gate",
+    });
+  });
+
+  it("send the work back with why, when it rejects", () => {
+    const back = run(config, [...toAsk, answer(false)]);
+    expect(back.state).toMatchObject({ stage: "implement", phase: "running", attempt: 2 });
+    const start = back.commands.filter((command) => command.type === "start-run").at(-1);
+    expect(start?.type === "start-run" && start.feedback).toEqual([why]);
+  });
+
+  it("ask again once when no answer came, then leave it to a person", () => {
+    const failed = { type: "run.failed" as const, ...ref(1, "board"), reason: "no answer in time" };
+    const again = run(config, [...toAsk, failed]);
+    expect(again.commands.at(-1)).toEqual({ type: "start-run", ...ref(2, "board"), feedback: [] });
+    const twice = run(config, [{ ...failed, attempt: 2 }], again.state);
+    expect(twice.state).toMatchObject({ stage: "board", status: "waiting" });
+  });
+});
+
 describe("check stages side by side", () => {
   it("run together, and the findings of one send the work back", () => {
     const image = `ghcr.io/acme/scanner@sha256:${"a".repeat(64)}`;

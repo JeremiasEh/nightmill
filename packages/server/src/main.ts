@@ -181,6 +181,7 @@ async function main(): Promise<void> {
     notifier,
     push,
     checkImages: checkImages(),
+    stageSecret: pluginSecrets(config.secretsDirectory, "stages", secrets),
   });
   const engine: Engine = new Engine({
     pool,
@@ -234,6 +235,7 @@ async function main(): Promise<void> {
       }
       return true;
     },
+    stageAnswer: (runId, delivery) => factory.answerExternal(engine.store, runId, delivery),
     pool,
     store: engine.store,
     accounts,

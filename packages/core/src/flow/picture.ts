@@ -67,6 +67,9 @@ function detailOf(stage: Stage): string {
         : (stage.image.split("@")[0]?.split("/").at(-1) ?? stage.image);
       return `${image}, fails on ${stage.failOn}`;
     }
+    case "external":
+      // Only the host: the rest of the address may hold a token.
+      return URL.canParse(stage.url) ? new URL(stage.url).host : "";
     default:
       return "";
   }

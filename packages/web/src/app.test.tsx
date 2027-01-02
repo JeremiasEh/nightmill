@@ -4152,11 +4152,26 @@ describe("audit log", () => {
     await user.type(screen.getByLabelText("Image, pinned by its digest"), image);
     await user.click(add);
     expect(draft.stages.check).toEqual({ kind: "check", image });
+    // Another system, by its address and the secret that signs.
+    await user.click(await screen.findByRole("button", { name: "Done" }));
+    await user.selectOptions(await screen.findByLabelText("What it is"), "external");
+    await user.type(screen.getByLabelText("Address it calls"), "https://changes.example.com/n");
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Add the stage" }).disabled).toBe(
+      true,
+    );
+    await user.type(screen.getByLabelText("Secret that signs, stages_…"), "board");
+    await user.click(screen.getByRole("button", { name: "Add the stage" }));
+    expect(draft.stages.external).toEqual({
+      kind: "external",
+      url: "https://changes.example.com/n",
+      secret: "board",
+    });
     // A project's own flow only uses the library's checks.
     rendered.rerender(view(false));
     await user.click(await screen.findByRole("button", { name: "Done" }));
     const options = within(await screen.findByLabelText("What it is")).getAllByRole("option");
     expect(options.map((option) => option.getAttribute("value"))).not.toContain("check");
+    expect(options.map((option) => option.getAttribute("value"))).not.toContain("external");
     // nightmill's own: its image, so no agent.
     await user.selectOptions(screen.getByLabelText("What it is"), "nightmill-check:secret-scan");
     expect(screen.queryByLabelText("Agent")).toBeNull();

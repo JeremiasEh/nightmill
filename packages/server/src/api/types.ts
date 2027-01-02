@@ -143,7 +143,8 @@ export interface ProjectSettingsView {
         | "risk"
         | "approval"
         | "review"
-        | "check";
+        | "check"
+        | "external";
       /** Null for a deploy stage: its environments have gates. */
       gate: GateMode | null;
       approvers: string[];
@@ -309,7 +310,8 @@ export interface PipelineStepView {
     | "risk"
     | "approval"
     | "review"
-    | "check";
+    | "check"
+    | "external";
   /** For a deploy stage, in rollout order. */
   environments: string[];
   /** What its gate decides about, for who may decide it. */

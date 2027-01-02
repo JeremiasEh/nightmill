@@ -35,6 +35,7 @@ const KINDS = {
   approval: { label: "A person approves", name: "approval" },
   risk: { label: "nightmill rates the risk", name: "risk" },
   check: { label: "An image checks the change", name: "check" },
+  external: { label: "Another system approves", name: "external" },
   merge: { label: "Merge", name: "merge" },
   notify: { label: "Tell people", name: "notify" },
 } as const;
@@ -43,7 +44,7 @@ type Kind = keyof typeof KINDS;
 /** The stage a choice of the add form writes, such as `{ uses: org://pci }`. */
 function stageFor(
   what: string,
-  fields: { agent: string; suites: string; to: string; image: string },
+  fields: { agent: string; suites: string; to: string; image: string; url: string; secret: string },
 ) {
   const list = (text: string) =>
     text
@@ -65,6 +66,8 @@ function stageFor(
       return { kind: "notify", to: list(fields.to) };
     case "check":
       return { kind: "check", image: fields.image.trim() };
+    case "external":
+      return { kind: "external", url: fields.url.trim(), secret: fields.secret.trim() };
     default:
       return { kind: what };
   }
@@ -299,6 +302,8 @@ function AddPanel({
   const [suites, setSuites] = useState("");
   const [to, setTo] = useState("");
   const [image, setImage] = useState("");
+  const [url, setUrl] = useState("");
+  const [secret, setSecret] = useState("");
   const reviews = builtin.filter((stage) => stage.kind !== "check");
   const nightmillChecks = builtin.filter((stage) => stage.kind === "check");
   const suggested = freeName(
@@ -315,12 +320,13 @@ function AddPanel({
   const missing =
     (what === "tests" && suites.trim() === "") ||
     (what === "notify" && to.trim() === "") ||
-    (what === "check" && image.trim() === "");
+    (what === "check" && image.trim() === "") ||
+    (what === "external" && (url.trim() === "" || secret.trim() === ""));
   const add = () => {
     if (missing) return;
     onAdd(
       freeName(draft, name.trim() || suggested),
-      stageFor(what, { agent: agent.trim() || "developer", suites, to, image }),
+      stageFor(what, { agent: agent.trim() || "developer", suites, to, image, url, secret }),
     );
     setName("");
   };
@@ -344,7 +350,7 @@ function AddPanel({
           onChange={(event) => setWhat(event.target.value)}
         >
           {Object.entries(KINDS)
-            .filter(([kind]) => checks || kind !== "check")
+            .filter(([kind]) => checks || (kind !== "check" && kind !== "external"))
             .map(([kind, { label }]) => (
               <option key={kind} value={kind}>
                 {label}
@@ -432,6 +438,28 @@ function AddPanel({
             placeholder="ghcr.io/acme/scanner@sha256:…"
           />
         </label>
+      )}
+      {what === "external" && (
+        <>
+          <label className="block space-y-1" htmlFor={`${id}-6`}>
+            <span className="block text-xs">Address it calls</span>
+            <Input
+              id={`${id}-6`}
+              value={url}
+              onChange={(event) => setUrl(event.target.value)}
+              placeholder="https://changes.example.com/nightmill"
+            />
+          </label>
+          <label className="block space-y-1" htmlFor={`${id}-7`}>
+            <span className="block text-xs">Secret that signs, stages_…</span>
+            <Input
+              id={`${id}-7`}
+              value={secret}
+              onChange={(event) => setSecret(event.target.value.toLowerCase())}
+              placeholder="change_board"
+            />
+          </label>
+        </>
       )}
       <Button type="button" className="h-8" disabled={missing} onClick={add}>
         Add the stage

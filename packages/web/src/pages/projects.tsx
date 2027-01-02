@@ -13,6 +13,7 @@ import {
   ScanSearch,
   ShieldCheck,
   UserCheck,
+  Webhook,
 } from "lucide-react";
 import { type FormEvent, useRef, useState } from "react";
 import { ExternalLink } from "../components/external-link.js";
@@ -1002,6 +1003,7 @@ const DOER: Record<StageView["kind"], { icon: LucideIcon; text: (stage: StageVie
     text: ({ agent }) => `The agent ${agent ?? "of the work"} reviews it, and changes nothing`,
   },
   check: { icon: ShieldCheck, text: () => "An image checks the change, and changes nothing" },
+  external: { icon: Webhook, text: () => "Another system approves, and answers nightmill" },
 };
 
 /** What happens when the stage is done, in plain words. */

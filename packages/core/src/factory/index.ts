@@ -43,6 +43,7 @@ export {
   deployName,
   deployScript,
   type Environment,
+  type ExternalStage,
   type FactoryConfig,
   type FactoryDefaults,
   FINDING_SEVERITIES,
