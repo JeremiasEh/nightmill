@@ -582,7 +582,25 @@ edges:
 - nightmill checks the flow as a whole: every stage can be reached, every stage leads to the end, no way leads round without a `when` on it, and after the last merge on a way come only stages that change nothing (`notify`, tests, deployments, stages a person does).
 - A ticket keeps the flow it started with. Stages its way leads past show as skipped.
 - Stages the organization [requires](deployment.md#minimum-gates) come right after the last stage that changes code in the list; the edges that went on from that stage go on from them.
-- One stage at a time: parallel paths come later.
+
+#### Stages side by side
+
+Checks that change nothing can run at once. An edge to a list starts them together; an edge from the same list goes on once they are through:
+
+```yaml
+edges:
+  - implementation -> [tests, security, accessibility]
+  - "[tests, security, accessibility] -> sign-off"
+  - { from: [lint, docs-check], to: merge, join: any }
+```
+
+- Quote an edge that starts with a list: YAML reads `[` at the start of an item as a list of its own. Or write `{ from: [a, b], to: c }`.
+- Only tests stages and agent stages that [verify](#verification), such as the [built-in stages](#built-in-stages), run side by side, each with an `auto` gate and no `when` (put the condition on the edge to the group). They change nothing, so no two agents ever push to the branch at once.
+- The same stages make one group, whatever order they are named in. A stage runs in one group only, and edges lead to and from the group, not its stages.
+- `join: all` (the default) goes on once all of them passed; `join: any` once one did. A stage that fails sends the work back as it would alone (its `onFail`, or the last agent stage before it that does the work), and the others stop; with `join: any`, only once none of them can pass any more.
+- A run that could not start, or an agent's run that failed, holds the ticket; a retry runs all of the group again.
+- With `join: any`, a stage the organization [requires](deployment.md#minimum-gates) does not count as passed: it has to be on the way in another place.
+- The ticket's page shows each stage of the group with its own progress.
 
 ### Conditions
 

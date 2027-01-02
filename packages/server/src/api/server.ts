@@ -4130,7 +4130,10 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
     const failure = await readFailure(pool, ticket.id);
     if (!options.isConfigured(ticket.project)) return { ...ticket, failure, pipeline: null };
     const stages = await store.pipeline(ticket.id).catch(() => undefined);
-    const skipped = (await store.state(ticket.id).catch(() => undefined))?.skipped ?? {};
+    const state = await store.state(ticket.id).catch(() => undefined);
+    const skipped = state?.skipped ?? {};
+    // Stages side by side run at once: each has its own progress.
+    const alongside = state?.phase === "running" ? (state.alongside ?? {}) : {};
     const may = await mayView(accountOf(request), ticket).catch(() => NOTHING_MAY);
     const deployed = new Set(
       (ticket.runs as { stage: string; status: string }[])
@@ -4158,6 +4161,13 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
           environments: stage.kind === "deploy" ? stage.environments.map(({ name }) => name) : [],
           gate: gateKindOf(stage),
           ...(Object.hasOwn(skipped, stage.name) && { skipped: skipped[stage.name] }),
+          ...(Object.hasOwn(alongside, stage.name) && {
+            alongside: alongside[stage.name]?.passed
+              ? ("passed" as const)
+              : alongside[stage.name]?.failed
+                ? ("failed" as const)
+                : ("running" as const),
+          }),
         })) ?? null,
       may,
     };

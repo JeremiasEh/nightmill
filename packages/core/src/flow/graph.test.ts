@@ -203,7 +203,7 @@ stages:
       "edges: `docs` comes after the last merge on its way, but can change the branch: only `notify`, tests, deployments and stages a person does come there; lead it to a `merge` stage",
     ]);
     expect(errors("  - build -> tests\n  - x -> y -> z\n")).toEqual([
-      "edges.1: write it as `<from> -> <to>`, or as `{ from, to, on, when }`",
+      "edges.1: write it as `<from> -> <to>`, with `[a, b]` for stages side by side, or as `{ from, to, on, when, join }`",
     ]);
   });
 });
@@ -266,5 +266,69 @@ tasks:
     const flow = flowOf(pipelineOf(config, "update"));
     expect(first(flow)).toBe("update");
     expect(next(flow, "update", "passed")).toBe(END);
+  });
+});
+
+describe("stages side by side in edges", () => {
+  const head = `version: 1
+models: { default: anthropic/claude-opus-5-5 }
+suites: { unit: { command: "true" } }
+stages:
+  build: { agent: developer }
+  tests: { suites: [unit] }
+  security: { agent: developer, uses: security-review }
+  docs: { agent: writer }
+  sign-off: { gate: manual }
+edges:
+`;
+  const errors = (edges: string, defaults?: Parameters<typeof parseFactoryYaml>[1]) => {
+    const result = parseFactoryYaml(head + edges, defaults);
+    return result.ok ? [] : result.errors.map(({ path, message }) => `${path}: ${message}`);
+  };
+
+  it("make one group, entered and left as one node", () => {
+    const result = parseFactoryYaml(
+      `${head}  - build -> [tests, security]\n  - "[security, tests] -> docs"\n`,
+    );
+    if (!result.ok) throw new Error(JSON.stringify(result.errors));
+    const flow = flowOf(result.config);
+    expect(flow.groups).toEqual([
+      { node: "@[security,tests]", stages: ["tests", "security"], join: "all" },
+    ]);
+    expect(next(flow, "build", "passed")).toBe("@[security,tests]");
+    expect(next(flow, "@[security,tests]", "passed")).toBe("docs");
+    expect(next(flow, "tests", "failed")).toBe("build");
+    expect(earlier(flow, "docs")).toEqual(["build", "tests", "security"]);
+    expect(earlier(flow, "security")).toEqual(["build"]);
+  });
+
+  it("are only checks with auto gates, in one group, led to as a group", () => {
+    expect(errors("  - tests -> [docs, sign-off]\n")).toEqual([
+      "stages.docs: only tests and stages that verify run side by side: they change nothing, so no two agents push to the branch at once",
+      "stages.sign-off: only tests and stages that verify run side by side: they change nothing, so no two agents push to the branch at once",
+      "stages.sign-off: a stage that runs side by side has an `auto` gate: its group decides as one",
+    ]);
+    expect(errors("  - build -> [tests, security]\n  - security -> docs\n")).toEqual([
+      "stages.security: it runs side by side with others: lead edges to and from the group of them, `[tests, security]`",
+    ]);
+    expect(errors("  - { from: build, to: [tests, security], on: failed }\n")).toContain(
+      "edges.0: failed work goes back from one stage to one stage",
+    );
+  });
+
+  it("with join: any do not count as passing a stage the organization requires", () => {
+    const edges =
+      "  - build -> [tests, security]\n  - { from: [tests, security], to: docs, join: any }\n  - docs -> sign-off\n";
+    const required = { minimum: { stages: ["security-review" as const] } };
+    // docs changes code, so the required stage comes after it, and sign-off ends the way.
+    expect(errors(edges, required)).toEqual([]);
+    expect(
+      errors(
+        "  - build -> [tests, security]\n  - { from: [tests, security], to: sign-off, join: any }\n  - docs -> sign-off\n",
+        required,
+      ),
+    ).toContain(
+      "edges: `build` leads on past the organization's required `security-review`: lead its ways through the stages that come after the last stage that changes code",
+    );
   });
 });

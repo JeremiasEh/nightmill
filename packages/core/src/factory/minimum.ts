@@ -2,7 +2,7 @@
  * The organization's minimum gates: what no project's `factory.yaml` can go
  * below. They only ever make a pipeline stricter.
  */
-import { END, flowOf, insertAfter } from "../flow/graph.js";
+import { END, flowOf, groupOf, insertAfter } from "../flow/graph.js";
 import { applyRequiredStages, type BuiltinStage, changesCode } from "./builtin-stages.js";
 import {
   type FactoryConfig,
@@ -138,8 +138,19 @@ export function bypassedMinimum(config: FactoryConfig, minimum: Minimum): string
       : []),
   ];
   const ends = (name: string) => name === END || byName.get(name)?.kind === "merge";
-  const passing = (from: string) =>
-    flow.edges.filter((edge) => edge.from === from && edge.on === "passed").map(({ to }) => to);
+  // A stage of a group goes on with its group; a group passes one of its stages only where
+  // it waits for all of them.
+  const passing = (from: string) => {
+    const node = groupOf(flow, from)?.node ?? from;
+    return flow.edges
+      .filter((edge) => edge.from === node && edge.on === "passed")
+      .map(({ to }) => to);
+  };
+  const through = (is: (name: string) => boolean) => (name: string) => {
+    const group = flow.groups?.find(({ node }) => node === name);
+    if (group === undefined) return is(name);
+    return group.join === "all" ? group.stages.some(is) : group.stages.every(is);
+  };
   const problems: string[] = [];
   for (const writer of config.stages.filter(changesCode)) {
     for (const { what, is } of required) {
@@ -148,7 +159,7 @@ export function bypassedMinimum(config: FactoryConfig, minimum: Minimum): string
       const queue = passing(writer.name);
       let around = false;
       for (let node = queue.pop(); node !== undefined && !around; node = queue.pop()) {
-        if (seen.has(node) || is(node)) continue;
+        if (seen.has(node) || through(is)(node)) continue;
         seen.add(node);
         if (ends(node)) around = true;
         else queue.push(...passing(node));

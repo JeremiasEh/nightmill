@@ -30,7 +30,7 @@ export interface Replay {
 /** The stage as the project has it now, with the replay's model, and nothing that stops it. */
 export function replayPipeline(config: FactoryConfig, replay: Replay): FactoryConfig {
   // One stage, on its own: the pipeline's risk and ways do not count for it.
-  const { risk: _, edges: __, ...rest } = config;
+  const { risk: _, edges: __, groups: ___, ...rest } = config;
   const stage = pipelineOf(config, replay.task).stages.find(
     (candidate): candidate is AgentStage =>
       candidate.kind === "agent" && candidate.name === replay.stage,

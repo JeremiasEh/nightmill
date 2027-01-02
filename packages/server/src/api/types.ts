@@ -305,6 +305,8 @@ export interface PipelineStepView {
   gate: GateKind;
   /** Why the ticket left it out, if a condition did. */
   skipped?: string;
+  /** Where it runs side by side with other stages: how far its run is. */
+  alongside?: "running" | "passed" | "failed";
 }
 
 /** The roles there are, and who may change them. */

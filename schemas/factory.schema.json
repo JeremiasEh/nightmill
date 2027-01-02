@@ -697,20 +697,54 @@
         "anyOf": [
           {
             "type": "string",
-            "pattern": "^\\s*([a-z][a-z0-9]*(?:-[a-z0-9]+)*)\\s*(?:->|→)\\s*([a-z][a-z0-9]*(?:-[a-z0-9]+)*)\\s*$"
+            "pattern": "^\\s*([a-z][a-z0-9]*(?:-[a-z0-9]+)*|\\[\\s*[a-z][a-z0-9]*(?:-[a-z0-9]+)*(?:\\s*,\\s*[a-z][a-z0-9]*(?:-[a-z0-9]+)*)+\\s*\\])\\s*(?:->|→)\\s*([a-z][a-z0-9]*(?:-[a-z0-9]+)*|\\[\\s*[a-z][a-z0-9]*(?:-[a-z0-9]+)*(?:\\s*,\\s*[a-z][a-z0-9]*(?:-[a-z0-9]+)*)+\\s*\\])\\s*$"
           },
           {
             "type": "object",
             "properties": {
               "from": {
-                "type": "string",
-                "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
-                "description": "A stage, or `start`."
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+                  },
+                  {
+                    "minItems": 2,
+                    "maxItems": 10,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+                    }
+                  }
+                ],
+                "description": "A stage, `start`, or stages side by side, which it waits for."
               },
               "to": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+                  },
+                  {
+                    "minItems": 2,
+                    "maxItems": 10,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+                    }
+                  }
+                ],
+                "description": "A stage, `end`, or stages that run side by side."
+              },
+              "join": {
+                "description": "From stages side by side: go on once `all` of them passed (default), or `any` one.",
                 "type": "string",
-                "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
-                "description": "A stage, or `end`."
+                "enum": [
+                  "all",
+                  "any"
+                ]
               },
               "on": {
                 "description": "`passed` (default): where the ticket goes on; `failed`: where failed work goes back to.",
