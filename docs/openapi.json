@@ -3164,6 +3164,124 @@
         }
       }
     },
+    "/api/v1/policies/groups/{group}/stages/{name}": {
+      "put": {
+        "operationId": "putPoliciesGroupsGroupStagesName",
+        "tags": ["Policies"],
+        "summary": "Adds or changes a stage of the library for a project group",
+        "description": "The body is the stage as `factory.yaml` writes one, such as `{ \"kind\": \"review\", \"prompt\": \"…\" }`. Projects use it as `uses: org://<name>`; what depends on their pipeline is checked there. `?preview=true` answers which projects it changes, without storing it.\n\nNeeds the role admin.\n\nAnswers `{ version }`.",
+        "x-nightmill-role": "admin",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "group",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`{ version }`",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deletePoliciesGroupsGroupStagesName",
+        "tags": ["Policies"],
+        "summary": "Removes a stage of the library for a project group",
+        "description": "Needs the role admin.\n\nAnswers `{ version }`.",
+        "x-nightmill-role": "admin",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "group",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ version }`",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/policies/mcp": {
       "put": {
         "operationId": "putPoliciesMcp",
@@ -3537,6 +3655,108 @@
             }
           }
         },
+        "responses": {
+          "200": {
+            "description": "`{ version }`",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/policies/stages/{name}": {
+      "put": {
+        "operationId": "putPoliciesStagesName",
+        "tags": ["Policies"],
+        "summary": "Adds or changes a stage of the library",
+        "description": "The body is the stage as `factory.yaml` writes one, such as `{ \"kind\": \"review\", \"prompt\": \"…\" }`. Projects use it as `uses: org://<name>`; what depends on their pipeline is checked there. `?preview=true` answers which projects it changes, without storing it.\n\nNeeds the role admin.\n\nAnswers `{ version }`.",
+        "x-nightmill-role": "admin",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`{ version }`",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deletePoliciesStagesName",
+        "tags": ["Policies"],
+        "summary": "Removes a stage of the library",
+        "description": "Needs the role admin.\n\nAnswers `{ version }`.",
+        "x-nightmill-role": "admin",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "`{ version }`",

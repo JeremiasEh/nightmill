@@ -658,6 +658,7 @@ export function factoryOptions(config: InstanceConfig, slug: string) {
     minimum: minimumOf(policies.minimum),
     models: models.aliases,
     modelLimits: { allowed: models.allowed },
+    stages: policies.stages,
     agentModels: Object.fromEntries(
       Object.entries(config.agents).flatMap(([name, agent]) =>
         agent.model === undefined ? [] : [[name, agent.model]],

@@ -3945,6 +3945,7 @@ describe.skipIf(!databaseUrl)("API", () => {
         skills: [],
         mcp: [],
         registries: [],
+        stages: [],
         minimum: {
           gate: "auto",
           autoApprove: "medium",
@@ -4006,6 +4007,7 @@ describe.skipIf(!databaseUrl)("API", () => {
         skills: [],
         mcp: [],
         registries: [],
+        stages: [],
         minimum: {
           gate: "auto",
           autoApprove: "medium",
@@ -4074,6 +4076,7 @@ describe.skipIf(!databaseUrl)("API", () => {
           skills: [],
           mcp: [],
           registries: [],
+          stages: [],
           minimum: { ...minimum, stages: [], suites: {}, fixedAgents: false },
           models: { aliases: {}, allowed: [], fallbacks: {} },
           runs: {},
@@ -4807,6 +4810,33 @@ describe.skipIf(!databaseUrl)("API", () => {
         ).statusCode,
       ).toBe(403);
       await accounts.remove("pkg@example.com");
+    });
+
+    it("keeps a library of stages, checked as far as they can be without a pipeline", async () => {
+      await start();
+      const stage = {
+        kind: "review",
+        prompt: "repo://.nightmill/pci.md",
+        when: { paths: ["payments/**"] },
+      };
+      const put = (name: string, body: unknown) =>
+        call("PUT", `/policies/stages/${name}`, { body }, api);
+      const first = await put("pci-review", stage);
+      expect(first.json()).toEqual({ version: 1 });
+      expect((await call("GET", "/policies", {}, api)).json().stages).toEqual([
+        { name: "pci-review", stage },
+      ]);
+      const unknown = await put("other", { kind: "review", colour: "red" });
+      expect(unknown.statusCode).toBe(400);
+      expect(unknown.json().error).toContain("colour");
+      expect((await put("nested", { uses: "org://pci-review" })).statusCode).toBe(400);
+      expect((await put("Bad", stage)).statusCode).toBe(400);
+      expect((await call("DELETE", "/policies/stages/nope", {}, api)).statusCode).toBe(404);
+      expect((await call("DELETE", "/policies/stages/pci-review", {}, api)).statusCode).toBe(200);
+      expect((await settingsStore.history()).map((version) => version.comment)).toEqual([
+        "library stage pci-review removed",
+        "library stage pci-review added",
+      ]);
     });
 
     it("keeps skills with what they are for", async () => {

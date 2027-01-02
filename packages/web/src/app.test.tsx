@@ -3672,6 +3672,63 @@ describe("audit log", () => {
     );
   });
 
+  it("keeps a library of stages that projects use as org://<name>", async () => {
+    let stages: { name: string; stage: Record<string, unknown> }[] = [];
+    answers["GET /policies"] = () => [
+      200,
+      {
+        principles: [],
+        skills: [],
+        mcp: [],
+        stages,
+        minimum: { gate: "auto", autoApprove: "medium", autoMerge: true, stages: [] },
+        models: { aliases: {}, allowed: [] },
+        runs: {},
+        budget: null,
+        costs: {},
+        limited: [],
+        builtinStages: [],
+        groups: [],
+        projects: ["shop"],
+        projectModels: {},
+        projectRuns: {},
+        projectCosts: {},
+        costDefaults: { ticketUsd: 50, unusual: 3 },
+        autonomyDefaults: { failureRate: 0.2, reworkRate: 0.5, window: 20 },
+        exceptions: [],
+        changeable: true,
+      },
+    ];
+    const sent: unknown[] = [];
+    answers["PUT /policies/stages/pci-review"] = ({ body }) => {
+      sent.push(body);
+      stages = [{ name: "pci-review", stage: body as Record<string, unknown> }];
+      return [200, { version: 2 }];
+    };
+    answers["DELETE /policies/stages/pci-review"] = () => {
+      stages = [];
+      return [200, { version: 3 }];
+    };
+    open("/library?part=guardrails");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Add a stage" }));
+    await user.type(screen.getByLabelText(/^Name, as projects use it/), "pci-review");
+    const yaml = screen.getByLabelText(/^The stage, as in/);
+    await user.type(yaml, "kind: [[review");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(screen.getByRole("alert").textContent).toMatch(/^That is no YAML/);
+    await user.clear(yaml);
+    await user.type(yaml, "kind: review{enter}prompt: repo://pci.md");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(sent).toEqual([{ kind: "review", prompt: "repo://pci.md" }]));
+    const card = (await screen.findByRole("heading", { name: "pci-review" })).closest("div");
+    if (card === null) throw new Error("no card");
+    expect(within(card).getByText("uses: org://pci-review")).toBeTruthy();
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    await user.click(within(card).getByRole("button", { name: "Remove" }));
+    expect(await screen.findByText(/^No stages yet/)).toBeTruthy();
+  });
+
   it("lets a project off a rule until a day, and shows each project's compliance", async () => {
     let exceptions: unknown[] = [];
     answers["GET /policies"] = () => [

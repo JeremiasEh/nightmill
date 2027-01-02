@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { parseFactoryYaml } from "@nightmill/core";
 import { runMigrations } from "@nightmill/db";
 import { createTestDatabase, databaseUrl, type TestDatabase } from "@nightmill/db/testing";
 import { GitMirror } from "@nightmill/git";
@@ -253,6 +254,37 @@ describe("InstanceConfig", () => {
       developer: "anthropic/claude-opus-5-5",
       reviewer: "fast",
     });
+  });
+
+  it("gives a project the library of stages: the company's, and its groups' before them", () => {
+    const review = { kind: "review", prompt: "repo://review.md" };
+    const config = InstanceConfig.parse({
+      scm: { github: {} },
+      projects: [project, { slug: "blog", repository: "example.com/acme/blog" }],
+      policies: {
+        stages: { "pci-review": review, docs: { kind: "notify", to: ["team"] } },
+        groups: {
+          web: { projects: ["shop"], stages: { "pci-review": { ...review, rounds: 2 } } },
+        },
+      },
+    });
+    expect(factoryOptions(config, "shop").stages).toEqual({
+      "pci-review": { ...review, rounds: 2 },
+      docs: { kind: "notify", to: ["team"] },
+    });
+    expect(factoryOptions(config, "blog").stages?.["pci-review"]).toEqual(review);
+    const parsed = parseFactoryYaml(
+      "version: 1\nmodels: { default: a/b }\nstages:\n  build: { agent: developer }\n  pci: { uses: org://pci-review }\n",
+      factoryOptions(config, "shop"),
+    );
+    expect(parsed.ok && parsed.config.stages[1]).toMatchObject({
+      kind: "review",
+      rounds: 2,
+      from: "org://pci-review",
+    });
+    expect(() =>
+      InstanceConfig.parse({ policies: { stages: { bad: { kind: "review", colour: "red" } } } }),
+    ).toThrow(/colour/);
   });
 
   it("gives each project the budgets above it: its groups', and that of all projects", () => {

@@ -253,6 +253,14 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
       "risk auto approve merge human review required floor policy fixed agents lock model stages choose only their agent",
   },
   {
+    title: "Library of stages",
+    page: "Policies",
+    to: "/policies",
+    hash: "stages-title",
+    keywords:
+      "stage library shared reusable org uses review check pipeline company group factory.yaml",
+  },
+  {
     title: "Package registries",
     page: "Policies",
     to: "/policies",

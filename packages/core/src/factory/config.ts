@@ -50,6 +50,8 @@ interface StageBase {
   when?: Condition;
   /** Where its failures send the work, and how often. */
   onFail?: OnFail;
+  /** The stage of the organization's library it is, as `org://<name>`. */
+  from?: string;
   /** Limits of its runs, within the instance's. */
   limits?: StageLimits;
   gate: Gate;
@@ -239,6 +241,7 @@ export interface MergeStage {
   name: string;
   description?: string;
   when?: Condition;
+  from?: string;
   onFail?: OnFail;
   limits?: StageLimits;
   network: string[];
@@ -268,6 +271,7 @@ export interface ReviewStage {
   name: string;
   description?: string;
   when?: Condition;
+  from?: string;
   onFail?: OnFail;
   limits?: StageLimits;
   /** Default: the agent of the stage before it that did the work. */
@@ -290,6 +294,7 @@ export interface RiskStage {
   name: string;
   description?: string;
   when?: Condition;
+  from?: string;
   onFail?: OnFail;
   limits?: StageLimits;
   network: string[];
@@ -302,6 +307,7 @@ export interface NotifyStage {
   name: string;
   description?: string;
   when?: Condition;
+  from?: string;
   onFail?: OnFail;
   limits?: StageLimits;
   /** Names of the instance's notification channels (`notifications.<name>`). */
@@ -491,7 +497,10 @@ function normalizeStage(input: ValidInput, name: string, stage: ValidStage): Sta
       ...optional("delivers", stage.delivers === undefined ? undefined : list(stage.delivers)),
       ...optional("questions", stage.questions),
       ...optional("verifies", stage.uses === undefined ? stage.verifies : true),
-      ...optional("uses", stage.uses),
+      ...optional(
+        "uses",
+        stage.uses?.startsWith("org://") ? undefined : (stage.uses as BuiltinStage | undefined),
+      ),
       ...optional("gateKind", stage.gateKind as "requirements" | "architecture" | undefined),
       ...optional(
         "agentReview",
@@ -680,6 +689,11 @@ export interface FactoryDefaults {
    * none of their own, before `default`. An alias or `<provider>/<model>`.
    */
   agentModels?: Readonly<Record<string, string>>;
+  /**
+   * The organization's library of stages, by name: a stage of `factory.yaml`
+   * that `uses: org://<name>` is that stage, with all its settings.
+   */
+  stages?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
 }
 
 /** Turns input that passed `FactoryInput` validation into a `FactoryConfig`. */

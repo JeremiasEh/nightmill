@@ -2,7 +2,7 @@ import { isMap, isNode, isScalar, isSeq, LineCounter, type Node, parseDocument }
 import type { z } from "zod";
 import { type FactoryConfig, type FactoryDefaults, normalizeFactory } from "./config.js";
 import { applyModelLimits } from "./model-limits.js";
-import { FactoryInput } from "./schema.js";
+import { FactoryInput, StageInput } from "./schema.js";
 
 export interface FactoryError {
   /** Dotted path of the offending field, e.g. `stages.architecture.gate`. Empty for the whole file. */
@@ -64,10 +64,35 @@ export function parseFactoryYaml(text: string, defaults?: FactoryDefaults): Fact
     }));
     if (fixed.length > 0) return { ok: false, errors: fixed };
   }
-  const input = withAgentModels(withCompanyModels(raw, defaults?.models), defaults?.agentModels);
+  const library = fromLibrary(raw, defaults?.stages);
+  if (library.errors.length > 0) {
+    return {
+      ok: false,
+      errors: library.errors.map(({ path, message }) => ({
+        path: path.join("."),
+        message,
+        ...at(locate(doc.contents, path, "value")),
+      })),
+    };
+  }
+  const input = withAgentModels(
+    withCompanyModels(library.input, defaults?.models),
+    defaults?.agentModels,
+  );
   const result = FactoryInput.safeParse(input);
   if (result.success) {
-    const config = normalizeFactory(result.data, defaults);
+    const normalized = normalizeFactory(result.data, defaults);
+    // Where each stage of the library came from, for those who read the pipeline.
+    const config =
+      library.origins.size === 0
+        ? normalized
+        : {
+            ...normalized,
+            stages: normalized.stages.map((stage) => {
+              const from = library.origins.get(stage.name);
+              return from === undefined ? stage : { ...stage, from };
+            }),
+          };
     if (defaults?.modelLimits === undefined) return { ok: true, config };
     const limited = applyModelLimits(config, defaults.modelLimits);
     if (limited.ok) return limited;
@@ -76,6 +101,68 @@ export function parseFactoryYaml(text: string, defaults?: FactoryDefaults): Fact
 
   const errors = result.error.issues.flatMap((issue) => toErrors(issue, doc.contents, at));
   return { ok: false, errors: errors.sort((a, b) => (a.line ?? 0) - (b.line ?? 0)) };
+}
+
+/**
+ * Checks a stage of the organization's library on its own: its fields and
+ * their values. What depends on the pipeline, such as the suites it names or
+ * an agent stage before a review, is checked where a project uses it.
+ */
+export function checkLibraryStage(value: unknown): FactoryError[] {
+  const result = StageInput.safeParse(value);
+  const errors = result.success
+    ? []
+    : result.error.issues.flatMap((issue) => toErrors(issue, null, () => ({})));
+  if (isObject(value) && typeof value.uses === "string" && value.uses.startsWith("org://")) {
+    errors.push({ path: "uses", message: "a stage of the library cannot use another one" });
+  }
+  return errors;
+}
+
+/**
+ * Stages that `uses: org://<name>` become that stage of the organization's
+ * library, with all its settings: the project adds only a `description`.
+ */
+function fromLibrary(
+  input: unknown,
+  library: Readonly<Record<string, Readonly<Record<string, unknown>>>> | undefined,
+): {
+  input: unknown;
+  origins: Map<string, string>;
+  errors: { path: PathKey[]; message: string }[];
+} {
+  const origins = new Map<string, string>();
+  const errors: { path: PathKey[]; message: string }[] = [];
+  if (!isObject(input) || !isObject(input.stages)) return { input, origins, errors };
+  const stages = Object.fromEntries(
+    Object.entries(input.stages).map(([name, stage]) => {
+      if (!isObject(stage) || typeof stage.uses !== "string" || !stage.uses.startsWith("org://")) {
+        return [name, stage];
+      }
+      const uses = stage.uses;
+      const found = library?.[uses.slice("org://".length)];
+      // Without the library, as when an editor checks the file, validation says so.
+      if (library === undefined) return [name, stage];
+      if (found === undefined) {
+        errors.push({
+          path: ["stages", name, "uses"],
+          message: `your organization's library has no stage \`${uses.slice(6)}\``,
+        });
+        return [name, stage];
+      }
+      const own = Object.keys(stage).filter((key) => key !== "uses" && key !== "description");
+      for (const key of own) {
+        errors.push({
+          path: ["stages", name, key],
+          message: `\`${key}\` comes from \`${uses}\` in your organization's library; here only \`description\``,
+        });
+      }
+      origins.set(name, uses);
+      const description = stage.description ?? found.description;
+      return [name, { ...found, ...(description !== undefined && { description }) }];
+    }),
+  );
+  return { input: { ...input, stages }, origins, errors };
 }
 
 /** The company's aliases under the project's own: those of the project come first. */
