@@ -18,6 +18,7 @@ export {
   type AgentStage,
   assessName,
   type CommandStage,
+  chooseFlow,
   DEFAULT_GATE,
   type DeployStage,
   deliveredPaths,
@@ -26,6 +27,7 @@ export {
   type Environment,
   type FactoryConfig,
   type FactoryDefaults,
+  type FlowPipeline,
   type Gate,
   gateKindOf,
   gatePrincipals,
@@ -33,10 +35,12 @@ export {
   isDelivered,
   isProtected,
   isReviewName,
+  type LibraryFlow,
   type ManualStage,
   normalizeFactory,
   type OnFail,
   type PipelineStep,
+  pipelineFor,
   pipelineOf,
   previewUrl,
   type ReviewStage,
@@ -71,13 +75,14 @@ export {
   withProviderHint,
 } from "./model-limits.js";
 export {
+  checkLibraryFlow,
   checkLibraryStage,
   type FactoryError,
   type FactoryResult,
   formatFactoryError,
   parseFactoryYaml,
 } from "./parse.js";
-export { type Replay, replayPipeline } from "./replay.js";
+export { type Replay, replayPipeline, ticketPipeline } from "./replay.js";
 export {
   assessRisk,
   atMost,

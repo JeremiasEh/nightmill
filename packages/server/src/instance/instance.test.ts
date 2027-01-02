@@ -287,6 +287,44 @@ describe("InstanceConfig", () => {
     ).toThrow(/colour/);
   });
 
+  it("gives a project the organization's published flows, not their drafts", () => {
+    const build = { build: { agent: "developer" } };
+    const config = InstanceConfig.parse({
+      scm: { github: {} },
+      projects: [project],
+      policies: {
+        flows: {
+          standard: {
+            versions: [{ version: 1, stages: build, author: "a@example.com" }],
+            draft: { stages: { other: { agent: "developer" } } },
+          },
+        },
+      },
+    });
+    expect(factoryOptions(config, "shop").flows).toEqual({
+      standard: { versions: [{ version: 1, stages: build, edges: undefined }] },
+    });
+    expect(() =>
+      InstanceConfig.parse({
+        policies: { flows: { bad: { versions: [{ version: 1, stages: { a: { colour: 1 } } }] } } },
+      }),
+    ).toThrow(/colour/);
+    expect(() =>
+      InstanceConfig.parse({
+        policies: {
+          flows: {
+            twice: {
+              versions: [
+                { version: 1, stages: build },
+                { version: 1, stages: build },
+              ],
+            },
+          },
+        },
+      }),
+    ).toThrow(/own number/);
+  });
+
   it("gives each project the budgets above it: its groups', and that of all projects", () => {
     const config = InstanceConfig.parse({
       scm: { github: {} },

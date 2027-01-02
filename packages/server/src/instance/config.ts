@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import {
   BUILTIN_STAGE_NAMES,
   type BuiltinStage,
+  checkLibraryFlow,
   checkLibraryStage,
   DEFAULT_OPTIONS,
   GATE_KINDS,
@@ -22,6 +23,50 @@ const Name = z
   .string()
   .regex(/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/, "use lowercase letters, digits and dashes");
 const PluginSettings = z.record(z.string(), z.unknown());
+/** A flow's stages and edges, as `factory.yaml` writes them; checked on their own here. */
+const FlowContent = z
+  .object({ stages: z.record(z.string(), z.unknown()), edges: z.array(z.unknown()).optional() })
+  .passthrough()
+  .superRefine((flow, ctx) => {
+    const { stages, edges } = flow;
+    for (const { path, message } of checkLibraryFlow({ stages, ...(edges && { edges }) })) {
+      ctx.addIssue({ code: "custom", path: path === "" ? [] : path.split("."), message });
+    }
+  });
+const FlowVersion = z.strictObject({
+  version: z.int().min(1),
+  stages: z.record(z.string(), z.unknown()),
+  edges: z.array(z.unknown()).optional(),
+  /** Who published it, and when. */
+  author: z.string().max(200).optional(),
+  at: z.string().max(40).optional(),
+});
+const LibraryFlowSchema = z
+  .strictObject({
+    title: z.string().trim().min(1).max(200).optional(),
+    description: z.string().trim().max(2000).optional(),
+    versions: z.array(FlowVersion.and(FlowContent)).max(500).default([]),
+    draft: z
+      .strictObject({
+        stages: z.record(z.string(), z.unknown()),
+        edges: z.array(z.unknown()).optional(),
+        author: z.string().max(200).optional(),
+        at: z.string().max(40).optional(),
+      })
+      .and(FlowContent)
+      .optional(),
+  })
+  .superRefine((flow, ctx) => {
+    const numbers = flow.versions.map(({ version }) => version);
+    if (new Set(numbers).size !== numbers.length) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["versions"],
+        message: "each version has its own number",
+      });
+    }
+  });
+
 /** A stage of the library, as `factory.yaml` writes one; checked on its own here. */
 const LibraryStage = z.record(z.string(), z.unknown()).superRefine((stage, ctx) => {
   for (const { path, message } of checkLibraryStage(stage)) {
@@ -439,6 +484,11 @@ const POLICIES = {
    * `factory.yaml` writes a stage.
    */
   stages: z.record(Name.max(63), LibraryStage).default({}),
+  /**
+   * Flows projects take with `flows: { default: org://<name> }`: published
+   * versions they follow or pin, and a draft that is not yet one.
+   */
+  flows: z.record(Name.max(63), LibraryFlowSchema).default({}),
   /**
    * What none of its projects' `factory.yaml` can go below. The defaults allow
    * everything; each setting only ever makes pipelines stricter.
@@ -1148,6 +1198,7 @@ function mergedPolicies(
     registries: [...new Set(parts.flatMap((part) => part.registries))],
     // Of two groups with a stage of the same name, the one later by name.
     stages: Object.assign({}, ...parts.map((part) => part.stages)),
+    flows: Object.assign({}, ...parts.map((part) => part.flows)),
     minimum: {
       gate: parts.some((part) => part.minimum.gate === "review") ? "review" : "auto",
       autoApprove:

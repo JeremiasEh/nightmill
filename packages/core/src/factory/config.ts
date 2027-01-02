@@ -7,7 +7,7 @@
 import { matchesGlob } from "node:path/posix";
 import type { z } from "zod";
 import type { GateKind, GateMode } from "../domain.js";
-import type { Condition } from "../flow/condition.js";
+import { type Condition, holds } from "../flow/condition.js";
 import {
   END,
   type FlowEdge,
@@ -373,6 +373,16 @@ export interface FactoryConfig {
   edges?: FlowEdge[];
   /** Stages that run side by side, as `edges` name them. */
   groups?: FlowGroup[];
+  /** The organization's flow its pipeline is, as `org://<name>@<version>`; unset: its own. */
+  flowRef?: string;
+  /**
+   * Which flow a ticket gets as it starts: the first rule whose `when` holds
+   * for its labels; none, the pipeline above. Flows as `flowRef` writes them,
+   * or `own`.
+   */
+  flowRules?: { when: Condition; flow: string }[];
+  /** The pipelines of the flows the rules name, by those names. */
+  alternatives?: Record<string, FlowPipeline>;
   tasks: Task[];
   principles: string[];
   /** Test suites by name, as `suites` in `factory.yaml` defines them. */
@@ -414,8 +424,33 @@ export function pipelineOf(config: FactoryConfig, task: string | null): FactoryC
   if (task === null) return config;
   const found = config.tasks.find(({ name }) => name === task);
   // Its one stage is its whole flow: the pipeline's ways do not count for it.
-  const { edges: _, groups: __, ...rest } = config;
+  const { edges: _, groups: __, flowRules: ___, alternatives: ____, ...rest } = config;
   return { ...rest, stages: found === undefined ? [] : [found.stage] };
+}
+
+/** What a flow gives a project: its stages, and the ways between them. */
+export type FlowPipeline = Pick<FactoryConfig, "stages" | "edges" | "groups" | "flowRef">;
+
+/**
+ * The flow a ticket with these labels gets as it starts: the first of the
+ * project's rules that holds, or undefined for its default.
+ */
+export function chooseFlow(config: FactoryConfig, labels: readonly string[]): string | undefined {
+  const facts = { paths: undefined, labels, risk: undefined };
+  return config.flowRules?.find((rule) => holds(rule.when, facts) === true)?.flow;
+}
+
+/**
+ * The project's configuration with the pipeline of the flow `flow`: its
+ * default for none, or the one its rules named. Undefined if the project no
+ * longer names it.
+ */
+export function pipelineFor(config: FactoryConfig, flow: string | null | undefined) {
+  if (flow === null || flow === undefined || flow === (config.flowRef ?? "own")) return config;
+  const other = config.alternatives?.[flow];
+  if (other === undefined) return undefined;
+  const { edges: _, groups: __, flowRef: ___, ...rest } = config;
+  return { ...rest, ...other } satisfies FactoryConfig;
 }
 
 /** The principals that may decide a gate about a change of this risk. */
@@ -707,6 +742,20 @@ export interface FactoryDefaults {
    * that `uses: org://<name>` is that stage, with all its settings.
    */
   stages?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
+  /**
+   * The organization's flows, by name: their published versions, each with
+   * `stages` and `edges` as `factory.yaml` writes them.
+   */
+  flows?: Readonly<Record<string, LibraryFlow>>;
+}
+
+/** A flow of the organization's, as projects read it. */
+export interface LibraryFlow {
+  versions: readonly {
+    version: number;
+    stages: Readonly<Record<string, unknown>>;
+    edges?: readonly unknown[] | undefined;
+  }[];
 }
 
 /** Turns input that passed `FactoryInput` validation into a `FactoryConfig`. */
@@ -742,6 +791,11 @@ function normalizeOwn(input: ValidInput, defaults: FactoryDefaults): FactoryConf
     ),
     stages: Object.entries(input.stages).map(([name, stage]) => normalizeStage(input, name, stage)),
     ...flowEdgesOf(input),
+    ...(input.flows?.default !== undefined &&
+      input.flows.default !== "own" && { flowRef: input.flows.default }),
+    ...(input.flows?.rules && {
+      flowRules: input.flows.rules.map(({ when, flow }) => ({ when, flow })),
+    }),
     tasks: Object.entries(input.tasks ?? {}).map(([name, task]) =>
       normalizeTask(input, name, task),
     ),

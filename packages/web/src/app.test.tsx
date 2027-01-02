@@ -3729,6 +3729,97 @@ describe("audit log", () => {
     expect(await screen.findByText(/^No stages yet/)).toBeTruthy();
   });
 
+  it("keeps flows as drafts until they are published as versions", async () => {
+    type Flow = {
+      name: string;
+      title: string | null;
+      description: string | null;
+      versions: { version: number; stages: object; edges: unknown[] | null }[];
+      draft: { stages: object; edges: unknown[] | null } | null;
+    };
+    let flows: Flow[] = [];
+    answers["GET /policies"] = () => [
+      200,
+      {
+        principles: [],
+        skills: [],
+        mcp: [],
+        stages: [],
+        flows,
+        minimum: { gate: "auto", autoApprove: "medium", autoMerge: true, stages: [] },
+        models: { aliases: {}, allowed: [] },
+        runs: {},
+        budget: null,
+        costs: {},
+        limited: [],
+        builtinStages: [],
+        groups: [],
+        projects: ["shop"],
+        projectModels: {},
+        projectRuns: {},
+        projectCosts: {},
+        costDefaults: { ticketUsd: 50, unusual: 3 },
+        autonomyDefaults: { failureRate: 0.2, reworkRate: 0.5, window: 20 },
+        exceptions: [],
+        changeable: true,
+      },
+    ];
+    const sent: unknown[] = [];
+    answers["PUT /policies/flows/bugfix"] = ({ body }) => {
+      sent.push(body);
+      const { stages, edges } = body as { stages: object; edges?: unknown[] };
+      flows = [
+        {
+          name: "bugfix",
+          title: "Bug fixes",
+          description: null,
+          versions: flows[0]?.versions ?? [],
+          draft: { stages, edges: edges ?? null },
+        },
+      ];
+      return [200, { version: 2 }];
+    };
+    answers["POST /policies/flows/bugfix/publish"] = () => {
+      const flow = flows[0] as Flow;
+      flows = [
+        {
+          ...flow,
+          versions: [{ version: 1, ...(flow.draft as NonNullable<Flow["draft"]>) }],
+          draft: null,
+        },
+      ];
+      return [200, { version: 3 }];
+    };
+    open("/library?part=guardrails");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Add a flow" }));
+    await user.type(screen.getByLabelText(/^Name, as projects name it/), "bugfix");
+    await user.type(screen.getByLabelText("Title"), "Bug fixes");
+    const yaml = screen.getByLabelText(/stages and edges, as in/);
+    await user.type(yaml, "steps: 1");
+    await user.click(screen.getByRole("button", { name: "Save the draft" }));
+    expect(screen.getByRole("alert").textContent).toBe(
+      "A flow has only stages and edges, not steps.",
+    );
+    await user.clear(yaml);
+    await user.type(yaml, "stages:{enter}  fix: {{ agent: developer }");
+    await user.click(screen.getByRole("button", { name: "Save the draft" }));
+    await waitFor(() =>
+      expect(sent).toEqual([
+        { title: "Bug fixes", description: null, stages: { fix: { agent: "developer" } } },
+      ]),
+    );
+    const card = (await screen.findByRole("heading", { name: "Bug fixes" })).closest("div");
+    if (card === null) throw new Error("no card");
+    expect(within(card).getByText("not published")).toBeTruthy();
+    await user.click(within(card).getByRole("button", { name: "Publish version 1" }));
+    const published = (await screen.findByText("version 1")).closest("div");
+    if (published === null) throw new Error("no card");
+    expect(within(published).queryByText("draft")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "@1" }));
+    expect(await screen.findByText(/fix:/)).toBeTruthy();
+  });
+
   it("lets a project off a rule until a day, and shows each project's compliance", async () => {
     let exceptions: unknown[] = [];
     answers["GET /policies"] = () => [

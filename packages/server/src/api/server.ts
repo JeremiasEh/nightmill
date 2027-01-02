@@ -580,6 +580,13 @@ const GroupInput = z.strictObject({
 const SkillInput = PrincipleInput.extend({ description: z.string().trim().min(1).max(1024) });
 /** A stage of the library, as `factory.yaml` writes one; the settings check it in full. */
 const LibraryStageInput = z.record(z.string(), z.unknown());
+/** A flow's next version: its stages and edges as `factory.yaml` writes them. */
+const LibraryFlowInput = z.strictObject({
+  title: z.string().trim().min(1).max(200).nullable().optional(),
+  description: z.string().trim().max(2000).nullable().optional(),
+  stages: z.record(z.string(), z.unknown()),
+  edges: z.array(z.unknown()).max(200).optional(),
+});
 const LibraryStageName = z.object({
   name: z
     .string()
@@ -1750,6 +1757,31 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       stages: Object.entries(part.stages)
         .map(([name, stage]) => ({ name, stage }))
         .sort(byName),
+      flows: Object.entries(part.flows)
+        .map(([name, flow]) => ({
+          name,
+          title: flow.title ?? null,
+          description: flow.description ?? null,
+          versions: [...flow.versions]
+            .sort((a, b) => a.version - b.version)
+            .map((version) => ({
+              version: version.version,
+              stages: version.stages,
+              edges: version.edges ?? null,
+              author: version.author ?? null,
+              at: version.at ?? null,
+            })),
+          draft:
+            flow.draft === undefined
+              ? null
+              : {
+                  stages: flow.draft.stages,
+                  edges: flow.draft.edges ?? null,
+                  author: flow.draft.author ?? null,
+                  at: flow.draft.at ?? null,
+                },
+        }))
+        .sort(byName),
       minimum: part.minimum,
       models: part.models,
       runs: part.runs,
@@ -1825,6 +1857,7 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
         | "mcp"
         | "registries"
         | "stages"
+        | "flows"
         | "minimum"
         | "models"
         | "runs"
@@ -1994,6 +2027,75 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
           }
           const { [name]: _, ...rest } = entries;
           return [rest, `library stage ${name} removed`];
+        });
+      });
+      // The organization's flows. A change is a draft; publishing makes it the next version,
+      // which projects that follow the flow take, and those that pin one do not.
+      app.put(`${prefix}/flows/:name`, admin, async (request) => {
+        const { name } = parse(LibraryStageName, request.params);
+        const { title, description, stages, edges } = parse(LibraryFlowInput, request.body);
+        const author = accountOf(request).email;
+        return changePolicies(request, groupOf(request), "flows", objectOf, (entries) => {
+          const flow = objectOf(entries[name]);
+          const next = {
+            ...flow,
+            ...(title !== undefined && { title: title ?? undefined }),
+            ...(description !== undefined && { description: description ?? undefined }),
+            versions: Array.isArray(flow.versions) ? flow.versions : [],
+            draft: { stages, ...(edges && { edges }), author, at: new Date().toISOString() },
+          };
+          return [
+            { ...entries, [name]: JSON.parse(JSON.stringify(next)) },
+            `flow ${name}: draft ${Object.hasOwn(entries, name) ? "changed" : "added"}`,
+          ];
+        });
+      });
+      app.post(`${prefix}/flows/:name/publish`, admin, async (request) => {
+        const { name } = parse(LibraryStageName, request.params);
+        const author = accountOf(request).email;
+        return changePolicies(request, groupOf(request), "flows", objectOf, (entries) => {
+          const flow = objectOf(entries[name]);
+          const draft = objectOf(flow.draft);
+          if (!Object.hasOwn(entries, name) || flow.draft === undefined) {
+            throw new ApiError(404, `the flow ${name} has no draft to publish`);
+          }
+          const versions = Array.isArray(flow.versions)
+            ? (flow.versions as { version: number }[])
+            : [];
+          const version = Math.max(0, ...versions.map((each) => each.version)) + 1;
+          const { draft: _, ...rest } = flow;
+          const published = {
+            version,
+            stages: draft.stages,
+            ...(draft.edges !== undefined && { edges: draft.edges }),
+            author,
+            at: new Date().toISOString(),
+          };
+          return [
+            { ...entries, [name]: { ...rest, versions: [...versions, published] } },
+            `flow ${name}: version ${version} published`,
+          ];
+        });
+      });
+      app.delete(`${prefix}/flows/:name/draft`, admin, async (request) => {
+        const { name } = parse(LibraryStageName, request.params);
+        return changePolicies(request, groupOf(request), "flows", objectOf, (entries) => {
+          const flow = objectOf(entries[name]);
+          if (!Object.hasOwn(entries, name) || flow.draft === undefined) {
+            throw new ApiError(404, `the flow ${name} has no draft`);
+          }
+          const { draft: _, ...rest } = flow;
+          return [{ ...entries, [name]: rest }, `flow ${name}: draft dropped`];
+        });
+      });
+      app.delete(`${prefix}/flows/:name`, admin, async (request) => {
+        const { name } = parse(LibraryStageName, request.params);
+        return changePolicies(request, groupOf(request), "flows", objectOf, (entries) => {
+          if (!Object.hasOwn(entries, name)) {
+            throw new ApiError(404, `there is no flow ${name} stored in nightmill`);
+          }
+          const { [name]: _, ...rest } = entries;
+          return [rest, `flow ${name} removed`];
         });
       });
       app.put(`${prefix}/minimum`, admin, async (request) => {
@@ -4637,6 +4739,28 @@ function policiesDocs(prefix: string, part: string): Record<string, RouteDoc> {
     },
     [`DELETE ${prefix}/stages/:name`]: {
       summary: `Removes a stage of the library${part}`,
+      answer: "`{ version }`",
+    },
+    [`PUT ${prefix}/flows/:name`]: {
+      summary: `Writes the draft of a flow's next version${part}`,
+      description:
+        "The body has the flow's `stages` and `edges` as `factory.yaml` writes them, and optionally its `title` and `description`. Projects do not see a draft: `POST …/publish` makes it the next version. `?preview=true` answers which projects it changes, without storing it.",
+      body: LibraryFlowInput,
+      answer: "`{ version }`",
+    },
+    [`POST ${prefix}/flows/:name/publish`]: {
+      summary: `Publishes the draft of a flow as its next version${part}`,
+      description:
+        "Projects that follow the flow (`org://<name>`) take it for their next tickets; those that pin a version (`org://<name>@<n>`) keep theirs, and tickets under way keep the flow they started with. `?preview=true` answers which projects it changes.",
+      answer: "`{ version }`",
+    },
+    [`DELETE ${prefix}/flows/:name/draft`]: {
+      summary: `Drops the draft of a flow${part}`,
+      answer: "`{ version }`",
+    },
+    [`DELETE ${prefix}/flows/:name`]: {
+      summary: `Removes a flow with all its versions${part}`,
+      description: "Projects that name it no longer pass their checks; `?preview=true` names them.",
       answer: "`{ version }`",
     },
     [`PUT ${prefix}/minimum`]: {

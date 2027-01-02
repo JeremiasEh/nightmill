@@ -19,13 +19,34 @@ VS Code YAML extension), add this line at the top of the file:
 The JSON Schema checks the structure. Rules across fields (for example that a model alias exists)
 are only checked by nightmill itself.
 
+### Flows
+
+Whole pipelines the organization writes once, for all projects or a [project group](deployment.md#project-groups), under **Policies → Guardrails → Flows** or `policies.flows` in `nightmill.yaml`: their `stages` and `edges`, as a project writes them. A project takes one in place of its own:
+
+```yaml
+flows:
+  default: org://standard # all tickets, unless a rule says otherwise
+  rules:
+    - { when: { labels: [bug] }, flow: org://bugfix@3 }
+    - { when: { labels: [spike] }, flow: own } # the project's `stages`
+stages: # only needed for `own`
+  explore: { agent: developer, gate: manual }
+```
+
+- **Versions.** A change to a flow is a draft until an administrator publishes it as the next version. `org://standard` follows the flow: the project takes each new version for its next tickets. `org://standard@3` pins version 3 until the project changes it.
+- **Tickets keep theirs.** A ticket gets its flow as it starts, by its labels: the first rule whose `when` holds, or else `default`. It keeps that flow and version to the end, whatever is published meanwhile. Rules look at labels only; what the change touches and its risk are not known when it starts.
+- **Checked where used.** The library checks a flow on its own when it is saved; each project that uses it checks it with the rest of its `factory.yaml`: its suites, the minimum gates and the required stages. An error in a flow names it, such as `org://bugfix@3: stages.fix: …`. **Compliance** shows projects that no longer read; removing a flow stops those that name it.
+- `default: own`, or no `default`, is the project's own `stages` and `edges`. A group's flow of a name comes before the one for all projects.
+- The project's page shows which flow its stages are, and the rules.
+
 ## Top level
 
 | Field         | Required | Description                                                                                                                                            |
 | ------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `version`     | yes      | Format version, currently `1`.                                                                                                                         |
-| `stages`      | yes      | The pipeline. Stages run in the order they are listed, unless `edges` says otherwise.                                                                  |
+| `stages`      | yes      | The pipeline. Stages run in the order they are listed, unless `edges` says otherwise. Not with `flows: { default: org://… }`.                          |
 | `edges`       | no       | The ways between the stages, where they are not one after the other; see [Edges](#edges).                                                              |
+| `flows`       | no       | The organization's flows the project's tickets take, by their labels; see [Flows](#flows).                                                             |
 | `models`      | no       | Model aliases, e.g. `planner: anthropic/claude-opus`. `default` is the fallback. The company's [models](deployment.md#models) come with it.            |
 | `sandbox`     | no       | Tools for the agents' sandbox: `dockerfile` and the `network` its build may use. See [project images](project-images.md).                              |
 | `risk`        | no       | Who rates changes, and which ones need no human; see [Risk](#risk).                                                                                    |

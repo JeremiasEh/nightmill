@@ -1,10 +1,16 @@
 import { isMap, isNode, isScalar, isSeq, LineCounter, type Node, parseDocument } from "yaml";
 import type { z } from "zod";
 import { flowChecks } from "../flow/graph.js";
-import { type FactoryConfig, type FactoryDefaults, normalizeFactory } from "./config.js";
+import {
+  type FactoryConfig,
+  type FactoryDefaults,
+  type FlowPipeline,
+  type LibraryFlow,
+  normalizeFactory,
+} from "./config.js";
 import { bypassedMinimum } from "./minimum.js";
 import { applyModelLimits } from "./model-limits.js";
-import { FactoryInput, StageInput } from "./schema.js";
+import { FactoryInput, FLOW_REF, FlowDefinition, StageInput } from "./schema.js";
 
 export interface FactoryError {
   /** Dotted path of the offending field, e.g. `stages.architecture.gate`. Empty for the whole file. */
@@ -66,6 +72,65 @@ export function parseFactoryYaml(text: string, defaults?: FactoryDefaults): Fact
     }));
     if (fixed.length > 0) return { ok: false, errors: fixed };
   }
+  const flows = withFlows(raw, defaults?.flows);
+  if (flows.errors.length > 0) {
+    return {
+      ok: false,
+      errors: flows.errors.map(({ path, message }) => ({
+        path: path.join("."),
+        message,
+        ...at(locate(doc.contents, path, "value")),
+      })),
+    };
+  }
+  // The pipeline of a flow of the organization's is checked as the project's own would be;
+  // its errors say which flow, since they are not in the file.
+  const inFlow = (ref: string | undefined, result: FactoryResult): FactoryResult =>
+    result.ok || ref === undefined
+      ? result
+      : {
+          ok: false,
+          errors: result.errors.map((error) =>
+            /^(stages|edges)(\.|$)/.test(error.path)
+              ? {
+                  path: "flows",
+                  message: `${ref}: ${error.path}: ${error.message}`,
+                  ...at(locate(doc.contents, ["flows"], "key")),
+                }
+              : error,
+          ),
+        };
+  const main = inFlow(flows.mainRef, parseInput(flows.main, defaults, doc.contents, at));
+  if (!main.ok) return main;
+  const alternatives: Record<string, FlowPipeline> = {};
+  for (const [ref, input] of flows.alternatives) {
+    const other = inFlow(
+      ref,
+      parseInput(input, defaults, null, () => ({})),
+    );
+    if (!other.ok) return other;
+    const { stages, edges, groups, flowRef } = other.config;
+    alternatives[ref] = {
+      stages,
+      ...(edges && { edges }),
+      ...(groups && { groups }),
+      ...(flowRef && { flowRef }),
+    };
+  }
+  if (flows.alternatives.size === 0) return main;
+  return { ok: true, config: { ...main.config, alternatives } };
+}
+
+/**
+ * Reads a `factory.yaml` as it passed YAML: with the organization's stages,
+ * models and minimum, checked whole.
+ */
+function parseInput(
+  raw: unknown,
+  defaults: FactoryDefaults | undefined,
+  root: Node | null,
+  at: Position,
+): FactoryResult {
   const library = fromLibrary(raw, defaults?.stages);
   if (library.errors.length > 0) {
     return {
@@ -73,7 +138,7 @@ export function parseFactoryYaml(text: string, defaults?: FactoryDefaults): Fact
       errors: library.errors.map(({ path, message }) => ({
         path: path.join("."),
         message,
-        ...at(locate(doc.contents, path, "value")),
+        ...at(locate(root, path, "value")),
       })),
     };
   }
@@ -96,7 +161,7 @@ export function parseFactoryYaml(text: string, defaults?: FactoryDefaults): Fact
           errors: problems.map((message) => ({
             path: "edges",
             message,
-            ...at(locate(doc.contents, ["edges"], "key")),
+            ...at(locate(root, ["edges"], "key")),
           })),
         };
       }
@@ -118,8 +183,20 @@ export function parseFactoryYaml(text: string, defaults?: FactoryDefaults): Fact
     return { ok: false, errors: limited.errors };
   }
 
-  const errors = result.error.issues.flatMap((issue) => toErrors(issue, doc.contents, at));
+  const errors = result.error.issues.flatMap((issue) => toErrors(issue, root, at));
   return { ok: false, errors: errors.sort((a, b) => (a.line ?? 0) - (b.line ?? 0)) };
+}
+
+/**
+ * Checks a flow of the organization's on its own: its stages and edges as
+ * `factory.yaml` writes them. What depends on a project, such as its suites,
+ * is checked where a project uses it.
+ */
+export function checkLibraryFlow(value: unknown): FactoryError[] {
+  const result = FlowDefinition.safeParse(value);
+  return result.success
+    ? []
+    : result.error.issues.flatMap((issue) => toErrors(issue, null, () => ({})));
 }
 
 /**
@@ -136,6 +213,107 @@ export function checkLibraryStage(value: unknown): FactoryError[] {
     errors.push({ path: "uses", message: "a stage of the library cannot use another one" });
   }
   return errors;
+}
+
+/**
+ * A `factory.yaml` with `flows`: the pipeline of its default flow in place of
+ * its `stages` and `edges`, and that of each flow its rules name, each with
+ * the rest of the file. The references say which version they are, so that
+ * a ticket keeps the one it started with.
+ */
+function withFlows(
+  input: unknown,
+  library: Readonly<Record<string, LibraryFlow>> | undefined,
+): {
+  main: unknown;
+  mainRef?: string;
+  alternatives: Map<string, unknown>;
+  errors: { path: PathKey[]; message: string }[];
+} {
+  const errors: { path: PathKey[]; message: string }[] = [];
+  const alternatives = new Map<string, unknown>();
+  if (!isObject(input) || !isObject(input.flows)) return { main: input, alternatives, errors };
+  const { flows, ...rest } = input;
+  // A flow's pipeline, and its reference with the version it is.
+  const resolve = (
+    ref: unknown,
+    path: PathKey[],
+  ): { ref: string; stages: unknown; edges: unknown } | undefined => {
+    if (typeof ref !== "string") return undefined; // the schema says what is wrong
+    if (ref === "own") {
+      if (rest.stages === undefined) {
+        errors.push({ path, message: "`own` is the project's `stages`, and it has none" });
+        return undefined;
+      }
+      return { ref, stages: rest.stages, edges: rest.edges };
+    }
+    const match = FLOW_REF.exec(ref);
+    if (match === null) return undefined;
+    const [, , name = "", pinned] = match;
+    if (library === undefined) {
+      errors.push({ path, message: `your organization's flows are not known here` });
+      return undefined;
+    }
+    const flow = library[name];
+    if (flow === undefined) {
+      errors.push({ path, message: `your organization has no flow \`${name}\`` });
+      return undefined;
+    }
+    const version =
+      pinned === undefined
+        ? flow.versions.reduce<LibraryFlow["versions"][number] | undefined>(
+            (latest, each) =>
+              latest === undefined || each.version > latest.version ? each : latest,
+            undefined,
+          )
+        : flow.versions.find((each) => each.version === Number(pinned));
+    if (version === undefined) {
+      errors.push({
+        path,
+        message:
+          pinned === undefined
+            ? `the flow \`${name}\` has no published version yet`
+            : `the flow \`${name}\` has no version ${pinned}`,
+      });
+      return undefined;
+    }
+    return {
+      ref: `org://${name}@${version.version}`,
+      stages: version.stages,
+      edges: version.edges,
+    };
+  };
+  const pipeline = (found: { stages: unknown; edges: unknown }) => {
+    const { edges: _, ...withoutEdges } = rest;
+    return {
+      ...withoutEdges,
+      stages: found.stages,
+      ...(found.edges !== undefined && { edges: found.edges }),
+    };
+  };
+  const main =
+    flows.default === undefined ? undefined : resolve(flows.default, ["flows", "default"]);
+  const rules = Array.isArray(flows.rules) ? flows.rules : undefined;
+  const resolvedRules = rules?.map((rule, index) => {
+    if (!isObject(rule)) return rule;
+    const found = resolve(rule.flow, ["flows", "rules", index, "flow"]);
+    if (found === undefined) return rule;
+    if (found.ref !== (main?.ref ?? "own")) alternatives.set(found.ref, pipeline(found));
+    return { ...rule, flow: found.ref };
+  });
+  // The rules and the default, with the versions they are, are read with the rest.
+  const resolvedFlows = {
+    ...flows,
+    ...(main !== undefined && { default: main.ref }),
+    ...(resolvedRules !== undefined && { rules: resolvedRules }),
+  };
+  const base = main === undefined ? rest : pipeline(main);
+  return {
+    main: { ...base, flows: resolvedFlows },
+    ...(main !== undefined && main.ref !== "own" && { mainRef: main.ref }),
+    alternatives,
+    errors,
+  };
 }
 
 /**

@@ -19,6 +19,8 @@ const pipeline = (over: Partial<PipelineView>): PipelineView => ({
   autoMerge: false,
   pullRequest: { failedChecks: false, comments: false },
   tasks: [],
+  flow: null,
+  flowRules: [],
   readinessTask: false,
   limited: [],
   ...over,

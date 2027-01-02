@@ -10,7 +10,7 @@
 
 import { z } from "zod";
 import { GATE_MODES } from "../domain.js";
-import type { Condition } from "../flow/condition.js";
+import { type Condition, looksAtChange } from "../flow/condition.js";
 import { parseRule } from "./architecture-rules.js";
 import { BUILTIN_STAGE_NAMES, type BuiltinStage } from "./builtin-stages.js";
 import { deliversDocuments } from "./documents.js";
@@ -314,6 +314,23 @@ export function edgeEnds(edge: z.output<typeof EdgeInput>): EdgeEnds {
 }
 
 const Stages = z.array(Name).min(2).max(10);
+
+/** A flow of the organization's: its stages and the ways between them, as `factory.yaml` writes them. */
+export const FlowDefinition = z
+  .object({
+    stages: z.record(
+      Name,
+      z.lazy(() => StageInput),
+    ),
+    edges: z.lazy(() => z.array(EdgeInput)).optional(),
+  })
+  .strict();
+
+/** A flow: of the organization's, pinned or not, or the project's own `stages`. */
+export const FLOW_REF = /^(own|org:\/\/([a-z0-9][a-z0-9-]{0,62})(?:@([1-9][0-9]{0,5}))?)$/;
+const FlowRef = z
+  .string()
+  .regex(FLOW_REF, "`own`, or `org://<name>`, with `@<version>` to pin one");
 
 const EdgeInput = z.union(
   [
@@ -865,6 +882,32 @@ export const FactoryInput = z
           "or `{ from, to, on, when }`. `start` and `end` are the ends of the flow. A stage with no " +
           "way on, or only ways with a `when`, goes on to the next one listed.",
       }),
+    flows: z
+      .object({
+        default: FlowRef.optional().meta({
+          description:
+            "The flow of the project's tickets: `org://<name>` of the organization's flows, " +
+            "`@<version>` to pin one, or `own` for the project's `stages`. Default: `own`.",
+        }),
+        rules: z
+          .array(
+            z
+              .object({
+                when: ConditionInput.meta({
+                  description: "On the ticket's labels: what is known of it when it starts.",
+                }),
+                flow: FlowRef,
+              })
+              .strict(),
+          )
+          .min(1)
+          .max(50)
+          .optional()
+          .meta({ description: "The first rule whose `when` holds gives a ticket its flow." }),
+      })
+      .strict()
+      .optional()
+      .meta({ description: "Which flow each ticket gets; see Flows in the docs." }),
     tasks: z.record(Name, TaskInput).optional().meta({
       description: "Work that nightmill starts by itself, such as updating dependencies.",
     }),
@@ -950,6 +993,14 @@ export const FactoryInput = z
   })
   .strict()
   .superRefine((config, ctx) => {
+    // A ticket gets its flow as it starts: only its labels are known then.
+    for (const [index, rule] of (config.flows?.rules ?? []).entries()) {
+      if (looksAtChange(rule.when)) {
+        const message =
+          "a flow is chosen as the ticket starts, by its labels: what it changes and its risk are not known then";
+        ctx.addIssue({ code: "custom", path: ["flows", "rules", index, "when"], message });
+      }
+    }
     const stages = Object.entries(config.stages);
     if (stages.length === 0) {
       ctx.addIssue({ code: "custom", path: ["stages"], message: "needs at least one stage" });

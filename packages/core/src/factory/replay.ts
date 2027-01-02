@@ -1,4 +1,4 @@
-import { type AgentStage, type FactoryConfig, pipelineOf } from "./config.js";
+import { type AgentStage, type FactoryConfig, pipelineFor, pipelineOf } from "./config.js";
 
 /**
  * A run done again, with another model or other instructions, to compare the
@@ -25,6 +25,18 @@ export interface Replay {
   judge: boolean;
   /** The result was shown in the pull request of `promptRef`. */
   reported?: true;
+}
+
+/**
+ * The configuration a ticket works with: the project's, with the pipeline of
+ * the flow its rules gave it, and for a task or a repeated run only its stage.
+ */
+export function ticketPipeline(
+  config: FactoryConfig,
+  ticket: { task: string | null; replay: Replay | null; flow?: string | null | undefined },
+): FactoryConfig {
+  const chosen = pipelineFor(config, ticket.flow) ?? config;
+  return ticket.replay ? replayPipeline(chosen, ticket.replay) : pipelineOf(chosen, ticket.task);
 }
 
 /** The stage as the project has it now, with the replay's model, and nothing that stops it. */

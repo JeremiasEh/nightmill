@@ -301,6 +301,35 @@ export const setLibraryStage = (name: string, stage: Record<string, unknown>, gr
   request<{ version: number }>("PUT", `${policiesPath(group)}/stages/${encodeURIComponent(name)}`, {
     body: stage,
   });
+/** The draft of a flow's next version: its `stages` and `edges` as `factory.yaml` writes them. */
+export const setFlowDraft = (
+  name: string,
+  draft: {
+    title?: string | null;
+    description?: string | null;
+    stages: Record<string, unknown>;
+    edges?: unknown[];
+  },
+  group?: string,
+) =>
+  request<{ version: number }>("PUT", `${policiesPath(group)}/flows/${encodeURIComponent(name)}`, {
+    body: draft,
+  });
+export const publishFlow = (name: string, group?: string) =>
+  request<{ version: number }>(
+    "POST",
+    `${policiesPath(group)}/flows/${encodeURIComponent(name)}/publish`,
+  );
+export const dropFlowDraft = (name: string, group?: string) =>
+  request<{ version: number }>(
+    "DELETE",
+    `${policiesPath(group)}/flows/${encodeURIComponent(name)}/draft`,
+  );
+export const removeFlow = (name: string, group?: string) =>
+  request<{ version: number }>(
+    "DELETE",
+    `${policiesPath(group)}/flows/${encodeURIComponent(name)}`,
+  );
 export const removeLibraryStage = (name: string, group?: string) =>
   request<{ version: number }>(
     "DELETE",

@@ -174,11 +174,27 @@ export function checkOffer(config: FactoryConfig, offer: Offer): string[] {
   for (const [name, suite] of Object.entries(config.suites)) {
     network(`suites.${name}.network`, suite.network, suite.required === true);
   }
+  // The stages of the other flows its tickets may get count as much as its own.
   const stages = [
-    ...config.stages.map((stage) => ({ where: `stages.${stage.name}`, stage })),
-    ...config.tasks.map(({ name, stage }) => ({ where: `tasks.${name}`, stage })),
+    ...config.stages.map((stage) => ({
+      where: `stages.${stage.name}`,
+      stage,
+      among: config.stages,
+    })),
+    ...Object.entries(config.alternatives ?? {}).flatMap(([ref, flow]) =>
+      flow.stages.map((stage) => ({
+        where: `flows: ${ref}: stages.${stage.name}`,
+        stage,
+        among: flow.stages,
+      })),
+    ),
+    ...config.tasks.map(({ name, stage }) => ({
+      where: `tasks.${name}`,
+      stage,
+      among: config.stages,
+    })),
   ];
-  for (const { where, stage } of stages) {
+  for (const { where, stage, among } of stages) {
     // A tests stage's run uses its suites' profiles, checked above; its own come from the project.
     network(`${where}.network`, stage.network, stage.kind === "tests" && stage.required === true);
     if ("gate" in stage) {
@@ -201,7 +217,7 @@ export function checkOffer(config: FactoryConfig, offer: Offer): string[] {
       } else if (stage.model !== undefined) {
         // Its model with each agent it may run with: those of the stages before it.
         const agents = new Set(
-          config.stages.flatMap((other) => (other.kind === "agent" ? [other.agent] : [])),
+          among.flatMap((other) => (other.kind === "agent" ? [other.agent] : [])),
         );
         for (const agent of agents) {
           const problem = offer.cannotRun?.(agent, stage.model);

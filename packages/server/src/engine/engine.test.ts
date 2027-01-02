@@ -1,13 +1,20 @@
-import { type FactoryConfig, parseFactoryYaml, replay, type TicketEvent } from "@nightmill/core";
+import {
+  type FactoryConfig,
+  type FactoryDefaults,
+  parseFactoryYaml,
+  replay,
+  type TicketEvent,
+} from "@nightmill/core";
 import { runMigrations } from "@nightmill/db";
 import { createTestDatabase, databaseUrl, type TestDatabase } from "@nightmill/db/testing";
 import type { Logger } from "@nightmill/sdk";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { type CommandHandlers, Engine } from "./engine.js";
 
-function factory(yaml: string): FactoryConfig {
+function factory(yaml: string, defaults?: FactoryDefaults): FactoryConfig {
   const result = parseFactoryYaml(
     `version: 1\nmodels: { default: anthropic/claude-opus-5-5 }\n${yaml}`,
+    defaults,
   );
   if (!result.ok) throw new Error(JSON.stringify(result.errors));
   return result.config;
@@ -274,6 +281,48 @@ describe.skipIf(!databaseUrl)("Engine", () => {
       async () => reports.filter((report) => report.ticketId === ticketId).at(-1)?.status,
       (status) => status === "done",
     );
+  });
+
+  it("gives a ticket the flow its labels choose, and it keeps it", async () => {
+    const flows = {
+      bugfix: {
+        versions: [{ version: 1, stages: { fix: { agent: "developer", gate: "review" } } }],
+      },
+    };
+    const config = factory(
+      `stages:
+  implement: { agent: developer, gate: review }
+flows:
+  rules:
+    - { when: { labels: [bug] }, flow: org://bugfix }
+`,
+      { flows },
+    );
+    engine = new Engine({
+      pool: db.pool,
+      configFor: async () => config,
+      handlers: happyHandlers(),
+      logger: silent,
+      pollIntervalMs: 100,
+    });
+    await engine.start({ recover: false });
+    const bug = await engine.store.importTicket({
+      orgId,
+      projectId,
+      tracker: "git",
+      ticket: { externalId: `T-${++counter}`, title: "Crash", body: "", labels: ["Bug"] },
+    });
+    const other = await importTicket(engine);
+    await until(
+      () => engine?.store.state(bug.ticketId) as Promise<{ phase?: string; stage?: string }>,
+      (state) => state.phase === "gate" && state.stage === "fix",
+    );
+    const chosen = await db.pool.query("select flow from tickets where id = $1", [bug.ticketId]);
+    expect(chosen.rows[0]?.flow).toBe("org://bugfix@1");
+    expect((await engine.store.pipeline(bug.ticketId)).map(({ name }) => name)).toEqual(["fix"]);
+    expect((await engine.store.pipeline(other.ticketId)).map(({ name }) => name)).toEqual([
+      "implement",
+    ]);
   });
 
   it("keeps the flow a ticket started with when the project's stages change", async () => {

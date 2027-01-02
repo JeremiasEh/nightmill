@@ -26,7 +26,6 @@ import {
   nextModel,
   type PipelineStep,
   type PublishedChange,
-  pipelineOf,
   type Question,
   type RelatedChange,
   type Replay,
@@ -40,13 +39,13 @@ import {
   relatedConflictTag,
   relatedPath,
   relatedTag,
-  replayPipeline,
   reviewName,
   riskRules,
   type Stage,
   type StageLimits,
   type TicketEvent,
   type TicketState,
+  ticketPipeline,
   withProviderHint,
 } from "@nightmill/core";
 import type { RunInput } from "@nightmill/db";
@@ -278,6 +277,8 @@ interface Reviewable {
   ticketId: string;
   stage: string;
   task: string | null;
+  replay: Replay | null;
+  flow: string | null;
   phase: string;
   /** What its stage published last. */
   change: PublishedChange | null;
@@ -306,6 +307,8 @@ interface TicketRow {
   labels: string[];
   /** How often its pull requests were merged: after a merge, stages work on a follow-up. */
   merges: number;
+  /** The flow the project's rules gave it; null for the default. */
+  flow: string | null;
 }
 
 interface RunRow {
@@ -475,6 +478,7 @@ export class Factory {
   async #ticket(ticketId: string): Promise<TicketRow> {
     const { rows } = await this.#options.pool.query<TicketRow>(
       `select external_id as "externalId", title, external_url as url, task, cause, replay, labels,
+         flow,
          (select count(*)::int from ticket_events e
           where e.ticket_id = tickets.id and e.type = 'change.merged'
             and not e.payload ? 'ignored') as merges
@@ -514,8 +518,7 @@ export class Factory {
   }
 
   #pipeline(project: Project, ticket: TicketRow): FactoryConfig {
-    const { config } = project;
-    return ticket.replay ? replayPipeline(config, ticket.replay) : pipelineOf(config, ticket.task);
+    return ticketPipeline(project.config, ticket);
   }
 
   /** The stages of the ticket's flow before `name`, in their order. */
@@ -624,7 +627,7 @@ export class Factory {
    */
   #assessedStage(project: Project, ticket: TicketRow, name: string): AgentStage | undefined {
     if (project.config.risk?.assess === undefined) return undefined;
-    const { stages } = pipelineOf(project.config, ticket.task);
+    const { stages } = this.#pipeline(project, ticket);
     const rater = stages.find((stage) => stage.kind === "risk" && assessName(stage.name) === name);
     if (rater !== undefined) {
       return this.#earlier(project, ticket, rater.name).findLast(
@@ -3159,7 +3162,8 @@ export class Factory {
     // Tickets at a gate or to be merged, with the change their stage published last. And blocked ones
     // that work on someone's pull request: they end with it.
     const { rows } = await this.#options.pool.query<Reviewable>(
-      `select t.id as "ticketId", t.current_stage as stage, t.task, s.phase, s.risk, s.environment, s.since,
+      `select t.id as "ticketId", t.current_stage as stage, t.task, t.replay, t.flow,
+         s.phase, s.risk, s.environment, s.since,
          t.cause->'change'->>'id' as given,
          (select e.payload->'event'->'change' from ticket_events e
           where e.ticket_id = t.id and e.type = 'change.published' and e.stage = t.current_stage
@@ -3199,7 +3203,7 @@ export class Factory {
     const waitsToMerge = row.phase === "merging" || row.phase === "merge";
     const published = waitsToMerge ? (row.change ?? row.latest) : row.change;
     if (row.phase === "blocked" || published === null) return;
-    const config = pipelineOf(project.config, row.task);
+    const config = ticketPipeline(project.config, row);
     const stage = config.stages.find((candidate) => candidate.name === row.stage);
     const gate =
       stage === undefined

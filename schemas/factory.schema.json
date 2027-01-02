@@ -768,6 +768,42 @@
         ]
       }
     },
+    "flows": {
+      "description": "Which flow each ticket gets; see Flows in the docs.",
+      "type": "object",
+      "properties": {
+        "default": {
+          "description": "The flow of the project's tickets: `org://<name>` of the organization's flows, `@<version>` to pin one, or `own` for the project's `stages`. Default: `own`.",
+          "type": "string",
+          "pattern": "^(own|org:\\/\\/([a-z0-9][a-z0-9-]{0,62})(?:@([1-9][0-9]{0,5}))?)$"
+        },
+        "rules": {
+          "description": "The first rule whose `when` holds gives a ticket its flow.",
+          "minItems": 1,
+          "maxItems": 50,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "when": {
+                "description": "On the ticket's labels: what is known of it when it starts.",
+                "$ref": "#/$defs/__schema0"
+              },
+              "flow": {
+                "type": "string",
+                "pattern": "^(own|org:\\/\\/([a-z0-9][a-z0-9-]{0,62})(?:@([1-9][0-9]{0,5}))?)$"
+              }
+            },
+            "required": [
+              "when",
+              "flow"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
     "tasks": {
       "description": "Work that nightmill starts by itself, such as updating dependencies.",
       "type": "object",
