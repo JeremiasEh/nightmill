@@ -2,6 +2,7 @@
  * The organization's minimum gates: what no project's `factory.yaml` can go
  * below. They only ever make a pipeline stricter.
  */
+import { END, flowOf, insertAfter } from "../flow/graph.js";
 import { applyRequiredStages, type BuiltinStage, changesCode } from "./builtin-stages.js";
 import {
   type FactoryConfig,
@@ -101,9 +102,65 @@ export function applyRequiredSuites(
   return {
     ...config,
     suites,
-    stages: [...config.stages.slice(0, last + 1), stage, ...config.stages.slice(last + 1)],
+    ...insertAfter(config, after.name, [stage]),
     limited: notes,
   };
+}
+
+/**
+ * Ways of a flow with `edges` that lead from a stage that changes code to a
+ * merge or the end past a stage the organization requires: the required
+ * stages are added after the last stage in the list that changes code, and a
+ * project's edges must not lead around them.
+ */
+export function bypassedMinimum(config: FactoryConfig, minimum: Minimum): string[] {
+  if (config.edges === undefined) return [];
+  const flow = flowOf(config);
+  const byName = new Map(config.stages.map((stage) => [stage.name, stage]));
+  const required: { what: string; is: (name: string) => boolean }[] = [
+    ...(minimum.stages ?? []).map((uses) => ({
+      what: `\`${uses}\``,
+      is: (name: string) => {
+        const stage = byName.get(name);
+        return stage?.kind === "agent" && stage.uses === uses && stage.when === undefined;
+      },
+    })),
+    ...(Object.keys(minimum.suites ?? {}).length > 0
+      ? [
+          {
+            what: "checks",
+            is: (name: string) => {
+              const stage = byName.get(name);
+              return stage?.kind === "tests" && stage.required === true;
+            },
+          },
+        ]
+      : []),
+  ];
+  const ends = (name: string) => name === END || byName.get(name)?.kind === "merge";
+  const passing = (from: string) =>
+    flow.edges.filter((edge) => edge.from === from && edge.on === "passed").map(({ to }) => to);
+  const problems: string[] = [];
+  for (const writer of config.stages.filter(changesCode)) {
+    for (const { what, is } of required) {
+      // Is a merge or the end reachable from it without passing the required stage?
+      const seen = new Set<string>();
+      const queue = passing(writer.name);
+      let around = false;
+      for (let node = queue.pop(); node !== undefined && !around; node = queue.pop()) {
+        if (seen.has(node) || is(node)) continue;
+        seen.add(node);
+        if (ends(node)) around = true;
+        else queue.push(...passing(node));
+      }
+      if (around) {
+        problems.push(
+          `\`${writer.name}\` leads on past the organization's required ${what}: lead its ways through the stages that come after the last stage that changes code`,
+        );
+      }
+    }
+  }
+  return problems;
 }
 
 /** The configuration within the minimum, with a note for each thing it changed. */

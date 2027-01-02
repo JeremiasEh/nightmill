@@ -2019,3 +2019,28 @@ stages:
     });
   });
 });
+
+describe("a flow with edges", () => {
+  const config = factory(`stages:
+  build: { agent: developer, gate: auto }
+  api-docs: { agent: writer, gate: auto }
+  sign-off: { gate: manual }
+edges:
+  - { from: build, to: api-docs, when: { paths: ["api/**"] } }
+  - build -> sign-off
+`);
+  const built = (paths: string[]) =>
+    run(config, [
+      { type: "ticket.imported" },
+      { type: "run.succeeded", ...ref(1, "build") },
+      { type: "change.published", ...ref(1, "build"), paths },
+    ]).state;
+
+  it("takes the way whose condition holds for what the ticket changed", () => {
+    expect(built(["api/orders.ts"])).toMatchObject({ stage: "api-docs", phase: "running" });
+    expect(built(["web/page.tsx"])).toMatchObject({
+      stage: "sign-off",
+      skipped: { "api-docs": "the ticket's way leads past it" },
+    });
+  });
+});

@@ -8,14 +8,14 @@ import { matchesGlob } from "node:path/posix";
 import type { z } from "zod";
 import type { GateKind, GateMode } from "../domain.js";
 import type { Condition } from "../flow/condition.js";
-import type { FlowGraph } from "../flow/graph.js";
+import { END, type FlowEdge, type FlowGraph, START } from "../flow/graph.js";
 import { type ArchitectureRule, parseRule } from "./architecture-rules.js";
 import type { BuiltinStage } from "./builtin-stages.js";
 import { deliversDocuments } from "./documents.js";
 import { applyMinimum, type Minimum } from "./minimum.js";
 import type { ModelLimits } from "./model-limits.js";
 import { atMost, DEFAULT_RISK, type Risk, type RiskLevel, type RiskRules } from "./risk.js";
-import type { FactoryInput, RiskInput } from "./schema.js";
+import { EDGE_PATTERN, type FactoryInput, type RiskInput } from "./schema.js";
 import type { Trigger } from "./trigger.js";
 
 /** Applies when a stage or environment does not set `gate`: a human looks before anything continues. */
@@ -359,9 +359,11 @@ export interface FactoryConfig {
   stages: Stage[];
   /**
    * The way between the stages, if it is not one after the other: the flow a
-   * ticket keeps from its start. Without it, `stages` in their order.
+   * ticket keeps from its start. Without it, `stages` with their `edges`.
    */
   flow?: FlowGraph;
+  /** The ways between the stages that `factory.yaml` writes, where they are not in order. */
+  edges?: FlowEdge[];
   tasks: Task[];
   principles: string[];
   /** Test suites by name, as `suites` in `factory.yaml` defines them. */
@@ -728,6 +730,7 @@ function normalizeOwn(input: ValidInput, defaults: FactoryDefaults): FactoryConf
       },
     ),
     stages: Object.entries(input.stages).map(([name, stage]) => normalizeStage(input, name, stage)),
+    ...(input.edges && { edges: input.edges.map(edgeOf) }),
     tasks: Object.entries(input.tasks ?? {}).map(([name, task]) =>
       normalizeTask(input, name, task),
     ),
@@ -754,6 +757,22 @@ function normalizeOwn(input: ValidInput, defaults: FactoryDefaults): FactoryConf
         ...(input.pullRequest?.comments && { comments: true as const }),
       },
     }),
+  };
+}
+
+/** An edge as `factory.yaml` writes it, with `start` and `end` as the flow's own ends. */
+function edgeOf(edge: NonNullable<ValidInput["edges"]>[number]): FlowEdge {
+  const node = (name: string, end: "start" | "end") =>
+    name === end ? (end === "start" ? START : END) : name;
+  if (typeof edge === "string") {
+    const [, from = "", to = ""] = EDGE_PATTERN.exec(edge) ?? [];
+    return { from: node(from, "start"), to: node(to, "end"), on: "passed" };
+  }
+  return {
+    from: node(edge.from, "start"),
+    to: node(edge.to, "end"),
+    on: edge.on ?? "passed",
+    ...optional("when", edge.when),
   };
 }
 

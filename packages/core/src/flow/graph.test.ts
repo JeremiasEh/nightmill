@@ -7,6 +7,7 @@ import {
   earlier,
   type FlowGraph,
   first,
+  flowChecks,
   flowOf,
   flowProblems,
   isLast,
@@ -92,6 +93,8 @@ describe("flowProblems", () => {
       "`b` never leads to the end",
     ]);
     expect(flowProblems(flow([...line(START, "a", "b"), ...line("b", "a")]))).toEqual([
+      "`a` leads back to itself with no `when` on the way",
+      "`b` leads back to itself with no `when` on the way",
       "`a` never leads to the end",
       "`b` never leads to the end",
     ]);
@@ -100,7 +103,7 @@ describe("flowProblems", () => {
   it("finds edges to nowhere, and two ways for one outcome", () => {
     expect(flowProblems(flow([...line(START, "a", "b", END), ...line("a", "c")]))).toEqual([
       "an edge leads to `c`, which is no stage",
-      "`a` has two ways when it has passed",
+      "`a` has two ways when it has passed: all but the last need a `when`",
     ]);
   });
 
@@ -134,5 +137,117 @@ stages:
     expect(next(flow, "tests", "failed")).toBe("spec");
     expect(next(flow, "review", "failed")).toBeUndefined();
     expect(next(flow, "build", "failed")).toBe("spec");
+  });
+});
+
+describe("edges", () => {
+  const stages = `suites: { unit: { command: "true" } }
+stages:
+  spec: { agent: writer, gate: auto }
+  build: { agent: developer, gate: auto }
+  tests: { suites: [unit], gate: auto }
+  docs: { agent: writer, gate: auto }
+  merge: { kind: merge }
+  announce: { kind: notify, to: [team] }
+`;
+
+  it("go where they say; a stage without one goes to the next listed", () => {
+    const config = factory(`${stages}edges:
+  - start -> build
+  - build -> tests
+  - { from: tests, to: docs, when: { paths: ["api/**"] } }
+  - tests -> merge
+  - { from: tests, to: spec, on: failed }
+`);
+    const flow = flowOf(config);
+    expect(first(flow)).toBe("build");
+    const api = { paths: ["api/x.ts"], labels: [], risk: undefined };
+    const other = { paths: ["web/x.ts"], labels: [], risk: undefined };
+    expect(next(flow, "tests", "passed", api)).toBe("docs");
+    expect(next(flow, "tests", "passed", other)).toBe("merge");
+    // What the ticket changed is not known: the stage runs rather than not.
+    expect(next(flow, "tests", "passed", { ...other, paths: undefined })).toBe("docs");
+    expect(next(flow, "docs", "passed", api)).toBe("merge");
+    expect(next(flow, "tests", "failed")).toBe("spec");
+    expect(next(flow, "merge", "passed")).toBe("announce");
+    expect(next(flow, "announce", "passed")).toBe(END);
+  });
+
+  it("a stage with only ways that have a condition goes to the next listed otherwise", () => {
+    const config = factory(`${stages}edges:
+  - { from: build, to: docs, when: { labels: [docs] } }
+`);
+    const flow = flowOf(config);
+    expect(next(flow, "build", "passed", { paths: [], labels: [], risk: undefined })).toBe("tests");
+    expect(next(flow, "build", "passed", { paths: [], labels: ["docs"], risk: undefined })).toBe(
+      "docs",
+    );
+  });
+
+  it("are checked: their ends, where work goes back, the way to the end, and after the merge", () => {
+    const errors = (yaml: string) => {
+      const result = parseFactoryYaml(
+        `version: 1\nmodels: { default: anthropic/claude-opus-5-5 }\n${stages}edges:\n${yaml}`,
+      );
+      return result.ok ? [] : result.errors.map(({ path, message }) => `${path}: ${message}`);
+    };
+    expect(errors("  - build -> nowhere\n  - { from: tests, to: merge, on: failed }\n")).toEqual([
+      "edges.0: `nowhere` is no stage",
+      "edges.1: failed work goes back to a stage in which an agent does the work; `merge` is none",
+    ]);
+    expect(errors("  - tests -> build\n")).toEqual(
+      expect.arrayContaining(["edges: `build` leads back to itself with no `when` on the way"]),
+    );
+    expect(errors("  - tests -> merge\n  - merge -> docs\n  - docs -> announce\n")).toEqual([
+      "edges: `docs` comes after the last merge on its way, but can change the branch: only `notify`, tests, deployments and stages a person does come there; lead it to a `merge` stage",
+    ]);
+    expect(errors("  - build -> tests\n  - x -> y -> z\n")).toEqual([
+      "edges.1: write it as `<from> -> <to>`, or as `{ from, to, on, when }`",
+    ]);
+  });
+});
+
+describe("edges and the organization's minimum", () => {
+  it("keep the stages it adds on the way", () => {
+    const result = parseFactoryYaml(
+      `version: 1
+models: { default: anthropic/claude-opus-5-5 }
+stages:
+  build: { agent: developer }
+  docs: { agent: writer, verifies: true }
+  sign-off: { gate: manual }
+edges:
+  - { from: build, to: docs, when: { labels: [docs] } }
+  - build -> sign-off
+`,
+      { minimum: { stages: ["security-review"] } },
+    );
+    if (!result.ok) throw new Error(JSON.stringify(result.errors));
+    const flow = flowOf(result.config);
+    expect(next(flow, "build", "passed")).toBe("security-review");
+    expect(next(flow, "security-review", "passed")).toBe("sign-off");
+    const docs = { paths: [], labels: ["docs"], risk: undefined };
+    expect(next(flow, "security-review", "passed", docs)).toBe("docs");
+    expect(flowChecks(result.config)).toEqual([]);
+  });
+});
+
+describe("edges around the organization's required stages", () => {
+  it("are refused: every way from code to the merge passes them", () => {
+    const result = parseFactoryYaml(
+      `version: 1
+models: { default: anthropic/claude-opus-5-5 }
+stages:
+  build: { agent: developer }
+  docs: { agent: writer }
+  merge: { kind: merge }
+edges:
+  - build -> merge
+`,
+      { minimum: { stages: ["security-review"] } },
+    );
+    expect(result.ok ? [] : result.errors.map(({ message }) => message)).toEqual([
+      "`build` leads on past the organization's required `security-review`: lead its ways through the stages that come after the last stage that changes code",
+    ]);
   });
 });

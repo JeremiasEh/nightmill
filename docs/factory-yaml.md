@@ -24,7 +24,8 @@ are only checked by nightmill itself.
 | Field         | Required | Description                                                                                                                                            |
 | ------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `version`     | yes      | Format version, currently `1`.                                                                                                                         |
-| `stages`      | yes      | The pipeline. Stages run in the order they are listed.                                                                                                 |
+| `stages`      | yes      | The pipeline. Stages run in the order they are listed, unless `edges` says otherwise.                                                                  |
+| `edges`       | no       | The ways between the stages, where they are not one after the other; see [Edges](#edges).                                                              |
 | `models`      | no       | Model aliases, e.g. `planner: anthropic/claude-opus`. `default` is the fallback. The company's [models](deployment.md#models) come with it.            |
 | `sandbox`     | no       | Tools for the agents' sandbox: `dockerfile` and the `network` its build may use. See [project images](project-images.md).                              |
 | `risk`        | no       | Who rates changes, and which ones need no human; see [Risk](#risk).                                                                                    |
@@ -554,6 +555,34 @@ stages:
 - **Stages after the merge** work from the default branch, with the merge in it: tests and deployments run there.
 - **Stages that change files after a merge** open a **follow-up pull request** of the same ticket, on the branch `<branch>-follow-up` (and `-follow-up-2`, … after further merges), titled like the ticket with "(follow-up)". The next `merge` stage merges it, as above. So after the last `merge` stage come only stages that change nothing: `notify`, tests, deployments and stages a person does.
 - Only the pull request that the last `merge` stage merges closes the tracker's issue: the stages before still read it.
+
+### Edges
+
+Stages follow each other in the order they are listed. `edges` leads the ticket elsewhere: to a stage only some changes need, around one, or back to another stage with failed work.
+
+```yaml
+stages:
+  implementation: { agent: developer }
+  tests: { suites: [unit] }
+  api-docs: { agent: writer }
+  merge: { kind: merge }
+  publish-api: { uses: org://publish-openapi }
+  announce: { kind: notify, to: [releases] }
+edges:
+  - { from: tests, to: api-docs, when: { paths: ["api/**"] } }
+  - tests -> merge
+  - { from: merge, to: publish-api, when: { paths: ["api/**"] } }
+  - merge -> announce
+  - { from: tests, to: implementation, on: failed }
+```
+
+- An edge is `<from> -> <to>`, or `{ from, to, on, when }`. `start` and `end` are the flow's own ends, so no stage can be called so when there are `edges`.
+- `on: passed` (the default) is where the ticket goes once the stage passed; `on: failed` is where failed work goes back to, an agent stage that does the work, as [`onFail.sendBackTo`](#when-a-stage-fails) says for one stage.
+- A stage's edges are tried in order: the first whose [`when`](#conditions) holds, or is not known, is taken. All but the last need a `when`. A stage with no edge of its own, or only edges with a `when` of which none holds, goes on to the next one listed, and the last one listed to the end.
+- nightmill checks the flow as a whole: every stage can be reached, every stage leads to the end, no way leads round without a `when` on it, and after the last merge on a way come only stages that change nothing (`notify`, tests, deployments, stages a person does).
+- A ticket keeps the flow it started with. Stages its way leads past show as skipped.
+- Stages the organization [requires](deployment.md#minimum-gates) come right after the last stage that changes code in the list; the edges that went on from that stage go on from them.
+- One stage at a time: parallel paths come later.
 
 ### Conditions
 

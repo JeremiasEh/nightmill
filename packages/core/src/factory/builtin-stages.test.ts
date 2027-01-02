@@ -58,6 +58,22 @@ tasks:
     );
   });
 
+  it("count as the required one only where no condition can leave them out", () => {
+    const config = parse(
+      `
+stages:
+  implementation: { agent: developer }
+  security: { agent: developer, uses: security-review, when: { labels: [never] } }
+`,
+      { minimum: { stages: ["security-review"] } },
+    );
+    expect(config.stages.map(({ name }) => name)).toEqual([
+      "implementation",
+      "security-review",
+      "security",
+    ]);
+  });
+
   it("are only those nightmill has", () => {
     expect(errors("stages:\n  other: { agent: developer, uses: style-review }\n")).toEqual([
       expect.stringMatching(/^stages\.other\.uses: .*security-review/),

@@ -109,7 +109,8 @@ export function stepsOf(ticket: TicketDetailView): Step[] {
                   : "Approved"
                 : "Passed";
       // It only tells, and leaves no trace but the message: reached, it was sent.
-      if (stage.kind === "notify") [state, status] = ["done", "Sent"];
+      if (stage.kind === "notify" && stage.skipped === undefined)
+        [state, status] = ["done", "Sent"];
       if (ticket.status === "cancelled" && index === reached) {
         [state, status] = ["unreached", "Stopped here"];
       }
