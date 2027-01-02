@@ -280,7 +280,7 @@ policies:
   - they give stages and flows names that the company's library and other groups' do not use, since a group's entry of a name replaces that one for its projects.
   - they leave alone the stages a minimum requires (`minimum.library`) and the flows the company's flow policy names: only an administrator changes those.
   - they add no [`check` stage](factory-yaml.md#checks), alone or in a flow: a check runs an image of its author's choosing on the projects' code, so an administrator adds it. They can use the checks an administrator put in the group's library.
-  - they add no [`external` stage](factory-yaml.md#external-stages) either: it sends the projects' data to another system.
+  - they add no [`external` stage](factory-yaml.md#external-stages) either, as it sends the projects' data to another system; only one that starts the projects' own pipeline.
 
   API tokens do not act as maintainers. Each change is in the settings' history with who made it, as every change of the policies.
 - `nightmill check` names the groups of each project.

@@ -703,15 +703,154 @@
             }
           },
           "url": {
-            "description": "For `kind: external`: where nightmill sends the signed request, `https://…`.",
+            "description": "For `kind: external`: where nightmill sends the signed request, `https://…`. Or `pipeline`, `jira` or `servicenow` instead.",
             "type": "string",
             "maxLength": 2000,
             "pattern": "^https:\\/\\/[^\\s/?#@]+(?:[/?#]\\S*)?$"
           },
           "secret": {
-            "description": "For `kind: external`: the secret that signs the request and the answer, `stages_<secret>` under Settings → Secrets.",
+            "description": "For `kind: external`: the secret that signs the request and the answer, or the credentials for Jira or ServiceNow: `stages_<secret>` under Settings → Secrets.",
             "type": "string",
             "pattern": "^[a-z0-9_]{1,63}$"
+          },
+          "pipeline": {
+            "description": "For `kind: external`: nightmill starts a pipeline of the repository's CI/CD whose job waits for an environment's reviewers, such as GitHub Environments or GitLab's protected environments; succeeded approves, failed rejects.",
+            "type": "object",
+            "properties": {
+              "workflow": {
+                "description": "Which pipeline: on GitHub the workflow's file in `.github/workflows`, such as `deploy.yml` (it needs `on: workflow_dispatch`); on Bitbucket a custom pipeline of `bitbucket-pipelines.yml`. Leave it out on GitLab, which runs the pipeline of `ref`.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "ref": {
+                "description": "Where it runs: `branch`, the ticket's branch (default); `default`, the repository's default branch, such as after a merge or for a release; or a branch or tag by name.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "pattern": "^[A-Za-z0-9._/-]+$"
+              },
+              "inputs": {
+                "description": "Inputs (GitHub) or variables (GitLab, Bitbucket). `<ticket>`, `<branch>`, `<commit>` and `<environment>` stand for the ticket, its branch, the commit and the environment.",
+                "type": "object",
+                "propertyNames": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z_][A-Za-z0-9_-]{0,99}$"
+                },
+                "additionalProperties": {
+                  "type": "string",
+                  "maxLength": 1000
+                }
+              },
+              "timeout": {
+                "description": "Minutes to wait for it before the deployment counts as failed. Default: 60.",
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 720
+              }
+            },
+            "additionalProperties": false
+          },
+          "jira": {
+            "description": "For `kind: external`: nightmill opens an issue in Jira and waits for its status. The `secret` is the API token.",
+            "type": "object",
+            "properties": {
+              "url": {
+                "type": "string",
+                "maxLength": 2000,
+                "pattern": "^https:\\/\\/[^\\s/?#@]+(?:\\/[^\\s?#]*)?$",
+                "description": "The Jira site, such as `https://acme.atlassian.net`."
+              },
+              "email": {
+                "description": "The account's e-mail address, for Jira Cloud. Leave it out for a personal access token of Jira Data Center.",
+                "type": "string",
+                "maxLength": 200,
+                "pattern": "^[^\\s@]+@[^\\s@]+$"
+              },
+              "project": {
+                "type": "string",
+                "pattern": "^[A-Z][A-Z0-9_]{0,49}$",
+                "description": "The project the issue is opened in."
+              },
+              "issueType": {
+                "description": "Its issue type. Default: `Task`.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              },
+              "approved": {
+                "minItems": 1,
+                "maxItems": 20,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                },
+                "description": "Statuses that approve, such as `[Approved]`."
+              },
+              "rejected": {
+                "minItems": 1,
+                "maxItems": 20,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                },
+                "description": "Statuses that reject, such as `[Declined]`. The issue's last comment is the reason."
+              },
+              "fields": {
+                "description": "More fields of the new issue, as Jira's API takes them, such as `{ priority: { name: High } }`.",
+                "type": "object",
+                "propertyNames": {
+                  "type": "string",
+                  "maxLength": 100
+                },
+                "additionalProperties": {}
+              }
+            },
+            "required": [
+              "url",
+              "project",
+              "approved",
+              "rejected"
+            ],
+            "additionalProperties": false
+          },
+          "servicenow": {
+            "description": "For `kind: external`: nightmill opens a change request in ServiceNow and waits for its approval. The `secret` is the password, or a token without `user`.",
+            "type": "object",
+            "properties": {
+              "url": {
+                "type": "string",
+                "maxLength": 2000,
+                "pattern": "^https:\\/\\/[^\\s/?#@]+(?:\\/[^\\s?#]*)?$",
+                "description": "The instance, such as `https://acme.service-now.com`."
+              },
+              "user": {
+                "description": "The user nightmill signs in as; leave it out for an OAuth token.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "fields": {
+                "description": "More fields of the change request, such as `{ type: normal, assignment_group: CAB }`.",
+                "type": "object",
+                "propertyNames": {
+                  "type": "string",
+                  "maxLength": 100
+                },
+                "additionalProperties": {
+                  "type": "string",
+                  "maxLength": 4000
+                }
+              }
+            },
+            "required": [
+              "url"
+            ],
+            "additionalProperties": false
           },
           "answerWithin": {
             "description": "For `kind: external`: hours to wait for the answer, after which a person looks. Default: 72.",

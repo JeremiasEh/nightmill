@@ -41,11 +41,73 @@ const KINDS = {
 } as const;
 type Kind = keyof typeof KINDS;
 
+/** Whom an `external` stage asks. */
+const SYSTEMS = {
+  webhook: "An address, signed both ways",
+  pipeline: "The repository's CI/CD, with its environment's reviewers",
+  jira: "An issue in Jira",
+  servicenow: "A change request in ServiceNow",
+} as const;
+type System = keyof typeof SYSTEMS;
+
+interface AddFields {
+  agent: string;
+  suites: string;
+  to: string;
+  image: string;
+  url: string;
+  secret: string;
+  system: System;
+  workflow: string;
+  environment: string;
+  account: string;
+  project: string;
+  approved: string;
+  rejected: string;
+}
+
+/** An `external` stage as the add form writes it. */
+function externalFor(fields: AddFields, list: (text: string) => string[]) {
+  const url = fields.url.trim();
+  const secret = fields.secret.trim();
+  const account = fields.account.trim();
+  switch (fields.system) {
+    case "pipeline": {
+      const workflow = fields.workflow.trim();
+      const environment = fields.environment.trim();
+      return {
+        kind: "external",
+        pipeline: {
+          ...(workflow !== "" && { workflow }),
+          ...(environment !== "" && { inputs: { environment } }),
+        },
+      };
+    }
+    case "jira":
+      return {
+        kind: "external",
+        secret,
+        jira: {
+          url,
+          ...(account !== "" && { email: account }),
+          project: fields.project.trim().toUpperCase(),
+          approved: list(fields.approved),
+          rejected: list(fields.rejected),
+        },
+      };
+    case "servicenow":
+      return {
+        kind: "external",
+        secret,
+        servicenow: { url, ...(account !== "" && { user: account }) },
+      };
+    default:
+      return { kind: "external", url, secret };
+  }
+}
+
 /** The stage a choice of the add form writes, such as `{ uses: org://pci }`. */
-function stageFor(
-  what: string,
-  fields: { agent: string; suites: string; to: string; image: string; url: string; secret: string },
-) {
+function stageFor(what: string, fields: AddFields) {
   const list = (text: string) =>
     text
       .split(/[\s,]+/)
@@ -67,7 +129,12 @@ function stageFor(
     case "check":
       return { kind: "check", image: fields.image.trim() };
     case "external":
-      return { kind: "external", url: fields.url.trim(), secret: fields.secret.trim() };
+      return externalFor(fields, (text) =>
+        text
+          .split(",")
+          .map((each) => each.trim())
+          .filter(Boolean),
+      );
     default:
       return { kind: what };
   }
@@ -304,6 +371,15 @@ function AddPanel({
   const [image, setImage] = useState("");
   const [url, setUrl] = useState("");
   const [secret, setSecret] = useState("");
+  // A project's own flow asks only its own CI/CD: the others send its data out.
+  const [chosenSystem, setSystem] = useState<System>("webhook");
+  const system: System = checks ? chosenSystem : "pipeline";
+  const [workflow, setWorkflow] = useState("");
+  const [environment, setEnvironment] = useState("");
+  const [account, setAccount] = useState("");
+  const [project, setProject] = useState("");
+  const [approved, setApproved] = useState("Approved");
+  const [rejected, setRejected] = useState("Declined");
   const reviews = builtin.filter((stage) => stage.kind !== "check");
   const nightmillChecks = builtin.filter((stage) => stage.kind === "check");
   const suggested = freeName(
@@ -321,12 +397,29 @@ function AddPanel({
     (what === "tests" && suites.trim() === "") ||
     (what === "notify" && to.trim() === "") ||
     (what === "check" && image.trim() === "") ||
-    (what === "external" && (url.trim() === "" || secret.trim() === ""));
+    (what === "external" && system !== "pipeline" && (url.trim() === "" || secret.trim() === "")) ||
+    (what === "external" &&
+      system === "jira" &&
+      (project.trim() === "" || approved.trim() === "" || rejected.trim() === ""));
   const add = () => {
     if (missing) return;
     onAdd(
       freeName(draft, name.trim() || suggested),
-      stageFor(what, { agent: agent.trim() || "developer", suites, to, image, url, secret }),
+      stageFor(what, {
+        agent: agent.trim() || "developer",
+        suites,
+        to,
+        image,
+        url,
+        secret,
+        system,
+        workflow,
+        environment,
+        account,
+        project,
+        approved,
+        rejected,
+      }),
     );
     setName("");
   };
@@ -350,7 +443,7 @@ function AddPanel({
           onChange={(event) => setWhat(event.target.value)}
         >
           {Object.entries(KINDS)
-            .filter(([kind]) => checks || (kind !== "check" && kind !== "external"))
+            .filter(([kind]) => checks || kind !== "check")
             .map(([kind, { label }]) => (
               <option key={kind} value={kind}>
                 {label}
@@ -441,24 +534,126 @@ function AddPanel({
       )}
       {what === "external" && (
         <>
-          <label className="block space-y-1" htmlFor={`${id}-6`}>
-            <span className="block text-xs">Address it calls</span>
-            <Input
-              id={`${id}-6`}
-              value={url}
-              onChange={(event) => setUrl(event.target.value)}
-              placeholder="https://changes.example.com/nightmill"
-            />
+          <label className="block space-y-1">
+            <span className="block text-xs">What it asks</span>
+            <select
+              className="h-9 w-full rounded-md border border-border bg-card px-2 text-sm"
+              value={system}
+              onChange={(event) => setSystem(event.target.value as System)}
+            >
+              {Object.entries(SYSTEMS)
+                .filter(([kind]) => checks || kind === "pipeline")
+                .map(([kind, label]) => (
+                  <option key={kind} value={kind}>
+                    {label}
+                  </option>
+                ))}
+            </select>
           </label>
-          <label className="block space-y-1" htmlFor={`${id}-7`}>
-            <span className="block text-xs">Secret that signs, stages_…</span>
-            <Input
-              id={`${id}-7`}
-              value={secret}
-              onChange={(event) => setSecret(event.target.value.toLowerCase())}
-              placeholder="change_board"
-            />
-          </label>
+          {system === "pipeline" && (
+            <>
+              <label className="block space-y-1" htmlFor={`${id}-6`}>
+                <span className="block text-xs">Workflow (GitHub, Bitbucket; empty on GitLab)</span>
+                <Input
+                  id={`${id}-6`}
+                  value={workflow}
+                  onChange={(event) => setWorkflow(event.target.value)}
+                  placeholder="approve.yml"
+                />
+              </label>
+              <label className="block space-y-1" htmlFor={`${id}-7`}>
+                <span className="block text-xs">Environment, passed as the input environment</span>
+                <Input
+                  id={`${id}-7`}
+                  value={environment}
+                  onChange={(event) => setEnvironment(event.target.value)}
+                  placeholder="production"
+                />
+              </label>
+            </>
+          )}
+          {system !== "pipeline" && (
+            <label className="block space-y-1" htmlFor={`${id}-8`}>
+              <span className="block text-xs">
+                {system === "webhook"
+                  ? "Address it calls"
+                  : system === "jira"
+                    ? "Jira site"
+                    : "ServiceNow instance"}
+              </span>
+              <Input
+                id={`${id}-8`}
+                value={url}
+                onChange={(event) => setUrl(event.target.value)}
+                placeholder={
+                  system === "webhook"
+                    ? "https://changes.example.com/nightmill"
+                    : system === "jira"
+                      ? "https://acme.atlassian.net"
+                      : "https://acme.service-now.com"
+                }
+              />
+            </label>
+          )}
+          {system === "jira" && (
+            <>
+              <label className="block space-y-1" htmlFor={`${id}-9`}>
+                <span className="block text-xs">Project key</span>
+                <Input
+                  id={`${id}-9`}
+                  value={project}
+                  onChange={(event) => setProject(event.target.value)}
+                  placeholder="CAB"
+                />
+              </label>
+              <label className="block space-y-1" htmlFor={`${id}-10`}>
+                <span className="block text-xs">Statuses that approve, comma-separated</span>
+                <Input
+                  id={`${id}-10`}
+                  value={approved}
+                  onChange={(event) => setApproved(event.target.value)}
+                  placeholder="Approved"
+                />
+              </label>
+              <label className="block space-y-1" htmlFor={`${id}-11`}>
+                <span className="block text-xs">Statuses that reject, comma-separated</span>
+                <Input
+                  id={`${id}-11`}
+                  value={rejected}
+                  onChange={(event) => setRejected(event.target.value)}
+                  placeholder="Declined"
+                />
+              </label>
+            </>
+          )}
+          {(system === "jira" || system === "servicenow") && (
+            <label className="block space-y-1" htmlFor={`${id}-12`}>
+              <span className="block text-xs">
+                {system === "jira" ? "Account's e-mail address (Jira Cloud)" : "User"}
+              </span>
+              <Input
+                id={`${id}-12`}
+                value={account}
+                onChange={(event) => setAccount(event.target.value)}
+                placeholder="optional"
+              />
+            </label>
+          )}
+          {system !== "pipeline" && (
+            <label className="block space-y-1" htmlFor={`${id}-13`}>
+              <span className="block text-xs">
+                {system === "webhook"
+                  ? "Secret that signs, stages_…"
+                  : "Secret to sign in with, stages_…"}
+              </span>
+              <Input
+                id={`${id}-13`}
+                value={secret}
+                onChange={(event) => setSecret(event.target.value.toLowerCase())}
+                placeholder="change_board"
+              />
+            </label>
+          )}
         </>
       )}
       <Button type="button" className="h-8" disabled={missing} onClick={add}>

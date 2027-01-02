@@ -431,6 +431,48 @@ stages:
 
 [`examples/external-stage`](https://github.com/JeremiasEh/nightmill/tree/main/examples/external-stage) has a small receiver that checks the signature and answers, to start from.
 
+#### Jira, ServiceNow and the CI/CD's environments
+
+Instead of `url`, an external stage can ask one of these, which nightmill looks at about once a minute until they decide. They need no public address, and take `answerWithin`, `when` and `onFail` as above.
+
+```yaml
+policies:
+  stages:
+    # An issue in Jira; its status decides, and its last comment is the reason of a rejection.
+    cab:
+      kind: external
+      secret: jira_cab # the API token (Cloud, with email) or a personal access token (Data Center)
+      jira:
+        url: https://acme.atlassian.net
+        email: nightmill@acme.example # leave it out for a Data Center token
+        project: CAB
+        issueType: Change # default Task
+        approved: [Approved]
+        rejected: [Declined]
+        fields: { priority: { name: High } } # more fields of the issue, as Jira's API takes them
+    # A change request in ServiceNow; its approval decides.
+    change:
+      kind: external
+      secret: servicenow # the user's password, or an OAuth token without user
+      servicenow:
+        url: https://acme.service-now.com
+        user: nightmill
+        fields: { type: normal, assignment_group: CAB } # more fields of the change request
+```
+
+```yaml
+# factory.yaml: the project's own CI/CD, which a project may write itself
+stages:
+  production:
+    kind: external
+    pipeline: { workflow: approve.yml, inputs: { environment: production } }
+```
+
+- **Jira** opens an issue with the ticket, its pull request and nightmill's link, labelled `nightmill`, and comments on the pull request where it is. Statuses compare without case.
+- **ServiceNow** opens a change request with `short_description`, `description` and the `fields`. An approved one passes; a rejected one sends the work back with the rejecting approver's comment; a cancelled one counts as rejected.
+- **`pipeline`** starts a pipeline of the repository's CI/CD at the ticket's branch, as a [deploy](#deploy) does, and waits for it: succeeded approves, failed rejects, cancelled fails the try. Its job names an environment whose reviewers approve, such as [GitHub Environments](https://docs.github.com/actions/deployment/targeting-different-environments/using-environments-for-deployment) with required reviewers, or GitLab's protected environments with approvals: [`examples/external-stage`](https://github.com/JeremiasEh/nightmill/tree/main/examples/external-stage) has such a workflow for each. It sends nothing out of the repository's host, so a project and group maintainers may define it; Jira and ServiceNow stay with administrators.
+- nightmill calls only the address given, over HTTPS, without redirects; the credentials are the `stages_<secret>` secret, set under Settings → Secrets, and never leave the server.
+
 ### A library of stages
 
 Stages the organization writes once, for all projects or a [project group](deployment.md#project-groups), under **Policies → Guardrails → Library of stages** or `policies.stages` in `nightmill.yaml`. A project takes one with `uses: org://<name>`, and gets all its settings:

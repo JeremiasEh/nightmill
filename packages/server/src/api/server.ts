@@ -15,6 +15,7 @@ import {
   gatePrincipals,
   givenBackFeedback,
   ownCheckStages,
+  ownPipeline,
   previewUrl,
   TICKET_STATUSES,
   type TicketEvent,
@@ -2237,7 +2238,8 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
           (stage) =>
             typeof stage === "object" &&
             stage !== null &&
-            (stage as { kind?: unknown }).kind === "external",
+            (stage as { kind?: unknown }).kind === "external" &&
+            !ownPipeline(stage as Record<string, unknown>),
         );
         if (external) {
           throw new ApiError(

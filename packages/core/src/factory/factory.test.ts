@@ -820,8 +820,7 @@ describe("external stages", () => {
     expect(result.config.stages[1]).toEqual({
       kind: "external",
       name: "board",
-      url: "https://changes.example.com/hook",
-      secret: "change_board",
+      system: { kind: "webhook", url: "https://changes.example.com/hook", secret: "change_board" },
       answerWithin: 24,
       onFail: { block: true },
       network: [],
@@ -854,7 +853,13 @@ describe("external stages", () => {
       return result.ok ? [] : result.errors.map(({ path, message }) => ({ path, message }));
     };
     expect(used({ kind: "external" })).toEqual([
-      { path: "stages.board.url", message: "an `external` stage names the `url` it calls" },
+      {
+        path: "stages.board.url",
+        message:
+          "an `external` stage names the `url` it calls, or its `pipeline`, `jira` or `servicenow`",
+      },
+    ]);
+    expect(used({ kind: "external", url: "https://x.example.com" })).toEqual([
       {
         path: "stages.board.secret",
         message: "an `external` stage names the `secret` that signs its calls and answers",
@@ -872,6 +877,115 @@ describe("external stages", () => {
     expect(used({ ...board, network: "npm" })).toEqual([
       { path: "stages.board.network", message: "an `external` stage has no `network`" },
     ]);
+  });
+});
+
+describe("external stages that ask Jira, ServiceNow or the CI/CD", () => {
+  const used = (stage: Record<string, unknown>, own = false) => {
+    const result = own
+      ? parseFactoryYaml(
+          withStages(`  build: { agent: developer }\n  board: ${JSON.stringify(stage)}\n`),
+        )
+      : parseFactoryYaml(
+          withStages("  build: { agent: developer }\n  board: { uses: org://board }\n"),
+          {
+            stages: { board: stage },
+          },
+        );
+    return result.ok
+      ? { stage: result.config.stages[1] }
+      : { errors: result.errors.map(({ path, message }) => ({ path, message })) };
+  };
+
+  it("open a Jira issue, with the statuses that decide", () => {
+    const jira = {
+      url: "https://acme.atlassian.net/",
+      email: "bot@acme.example",
+      project: "CAB",
+      approved: ["Approved"],
+      rejected: ["Declined", "Won't do"],
+    };
+    expect(used({ kind: "external", secret: "jira", jira }).stage).toMatchObject({
+      system: {
+        kind: "jira",
+        url: "https://acme.atlassian.net",
+        email: "bot@acme.example",
+        project: "CAB",
+        issueType: "Task",
+        approved: ["Approved"],
+        rejected: ["Declined", "Won't do"],
+        fields: {},
+        secret: "jira",
+      },
+      answerWithin: 72,
+    });
+    expect(used({ kind: "external", jira }).errors).toEqual([
+      {
+        path: "stages.board.secret",
+        message: "an `external` stage names the `secret` it signs in to Jira with",
+      },
+    ]);
+    expect(
+      used({ kind: "external", secret: "s", jira: { ...jira, project: "cab" } }).errors?.[0]?.path,
+    ).toBe("stages.board.jira.project");
+  });
+
+  it("open a ServiceNow change request, and ask only one system", () => {
+    const servicenow = { url: "https://acme.service-now.com", fields: { type: "normal" } };
+    expect(used({ kind: "external", secret: "snow", servicenow }).stage).toMatchObject({
+      system: {
+        kind: "servicenow",
+        url: "https://acme.service-now.com",
+        fields: { type: "normal" },
+      },
+    });
+    expect(
+      used({ kind: "external", secret: "s", servicenow, url: "https://x.example.com" }).errors,
+    ).toEqual([
+      {
+        path: "stages.board.servicenow",
+        message: "an `external` stage asks one system: `url` or `servicenow`",
+      },
+    ]);
+    expect(used({ kind: "external", secret: "s", servicenow, with: { a: 1 } }).errors).toEqual([
+      {
+        path: "stages.board.with",
+        message:
+          "only an `external` stage with a `url` sends `with`; Jira and ServiceNow take `fields`",
+      },
+    ]);
+  });
+
+  it("start the project's pipeline, which a project may write itself", () => {
+    const pipeline = { workflow: "approve.yml", inputs: { environment: "production" } };
+    expect(used({ kind: "external", pipeline }, true).stage).toMatchObject({
+      kind: "external",
+      system: {
+        kind: "pipeline",
+        pipeline: { workflow: "approve.yml", ref: "branch", inputs: { environment: "production" } },
+      },
+    });
+    expect(
+      used({ kind: "external", pipeline: { ...pipeline, timeout: 5 }, secret: "s" }).errors,
+    ).toEqual(
+      [
+        {
+          path: "stages.board.pipeline",
+          message: "an `external` stage waits `answerWithin` hours, not the pipeline's `timeout`",
+        },
+        {
+          path: "stages.board.secret",
+          message:
+            "an `external` stage with a `pipeline` needs no `secret`: it runs in the repository's CI/CD",
+        },
+      ].reverse(),
+    );
+    expect(
+      used(
+        { kind: "external", secret: "s", servicenow: { url: "https://a.service-now.com" } },
+        true,
+      ).errors?.[0]?.message,
+    ).toContain("so your organization defines it");
   });
 });
 

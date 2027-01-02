@@ -501,8 +501,15 @@ describe.skipIf(!databaseUrl)("Factory", () => {
     const logs = new RunLogs({ directory: path.join(dir, "logs"), logger: silent });
     const mirror = new GitMirror({ root: path.join(dir, "mirrors"), protocols: ["file"] });
     const spans: SpanRecord[] = [];
-    const asked: { url: string; headers: Record<string, string>; body: string }[] & {
+    const asked: {
+      url: string;
+      headers: Record<string, string>;
+      body: string;
+      method: string;
+    }[] & {
       status?: number;
+      /** Answers as another system would, by the address and method. */
+      respond?: (url: string, method: string) => Response;
     } = [];
     const factory = new Factory({
       registryLogins: { "registry.example.com": { username: "robot", password: SEALED } },
@@ -518,8 +525,12 @@ describe.skipIf(!databaseUrl)("Factory", () => {
           url: String(url),
           headers: init.headers as Record<string, string>,
           body: String(init.body),
+          method: init.method ?? "GET",
         });
-        return new Response("", { status: asked.status ?? 202 });
+        return (
+          asked.respond?.(String(url), init.method ?? "GET") ??
+          new Response("", { status: asked.status ?? 202 })
+        );
       }) as typeof fetch,
       tracer: { record: (span: SpanRecord) => spans.push(span) } as unknown as Tracer,
       logs,
@@ -3326,6 +3337,35 @@ stages:
     expect(t.runner.specs).toHaveLength(2);
   });
 
+  it("leaves room beside runs that wait for another system's answer: they hold no sandbox", async () => {
+    const t = await setUp(commitFile("a.txt", "a\n"));
+    Object.assign(t.project, { runLimits: [{ scope: "shop", max: 1, projects: ["shop"] }] });
+    t.tracker.tickets.push({ externalId: "WAIT-1", title: "W", body: "", labels: [] });
+    await t.poll();
+    await until(
+      () => t.state("WAIT-1"),
+      (s) => s.phase === "gate",
+    );
+    // As if WAIT-1 waited for an external stage's answer.
+    const first = await t.ticketId("WAIT-1");
+    await db.pool.query("update tickets set status = 'running' where id = $1", [first]);
+    await db.pool.query(
+      `update runs set status = 'running',
+         external = '{"system": "webhook", "host": "x.example.com", "sentAt": "2027-01-01T00:00:00Z", "answerBy": "2999-01-01T00:00:00Z"}'
+       where ticket_id = $1`,
+      [first],
+    );
+    t.tracker.tickets.push({ externalId: "WAIT-2", title: "W", body: "", labels: [] });
+    await t.poll();
+    await until(
+      () => t.state("WAIT-2"),
+      (s) => s.phase === "gate",
+    );
+    expect(t.runner.specs).toHaveLength(2);
+    await db.pool.query("update tickets set status = 'waiting' where id = $1", [first]);
+    await db.pool.query("update runs set status = 'succeeded' where ticket_id = $1", [first]);
+  });
+
   it("holds runs beyond an agent's limit of runs at once, in all projects", async () => {
     const t = await setUp(commitFile("a.txt", "a\n"));
     const stage = t.project.config.stages[0] as { agent: string };
@@ -4045,6 +4085,213 @@ stages:
     ).toEqual({ ok: true });
     const done = await until(
       () => t.state("EX-1"),
+      (s) => s.phase === "merge",
+    );
+    expect(done.status).toBe("waiting");
+  });
+
+  it("opens a Jira issue at an external stage, and looks at its status until it decides", async () => {
+    const parsed = parseFactoryYaml(
+      `version: 1
+models: { default: anthropic/claude-opus-5-5 }
+stages:
+  implement: { agent: developer, gate: auto }
+  board: { uses: org://board }
+`,
+      {
+        stages: {
+          board: {
+            kind: "external",
+            secret: "board",
+            jira: {
+              url: "https://acme.atlassian.net",
+              email: "bot@acme.example",
+              project: "CAB",
+              issueType: "Change",
+              approved: ["Approved"],
+              rejected: ["Declined"],
+              fields: { priority: { name: "High" } },
+            },
+          },
+        },
+      },
+    );
+    if (!parsed.ok) throw new Error(JSON.stringify(parsed.errors));
+    const t = await setUp(
+      async (work, task) =>
+        commitFile("feature.txt", task.feedback.length === 0 ? "v1\n" : "v2\n")(work, task),
+      parsed.config,
+    );
+    let issues = 0;
+    const status: Record<string, string> = {};
+    t.asked.respond = (url, method) => {
+      if (method === "POST") {
+        issues++;
+        status[`CAB-${issues}`] = "Waiting for approval";
+        return Response.json({ key: `CAB-${issues}` }, { status: 201 });
+      }
+      const key = /issue\/(CAB-\d+)/.exec(url)?.[1] ?? "";
+      return Response.json({
+        fields: {
+          status: { name: status[key] },
+          comment: {
+            comments: [{ body: "Not during the freeze.", author: { displayName: "Ada" } }],
+          },
+        },
+      });
+    };
+    t.tracker.tickets.push({ externalId: "JI-1", title: "Change", body: "Do it.", labels: [] });
+    await t.poll();
+    await until(
+      async () => issues,
+      (n) => n === 1,
+    );
+    const opened = t.asked[0];
+    expect(opened?.url).toBe("https://acme.atlassian.net/rest/api/2/issue");
+    // Signed in as the account, with the secret as its token.
+    expect(opened?.headers.authorization).toBe(
+      `Basic ${Buffer.from("bot@acme.example:board-key").toString("base64")}`,
+    );
+    expect(JSON.parse(opened?.body ?? "{}").fields).toMatchObject({
+      project: { key: "CAB" },
+      issuetype: { name: "Change" },
+      summary: "JI-1: Change",
+      priority: { name: "High" },
+      labels: ["nightmill"],
+    });
+    // Nothing decided yet: it waits.
+    await t.poll();
+    expect((await t.state("JI-1")).stage).toBe("board");
+    // Declined: the work goes back with the last comment, and a new issue is opened.
+    status["CAB-1"] = "Declined";
+    await db.pool.query(`update runs set external = external - 'lookedAt'`);
+    await t.poll();
+    await until(
+      async () => issues,
+      (n) => n === 2,
+    );
+    expect(t.agent.tasks[1]?.feedback).toEqual([
+      { author: "Ada, at `board`", body: "Not during the freeze." },
+    ]);
+    status["CAB-2"] = "Approved";
+    await db.pool.query(`update runs set external = external - 'lookedAt'`);
+    await t.poll();
+    const done = await until(
+      () => t.state("JI-1"),
+      (s) => s.phase === "merge",
+    );
+    expect(done.status).toBe("waiting");
+    // A record of it on the pull request.
+    const comments = t.scm.comments.map(({ body }) => body).join("\n");
+    expect(comments).toContain(
+      "waits for approval in Jira: [CAB-1](https://acme.atlassian.net/browse/CAB-1)",
+    );
+  });
+
+  it("opens a ServiceNow change request, and takes its approval", async () => {
+    const parsed = parseFactoryYaml(
+      `version: 1
+models: { default: anthropic/claude-opus-5-5 }
+stages:
+  implement: { agent: developer, gate: auto }
+  board: { uses: org://board }
+`,
+      {
+        stages: {
+          board: {
+            kind: "external",
+            secret: "board",
+            servicenow: { url: "https://acme.service-now.com", fields: { type: "normal" } },
+          },
+        },
+      },
+    );
+    if (!parsed.ok) throw new Error(JSON.stringify(parsed.errors));
+    const t = await setUp(commitFile("feature.txt", "v1\n"), parsed.config);
+    let approval = "requested";
+    t.asked.respond = (url, method) =>
+      method === "POST"
+        ? Response.json({ result: { sys_id: "abc123", number: "CHG0030012" } }, { status: 201 })
+        : url.includes("change_request/abc123")
+          ? Response.json({ result: { approval, state: "-4" } })
+          : Response.json({ result: [] });
+    t.tracker.tickets.push({ externalId: "SN-1", title: "Change", body: "Do it.", labels: [] });
+    await t.poll();
+    await until(
+      async () => t.asked.length,
+      (n) => n === 1,
+    );
+    expect(t.asked[0]?.url).toBe(
+      "https://acme.service-now.com/api/now/table/change_request?sysparm_fields=sys_id,number",
+    );
+    // Without a user, the secret is a token.
+    expect(t.asked[0]?.headers.authorization).toBe("Bearer board-key");
+    expect(JSON.parse(t.asked[0]?.body ?? "{}")).toMatchObject({
+      type: "normal",
+      short_description: "SN-1: Change",
+    });
+    approval = "approved";
+    await t.poll();
+    const done = await until(
+      () => t.state("SN-1"),
+      (s) => s.phase === "merge",
+    );
+    expect(done.status).toBe("waiting");
+    const run = await db.pool.query(
+      "select status, external->>'label' as label from runs where stage = 'board' and ticket_id = $1",
+      [await t.ticketId("SN-1")],
+    );
+    expect(run.rows).toEqual([{ status: "succeeded", label: "CHG0030012" }]);
+  });
+
+  it("starts the project's pipeline at an external stage, whose outcome decides", async () => {
+    const t = await setUp(
+      commitFile("feature.txt", "v1\n"),
+      factoryConfig(`stages:
+  implement: { agent: developer, gate: auto }
+  production:
+    kind: external
+    pipeline: { workflow: approve.yml, inputs: { environment: production, sha: <commit> } }
+`),
+    );
+    const started: { inputs: Record<string, string>; ref: string }[] = [];
+    let state: "running" | "succeeded" | "failed" = "running";
+    Object.assign(t.scm, {
+      startPipeline: async (
+        _repo: unknown,
+        input: { inputs: Record<string, string>; ref: string },
+      ) => {
+        started.push(input);
+        return {
+          id: `${started.length}`,
+          url: `https://ci.example.com/${started.length}`,
+          state: "queued",
+        };
+      },
+      pipeline: async (_repo: unknown, id: string) => ({
+        id,
+        url: `https://ci.example.com/${id}`,
+        state,
+      }),
+    });
+    t.tracker.tickets.push({ externalId: "PA-1", title: "P", body: "Ship it.", labels: [] });
+    await t.poll();
+    await until(
+      async () => started.length,
+      (n) => n === 1,
+    );
+    expect(started[0]).toMatchObject({
+      workflow: "approve.yml",
+      ref: "nightmill/pa-1",
+      inputs: { environment: "production", sha: expect.stringMatching(/^[0-9a-f]{40,64}$/) },
+    });
+    await t.poll();
+    expect((await t.state("PA-1")).stage).toBe("production");
+    state = "succeeded";
+    await db.pool.query(`update runs set external = external - 'lookedAt'`);
+    await t.poll();
+    const done = await until(
+      () => t.state("PA-1"),
       (s) => s.phase === "merge",
     );
     expect(done.status).toBe("waiting");

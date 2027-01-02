@@ -1,0 +1,13 @@
+# In .gitlab-ci.yml: an approval by a protected environment's approvers, for an
+# external stage with
+#   pipeline: { inputs: { NIGHTMILL_APPROVAL: production } }
+# Protect the environment with required approvals under Settings → CI/CD →
+# Protected environments. The job waits for them; rejected, the pipeline fails.
+approve:
+  stage: deploy
+  rules:
+    - if: $NIGHTMILL_APPROVAL
+  environment:
+    name: $NIGHTMILL_APPROVAL
+  script:
+    - echo "Approved for $NIGHTMILL_APPROVAL"

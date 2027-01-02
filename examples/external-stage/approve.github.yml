@@ -1,0 +1,22 @@
+# .github/workflows/approve.yml: an approval by a GitHub Environment's required
+# reviewers, for an external stage with
+#   pipeline: { workflow: approve.yml, inputs: { environment: production } }
+# Set the reviewers under Settings → Environments → production → Required reviewers.
+# Approved, the job runs and the stage passes; rejected, the run fails and the
+# work goes back.
+name: Approval
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: The environment whose reviewers approve
+        required: true
+permissions: {}
+jobs:
+  approve:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    steps:
+      - run: echo "Approved for $ENVIRONMENT"
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}

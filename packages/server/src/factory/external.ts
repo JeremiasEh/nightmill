@@ -109,7 +109,7 @@ export async function sendExternal(
 }
 
 /** The feedback an answer gives the agent, as people's comments reach it. */
-export function answerFeedback(stage: string, answer: ExternalAnswer) {
+export function answerFeedback(stage: string, answer: Pick<ExternalAnswer, "comment" | "by">) {
   if (answer.comment === undefined || answer.comment === "") return [];
   const who = answer.by === undefined ? `\`${stage}\`` : `${answer.by}, at \`${stage}\``;
   return [{ author: who, body: answer.comment }];

@@ -5,7 +5,7 @@
  */
 
 import { BUILTIN_CHECKS, builtinCheckOf } from "../factory/builtin-stages.js";
-import type { FactoryConfig, Stage } from "../factory/config.js";
+import type { ExternalSystem, FactoryConfig, Stage } from "../factory/config.js";
 import { describeCondition } from "./condition.js";
 import { END, flowOf, START } from "./graph.js";
 
@@ -69,7 +69,7 @@ function detailOf(stage: Stage): string {
     }
     case "external":
       // Only the host: the rest of the address may hold a token.
-      return URL.canParse(stage.url) ? new URL(stage.url).host : "";
+      return externalDetail(stage.system);
     default:
       return "";
   }
@@ -124,4 +124,13 @@ export function flowPicture(
     }),
   );
   return { nodes, edges };
+}
+
+/** Whom an external stage asks, in a few words: no path, which may hold a token. */
+function externalDetail(system: ExternalSystem): string {
+  if (system.kind === "pipeline") return system.pipeline.workflow ?? "the CI/CD's pipeline";
+  const host = URL.canParse(system.url) ? new URL(system.url).host : "";
+  if (system.kind === "jira") return `Jira ${system.project}`;
+  if (system.kind === "servicenow") return `ServiceNow ${host}`;
+  return host;
 }

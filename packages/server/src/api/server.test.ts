@@ -5142,6 +5142,11 @@ describe.skipIf(!databaseUrl)("API", () => {
       expect(external.json().error).toBe(
         "an `external` stage sends the projects' data to another system: an administrator adds it",
       );
+      // One that asks the projects' own CI/CD sends nothing out: a maintainer may add it.
+      const environment = { kind: "external", pipeline: { workflow: "approve.yml" } };
+      expect((await put("/policies/groups/web/stages/production", environment)).statusCode).toBe(
+        200,
+      );
       expect(
         (await call("PUT", "/policies/groups/web/stages/scan", { body: scan }, api)).statusCode,
       ).toBe(200);

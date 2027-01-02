@@ -136,6 +136,71 @@ const Pipeline = z
   })
   .strict();
 
+const StatusNames = z.array(z.string().trim().min(1).max(100)).min(1).max(20);
+
+/** An approval by an issue's status in Jira, Cloud or Data Center. */
+const JiraApproval = z
+  .object({
+    url: z
+      .string()
+      .max(2000)
+      .regex(
+        /^https:\/\/[^\s/?#@]+(?:\/[^\s?#]*)?$/,
+        "must be an address such as https://acme.example.com",
+      )
+      .meta({ description: "The Jira site, such as `https://acme.atlassian.net`." }),
+    email: z
+      .string()
+      .max(200)
+      .regex(/^[^\s@]+@[^\s@]+$/, "an e-mail address")
+      .optional()
+      .meta({
+        description:
+          "The account's e-mail address, for Jira Cloud. Leave it out for a personal access token " +
+          "of Jira Data Center.",
+      }),
+    project: z
+      .string()
+      .regex(/^[A-Z][A-Z0-9_]{0,49}$/, "a Jira project key, such as `CAB`")
+      .meta({ description: "The project the issue is opened in." }),
+    issueType: z.string().trim().min(1).max(100).optional().meta({
+      description: "Its issue type. Default: `Task`.",
+    }),
+    approved: StatusNames.meta({
+      description: "Statuses that approve, such as `[Approved]`.",
+    }),
+    rejected: StatusNames.meta({
+      description:
+        "Statuses that reject, such as `[Declined]`. The issue's last comment is the reason.",
+    }),
+    fields: z.record(z.string().max(100), z.unknown()).optional().meta({
+      description:
+        "More fields of the new issue, as Jira's API takes them, such as `{ priority: { name: High } }`.",
+    }),
+  })
+  .strict();
+
+/** An approval by a change request in ServiceNow. */
+const ServiceNowApproval = z
+  .object({
+    url: z
+      .string()
+      .max(2000)
+      .regex(
+        /^https:\/\/[^\s/?#@]+(?:\/[^\s?#]*)?$/,
+        "must be an address such as https://acme.example.com",
+      )
+      .meta({ description: "The instance, such as `https://acme.service-now.com`." }),
+    user: z.string().trim().min(1).max(200).optional().meta({
+      description: "The user nightmill signs in as; leave it out for an OAuth token.",
+    }),
+    fields: z.record(z.string().max(100), z.string().max(4000)).optional().meta({
+      description:
+        "More fields of the change request, such as `{ type: normal, assignment_group: CAB }`.",
+    }),
+  })
+  .strict();
+
 const Environment = z
   .object({
     gate: GateModeSchema.optional(),
@@ -606,7 +671,9 @@ export const StageInput = z
       .regex(/^https:\/\/[^\s/?#@]+(?:[/?#]\S*)?$/, "must be an address starting with https://")
       .optional()
       .meta({
-        description: "For `kind: external`: where nightmill sends the signed request, `https://…`.",
+        description:
+          "For `kind: external`: where nightmill sends the signed request, `https://…`. " +
+          "Or `pipeline`, `jira` or `servicenow` instead.",
       }),
     secret: z
       .string()
@@ -614,9 +681,25 @@ export const StageInput = z
       .optional()
       .meta({
         description:
-          "For `kind: external`: the secret that signs the request and the answer, " +
-          "`stages_<secret>` under Settings → Secrets.",
+          "For `kind: external`: the secret that signs the request and the answer, or the " +
+          "credentials for Jira or ServiceNow: `stages_<secret>` under Settings → Secrets.",
       }),
+    pipeline: Pipeline.optional().meta({
+      description:
+        "For `kind: external`: nightmill starts a pipeline of the repository's CI/CD whose job " +
+        "waits for an environment's reviewers, such as GitHub Environments or GitLab's protected " +
+        "environments; succeeded approves, failed rejects.",
+    }),
+    jira: JiraApproval.optional().meta({
+      description:
+        "For `kind: external`: nightmill opens an issue in Jira and waits for its status. " +
+        "The `secret` is the API token.",
+    }),
+    servicenow: ServiceNowApproval.optional().meta({
+      description:
+        "For `kind: external`: nightmill opens a change request in ServiceNow and waits for " +
+        "its approval. The `secret` is the password, or a token without `user`.",
+    }),
     answerWithin: z
       .number()
       .int()
@@ -1422,12 +1505,57 @@ function checkStage(
   if (check && stage.image === undefined) issue("image", "a `check` stage names its `image`");
   const external = stage.kind === "external";
   if (external) {
-    if (stage.url === undefined) issue("url", "an `external` stage names the `url` it calls");
-    if (stage.secret === undefined) {
-      issue("secret", "an `external` stage names the `secret` that signs its calls and answers");
+    const systems = (["url", "pipeline", "jira", "servicenow"] as const).filter(
+      (field) => stage[field] !== undefined,
+    );
+    if (systems.length === 0) {
+      issue(
+        "url",
+        "an `external` stage names the `url` it calls, or its `pipeline`, `jira` or `servicenow`",
+      );
+    } else if (systems.length > 1) {
+      issue(
+        systems[1] as string,
+        `an \`external\` stage asks one system: \`${systems.join("` or `")}\``,
+      );
+    }
+    const system = systems[0];
+    if (system === "pipeline") {
+      if (stage.secret !== undefined) {
+        issue(
+          "secret",
+          "an `external` stage with a `pipeline` needs no `secret`: it runs in the repository's CI/CD",
+        );
+      }
+      if (stage.pipeline?.timeout !== undefined) {
+        issue(
+          "pipeline",
+          "an `external` stage waits `answerWithin` hours, not the pipeline's `timeout`",
+        );
+      }
+    } else if (system !== undefined && stage.secret === undefined) {
+      issue(
+        "secret",
+        system === "url"
+          ? "an `external` stage names the `secret` that signs its calls and answers"
+          : `an \`external\` stage names the \`secret\` it signs in to ${system === "jira" ? "Jira" : "ServiceNow"} with`,
+      );
+    }
+    if (stage.with !== undefined && system !== "url") {
+      issue(
+        "with",
+        "only an `external` stage with a `url` sends `with`; Jira and ServiceNow take `fields`",
+      );
     }
   }
-  for (const field of ["url", "secret", "answerWithin"] as const) {
+  for (const field of [
+    "url",
+    "secret",
+    "answerWithin",
+    "pipeline",
+    "jira",
+    "servicenow",
+  ] as const) {
     if (stage[field] !== undefined && !external)
       issue(field, `only an \`external\` stage has \`${field}\``);
   }
