@@ -1071,6 +1071,56 @@
         }
       }
     },
+    "/api/v1/hooks/stages/{run}": {
+      "post": {
+        "operationId": "postHooksStagesRun",
+        "tags": ["Webhooks"],
+        "summary": "Takes another system's answer to an external stage",
+        "description": "Signed with the stage's secret (`x-nightmill-timestamp`, `x-nightmill-signature`); taken once, while the run waits. See docs/factory-yaml.md#external-stages.\n\nNeeds no login.\n\nAnswers `{ accepted: true }`.",
+        "x-nightmill-role": null,
+        "x-nightmill-token": false,
+        "security": [],
+        "parameters": [
+          {
+            "name": "run",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "`{ run, outcome: approved | rejected, comment?, by?, url? }`",
+          "content": {
+            "*/*": {
+              "schema": {}
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "`{ accepted: true }`",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/login": {
       "get": {
         "operationId": "getLogin",

@@ -3352,6 +3352,57 @@ describe.skipIf(!databaseUrl)("API", () => {
     });
   });
 
+  it("hands other systems' answers to external stages on as they came, without a session", async () => {
+    const answers: { runId: string; timestamp?: string; signature?: string; body: string }[] = [];
+    const api = await createApi({
+      ...options,
+      stageAnswer: async (runId, delivery) => {
+        answers.push({ runId, ...delivery, body: delivery.body.toString("utf8") });
+        return delivery.signature === "sha256=good"
+          ? { ok: true }
+          : { ok: false, status: 401, reason: "the answer is not signed for this run" };
+      },
+    });
+    const answer = (signature: string) =>
+      api.inject({
+        method: "POST",
+        url: "/api/v1/hooks/stages/run-1",
+        headers: {
+          host: HOST,
+          "content-type": "application/json; charset=utf-8",
+          "x-nightmill-timestamp": "1700000000",
+          "x-nightmill-signature": signature,
+        },
+        payload: '{"outcome": "approved"}',
+      });
+    const taken = await answer("sha256=good");
+    expect(taken.statusCode).toBe(202);
+    expect(taken.json()).toEqual({ accepted: true });
+    expect(answers[0]).toEqual({
+      runId: "run-1",
+      timestamp: "1700000000",
+      signature: "sha256=good",
+      body: '{"outcome": "approved"}',
+    });
+    const refused = await answer("sha256=bad");
+    expect(refused.statusCode).toBe(401);
+    expect(refused.json().error).toBe("the answer is not signed for this run");
+    await api.close();
+    // Without a factory to take them, none.
+    const none = await createApi(options);
+    expect(
+      (
+        await none.inject({
+          method: "POST",
+          url: "/api/v1/hooks/stages/run-1",
+          headers: { host: HOST },
+          payload: "{}",
+        })
+      ).statusCode,
+    ).toBe(404);
+    await none.close();
+  });
+
   describe("SCIM", () => {
     const scimApp = () =>
       createApi({
@@ -5084,6 +5135,13 @@ describe.skipIf(!databaseUrl)("API", () => {
       expect(
         (await put("/policies/groups/web/flows/scanned", { stages: { scan } })).statusCode,
       ).toBe(403);
+      // Nor an external stage: it sends the projects' data out.
+      const board = { kind: "external", url: "https://changes.example.com/n", secret: "board" };
+      const external = await put("/policies/groups/web/stages/board", board);
+      expect(external.statusCode).toBe(403);
+      expect(external.json().error).toBe(
+        "an `external` stage sends the projects' data to another system: an administrator adds it",
+      );
       expect(
         (await call("PUT", "/policies/groups/web/stages/scan", { body: scan }, api)).statusCode,
       ).toBe(200);

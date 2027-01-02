@@ -510,7 +510,7 @@ export const StageInput = z
       .optional()
       .meta({ description: "Settings for the plugin that runs this stage." }),
     kind: z
-      .enum(["merge", "notify", "risk", "approval", "review", "check"])
+      .enum(["merge", "notify", "risk", "approval", "review", "check", "external"])
       .optional()
       .meta({
         description:
@@ -600,6 +600,34 @@ export const StageInput = z
     command: z.array(z.string().min(1).max(1000)).min(1).max(50).optional().meta({
       description: "For `kind: check`: what runs in the image. Default: `nightmill-check`.",
     }),
+    url: z
+      .string()
+      .max(2000)
+      .regex(/^https:\/\/[^\s/?#@]+(?:[/?#]\S*)?$/, "must be an address starting with https://")
+      .optional()
+      .meta({
+        description: "For `kind: external`: where nightmill sends the signed request, `https://…`.",
+      }),
+    secret: z
+      .string()
+      .regex(/^[a-z0-9_]{1,63}$/, "lowercase letters, digits and `_`")
+      .optional()
+      .meta({
+        description:
+          "For `kind: external`: the secret that signs the request and the answer, " +
+          "`stages_<secret>` under Settings → Secrets.",
+      }),
+    answerWithin: z
+      .number()
+      .int()
+      .min(1)
+      .max(720)
+      .optional()
+      .meta({
+        description:
+          "For `kind: external`: hours to wait for the answer, after which a person looks. " +
+          "Default: 72.",
+      }),
     failOn: z
       .enum(["critical", "high", "medium", "low"])
       .optional()
@@ -1181,6 +1209,7 @@ export const FactoryInput = z
         const checks =
           stage.suites !== undefined ||
           stage.kind === "check" ||
+          stage.kind === "external" ||
           (stage.uses !== undefined && isBuiltinCheck(stage.uses)) ||
           (stage.agent !== undefined &&
             stage.kind === undefined &&
@@ -1188,7 +1217,7 @@ export const FactoryInput = z
               (stage.uses !== undefined && !stage.uses.startsWith("org://"))));
         if (!checks) {
           issue(
-            "only tests, checks and stages that verify run side by side: they change nothing, so no two agents push to the branch at once",
+            "only tests, checks, external stages and stages that verify run side by side: they change nothing, so no two agents push to the branch at once",
           );
         }
         if (stage.gate !== undefined && stage.gate !== "auto") {
@@ -1378,10 +1407,12 @@ function checkStage(
           ? ["network"]
           : stage.kind === "check"
             ? ["network", "with"]
-            : [];
+            : stage.kind === "external"
+              ? ["with"]
+              : [];
     for (const field of ["gate", "approvers", "gateKind", "network", "with"] as const) {
       if (stage[field] !== undefined && !who.includes(field)) {
-        const article = stage.kind === "approval" ? "an" : "a";
+        const article = /^[aeiou]/.test(stage.kind) ? "an" : "a";
         issue(field, `${article} \`${stage.kind}\` stage has no \`${field}\``);
       }
     }
@@ -1389,6 +1420,17 @@ function checkStage(
   if (stage.rounds !== undefined && !review) issue("rounds", "only a `review` stage has `rounds`");
   const check = stage.kind === "check";
   if (check && stage.image === undefined) issue("image", "a `check` stage names its `image`");
+  const external = stage.kind === "external";
+  if (external) {
+    if (stage.url === undefined) issue("url", "an `external` stage names the `url` it calls");
+    if (stage.secret === undefined) {
+      issue("secret", "an `external` stage names the `secret` that signs its calls and answers");
+    }
+  }
+  for (const field of ["url", "secret", "answerWithin"] as const) {
+    if (stage[field] !== undefined && !external)
+      issue(field, `only an \`external\` stage has \`${field}\``);
+  }
   for (const field of ["image", "command", "failOn"] as const) {
     if (stage[field] !== undefined && !check)
       issue(field, `only a \`check\` stage has \`${field}\``);
@@ -1406,10 +1448,14 @@ function checkStage(
       stage.uses !== undefined ||
       stage.kind === "review" ||
       stage.kind === "check" ||
+      stage.kind === "external" ||
       stage.kind === "approval" ||
       stage.kind === "merge";
     if (!fails) {
-      issue("onFail", "only tests, checks, reviews, approvals and merges send work back");
+      issue(
+        "onFail",
+        "only tests, checks, reviews, approvals, external stages and merges send work back",
+      );
     }
     if (onFail.block && onFail.sendBackTo !== undefined) {
       issue("onFail", "either `sendBackTo` or `block`, not both");

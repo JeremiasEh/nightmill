@@ -8,6 +8,48 @@ const base = {
 };
 
 describe("the secrets the configuration uses", () => {
+  it("names the secret each external stage of the library and the flows signs with", () => {
+    const board = { kind: "external", url: "https://changes.example.com/n", secret: "board" };
+    const config = parseInstanceConfig(
+      {
+        ...base,
+        policies: {
+          stages: { board },
+          groups: {
+            payments: {
+              flows: {
+                regulated: {
+                  versions: [
+                    {
+                      version: 1,
+                      stages: {
+                        build: { agent: "developer" },
+                        cab: { ...board, secret: "cab" },
+                      },
+                    },
+                  ],
+                },
+              },
+            },
+          },
+        },
+      },
+      "nightmill.yaml",
+    );
+    expect(neededSecrets(config).filter(({ name }) => name.startsWith("stages_"))).toEqual([
+      {
+        name: "stages_board",
+        for: "The external stage `board`: signs its calls and answers",
+        optional: false,
+      },
+      {
+        name: "stages_cab",
+        for: "The external stage `cab`: signs its calls and answers",
+        optional: false,
+      },
+    ]);
+  });
+
   it("names each with what it is for, and which ones are optional", () => {
     const config = parseInstanceConfig(
       {

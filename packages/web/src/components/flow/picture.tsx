@@ -27,6 +27,7 @@ const KIND: Record<string, string> = {
   risk: "risk",
   notify: "notify",
   check: "check",
+  external: "external",
 };
 
 const STAGE_WIDTH = 220;

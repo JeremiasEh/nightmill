@@ -343,6 +343,31 @@ export interface CheckStage {
   settings: Record<string, unknown>;
 }
 
+/**
+ * Asks another system, such as a change management tool, and waits for its
+ * answer: nightmill sends a signed request to `url`, and the system answers
+ * at the run's callback, signed with the same key.
+ */
+export interface ExternalStage {
+  kind: "external";
+  name: string;
+  description?: string;
+  when?: Condition;
+  from?: string;
+  onFail?: OnFail;
+  limits?: StageLimits;
+  /** Where nightmill sends the request: `https://…`. */
+  url: string;
+  /** The secret that signs both ways: `stages_<secret>` in nightmill's secrets. */
+  secret: string;
+  /** Hours to wait for the answer. */
+  answerWithin: number;
+  /** None: the server calls, not a sandbox. */
+  network: string[];
+  /** Sent along in the request. */
+  settings: Record<string, unknown>;
+}
+
 /** Tells channels that the ticket got here, and goes on at once. */
 export interface NotifyStage {
   kind: "notify";
@@ -371,7 +396,8 @@ export type Stage =
   | ApprovalStage
   | RiskStage
   | ReviewStage
-  | CheckStage;
+  | CheckStage
+  | ExternalStage;
 
 /** Work nightmill starts by itself. Each time it gets a ticket whose pipeline is just `stage`. */
 export interface Task {
@@ -636,6 +662,16 @@ function normalizeStage(input: ValidInput, name: string, stage: ValidStage): Sta
       image: stage.image as string,
       command: stage.command ?? [CHECK_COMMAND],
       failOn: stage.failOn ?? "high",
+    };
+  }
+  if (stage.kind === "external") {
+    return {
+      ...base,
+      network: [],
+      kind: "external",
+      url: stage.url as string,
+      secret: stage.secret as string,
+      answerWithin: stage.answerWithin ?? 72,
     };
   }
   if (stage.kind === "merge") return { ...base, kind: "merge" };

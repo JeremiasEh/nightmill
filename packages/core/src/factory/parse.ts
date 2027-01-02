@@ -522,24 +522,33 @@ function withFlows(
   };
 }
 
+/** Why a project's own file may not write a stage of this kind; none for the others. */
+const ORGANIZATION_KINDS: Record<string, string> = {
+  check: "a `check` stage runs an image on the code",
+  external: "an `external` stage sends the ticket's data to another system, signed with a secret",
+};
+
 /**
- * A `check` stage runs an image of someone's choosing on the project's code:
- * administrators and maintainers of project groups define them, in the
- * organization's library and its flows. A project's own file only uses them.
+ * A `check` stage runs an image of someone's choosing on the project's code,
+ * and an `external` one sends its data out: administrators define them, in
+ * the organization's library and its flows. A project's own file only uses them.
  */
 export function ownCheckStages(input: unknown): { path: PathKey[]; message: string }[] {
   if (!isObject(input) || !isObject(input.stages)) return [];
-  return Object.entries(input.stages).flatMap(([name, stage]) =>
-    isObject(stage) && stage.kind === "check"
-      ? [
+  return Object.entries(input.stages).flatMap(([name, stage]) => {
+    const why =
+      isObject(stage) && typeof stage.kind === "string"
+        ? ORGANIZATION_KINDS[stage.kind]
+        : undefined;
+    return why === undefined
+      ? []
+      : [
           {
             path: ["stages", name, "kind"],
-            message:
-              "a `check` stage runs an image on the code, so your organization defines it: use one of its library with `uses: org://<name>`, or a flow of its own",
+            message: `${why}, so your organization defines it: use one of its library with \`uses: org://<name>\`, or a flow of its own`,
           },
-        ]
-      : [],
-  );
+        ];
+  });
 }
 
 /**

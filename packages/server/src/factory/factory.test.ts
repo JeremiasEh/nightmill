@@ -46,6 +46,7 @@ import type { Budget } from "./budget.js";
 import { readChanges } from "./changes.js";
 import { readEvals, readQuality, startEval } from "./evals.js";
 import { EvidenceSigner, readEvidence, verifyEvidence } from "./evidence.js";
+import { externalSignature } from "./external.js";
 import { branchSegment, Factory, type InputBundles } from "./factory.js";
 import { type Channel, Notifier } from "./notify.js";
 import type { Project } from "./projects.js";
@@ -500,10 +501,26 @@ describe.skipIf(!databaseUrl)("Factory", () => {
     const logs = new RunLogs({ directory: path.join(dir, "logs"), logger: silent });
     const mirror = new GitMirror({ root: path.join(dir, "mirrors"), protocols: ["file"] });
     const spans: SpanRecord[] = [];
+    const asked: { url: string; headers: Record<string, string>; body: string }[] & {
+      status?: number;
+    } = [];
     const factory = new Factory({
       registryLogins: { "registry.example.com": { username: "robot", password: SEALED } },
       // The licence check's image is missing, as if the deployment had not built it yet.
       checkImages: { "secret-scan": `sha256:${"5".repeat(64)}` },
+      // Only `board` is set; the other system answers 202, or what `asked` says.
+      stageSecret: async (name) => {
+        if (name !== "board") throw new Error(`secret stages_${name} is not configured`);
+        return new Secret("board-key");
+      },
+      fetch: (async (url: URL, init: RequestInit) => {
+        asked.push({
+          url: String(url),
+          headers: init.headers as Record<string, string>,
+          body: String(init.body),
+        });
+        return new Response("", { status: asked.status ?? 202 });
+      }) as typeof fetch,
       tracer: { record: (span: SpanRecord) => spans.push(span) } as unknown as Tracer,
       logs,
       pool: db.pool,
@@ -568,6 +585,7 @@ describe.skipIf(!databaseUrl)("Factory", () => {
     const submit = (id: string, event: TicketEvent) =>
       e.store.submit(id, event, { type: "user", id: "test" });
     return {
+      asked,
       spans,
       factory,
       mirror,
@@ -3909,6 +3927,170 @@ stages:
       egress: [],
     });
     expect(t.runner.specs.some((spec) => spec.about.stage === "licences")).toBe(false);
+  });
+
+  it("asks another system at an external stage, and takes its signed answer once", async () => {
+    const parsed = parseFactoryYaml(
+      `version: 1
+models: { default: anthropic/claude-opus-5-5 }
+stages:
+  implement: { agent: developer, gate: auto }
+  board: { uses: org://board }
+`,
+      {
+        stages: {
+          board: {
+            kind: "external",
+            url: "https://changes.example.com/nightmill?token=t",
+            secret: "board",
+            answerWithin: 2,
+            with: { group: "CAB" },
+          },
+        },
+      },
+    );
+    if (!parsed.ok) throw new Error(JSON.stringify(parsed.errors));
+    const t = await setUp(
+      async (work, task) =>
+        commitFile("feature.txt", task.feedback.length === 0 ? "v1\n" : "v2\n")(work, task),
+      parsed.config,
+    );
+    t.tracker.tickets.push({ externalId: "EX-1", title: "Change", body: "Do it.", labels: [] });
+    await t.poll();
+    await until(
+      async () => t.asked.length,
+      (n) => n === 1,
+    );
+    const [request] = t.asked;
+    expect(request?.url).toBe("https://changes.example.com/nightmill?token=t");
+    const body = JSON.parse(request?.body ?? "{}");
+    const runId = body.run as string;
+    expect(body).toMatchObject({
+      type: "stage.waiting",
+      version: 1,
+      stage: "board",
+      attempt: 1,
+      project: "shop",
+      ticket: {
+        key: "EX-1",
+        title: "Change",
+        link: expect.stringMatching(/^https:\/\/nightmill\.example\.com\/tickets\//),
+      },
+      change: { branch: "nightmill/ex-1", pullRequest: expect.any(String) },
+      settings: { group: "CAB" },
+      answer: { url: `https://nightmill.example.com/api/v1/hooks/stages/${runId}` },
+    });
+    // Signed over the timestamp and the body.
+    const timestamp = request?.headers["x-nightmill-timestamp"] as string;
+    expect(request?.headers["x-nightmill-signature"]).toBe(
+      externalSignature("board-key", timestamp, request?.body ?? ""),
+    );
+    const answer = (value: unknown, key = "board-key", at = Math.floor(Date.now() / 1000)) => {
+      const text = JSON.stringify(value);
+      return t.factory.answerExternal(t.store, runId, {
+        timestamp: String(at),
+        signature: externalSignature(key, String(at), text),
+        body: Buffer.from(text),
+      });
+    };
+    // Not with another key, nor an old timestamp.
+    expect(await answer({ run: runId, outcome: "approved" }, "other-key")).toMatchObject({
+      ok: false,
+      status: 401,
+    });
+    expect(
+      await answer(
+        { run: runId, outcome: "approved" },
+        "board-key",
+        Math.floor(Date.now() / 1000) - 600,
+      ),
+    ).toMatchObject({ ok: false, status: 401 });
+    expect(await answer({ run: runId, outcome: "maybe" })).toMatchObject({
+      ok: false,
+      status: 400,
+    });
+    // Signed, but for another run.
+    expect(await answer({ run: "another-run", outcome: "approved" })).toMatchObject({
+      ok: false,
+      status: 401,
+    });
+    // Rejected: the work goes back with why, and it is asked again.
+    const rejected = {
+      run: runId,
+      outcome: "rejected",
+      comment: "Not during the freeze.",
+      by: "The change board",
+    };
+    expect(await answer(rejected)).toEqual({ ok: true });
+    expect(await answer(rejected)).toMatchObject({ ok: false, status: 409 });
+    await until(
+      async () => t.asked.length,
+      (n) => n === 2,
+    );
+    const [, second] = t.agent.tasks;
+    expect(second?.feedback).toEqual([
+      { author: "The change board, at `board`", body: "Not during the freeze." },
+    ]);
+    const again = JSON.parse(t.asked[1]?.body ?? "{}");
+    expect(again.attempt).toBe(2);
+    // Approved: the ticket goes on, to its merge.
+    const text = JSON.stringify({ run: again.run, outcome: "approved", by: "The change board" });
+    const at = String(Math.floor(Date.now() / 1000));
+    expect(
+      await t.factory.answerExternal(t.store, again.run, {
+        timestamp: at,
+        signature: externalSignature("board-key", at, text),
+        body: Buffer.from(text),
+      }),
+    ).toEqual({ ok: true });
+    const done = await until(
+      () => t.state("EX-1"),
+      (s) => s.phase === "merge",
+    );
+    expect(done.status).toBe("waiting");
+  });
+
+  it("fails an external stage whose answer does not come in time, or whose system refuses", async () => {
+    const parsed = parseFactoryYaml(
+      `version: 1
+models: { default: anthropic/claude-opus-5-5 }
+stages:
+  implement: { agent: developer, gate: auto }
+  board: { uses: org://board }
+`,
+      {
+        stages: {
+          board: { kind: "external", url: "https://changes.example.com/n", secret: "board" },
+        },
+      },
+    );
+    if (!parsed.ok) throw new Error(JSON.stringify(parsed.errors));
+    const t = await setUp(commitFile("feature.txt", "v1\n"), parsed.config);
+    t.tracker.tickets.push({ externalId: "EX-2", title: "Change", body: "Do it.", labels: [] });
+    await t.poll();
+    await until(
+      async () => t.asked.length,
+      (n) => n === 1,
+    );
+    const runId = JSON.parse(t.asked[0]?.body ?? "{}").run as string;
+    // As if its time were up.
+    await db.pool.query(
+      `update runs set external = jsonb_set(external, '{answerBy}', to_jsonb((now() - interval '1 minute')::text)) where id = $1`,
+      [runId],
+    );
+    // The next try's request is refused: then a person looks.
+    t.asked.status = 503;
+    await t.poll();
+    const blocked = await until(
+      () => t.state("EX-2"),
+      (s) => s.phase === "blocked",
+    );
+    expect(blocked.reason).toContain("changes.example.com answered 503");
+    const first = await db.pool.query("select status, error from runs where id = $1", [runId]);
+    expect(first.rows[0]).toEqual({
+      status: "failed",
+      error: "no answer from changes.example.com in time",
+    });
   });
 
   it("deploys to each environment at the ticket's branch and checks it", async () => {

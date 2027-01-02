@@ -15,6 +15,7 @@ import {
   conflictTag,
   deliveredPaths,
   deployName,
+  type ExternalStage,
   earlier as earlierStages,
   type FactoryConfig,
   type Feedback,
@@ -54,6 +55,7 @@ import {
 } from "@nightmill/core";
 import type { RunInput } from "@nightmill/db";
 import type { GitMirror } from "@nightmill/git";
+import type { Secret } from "@nightmill/sdk";
 import {
   type AgentEvent,
   type AgentInvocation,
@@ -124,6 +126,14 @@ import {
   policyOf,
   readEvidence,
 } from "./evidence.js";
+import {
+  answerFeedback,
+  type ExternalAnswer,
+  ExternalAnswer as ExternalAnswerSchema,
+  type ExternalRequest,
+  externallySigned,
+  sendExternal,
+} from "./external.js";
 import { scanReverts } from "./failures.js";
 import { FOLLOW_UPS_NOTE, type FollowUpProposal, parseFollowUps } from "./follow-ups.js";
 import { LEARN_PROMPT, learningNotes } from "./learning.js";
@@ -198,7 +208,14 @@ export interface FactoryOptions {
   recordings?: Recordings;
   /** The images of nightmill's checks, as the deployment built or fetched them. */
   checkImages?: Partial<Record<BuiltinCheck, string>>;
+  /** The secret an `external` stage signs with: `stages_<name>`, by `<name>`. */
+  stageSecret?: (name: string) => Promise<Secret>;
+  /** For `external` stages' requests; `fetch` by default. */
+  fetch?: typeof fetch;
 }
+
+/** What a run is of: an agent's work, a command, a check, or a call to another system. */
+type RunStage = AgentStage | CommandStage | CheckStage | ExternalStage;
 
 const WORKSPACE = "/workspace";
 /** The home of a check's run, as the runner gives it by default; its task goes there. */
@@ -549,11 +566,7 @@ export class Factory {
     });
   }
 
-  #stage(
-    project: Project,
-    ticket: TicketRow,
-    name: string,
-  ): AgentStage | CommandStage | CheckStage {
+  #stage(project: Project, ticket: TicketRow, name: string): RunStage {
     const { stages } = this.#pipeline(project, ticket);
     const stage = stages.find((candidate) => candidate.name === name);
     if (stage === undefined) {
@@ -604,7 +617,12 @@ export class Factory {
         return { kind: "command", name, ...environment.run, atBranch: true };
       }
     }
-    if (stage?.kind !== "agent" && stage?.kind !== "command" && stage?.kind !== "check") {
+    if (
+      stage?.kind !== "agent" &&
+      stage?.kind !== "command" &&
+      stage?.kind !== "check" &&
+      stage?.kind !== "external"
+    ) {
       throw new Error(`stage ${name} has nothing to run`);
     }
     return stage;
@@ -669,7 +687,7 @@ export class Factory {
   async #failover(
     context: CommandContext,
     project: Project,
-    stage: AgentStage | CommandStage | CheckStage,
+    stage: RunStage,
     attempt: number,
   ): Promise<{ model: string; from: string } | undefined> {
     if (stage.kind !== "agent" || attempt <= 1) return undefined;
@@ -718,7 +736,7 @@ export class Factory {
   /** The run's row, created the first time. */
   async #runRow(
     context: CommandContext,
-    stage: AgentStage | CommandStage | CheckStage,
+    stage: RunStage,
     attempt: number,
     /** How the project works as it starts, for the ticket's evidence. */
     policy: Policy,
@@ -1079,6 +1097,13 @@ export class Factory {
         return;
       }
       await this.#runPipeline(context, project, ticket, run.id, ref, stage.pipeline);
+      return;
+    }
+    // Another system decides: asked once; its answer comes at the callback.
+    if (stage.kind === "external") {
+      if (run.status === "running") return;
+      if (await this.#holdIfStopped(context, project, run.id, ref)) return;
+      await this.#askExternal(context, project, ticket, run.id, ref, stage);
       return;
     }
     if (run.status === "running") {
@@ -1985,6 +2010,188 @@ export class Factory {
    * Starts the pipeline once (its id is kept, so a restart follows the same
    * one), then asks the host how it goes until it ends or its time is up.
    */
+  /** Asks the system of an `external` stage; the run waits, with no sandbox, for its answer. */
+  async #askExternal(
+    context: CommandContext,
+    project: Project,
+    ticket: TicketRow,
+    runId: string,
+    ref: RunRef,
+    stage: ExternalStage,
+  ): Promise<void> {
+    const { publicUrl, stageSecret, pool, mirror } = this.#options;
+    const fail = (reason: string) => this.#finish(context, runId, ref, { ok: false, reason });
+    if (publicUrl === undefined) {
+      return fail(
+        "nightmill has no public address (`http.publicUrl`), so the other system has nowhere to answer",
+      );
+    }
+    const secret = await stageSecret?.(stage.secret).catch(() => undefined);
+    if (secret === undefined) {
+      return fail(
+        `the secret \`stages_${stage.secret}\` is not set: set it under Settings → Secrets`,
+      );
+    }
+    const branch = this.#branch(ticket);
+    const change =
+      ticket.cause?.change ??
+      (await project.scm.findChangeRequest(project.repo, branch).catch(() => undefined));
+    const commit = (await mirror.head(project.repo, branch).catch(() => undefined)) ?? null;
+    const answerBy = new Date(Date.now() + stage.answerWithin * 3_600_000);
+    const request: ExternalRequest = {
+      type: "stage.waiting",
+      version: 1,
+      run: runId,
+      stage: stage.name,
+      attempt: ref.attempt,
+      project: project.slug,
+      ticket: {
+        id: context.ticketId,
+        key: ticket.externalId,
+        title: ticket.title,
+        url: ticket.url,
+        link: new URL(`/tickets/${context.ticketId}`, publicUrl).href,
+      },
+      change: { branch, commit, pullRequest: change?.url ?? null },
+      settings: stage.settings,
+      answer: {
+        url: new URL(`/api/v1/hooks/stages/${runId}`, publicUrl).href,
+        by: answerBy.toISOString(),
+      },
+    };
+    const refused = await sendExternal(stage.url, secret.reveal(), request, this.#options.fetch);
+    if (refused !== undefined) return fail(refused);
+    const host = new URL(stage.url).host;
+    await pool.query(
+      `update runs set status = 'running', started_at = now(), external = $2
+       where id = $1 and status = 'queued'`,
+      [runId, { host, sentAt: new Date().toISOString(), answerBy: answerBy.toISOString() }],
+    );
+    await this.#reportCheck(context, ref, { state: "pending", description: `Waiting for ${host}` });
+    context.logger.info("asked another system, and waits for its answer", { runId, host });
+  }
+
+  /**
+   * The answer of an `external` stage's system, at the run's callback: taken
+   * once, signed with the stage's secret, while the run waits. Says why not.
+   */
+  async answerExternal(
+    store: TicketStore,
+    runId: string,
+    delivery: { timestamp?: string; signature?: string; body: Buffer },
+  ): Promise<{ ok: true } | { ok: false; status: 400 | 401 | 409; reason: string }> {
+    const refused = {
+      ok: false,
+      status: 401,
+      reason: "the answer is not signed for this run",
+    } as const;
+    if (!/^[0-9a-f-]{36}$/.test(runId)) return refused;
+    const { pool, stageSecret } = this.#options;
+    const { rows } = await pool.query<{
+      ticketId: string;
+      projectId: string;
+      stage: string;
+      attempt: number;
+      status: string;
+      external: unknown;
+    }>(
+      `select r.ticket_id as "ticketId", t.project_id as "projectId", r.stage, r.attempt,
+         r.status, r.external
+       from runs r join tickets t on t.id = r.ticket_id where r.id = $1`,
+      [runId],
+    );
+    const run = rows[0];
+    if (run === undefined || run.external === null) return refused;
+    const project = await this.#options.projects.get(run.projectId);
+    const ticket = await this.#ticket(run.ticketId);
+    let stage: RunStage;
+    try {
+      stage = this.#stage(project, ticket, run.stage);
+    } catch {
+      return refused;
+    }
+    if (stage.kind !== "external") return refused;
+    const secret = await stageSecret?.(stage.secret).catch(() => undefined);
+    if (
+      secret === undefined ||
+      !externallySigned(secret.reveal(), delivery.timestamp, delivery.signature, delivery.body)
+    ) {
+      return refused;
+    }
+    let answer: ExternalAnswer;
+    try {
+      answer = ExternalAnswerSchema.parse(JSON.parse(delivery.body.toString("utf8")));
+    } catch {
+      return {
+        ok: false,
+        status: 400,
+        reason: "the answer is not `{ run, outcome, comment?, by?, url? }`",
+      };
+    }
+    // Signed for another run of the same secret: not for this one.
+    if (answer.run !== runId) return refused;
+    // Once, and only while the run waits.
+    const approved = answer.outcome === "approved";
+    const summary = [
+      `${approved ? "Approved" : "Rejected"}${answer.by ? ` by ${answer.by}` : ""}`,
+      answer.comment,
+      answer.url,
+    ]
+      .filter(Boolean)
+      .join("\n");
+    const taken = await pool.query(
+      `update runs set status = 'succeeded', finished_at = now() where id = $1 and status = 'running'`,
+      [runId],
+    );
+    if (taken.rowCount === 0) {
+      return { ok: false, status: 409, reason: "the run does not wait for an answer any more" };
+    }
+    const ref = { stage: run.stage, attempt: run.attempt };
+    await store.submit(
+      run.ticketId,
+      {
+        type: "run.succeeded",
+        ...ref,
+        summary: summary.slice(0, 20_000),
+        review: { approved, feedback: answerFeedback(run.stage, answer) },
+      },
+      AGENT,
+    );
+    return { ok: true };
+  }
+
+  /** `external` stages whose answer did not come in time: their runs fail, and a person looks. */
+  async #overdueExternal(store: TicketStore): Promise<void> {
+    const { rows } = await this.#options.pool.query<{
+      id: string;
+      ticketId: string;
+      stage: string;
+      attempt: number;
+      host: string;
+    }>(
+      `update runs set status = 'failed', finished_at = now(),
+         error = 'no answer from ' || (external->>'host') || ' in time'
+       where status = 'running' and external is not null
+         and (external->>'answerBy')::timestamptz < now()
+       returning id, ticket_id as "ticketId", stage, attempt, external->>'host' as host`,
+    );
+    for (const run of rows) {
+      const reason = `no answer from ${run.host} in time`;
+      await store
+        .submit(
+          run.ticketId,
+          { type: "run.failed", stage: run.stage, attempt: run.attempt, reason },
+          AGENT,
+        )
+        .catch((error: unknown) =>
+          this.#options.logger.warn("cannot tell a ticket that its answer did not come", {
+            runId: run.id,
+            reason: errorMessage(error),
+          }),
+        );
+    }
+  }
+
   async #runPipeline(
     context: CommandContext,
     project: Project,
@@ -2395,6 +2602,13 @@ export class Factory {
       return;
     }
     if (run.status !== "running") return;
+    // Waiting for another system's answer: an answer after this is refused.
+    const waiting = await this.#options.pool.query(
+      `update runs set status = 'cancelled', finished_at = now()
+       where id = $1 and status = 'running' and external is not null`,
+      [run.id],
+    );
+    if ((waiting.rowCount ?? 0) > 0) return;
     const handle = await this.#options.runner.attach?.(run.id).catch(() => undefined);
     if (handle === undefined) {
       context.logger.warn("cannot cancel the run: the runner does not know it", { runId: run.id });
@@ -2916,6 +3130,11 @@ export class Factory {
    * tickets that were waiting for the budget, and starts tasks that are due.
    */
   async poll(store: TicketStore): Promise<void> {
+    await this.#overdueExternal(store).catch((error: unknown) =>
+      this.#options.logger.warn("cannot look for answers that did not come", {
+        reason: errorMessage(error),
+      }),
+    );
     const now = Date.now();
     const projects = await this.#options.projects.list();
     const { paused, careful } = await this.#pauses.read(

@@ -54,6 +54,22 @@ export function neededSecrets(config: InstanceConfig): NeededSecret[] {
     add(`audit_${name}_header`, `Audit log to ${name}: a header, such as a token`, true);
     add(`audit_${name}_signing_key`, `Audit log to ${name}: signs it`, true);
   }
+  // `external` stages of the library and the flows, for all projects and each group.
+  const scopes = [config.policies, ...Object.values(config.policies.groups)];
+  const stages = scopes.flatMap((scope) => [
+    ...Object.entries(scope.stages ?? {}),
+    ...Object.values(scope.flows ?? {}).flatMap((flow) =>
+      [...flow.versions, ...(flow.draft ? [flow.draft] : [])].flatMap((version) =>
+        Object.entries(version.stages ?? {}),
+      ),
+    ),
+  ]);
+  for (const [name, stage] of stages) {
+    const { kind, secret } = stage as { kind?: unknown; secret?: unknown };
+    if (kind === "external" && typeof secret === "string") {
+      add(`stages_${secret}`, `The external stage \`${name}\`: signs its calls and answers`);
+    }
+  }
   const copies = config.backups.copies;
   if (copies !== undefined) {
     const kind = copyKind(copies);

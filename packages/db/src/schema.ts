@@ -428,6 +428,11 @@ export const runs = pgTable(
      * by the host's id, its page, and where it ran.
      */
     pipeline: jsonb("pipeline").$type<{ id: string; url: string; ref: string; commit: string }>(),
+    /**
+     * A stage that asked another system: the host it called, when, and until
+     * when it waits for the answer. Set once the request went out.
+     */
+    external: jsonb("external").$type<{ host: string; sentAt: string; answerBy: string }>(),
     /** When the recordings go: set once the ticket is over, or a later run of the stage records. */
     recordingsExpireAt: timestamp("recordings_expire_at", { withTimezone: true }),
     error: text("error"),
