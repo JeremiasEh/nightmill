@@ -873,10 +873,12 @@ describe.skipIf(!databaseUrl)("API", () => {
       expect(rejected.history.filter(({ event }) => event.type === "gate.decided")).toHaveLength(1);
       await toGate(id, "implement", 2);
       expect((await decide(approve("implement").body)).statusCode).toBe(409); // run 1 was decided
-      expect((await decide(approve("implement", 2).body)).json()).toMatchObject({
-        stage: "design",
-        status: "running",
-      });
+      const approved = (await decide(approve("implement", 2).body)).json() as TicketDetailView;
+      expect(approved).toMatchObject({ stage: "design", status: "running" });
+      // Who decided goes with the decision, for approval stages that count people.
+      expect(
+        approved.history.findLast(({ event }) => event.type === "gate.decided")?.event,
+      ).toMatchObject({ decision: "approved", by: "Jo" });
     });
 
     it("answers what the agent asks, in the order it asked", async () => {

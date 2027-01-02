@@ -510,6 +510,17 @@ export const StageInput = z
     autoApprove: z.literal(false).optional().meta({
       description: "`false`: a human has to approve this stage, whatever `risk.autoApprove` says.",
     }),
+    approvals: z
+      .int()
+      .min(1)
+      .max(5)
+      .optional()
+      .meta({
+        description:
+          "An `approval` stage: how many different people approve. From 2 on, the four-eyes " +
+          "principle: nobody who worked on the change by hand counts, and it never passes by " +
+          "itself. Default: 1.",
+      }),
     delivers: z
       .union([DeliveredPath, z.array(DeliveredPath).min(1).max(10)])
       .optional()
@@ -1508,6 +1519,9 @@ function checkStage(
     }
   }
   if (stage.rounds !== undefined && !review) issue("rounds", "only a `review` stage has `rounds`");
+  if (stage.approvals !== undefined && stage.kind !== "approval") {
+    issue("approvals", "only an `approval` stage has `approvals`");
+  }
   const check = stage.kind === "check";
   if (check && stage.image === undefined) issue("image", "a `check` stage names its `image`");
   const external = stage.kind === "external";

@@ -78,15 +78,15 @@ nightmill comes with flows a project takes as `nightmill://<name>`, in `default`
 flows: { default: nightmill://story, agent: developer }
 ```
 
-| Flow           | Stages                                                                                                                                            |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `quick`        | `implementation`, whose gate decides by the project's risk rules                                                                                  |
-| `story`        | `story` (a user story, `nightmill://story`, a person approves it), then `implementation`                                                          |
-| `architecture` | as `story`, and between them `architecture` (the change to the LikeC4 model, `nightmill://architecture`, a person approves it)                    |
-| `reviewed`     | `implementation`, a `review` stage, an `approval` stage                                                                                           |
-| `secure`       | `implementation`, then `security-review`, `api-compatibility` and `migration-review` side by side, then an `approval` stage                       |
-| `docs-only`    | `docs` (changes only `docs/` and `README.md`), `docs-review`, an `approval` stage                                                                 |
-| `regulated`    | as `architecture`, then `security-review`, [`secret-scan` and `licence-check`](#nightmills-checks) side by side, a `risk` and an `approval` stage |
+| Flow           | Stages                                                                                                                                                                      |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `quick`        | `implementation`, whose gate decides by the project's risk rules                                                                                                            |
+| `story`        | `story` (a user story, `nightmill://story`, a person approves it), then `implementation`                                                                                    |
+| `architecture` | as `story`, and between them `architecture` (the change to the LikeC4 model, `nightmill://architecture`, a person approves it)                                              |
+| `reviewed`     | `implementation`, a `review` stage, an `approval` stage                                                                                                                     |
+| `secure`       | `implementation`, then `security-review`, `api-compatibility` and `migration-review` side by side, then an `approval` stage                                                 |
+| `docs-only`    | `docs` (changes only `docs/` and `README.md`), `docs-review`, an `approval` stage                                                                                           |
+| `regulated`    | as `architecture`, then `security-review`, [`secret-scan` and `licence-check`](#nightmills-checks) side by side, a `risk` and an `approval` stage of two people (four eyes) |
 
 A stage of the project's own can use their prompts too: `prompt: nightmill://story` or `nightmill://architecture`, in place of a `repo://` file.
 
@@ -909,6 +909,7 @@ stages:
 
 - **`kind: risk`** rates the change so far. The rules of `risk` rate every change as it is published; with `risk.assess`, the agent rates it at this stage, reading the work as the agent stage before it did, and the stages before it no longer ask it. It always passes. If the agent gives no rating, a person decides how to go on.
 - **`kind: approval`** waits until a person approves: its `approvers`, or those whose roles decide its `gateKind` (`code` by default; or `requirements`, `architecture`). Where `risk.autoApprove` lets changes of the rated risk pass, it passes by itself; `autoApprove: false` has people approve, however low the risk. A high risk always waits for a person, and for `risk.approvers` if you named them.
+- **Four eyes: `approvals: 2`** (up to 5) has that many different people approve, such as `approve: { kind: approval, approvals: 2, approvers: [role:lead] }`. Nobody who took the ticket over and changed it by hand counts, and the stage never passes by itself, whatever the risk. Each approval is kept until there are enough; the ticket shows "1 of 2 approvals". Only approvals in nightmill count there (the web interface, the command line, assistants), by account: an approval on the pull request could come from the same person again. A request for changes on the pull request still sends the work back.
 - **Requesting changes** at an approval stage sends the work back to the agent stage before it, with the comments. The new work is rated anew.
 - **In such a flow, `auto` gates only go on.** Where the flow has a `risk` or `approval` stage, those decide on the risk: an agent stage's `gate: auto` no longer waits for a person when the risk is too high. The rating goes along with the ticket until its code changes again.
 - What a person approved, a person merges, as above.

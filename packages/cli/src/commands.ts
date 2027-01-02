@@ -459,6 +459,7 @@ export async function runTicketCommand(args: string[], env: CommandEnvironment):
         type: "gate.decided",
         stage,
         decision: "approved",
+        // Nobody in particular: an approval stage of four eyes takes it from accounts only.
         feedback: [],
       }));
     // `reject` is its name from before 1.0, as the web interface and the client say it now.

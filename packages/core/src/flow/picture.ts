@@ -58,6 +58,8 @@ function detailOf(stage: Stage): string {
       return stage.to.join(", ");
     case "manual":
       return "a person";
+    case "approval":
+      return stage.approvals === undefined ? "" : `${stage.approvals} people, four eyes`;
     case "check": {
       // nightmill's check by its title; else the image's name, without its registry and
       // digest: `gitleaks`, fails on `high`.

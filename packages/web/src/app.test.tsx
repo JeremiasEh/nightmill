@@ -4328,6 +4328,12 @@ describe("audit log", () => {
         rejected: ["Declined"],
       },
     });
+    // An approval of four eyes: two people, neither of whom changed it by hand.
+    await user.click(await screen.findByRole("button", { name: "Done" }));
+    await user.selectOptions(await screen.findByLabelText("What it is"), "approval");
+    await user.selectOptions(screen.getByLabelText(/^How many people approve/), "2");
+    await user.click(screen.getByRole("button", { name: "Add the stage" }));
+    expect(draft.stages.approval).toEqual({ kind: "approval", approvals: 2 });
     // A project's own flow only uses the library's checks.
     rendered.rerender(view(false));
     await user.click(await screen.findByRole("button", { name: "Done" }));

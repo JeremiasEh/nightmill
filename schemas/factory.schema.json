@@ -342,6 +342,12 @@
             "type": "boolean",
             "const": false
           },
+          "approvals": {
+            "description": "An `approval` stage: how many different people approve. From 2 on, the four-eyes principle: nobody who worked on the change by hand counts, and it never passes by itself. Default: 1.",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5
+          },
           "delivers": {
             "description": "Documents the stage writes instead of code, as files in the repository, such as `docs/stories/<ticket>.md`, or folders ending in `/`, such as `architecture/`. It may change only these; later stages are told to read them.",
             "anyOf": [

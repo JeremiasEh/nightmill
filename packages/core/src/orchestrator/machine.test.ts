@@ -1447,6 +1447,8 @@ describe("taking a ticket over by hand", () => {
     ]);
     expect(back.state).toMatchObject({ phase: "running", attempt: 2, rework: 0 });
     expect(back.state.takenBy).toBeUndefined();
+    // Who changed it by hand stays known, for approvals of four eyes.
+    expect(back.state.authors).toEqual(["Ada"]);
     // Its work waits at the gate again.
     const decided = run(
       phase1,
@@ -1827,6 +1829,52 @@ stages:
       kind: "approval",
       gate: { mode: "review", approvers: ["role:lead"] },
     });
+  });
+
+  it("waits for as many different people as it needs, none who changed it by hand", () => {
+    const config = flow("risk: { autoApprove: medium }\n", "{ kind: approval, approvals: 2 }");
+    expect(config.stages[2]).toMatchObject({ kind: "approval", approvals: 2 });
+    // Four eyes never pass by themselves, however low the risk.
+    const waiting = published(config, "low").state;
+    expect(waiting).toMatchObject({
+      stage: "approve",
+      phase: "gate",
+      reason: "waits for approval of 2 people at `approve`",
+    });
+    const approve = (by?: string) => ({
+      type: "gate.decided" as const,
+      stage: "approve",
+      decision: "approved" as const,
+      feedback: [],
+      ...(by !== undefined && { by }),
+    });
+    const one = run(config, [approve("lee")], { ...waiting, authors: ["ada"] });
+    expect(one.state).toMatchObject({
+      stage: "approve",
+      phase: "gate",
+      approvedBy: ["lee"],
+      reason: "1 of 2 approvals at `approve`: waits for another person",
+    });
+    expect(run(config, [approve("lee")], one.state).ignored).toEqual([
+      "gate.decided: you approved it already: another person approves it",
+    ]);
+    expect(run(config, [approve("ada")], one.state).ignored).toEqual([
+      "gate.decided: you worked on this change by hand: another person approves it",
+    ]);
+    expect(run(config, [approve()], one.state).ignored).toEqual([
+      "gate.decided: who approves has to be known here",
+    ]);
+    const two = run(config, [approve("kim")], one.state).state;
+    expect(two).toMatchObject({ stage: "tests", approved: true, authors: ["ada"] });
+    expect(two.approvedBy).toBeUndefined();
+    // A request for changes starts the count again.
+    const back = run(
+      config,
+      [{ type: "gate.decided", stage: "approve", decision: "rejected", feedback: [] }],
+      one.state,
+    ).state;
+    expect(back).toMatchObject({ stage: "implement", phase: "running" });
+    expect(back.approvedBy).toBeUndefined();
   });
 
   it("sends the work back to the agent when people ask for changes", () => {

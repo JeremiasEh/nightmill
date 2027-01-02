@@ -146,7 +146,7 @@ export const BUILTIN_FLOWS = {
   regulated: {
     title: "Regulated",
     description:
-      "A story and the architecture first, each approved; after the work, an agent reviews security while nightmill's images scan for secrets and check licences, side by side; then the risk is rated and a person approves.",
+      "A story and the architecture first, each approved; after the work, an agent reviews security while nightmill's images scan for secrets and check licences, side by side; then the risk is rated and two people approve, neither of whom changed it by hand.",
     versions: [
       {
         version: 1,
@@ -159,6 +159,26 @@ export const BUILTIN_FLOWS = {
           licences: { uses: "licence-check" },
           risk: { kind: "risk" },
           approval: { kind: "approval" },
+        },
+        edges: [
+          "story -> architecture",
+          "architecture -> implementation",
+          "implementation -> [security, secrets, licences]",
+          "[security, secrets, licences] -> risk",
+          "risk -> approval",
+        ],
+      },
+      {
+        version: 2,
+        stages: {
+          story,
+          architecture,
+          implementation: { agent: FLOW_AGENT, gate: "auto" },
+          security: { uses: "security-review", agent: FLOW_AGENT },
+          secrets: { uses: "secret-scan" },
+          licences: { uses: "licence-check" },
+          risk: { kind: "risk" },
+          approval: { kind: "approval", approvals: 2 },
         },
         edges: [
           "story -> architecture",

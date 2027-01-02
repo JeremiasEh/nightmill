@@ -64,6 +64,8 @@ interface AddFields {
   project: string;
   approved: string;
   rejected: string;
+  /** How many different people approve an `approval` stage. */
+  approvals: number;
 }
 
 /** An `external` stage as the add form writes it. */
@@ -126,6 +128,10 @@ function stageFor(what: string, fields: AddFields) {
       return { suites: list(fields.suites) };
     case "notify":
       return { kind: "notify", to: list(fields.to) };
+    case "approval":
+      return fields.approvals > 1
+        ? { kind: "approval", approvals: fields.approvals }
+        : { kind: "approval" };
     case "check":
       return { kind: "check", image: fields.image.trim() };
     case "external":
@@ -380,6 +386,7 @@ function AddPanel({
   const [project, setProject] = useState("");
   const [approved, setApproved] = useState("Approved");
   const [rejected, setRejected] = useState("Declined");
+  const [approvals, setApprovals] = useState(1);
   const reviews = builtin.filter((stage) => stage.kind !== "check");
   const nightmillChecks = builtin.filter((stage) => stage.kind === "check");
   const suggested = freeName(
@@ -419,6 +426,7 @@ function AddPanel({
         project,
         approved,
         rejected,
+        approvals,
       }),
     );
     setName("");
@@ -508,6 +516,25 @@ function AddPanel({
             onChange={(event) => setSuites(event.target.value)}
             placeholder="unit, integration"
           />
+        </label>
+      )}
+      {what === "approval" && (
+        <label className="block space-y-1" htmlFor={`${id}-approvals`}>
+          <span className="block text-xs">
+            How many people approve (from 2: four eyes, never who changed it by hand)
+          </span>
+          <select
+            id={`${id}-approvals`}
+            className="h-9 w-full rounded-md border border-border bg-card px-2 text-sm"
+            value={approvals}
+            onChange={(event) => setApprovals(Number(event.target.value))}
+          >
+            {[1, 2, 3, 4, 5].map((n) => (
+              <option key={n} value={n}>
+                {n}
+              </option>
+            ))}
+          </select>
         </label>
       )}
       {what === "notify" && (

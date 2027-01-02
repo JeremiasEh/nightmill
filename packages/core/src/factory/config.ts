@@ -271,6 +271,11 @@ export interface ApprovalStage extends StageBase {
   gateKind?: "requirements" | "architecture" | "code";
   /** `false`: people approve, however low the risk. */
   autoApprove?: false;
+  /**
+   * How many different people approve. From 2 on, nobody who worked on the
+   * change by hand counts, and it never passes by itself.
+   */
+  approvals?: number;
 }
 
 /**
@@ -707,6 +712,7 @@ function normalizeStage(input: ValidInput, name: string, stage: ValidStage): Sta
       kind: "approval",
       ...optional("gateKind", stage.gateKind as ApprovalStage["gateKind"]),
       ...optional("autoApprove", stage.autoApprove),
+      ...(stage.approvals !== undefined && stage.approvals > 1 && { approvals: stage.approvals }),
     };
   }
   if (stage.kind === "notify") {
