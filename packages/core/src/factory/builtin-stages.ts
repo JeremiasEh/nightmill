@@ -1,3 +1,4 @@
+import { insertAfter } from "../flow/graph.js";
 import type { AgentStage, FactoryConfig } from "./config.js";
 import { deliversDocuments } from "./documents.js";
 
@@ -104,9 +105,5 @@ export function applyRequiredStages(
       uses,
     };
   });
-  return {
-    ...config,
-    stages: [...config.stages.slice(0, last + 1), ...added, ...config.stages.slice(last + 1)],
-    limited: notes,
-  };
+  return { ...config, ...insertAfter(config, code.name, added), limited: notes };
 }

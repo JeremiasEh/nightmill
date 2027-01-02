@@ -42,7 +42,7 @@ import {
   type Stage,
 } from "../factory/config.js";
 import { atMost, type Risk } from "../factory/risk.js";
-import { holds, looksAtRisk } from "../flow/condition.js";
+import { type Facts, holds, looksAtRisk } from "../flow/condition.js";
 import { END, earlier, first, flowOf, isLast, next } from "../flow/graph.js";
 
 /** A review comment to address, as the tracker or the SCM host reports it. */
@@ -567,8 +567,7 @@ function enter(
   };
   // A condition that does not hold leaves the stage out, with why; one not known does not.
   if (stage.when !== undefined) {
-    const facts = { paths: manyPaths ? undefined : (paths ?? []), labels: labels ?? [], risk };
-    if (holds(stage.when, facts) === false) {
+    if (holds(stage.when, factsOf({ ...before, ...ticketWide })) === false) {
       const why = "its `when` does not hold";
       const here = inPhase(stage.name, "running", {
         ...ticketWide,
@@ -841,7 +840,17 @@ function comesAfter(config: FactoryConfig, stage: string, kinds: readonly Stage[
  */
 const actsOnRisk = (config: FactoryConfig) =>
   flowHas(config, ["risk", "approval"]) ||
-  config.stages.some((stage) => stage.when !== undefined && looksAtRisk(stage.when));
+  config.stages.some((stage) => stage.when !== undefined && looksAtRisk(stage.when)) ||
+  flowOf(config).edges.some((edge) => edge.when !== undefined && looksAtRisk(edge.when));
+
+/** What conditions look at: what the ticket changed, its labels and its risk. */
+function factsOf(state: TicketState): Facts {
+  return {
+    paths: state.manyPaths ? undefined : (state.paths ?? []),
+    labels: state.labels ?? [],
+    risk: state.risk,
+  };
+}
 
 /**
  * The `merge` stage that merges what the ticket works on at `from`: that
@@ -912,7 +921,7 @@ function nextEnvironment(
       attempt,
     });
   }
-  const last = isLast(flowOf(config), stage.name);
+  const last = isLast(flowOf(config), stage.name, factsOf(before));
   const auto = stage.environments.at(-1)?.gate.mode === "auto";
   if (
     last &&
@@ -930,7 +939,7 @@ function nextEnvironment(
 
 /** The stage the flow leads to from the current one, or the end of the pipeline. */
 function advance(config: FactoryConfig, before: TicketState): Transition {
-  const then = next(flowOf(config), before.stage ?? "", "passed");
+  const then = next(flowOf(config), before.stage ?? "", "passed", factsOf(before));
   if (then === undefined || then === END) {
     // Its change request is still open, and nightmill does not merge it: a person does,
     // and until then the ticket is not done.
@@ -942,7 +951,21 @@ function advance(config: FactoryConfig, before: TicketState): Transition {
   }
   const stage = config.stages.find(({ name }) => name === then);
   if (stage === undefined) return missing(before, then);
-  return enter(config, left(before), stage, 0, []);
+  // Stages listed in between that its way leads past: the ticket does not pass them.
+  const { stages } = flowOf(config);
+  const from = stages.indexOf(before.stage ?? "");
+  const past = from === -1 ? [] : stages.slice(from + 1, Math.max(from + 1, stages.indexOf(then)));
+  const passedBy =
+    past.length === 0
+      ? before
+      : {
+          ...before,
+          skipped: {
+            ...before.skipped,
+            ...Object.fromEntries(past.map((name) => [name, "the ticket's way leads past it"])),
+          },
+        };
+  return enter(config, left(passedBy), stage, 0, []);
 }
 
 /**
@@ -974,7 +997,7 @@ function sendBack(
   detail: string | undefined,
   options: OrchestratorOptions,
 ): Transition {
-  const name = next(flowOf(config), before.stage ?? "", "failed");
+  const name = next(flowOf(config), before.stage ?? "", "failed", factsOf(before));
   const back = config.stages.find((stage) => stage.name === name);
   const tested = (before.tested ?? 0) + 1;
   const max = roundsAt(
@@ -1099,7 +1122,7 @@ function passed(
 ): Transition {
   if ("gate" in stage && stage.gate.mode === "auto") {
     if (
-      isLast(flowOf(config), stage.name) &&
+      isLast(flowOf(config), stage.name, factsOf(before)) &&
       config.risk?.autoMerge &&
       !before.theirs &&
       !before.approved &&
@@ -1188,7 +1211,12 @@ function decideGate(config: FactoryConfig, before: TicketState, stage: Stage): T
   if (risk === undefined) return askHuman(config, before, "the risk of this change is not known");
   if (!atMost(risk.level, upTo))
     return askHuman(config, before, `this change is of ${risk.level} risk`);
-  if (isLast(flowOf(config), stage.name) && rules.autoMerge && !before.theirs && !before.merged) {
+  if (
+    isLast(flowOf(config), stage.name, factsOf(before)) &&
+    rules.autoMerge &&
+    !before.theirs &&
+    !before.merged
+  ) {
     return to(before, { ...before, phase: "merging", status: "running" }, []);
   }
   return advance(config, before);
@@ -1220,10 +1248,10 @@ export function decide(
   switch (event.type) {
     case "ticket.imported": {
       if (state.stage !== undefined) return ignore(state, "the ticket has started already");
-      const name = first(flowOf(config));
+      const labelled = event.labels === undefined ? state : { ...state, labels: event.labels };
+      const name = first(flowOf(config), factsOf(labelled));
       const entered = config.stages.find((candidate) => candidate.name === name);
       if (entered === undefined) return ignore(state, "the pipeline has no stages");
-      const labelled = event.labels === undefined ? state : { ...state, labels: event.labels };
       return enter(config, labelled, entered, 0, []);
     }
 

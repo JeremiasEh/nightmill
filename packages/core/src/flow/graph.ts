@@ -10,6 +10,7 @@
  */
 
 import type { FactoryConfig, Stage } from "../factory/config.js";
+import { type Condition, type Facts, holds } from "./condition.js";
 
 /** The node where a ticket enters its flow. No stage can be called so: stage names have no `@`. */
 export const START = "@start";
@@ -27,6 +28,8 @@ export interface FlowEdge {
   from: string;
   to: string;
   on: Outcome;
+  /** Taken only where it holds; of a stage's ways for one outcome, the first that does. */
+  when?: Condition | undefined;
 }
 
 export interface FlowGraph {
@@ -63,27 +66,89 @@ export function compileStages(stages: readonly Stage[]): FlowGraph {
   return { stages: names, edges: [...passed, ...failed] };
 }
 
-/** The flow of a pipeline: the one it keeps, or its stages one after the other. */
-export function flowOf(config: Pick<FactoryConfig, "flow" | "stages">): FlowGraph {
-  return config.flow ?? compileStages(config.stages);
+/**
+ * The flow of stages with the `edges` a project wrote: its edges first; a
+ * stage with no way on, or only ways with a `when`, goes on to the next one
+ * listed; where work goes back, as `compileStages` says, unless an edge says
+ * otherwise.
+ */
+export function compileFlow(stages: readonly Stage[], edges?: readonly FlowEdge[]): FlowGraph {
+  const listed = compileStages(stages);
+  if (edges === undefined) return listed;
+  const names = stages.map(({ name }) => name);
+  const withDefaults = (on: Outcome, defaults: readonly FlowEdge[], from: readonly string[]) => {
+    const own = edges.filter((edge) => edge.on === on);
+    const starts = [...new Set([...from, ...own.map((edge) => edge.from)])];
+    return starts.flatMap((node) => {
+      const ways = own.filter((edge) => edge.from === node);
+      const open = ways.length === 0 || ways.every((edge) => edge.when !== undefined);
+      return [...ways, ...(open ? defaults.filter((edge) => edge.from === node) : [])];
+    });
+  };
+  const listedEdges = (on: Outcome) => listed.edges.filter((edge) => edge.on === on);
+  return {
+    stages: names,
+    edges: [
+      ...withDefaults("passed", listedEdges("passed"), [START, ...names]),
+      ...withDefaults("failed", listedEdges("failed"), names),
+    ],
+  };
+}
+
+/**
+ * The stages and edges with `added` put after `after`, one after the other:
+ * where the project's edges went on from `after`, they go on from the last
+ * one added.
+ */
+export function insertAfter(
+  config: Pick<FactoryConfig, "stages" | "edges">,
+  after: string,
+  added: readonly Stage[],
+): Pick<FactoryConfig, "stages" | "edges"> {
+  const at = config.stages.findIndex(({ name }) => name === after);
+  const last = added.at(-1);
+  const stages = [...config.stages.slice(0, at + 1), ...added, ...config.stages.slice(at + 1)];
+  if (config.edges === undefined || last === undefined) return { stages };
+  const moved = config.edges.map((edge) =>
+    edge.from === after && edge.on === "passed" ? { ...edge, from: last.name } : edge,
+  );
+  const chain = [after, ...added.map(({ name }) => name)];
+  const into = chain
+    .slice(0, -1)
+    .map((from, index) => ({ from, to: chain[index + 1] as string, on: "passed" as const }));
+  return { stages, edges: [...into, ...moved] };
+}
+
+/** The flow of a pipeline: the one it keeps, or its stages with their edges. */
+export function flowOf(config: Pick<FactoryConfig, "flow" | "stages" | "edges">): FlowGraph {
+  return config.flow ?? compileFlow(config.stages, config.edges);
 }
 
 /**
  * Where a ticket goes from `from` on `outcome`: a stage's name, `END`, or
- * undefined if the flow has no such way.
+ * undefined if the flow has no such way. With what is known of the ticket,
+ * the first way whose `when` holds, or is not known; without, the first way
+ * without a `when`, else the first.
  */
-export function next(flow: FlowGraph, from: string, outcome: Outcome): string | undefined {
-  return flow.edges.find((edge) => edge.from === from && edge.on === outcome)?.to;
+export function next(
+  flow: FlowGraph,
+  from: string,
+  outcome: Outcome,
+  facts?: Facts,
+): string | undefined {
+  const ways = flow.edges.filter((edge) => edge.from === from && edge.on === outcome);
+  if (facts === undefined) return (ways.find((edge) => edge.when === undefined) ?? ways[0])?.to;
+  return ways.find((edge) => edge.when === undefined || holds(edge.when, facts) !== false)?.to;
 }
 
-/** Whether passing `stage` ends the flow. */
-export function isLast(flow: FlowGraph, stage: string): boolean {
-  return next(flow, stage, "passed") === END;
+/** Whether passing `stage` ends the flow, for a ticket of these facts. */
+export function isLast(flow: FlowGraph, stage: string, facts?: Facts): boolean {
+  return next(flow, stage, "passed", facts) === END;
 }
 
 /** The stage a ticket starts in, if the flow has one. */
-export function first(flow: FlowGraph): string | undefined {
-  const to = next(flow, START, "passed");
+export function first(flow: FlowGraph, facts?: Facts): string | undefined {
+  const to = next(flow, START, "passed", facts);
   return to === END ? undefined : to;
 }
 
@@ -116,21 +181,71 @@ export function flowProblems(flow: FlowGraph): string[] {
       problems.push(`\`${from}\` cannot send work back to \`${to}\``);
     }
   }
+  // Of a stage's ways for one outcome, those after one without a `when` are never taken.
   const seen = new Set<string>();
-  for (const { from, on } of flow.edges) {
+  for (const { from, on, when } of flow.edges) {
     const key = `${from} ${on}`;
-    if (seen.has(key)) problems.push(`\`${from}\` has two ways when it has ${on}`);
-    seen.add(key);
+    if (seen.has(key)) {
+      problems.push(`\`${from}\` has two ways when it has ${on}: all but the last need a \`when\``);
+    }
+    if (when === undefined) seen.add(key);
+  }
+  // A way round that no condition leaves would never end.
+  const always = (node: string) =>
+    flow.edges
+      .filter((edge) => edge.from === node && edge.on === "passed" && edge.when === undefined)
+      .map(({ to }) => to);
+  for (const stage of flow.stages) {
+    if (always(stage).some((to) => reach(to, always).has(stage))) {
+      problems.push(`\`${stage}\` leads back to itself with no \`when\` on the way`);
+    }
   }
   if (next(flow, START, "passed") === undefined) problems.push("the flow has no first stage");
   const passing = (from: string) =>
     flow.edges.filter((edge) => edge.from === from && edge.on === "passed").map(({ to }) => to);
-  const reached = reach(START, passing);
+  // Work sent back reaches a stage as well, such as a specification only done again.
+  const any = (from: string) => flow.edges.filter((edge) => edge.from === from).map(({ to }) => to);
+  const reached = reach(START, any);
   for (const stage of flow.stages) {
     if (!reached.has(stage)) problems.push(`\`${stage}\` can never be reached`);
     if (!reach(stage, passing).has(END)) problems.push(`\`${stage}\` never leads to the end`);
   }
   return [...new Set(problems)];
+}
+
+/**
+ * What is wrong with the flow a pipeline's `edges` make: that of
+ * `flowProblems`, and stages that change the ticket's branch after its last
+ * merge, where nothing would merge what they change.
+ */
+export function flowChecks(config: Pick<FactoryConfig, "flow" | "stages" | "edges">): string[] {
+  const flow = flowOf(config);
+  const kindOf = (name: string) => config.stages.find((stage) => stage.name === name)?.kind;
+  const passing = (from: string) =>
+    flow.edges.filter((edge) => edge.from === from && edge.on === "passed").map(({ to }) => to);
+  const merges = flow.stages.filter((name) => kindOf(name) === "merge");
+  const afterMerge = new Set(merges.flatMap((merge) => [...reach(merge, passing)]));
+  const unmerged = flow.stages.filter(
+    (name) =>
+      afterMerge.has(name) &&
+      kindOf(name) !== "merge" &&
+      ![...reach(name, passing)].some((later) => later !== name && kindOf(later) === "merge"),
+  );
+  const changesNothing = new Set<Stage["kind"] | undefined>([
+    "notify",
+    "manual",
+    "tests",
+    "deploy",
+  ]);
+  return [
+    ...flowProblems(flow),
+    ...unmerged
+      .filter((name) => !changesNothing.has(kindOf(name)))
+      .map(
+        (name) =>
+          `\`${name}\` comes after the last merge on its way, but can change the branch: only \`notify\`, tests, deployments and stages a person does come there; lead it to a \`merge\` stage`,
+      ),
+  ];
 }
 
 /** The nodes reachable from `from`, itself included. */

@@ -2,6 +2,7 @@
  * The organization's minimum gates: what no project's `factory.yaml` can go
  * below. They only ever make a pipeline stricter.
  */
+import { insertAfter } from "../flow/graph.js";
 import { applyRequiredStages, type BuiltinStage, changesCode } from "./builtin-stages.js";
 import {
   type FactoryConfig,
@@ -101,7 +102,7 @@ export function applyRequiredSuites(
   return {
     ...config,
     suites,
-    stages: [...config.stages.slice(0, last + 1), stage, ...config.stages.slice(last + 1)],
+    ...insertAfter(config, after.name, [stage]),
     limited: notes,
   };
 }

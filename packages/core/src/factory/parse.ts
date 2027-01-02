@@ -1,5 +1,6 @@
 import { isMap, isNode, isScalar, isSeq, LineCounter, type Node, parseDocument } from "yaml";
 import type { z } from "zod";
+import { flowChecks } from "../flow/graph.js";
 import { type FactoryConfig, type FactoryDefaults, normalizeFactory } from "./config.js";
 import { applyModelLimits } from "./model-limits.js";
 import { FactoryInput, StageInput } from "./schema.js";
@@ -82,6 +83,20 @@ export function parseFactoryYaml(text: string, defaults?: FactoryDefaults): Fact
   const result = FactoryInput.safeParse(input);
   if (result.success) {
     const normalized = normalizeFactory(result.data, defaults);
+    // The graph `edges` make is checked whole, as the flow it will be.
+    if (normalized.edges !== undefined) {
+      const problems = flowChecks(normalized);
+      if (problems.length > 0) {
+        return {
+          ok: false,
+          errors: problems.map((message) => ({
+            path: "edges",
+            message,
+            ...at(locate(doc.contents, ["edges"], "key")),
+          })),
+        };
+      }
+    }
     // Where each stage of the library came from, for those who read the pipeline.
     const config =
       library.origins.size === 0

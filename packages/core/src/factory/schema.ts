@@ -272,6 +272,36 @@ const DeliveredPath = z
   );
 
 /** Whether a stage runs: data, never code. Every field has to hold. */
+/** `<from> -> <to>`, with `start` and `end` for the ends of the flow. */
+export const EDGE_PATTERN =
+  /^\s*([a-z][a-z0-9]*(?:-[a-z0-9]+)*)\s*(?:->|→)\s*([a-z][a-z0-9]*(?:-[a-z0-9]+)*)\s*$/;
+
+const EDGE_MESSAGE = "write it as `<from> -> <to>`, or as `{ from, to, on, when }`";
+
+const EdgeInput = z.union(
+  [
+    z.string().regex(EDGE_PATTERN, { error: EDGE_MESSAGE }),
+    z
+      .object({
+        from: Name.meta({ description: "A stage, or `start`." }),
+        to: Name.meta({ description: "A stage, or `end`." }),
+        on: z.enum(["passed", "failed"]).optional().meta({
+          description:
+            "`passed` (default): where the ticket goes on; `failed`: where failed work goes back to.",
+        }),
+        when: z
+          .lazy(() => ConditionInput)
+          .optional()
+          .meta({
+            description:
+              "Taken only where it holds; of a stage's ways, the first that holds, or is not known.",
+          }),
+      })
+      .strict(),
+  ],
+  { error: EDGE_MESSAGE },
+);
+
 const ConditionInput: z.ZodType<Condition> = z.lazy(() =>
   z
     .object({
@@ -776,8 +806,20 @@ export const FactoryInput = z
           "and by verification stages.",
       }),
     stages: z.record(Name, StageInput).meta({
-      description: "The pipeline. Stages run in the order they are listed.",
+      description:
+        "The pipeline. Stages run in the order they are listed, unless `edges` says otherwise.",
     }),
+    edges: z
+      .array(EdgeInput)
+      .min(1)
+      .max(200)
+      .optional()
+      .meta({
+        description:
+          "The ways between the stages, where they are not one after the other: `<from> -> <to>`, " +
+          "or `{ from, to, on, when }`. `start` and `end` are the ends of the flow. A stage with no " +
+          "way on, or only ways with a `when`, goes on to the next one listed.",
+      }),
     tasks: z.record(Name, TaskInput).optional().meta({
       description: "Work that nightmill starts by itself, such as updating dependencies.",
     }),
@@ -905,9 +947,49 @@ export const FactoryInput = z
         ctx.addIssue({ code: "custom", path: ["stages", name, "kind"], message });
       }
     }
+    // The ends of each way are stages, or the flow's own; where work goes back, an agent works.
+    const writes = (name: string) => {
+      const stage = config.stages[name];
+      return (
+        stage !== undefined &&
+        stage.agent !== undefined &&
+        stage.kind === undefined &&
+        !stage.verifies &&
+        stage.uses === undefined
+      );
+    };
+    for (const reserved of ["start", "end"]) {
+      if (config.edges !== undefined && Object.hasOwn(config.stages, reserved)) {
+        const message =
+          "`start` and `end` are the ends of the flow in `edges`: name the stage otherwise";
+        ctx.addIssue({ code: "custom", path: ["stages", reserved], message });
+      }
+    }
+    for (const [index, edge] of (config.edges ?? []).entries()) {
+      if (typeof edge === "string" && !EDGE_PATTERN.test(edge)) continue; // said already
+      const [from, to, on] =
+        typeof edge === "string"
+          ? [EDGE_PATTERN.exec(edge)?.[1] ?? "", EDGE_PATTERN.exec(edge)?.[2] ?? "", "passed"]
+          : [edge.from, edge.to, edge.on ?? "passed"];
+      const issue = (message: string) =>
+        ctx.addIssue({ code: "custom", path: ["edges", index], message });
+      const known = (name: string) => Object.hasOwn(config.stages, name);
+      if (from === "end") issue("nothing comes after `end`");
+      else if (from !== "start" && !known(from)) issue(`\`${from}\` is no stage`);
+      if (to === "start") issue("nothing leads back to `start`");
+      else if (to !== "end" && !known(to)) issue(`\`${to}\` is no stage`);
+      if (on === "failed" && known(from) && (to === "end" || (known(to) && !writes(to)))) {
+        issue(
+          `failed work goes back to a stage in which an agent does the work; \`${to}\` is none`,
+        );
+      }
+      if (on === "failed" && from === "start") issue("nothing fails at `start`");
+    }
     // What the ticket changes after the last merge would never be merged: after it come only
-    // stages that change nothing, such as deployments from the default branch.
-    const last = stages.findLastIndex(([, stage]) => stage.kind === "merge");
+    // stages that change nothing, such as deployments from the default branch. With `edges`,
+    // the graph says what comes after: see `flowChecks`.
+    const last =
+      config.edges === undefined ? stages.findLastIndex(([, stage]) => stage.kind === "merge") : -1;
     for (const [name, stage] of last === -1 ? [] : stages.slice(last + 1)) {
       const changesNothing =
         stage.kind === "notify" ||

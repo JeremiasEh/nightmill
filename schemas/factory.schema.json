@@ -686,7 +686,53 @@
         "additionalProperties": false,
         "description": "A pipeline stage. Exactly one of `agent`, `suites`, `environments` or `kind` defines what it does; a `manual` stage has none of them."
       },
-      "description": "The pipeline. Stages run in the order they are listed."
+      "description": "The pipeline. Stages run in the order they are listed, unless `edges` says otherwise."
+    },
+    "edges": {
+      "description": "The ways between the stages, where they are not one after the other: `<from> -> <to>`, or `{ from, to, on, when }`. `start` and `end` are the ends of the flow. A stage with no way on, or only ways with a `when`, goes on to the next one listed.",
+      "minItems": 1,
+      "maxItems": 200,
+      "type": "array",
+      "items": {
+        "anyOf": [
+          {
+            "type": "string",
+            "pattern": "^\\s*([a-z][a-z0-9]*(?:-[a-z0-9]+)*)\\s*(?:->|→)\\s*([a-z][a-z0-9]*(?:-[a-z0-9]+)*)\\s*$"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+                "description": "A stage, or `start`."
+              },
+              "to": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+                "description": "A stage, or `end`."
+              },
+              "on": {
+                "description": "`passed` (default): where the ticket goes on; `failed`: where failed work goes back to.",
+                "type": "string",
+                "enum": [
+                  "passed",
+                  "failed"
+                ]
+              },
+              "when": {
+                "description": "Taken only where it holds; of a stage's ways, the first that holds, or is not known.",
+                "$ref": "#/$defs/__schema0"
+              }
+            },
+            "required": [
+              "from",
+              "to"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      }
     },
     "tasks": {
       "description": "Work that nightmill starts by itself, such as updating dependencies.",
