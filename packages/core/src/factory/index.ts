@@ -14,6 +14,7 @@ export {
   type BuiltinFlow,
   type BuiltinFlowName,
   type BuiltinPrompt,
+  withFlowAgent,
 } from "./builtin-flows.js";
 export {
   applyRequiredStages,
@@ -84,6 +85,7 @@ export {
   withProviderHint,
 } from "./model-limits.js";
 export {
+  checkFlow,
   checkLibraryFlow,
   checkLibraryStage,
   type FactoryError,

@@ -5,6 +5,7 @@ import {
   BUILTIN_FLOWS,
   BUILTIN_STAGES,
   type BuiltinFlow,
+  checkFlow,
   deployName,
   type FactoryConfig,
   GATE_KINDS,
@@ -16,6 +17,7 @@ import {
   type TicketEvent,
   type TicketState,
   whyNotTaken,
+  withFlowAgent,
 } from "@nightmill/core";
 import { recordingType } from "@nightmill/git";
 import { appManifest, convertManifest, newAppUrl } from "@nightmill/scm-github";
@@ -99,6 +101,7 @@ import {
   type ProjectSetup,
   ProjectSetupError,
 } from "../instance/project-setup.js";
+import { scopeFactoryOptions } from "../instance/projects.js";
 import { S3Error } from "../instance/s3.js";
 import { type SecretStore, SecretStoreError } from "../instance/secrets.js";
 import {
@@ -166,6 +169,7 @@ import type {
   BackupView,
   ComplianceView,
   DeliveryView,
+  FlowCheckView,
   LoginProblem,
   LoginView,
   NewPasswordView,
@@ -608,6 +612,13 @@ const LibraryFlowInput = z.strictObject({
   title: z.string().trim().min(1).max(200).nullable().optional(),
   description: z.string().trim().max(2000).nullable().optional(),
   stages: z.record(z.string(), z.unknown()),
+  edges: z.array(z.unknown()).max(200).optional(),
+});
+/** A flow to check, as `factory.yaml` writes it. */
+const FlowCheckInput = z.strictObject({
+  stages: z
+    .record(z.string(), z.unknown())
+    .refine((stages) => Object.keys(stages).length <= 100, "a flow has 100 stages at most"),
   edges: z.array(z.unknown()).max(200).optional(),
 });
 const LibraryStageName = z.object({
@@ -1870,13 +1881,25 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
         })),
         builtinFlows: Object.entries(BUILTIN_FLOWS).map(([name, flow]) => {
           const latest = (flow as BuiltinFlow).versions.at(-1);
+          const stages = (latest?.stages ?? {}) as Record<string, unknown>;
+          const edges = latest?.edges ? [...latest.edges] : null;
+          // As projects get it: with the agent that does the work, and the required stages.
+          const options = scopeFactoryOptions(current.config, undefined);
+          const { picture } = checkFlow(
+            {
+              stages: withFlowAgent(stages, options.flowAgent ?? "agent"),
+              ...(edges && { edges }),
+            },
+            options,
+          );
           return {
             name,
             title: flow.title,
             description: flow.description,
             version: latest?.version ?? 1,
-            stages: (latest?.stages ?? {}) as Record<string, unknown>,
-            edges: latest?.edges ? [...latest.edges] : null,
+            stages,
+            edges,
+            picture,
           };
         }),
         changeable: !current.locked && current.sources.policies !== "file",
@@ -2143,6 +2166,21 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       });
       // The organization's flows. A change is a draft; publishing makes it the next version,
       // which projects that follow the flow take, and those that pin one do not.
+      // Reads only: anyone who reads the policies may see how a flow would run.
+      app.post(
+        `${prefix}/flows/check`,
+        { config: { role: "viewer" } },
+        async (request): Promise<FlowCheckView> => {
+          const group = groupOf(request);
+          const { config } = await policies.load();
+          if (group !== undefined && !Object.hasOwn(config.policies.groups, group)) {
+            throw new ApiError(404, `there is no project group ${group}`);
+          }
+          const flow = parse(FlowCheckInput, request.body);
+          const { errors, picture } = checkFlow(flow, scopeFactoryOptions(config, group));
+          return { problems: errors.map(({ path, message }) => ({ path, message })), picture };
+        },
+      );
       app.put(`${prefix}/flows/:name`, maintained, async (request) => {
         const { name } = parse(LibraryStageName, request.params);
         await notTheCompanys(request, "flows", name);
@@ -4901,6 +4939,14 @@ function policiesDocs(prefix: string, part: string): Record<string, RouteDoc> {
     [`DELETE ${prefix}/stages/:name`]: {
       summary: `Removes a stage of the library${part}`,
       answer: "`{ version }`",
+    },
+    [`POST ${prefix}/flows/check`]: {
+      summary: `Checks a flow as projects would take it, and how it runs${part}`,
+      description:
+        "The body has the flow's `stages` and `edges` as `factory.yaml` writes them. The answer says what is wrong, by where, with the library's stages, the models and the minimum gates, and the flow as a picture: its nodes and the ways between them, as the engine follows them, with the required stages added. Stores nothing.",
+      body: FlowCheckInput,
+      answer:
+        "`FlowCheckView`: `{ problems: [{ path, message }], picture: { nodes, edges } | null }`",
     },
     [`PUT ${prefix}/flows/:name`]: {
       summary: `Writes the draft of a flow's next version${part}`,

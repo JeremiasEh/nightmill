@@ -5071,6 +5071,72 @@ describe.skipIf(!databaseUrl)("API", () => {
       await accounts.remove("m@example.com");
     });
 
+    it("checks a flow as projects of a scope would take it, and draws it", async () => {
+      await start({ scm: { github: {} } });
+      await call(
+        "PUT",
+        "/policies/stages/secrets",
+        { body: { agent: "reviewer", verifies: true } },
+        api,
+      );
+      await call("PUT", "/policies/groups/web", { body: { projects: [] } }, api);
+      await call(
+        "PUT",
+        "/policies/groups/web/minimum",
+        { body: { gate: "auto", autoApprove: "medium", autoMerge: true, library: ["secrets"] } },
+        api,
+      );
+      const as = await login("v@example.com", await accounts.add("v@example.com", "V", "viewer"));
+      const headers = { cookie: as.cookie };
+      const flow = {
+        stages: {
+          build: { agent: "developer" },
+          lost: { agent: "reviewer", verifies: true },
+          merge: { kind: "merge" },
+        },
+        edges: ["start -> build", "build -> merge", "merge -> end"],
+      };
+      const all = (
+        await call("POST", "/policies/flows/check", { body: flow, headers }, api)
+      ).json();
+      expect(all.problems).toEqual([{ path: "edges", message: "`lost` can never be reached" }]);
+      expect(all.picture.nodes.map(({ id }: { id: string }) => id)).toEqual([
+        "@start",
+        "build",
+        "lost",
+        "merge",
+        "@end",
+      ]);
+      // In the group, its required stage is added where projects get it.
+      const list = { stages: { build: { agent: "developer" }, merge: { kind: "merge" } } };
+      const web = (
+        await call("POST", "/policies/groups/web/flows/check", { body: list, headers }, api)
+      ).json();
+      expect(web.problems).toEqual([]);
+      expect(web.picture.nodes.map(({ id }: { id: string }) => id)).toEqual([
+        "@start",
+        "build",
+        "secrets",
+        "merge",
+        "@end",
+      ]);
+      expect(
+        (await call("POST", "/policies/groups/none/flows/check", { body: list, headers }, api))
+          .statusCode,
+      ).toBe(404);
+      expect(
+        (
+          await call(
+            "POST",
+            "/policies/flows/check",
+            { body: { stages: { a: { kind: "x" } } }, headers },
+            api,
+          )
+        ).json().picture,
+      ).toBeNull();
+      await accounts.remove("v@example.com");
+    });
+
     it("may be read by everyone, changed by admins", async () => {
       await start();
       const as = await login("r@example.com", await accounts.add("r@example.com", "R", "viewer"));

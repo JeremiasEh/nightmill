@@ -1,9 +1,12 @@
 import { randomBytes } from "node:crypto";
 import {
+  describeCondition,
   type FactoryConfig,
+  flowPicture,
   formatFactoryError,
   gateKindOf,
   parseFactoryYaml,
+  pipelineFor,
 } from "@nightmill/core";
 import type { GitMirror } from "@nightmill/git";
 import type { Logger, RepoRef, ScmHost } from "@nightmill/sdk";
@@ -618,10 +621,15 @@ function pipelineView(factory: FactoryConfig): NonNullable<ProjectSettingsView["
     },
     tasks: factory.tasks.map(({ name }) => name),
     flow: factory.flowRef ?? null,
-    flowRules: (factory.flowRules ?? []).map(({ flow, when }) => ({
-      flow,
-      when: JSON.stringify(when),
-    })),
+    flowRules: (factory.flowRules ?? []).map(({ flow, when }) => {
+      const pipeline = pipelineFor(factory, flow);
+      return {
+        flow,
+        when: describeCondition(when),
+        picture: pipeline === undefined ? null : flowPicture(pipeline),
+      };
+    }),
+    picture: flowPicture(factory),
     readinessTask: factory.tasks.some(({ on }) => on.type === "readiness"),
     limited: factory.limited ?? [],
   };

@@ -11,6 +11,7 @@ import type {
   CostView,
   DeliveryView,
   Eval,
+  FlowCheckView,
   GitHubAppForm,
   LoginView,
   ModelPriceView,
@@ -302,6 +303,15 @@ export const setLibraryStage = (name: string, stage: Record<string, unknown>, gr
     body: stage,
   });
 /** The draft of a flow's next version: its `stages` and `edges` as `factory.yaml` writes them. */
+/** How a flow would run for projects of the scope, and what is wrong with it. */
+export const checkFlow = (
+  flow: { stages: Record<string, unknown>; edges?: unknown[] | null },
+  group?: string,
+) =>
+  request<FlowCheckView>("POST", `${policiesPath(group)}/flows/check`, {
+    body: { stages: flow.stages, ...(Array.isArray(flow.edges) && { edges: flow.edges }) },
+  });
+export type { FlowCheckView };
 export const setFlowDraft = (
   name: string,
   draft: {

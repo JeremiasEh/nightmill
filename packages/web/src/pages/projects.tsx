@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { type FormEvent, useRef, useState } from "react";
 import { ExternalLink } from "../components/external-link.js";
+import { PictureOf } from "../components/flow/shown.js";
 import { Flow, FlowStep, StepNumber } from "../components/flow.js";
 import { Message } from "../components/message.js";
 import { ModelSelect } from "../components/model-select.js";
@@ -478,6 +479,7 @@ function Pipeline({ project }: { project: ProjectSettingsView }) {
   const { pipeline } = project;
   const [proposing, setProposing] = useState(false);
   const [proposed, setProposed] = useState<{ pullRequest: string; changes: string[] }>();
+  const [drawn, setDrawn] = useState(false);
   return (
     <div className="mt-4 border-t pt-3">
       <h3 className="mb-2 font-medium">
@@ -519,6 +521,19 @@ function Pipeline({ project }: { project: ProjectSettingsView }) {
               </FlowStep>
             )}
           </Flow>
+          {pipeline.picture && (
+            <div className="mt-3">
+              <Button
+                className="h-8"
+                variant="outline"
+                aria-expanded={drawn}
+                onClick={() => setDrawn(!drawn)}
+              >
+                {drawn ? "Hide the picture" : "Show the flow as a picture"}
+              </Button>
+              {drawn && <PictureOf picture={pipeline.picture} />}
+            </div>
+          )}
           {followOf(pipeline) && <p className="mt-3">{followOf(pipeline)}</p>}
           {pipeline.flow && (
             <p className="mt-3 text-muted-foreground">
@@ -529,10 +544,16 @@ function Pipeline({ project }: { project: ProjectSettingsView }) {
             <div className="mt-3 text-muted-foreground">
               Some tickets get another flow, by their labels; the first that fits counts:
               <ul className="mt-1 list-disc pl-5">
-                {(pipeline.flowRules ?? []).map(({ flow, when }) => (
+                {(pipeline.flowRules ?? []).map(({ flow, when, picture }) => (
                   <li key={`${flow} ${when}`}>
-                    <code>{flow === "own" ? "the project's own stages" : flow}</code> when{" "}
-                    <code>{when}</code>
+                    <code>{flow === "own" ? "the project's own stages" : flow}</code> for tickets
+                    with the {when}
+                    {picture && (
+                      <details className="mt-1">
+                        <summary className="cursor-pointer">As a picture</summary>
+                        <PictureOf picture={picture} />
+                      </details>
+                    )}
                   </li>
                 ))}
               </ul>

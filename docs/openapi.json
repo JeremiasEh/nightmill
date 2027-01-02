@@ -2528,6 +2528,67 @@
         }
       }
     },
+    "/api/v1/policies/flows/check": {
+      "post": {
+        "operationId": "postPoliciesFlowsCheck",
+        "tags": ["Policies"],
+        "summary": "Checks a flow as projects would take it, and how it runs",
+        "description": "The body has the flow's `stages` and `edges` as `factory.yaml` writes them. The answer says what is wrong, by where, with the library's stages, the models and the minimum gates, and the flow as a picture: its nodes and the ways between them, as the engine follows them, with the required stages added. Stores nothing.\n\nNeeds the role viewer.\n\nAnswers `FlowCheckView`: `{ problems: [{ path, message }], picture: { nodes, edges } | null }`.",
+        "x-nightmill-role": "viewer",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "stages": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {}
+                  },
+                  "edges": {
+                    "maxItems": 200,
+                    "type": "array",
+                    "items": {}
+                  }
+                },
+                "required": ["stages"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`FlowCheckView`: `{ problems: [{ path, message }], picture: { nodes, edges } | null }`",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/policies/groups/{group}": {
       "put": {
         "operationId": "putPoliciesGroupsGroup",
@@ -3471,6 +3532,77 @@
         "responses": {
           "200": {
             "description": "`{ version }`",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/policies/groups/{group}/flows/check": {
+      "post": {
+        "operationId": "postPoliciesGroupsGroupFlowsCheck",
+        "tags": ["Policies"],
+        "summary": "Checks a flow as projects would take it, and how it runs for a project group",
+        "description": "The body has the flow's `stages` and `edges` as `factory.yaml` writes them. The answer says what is wrong, by where, with the library's stages, the models and the minimum gates, and the flow as a picture: its nodes and the ways between them, as the engine follows them, with the required stages added. Stores nothing.\n\nNeeds the role viewer.\n\nAnswers `FlowCheckView`: `{ problems: [{ path, message }], picture: { nodes, edges } | null }`.",
+        "x-nightmill-role": "viewer",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "group",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "stages": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {}
+                  },
+                  "edges": {
+                    "maxItems": 200,
+                    "type": "array",
+                    "items": {}
+                  }
+                },
+                "required": ["stages"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`FlowCheckView`: `{ problems: [{ path, message }], picture: { nodes, edges } | null }`",
             "content": {
               "application/json": {
                 "schema": {}

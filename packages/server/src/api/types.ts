@@ -1,5 +1,6 @@
 /** What the API answers. Times are ISO 8601, costs millionths of a US dollar. */
 import type {
+  FlowPicture,
   GateKind,
   GateMode,
   PublishedChange,
@@ -160,8 +161,10 @@ export interface ProjectSettingsView {
     tasks: string[];
     /** The organization's flow its stages are, as `org://<name>@<version>`; null for its own. */
     flow: string | null;
-    /** Other flows some tickets get, by their labels: the flow, and the labels that choose it. */
-    flowRules: { flow: string; when: string }[];
+    /** Other flows some tickets get, by their labels: the flow, the labels that choose it in words, and how it runs. */
+    flowRules: { flow: string; when: string; picture: FlowPicture | null }[];
+    /** How its tickets' flow runs, where no rule chooses another. */
+    picture: FlowPicture;
     /** Whether a task works on the readiness check's findings: `on: { readiness: true }`. */
     readinessTask: boolean;
     /** What the organization's minimum gates change here. */
@@ -556,6 +559,21 @@ export interface FlowVersionView {
   at: string | null;
 }
 
+/** `POST /policies/flows/check`: a flow as projects would take it. */
+export interface FlowCheckView {
+  /** What is wrong with it, by where in its `stages` or `edges`; empty if nothing. */
+  problems: { path: string; message: string }[];
+  /** How it runs; null if it cannot be read that far. */
+  picture: FlowPicture | null;
+}
+
+export type {
+  FlowPicture,
+  PictureEdge,
+  PictureNode,
+  PictureStage,
+} from "@nightmill/core";
+
 export interface PoliciesContentView {
   principles: { name: string; text: string; required: boolean }[];
   skills: { name: string; description: string; text: string; required: boolean }[];
@@ -701,6 +719,8 @@ export interface PoliciesView extends PoliciesContentView {
     version: number;
     stages: Record<string, unknown>;
     edges: string[] | null;
+    /** How it runs for projects, with the agent that does the work; null if it cannot be drawn. */
+    picture: FlowPicture | null;
   }[];
   /** Projects let off one of the rules, those that ended included. */
   exceptions: PolicyExceptionView[];
