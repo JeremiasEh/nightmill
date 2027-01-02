@@ -6,7 +6,10 @@
  * `x-nightmill-signature: sha256=<hex>`. See docs/factory-yaml.md#external-stages.
  */
 import { createHmac, timingSafeEqual } from "node:crypto";
+import type { ExternalSystem } from "@nightmill/core";
+import type { Secret } from "@nightmill/sdk";
 import { z } from "zod";
+import { ApprovalError, jiraApproval, serviceNowApproval } from "./approvals.js";
 
 /** How far a signed answer's timestamp may be from now. */
 export const EXTERNAL_TOLERANCE_SECONDS = 5 * 60;
@@ -106,6 +109,56 @@ export async function sendExternal(
   // Only the host: the rest of the address may hold a token.
   if (!response.ok) return `${address.host} answered ${response.status}`;
   return undefined;
+}
+
+/**
+ * A test of an `external` stage's system, which changes nothing there: a
+ * signed `stage.test` request to an address, which its receiver answers with
+ * 2xx and otherwise ignores, or a read of Jira's project or of ServiceNow's
+ * change requests. Says what it found, or throws why it failed.
+ */
+export async function testExternal(
+  stage: string,
+  system: ExternalSystem,
+  secret: Secret,
+  fetcher: typeof fetch = fetch,
+  now = Date.now(),
+): Promise<string> {
+  switch (system.kind) {
+    case "pipeline":
+      throw new ApprovalError("a stage that starts the pipeline is tried on a ticket, not here");
+    case "jira":
+      return jiraApproval.probe(system, secret, fetcher);
+    case "servicenow":
+      return serviceNowApproval.probe(system, secret, fetcher);
+    default: {
+      const address = new URL(system.url);
+      if (address.protocol !== "https:")
+        throw new ApprovalError("the address must start with https://");
+      const body = JSON.stringify({ type: "stage.test", version: 1, stage });
+      const timestamp = String(Math.floor(now / 1000));
+      let response: Response;
+      try {
+        response = await fetcher(address, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "user-agent": "nightmill",
+            [TIMESTAMP_HEADER]: timestamp,
+            [SIGNATURE_HEADER]: externalSignature(secret.reveal(), timestamp, body),
+          },
+          body,
+          redirect: "error",
+          signal: AbortSignal.timeout(15_000),
+        });
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        throw new ApprovalError(`${address.host} could not be reached: ${reason}`);
+      }
+      if (!response.ok) throw new ApprovalError(`${address.host} answered ${response.status}`);
+      return `${address.host} took the signed test request (${response.status})`;
+    }
+  }
 }
 
 /** The feedback an answer gives the agent, as people's comments reach it. */

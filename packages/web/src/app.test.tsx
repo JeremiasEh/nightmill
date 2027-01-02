@@ -3828,6 +3828,28 @@ describe("audit log", () => {
     await user.type(yaml, "kind: [[review");
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(screen.getByRole("alert").textContent).toMatch(/^That is no YAML/);
+    // An external stage can be tried before it is saved.
+    const tried: unknown[] = [];
+    answers["POST /policies/stages/test"] = ({ body }) => {
+      tried.push(body);
+      return [200, { ok: false, said: "changes.example.com answered 401" }];
+    };
+    expect(screen.queryByRole("button", { name: "Send a test call" })).toBeNull();
+    await user.clear(yaml);
+    await user.type(
+      yaml,
+      "kind: external{enter}url: https://changes.example.com/n{enter}secret: board",
+    );
+    await user.click(screen.getByRole("button", { name: "Send a test call" }));
+    expect((await screen.findByRole("status")).textContent).toBe(
+      "The test call failed: changes.example.com answered 401",
+    );
+    expect(tried).toEqual([
+      {
+        name: "pci-review",
+        stage: { kind: "external", url: "https://changes.example.com/n", secret: "board" },
+      },
+    ]);
     await user.clear(yaml);
     await user.type(yaml, "kind: review{enter}prompt: repo://pci.md");
     await user.click(screen.getByRole("button", { name: "Save" }));

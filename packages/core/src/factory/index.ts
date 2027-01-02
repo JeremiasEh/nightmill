@@ -101,6 +101,7 @@ export {
   checkFlow,
   checkLibraryFlow,
   checkLibraryStage,
+  externalSystemOf,
   type FactoryError,
   type FactoryResult,
   formatFactoryError,

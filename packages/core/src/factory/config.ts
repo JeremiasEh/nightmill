@@ -1109,7 +1109,7 @@ export function suitesScript(
     .join("\n");
 }
 
-function externalSystem(stage: ValidStage): ExternalSystem {
+export function externalSystem(stage: ValidStage): ExternalSystem {
   const secret = stage.secret as string;
   const origin = (url: string) => url.replace(/\/$/, "");
   if (stage.pipeline !== undefined) {

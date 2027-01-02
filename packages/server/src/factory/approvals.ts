@@ -118,6 +118,28 @@ export const jiraApproval = {
     return { ref: created.key, url: `${system.url}/browse/${created.key}`, label: created.key };
   },
 
+  /** Whether the account reads the project, and it has the issue type: changes nothing. */
+  async probe(system: Jira, secret: Secret, fetcher = fetch): Promise<string> {
+    const auth = system.email === undefined ? bearer(secret) : basic(system.email, secret);
+    const project = (await call(
+      fetcher,
+      system.url,
+      `rest/api/2/project/${encodeURIComponent(system.project)}`,
+      auth,
+    )) as { name?: unknown; issueTypes?: { name?: unknown }[] };
+    const types = (project.issueTypes ?? []).map(({ name }) => String(name));
+    if (
+      types.length > 0 &&
+      !types.some((type) => type.toLowerCase() === system.issueType.toLowerCase())
+    ) {
+      throw new ApprovalError(
+        `the project ${system.project} has no issue type ${system.issueType}: it has ${types.join(", ")}`,
+      );
+    }
+    const name = typeof project.name === "string" ? ` (${project.name})` : "";
+    return `Jira answered: the account reads the project ${system.project}${name}, which has the issue type ${system.issueType}`;
+  },
+
   async look(system: Jira, secret: Secret, ref: string, fetcher = fetch): Promise<Looked> {
     const auth = system.email === undefined ? bearer(secret) : basic(system.email, secret);
     const issue = (await call(
@@ -162,6 +184,18 @@ export const serviceNowApproval = {
       url: `${system.url}/nav_to.do?uri=change_request.do?sys_id=${encodeURIComponent(id)}`,
       label,
     };
+  },
+
+  /** Whether the account reads change requests: changes nothing. */
+  async probe(system: ServiceNow, secret: Secret, fetcher = fetch): Promise<string> {
+    const auth = system.user === undefined ? bearer(secret) : basic(system.user, secret);
+    await call(
+      fetcher,
+      system.url,
+      "api/now/table/change_request?sysparm_limit=1&sysparm_fields=sys_id",
+      auth,
+    );
+    return "ServiceNow answered: the account reads change requests";
   },
 
   async look(system: ServiceNow, secret: Secret, ref: string, fetcher = fetch): Promise<Looked> {

@@ -10,6 +10,8 @@ import {
 } from "./builtin-flows.js";
 import { changesCode } from "./builtin-stages.js";
 import {
+  type ExternalSystem,
+  externalSystem,
   type FactoryConfig,
   type FactoryDefaults,
   type FlowPipeline,
@@ -374,6 +376,20 @@ export function checkFlow(
  * their values. What depends on the pipeline, such as the suites it names or
  * an agent stage before a review, is checked where a project uses it.
  */
+/** Whom an `external` stage of the library asks, if it is one and has no mistakes. */
+export function externalSystemOf(value: unknown): ExternalSystem | undefined {
+  if (checkLibraryStage(value).length > 0) return undefined;
+  const stage = StageInput.parse(value);
+  if (stage.kind !== "external") return undefined;
+  // What the whole file checks: whom it asks, and with which secret.
+  const asks = [stage.url, stage.jira, stage.servicenow, stage.pipeline].filter(
+    (each) => each !== undefined,
+  );
+  if (asks.length !== 1) return undefined;
+  if (stage.pipeline === undefined && typeof stage.secret !== "string") return undefined;
+  return externalSystem(stage as Parameters<typeof externalSystem>[0]);
+}
+
 export function checkLibraryStage(value: unknown): FactoryError[] {
   const result = StageInput.safeParse(value);
   const errors = result.success

@@ -362,6 +362,11 @@ export const setStagePack = (
 /** Where group maintainers' checks may take their images from. */
 export const setCheckRegistries = (registries: string[]) =>
   request<{ version: number }>("PUT", "/policies/check-registries", { body: { registries } });
+/** Tries an `external` stage's system as written, changing nothing there. */
+export const testLibraryStage = (name: string, stage: Record<string, unknown>) =>
+  request<{ ok: boolean; said: string }>("POST", "/policies/stages/test", {
+    body: { name, stage },
+  });
 export const removeStagePack = (name: string) =>
   request<{ version: number }>("DELETE", `/policies/packs/${encodeURIComponent(name)}`);
 export const stagePackTags = (name: string) =>
