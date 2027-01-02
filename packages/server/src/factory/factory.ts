@@ -7,6 +7,7 @@ import {
   type Cause,
   type ChangedFile,
   type ChangeSize,
+  type CheckStage,
   type CommandStage,
   conflictTag,
   deliveredPaths,
@@ -54,7 +55,10 @@ import {
   type AgentEvent,
   type AgentInvocation,
   type AgentRuntime,
+  type CheckEvent,
   type CheckReport,
+  checkInvocation,
+  type Finding,
   type ImageBuilder,
   type Isolation,
   isRateLimited,
@@ -62,6 +66,7 @@ import {
   type ModelUsage,
   mcpEndpoint,
   modelEndpoint,
+  parseCheckLine,
   type RegistryLogin,
   type RepoRef,
   type RunHandle,
@@ -105,6 +110,7 @@ import {
   sharedBudgetUsedUp,
   spentBy,
 } from "./budget.js";
+import { checkComment, checkVerdict, findingCounts, MAX_FINDINGS } from "./checks.js";
 import { costSinceAPerson, ticketLimitReason, unusualDay, unusualTickets } from "./costs.js";
 import { acceptanceCriteria, criteriaNote } from "./criteria.js";
 import { composePrompt, evalReport, readEvals } from "./evals.js";
@@ -190,6 +196,8 @@ export interface FactoryOptions {
 }
 
 const WORKSPACE = "/workspace";
+/** The home of a check's run, as the runner gives it by default; its task goes there. */
+const CHECK_HOME = "/home/nightmill";
 /** Time limit of a sandbox image's build. */
 const BUILD_TIMEOUT_SECONDS = 1800;
 /** How much of a failed build's output goes into the ticket's history; the run's log has all. */
@@ -536,7 +544,11 @@ export class Factory {
     });
   }
 
-  #stage(project: Project, ticket: TicketRow, name: string): AgentStage | CommandStage {
+  #stage(
+    project: Project,
+    ticket: TicketRow,
+    name: string,
+  ): AgentStage | CommandStage | CheckStage {
     const { stages } = this.#pipeline(project, ticket);
     const stage = stages.find((candidate) => candidate.name === name);
     if (stage === undefined) {
@@ -587,7 +599,7 @@ export class Factory {
         return { kind: "command", name, ...environment.run, atBranch: true };
       }
     }
-    if (stage?.kind !== "agent" && stage?.kind !== "command") {
+    if (stage?.kind !== "agent" && stage?.kind !== "command" && stage?.kind !== "check") {
       throw new Error(`stage ${name} has nothing to run`);
     }
     return stage;
@@ -652,7 +664,7 @@ export class Factory {
   async #failover(
     context: CommandContext,
     project: Project,
-    stage: AgentStage | CommandStage,
+    stage: AgentStage | CommandStage | CheckStage,
     attempt: number,
   ): Promise<{ model: string; from: string } | undefined> {
     if (stage.kind !== "agent" || attempt <= 1) return undefined;
@@ -701,7 +713,7 @@ export class Factory {
   /** The run's row, created the first time. */
   async #runRow(
     context: CommandContext,
-    stage: AgentStage | CommandStage,
+    stage: AgentStage | CommandStage | CheckStage,
     attempt: number,
     /** How the project works as it starts, for the ticket's evidence. */
     policy: Policy,
@@ -1116,7 +1128,11 @@ export class Factory {
     }
 
     // What a command leaves behind goes nowhere, so its branch is only a name.
-    const atBranch = agent !== undefined || (stage.kind === "command" && stage.atBranch === true);
+    // A check looks at the ticket's work, as tests do.
+    const atBranch =
+      agent !== undefined ||
+      stage.kind === "check" ||
+      (stage.kind === "command" && stage.atBranch === true);
     const branch = atBranch ? this.#branch(ticket) : this.#ownBranch(ticket);
     const { mirror, bundles, runner } = this.#options;
     await mirror.sync(project.repo, await project.scm.remote(project.repo));
@@ -1319,6 +1335,22 @@ export class Factory {
           })),
         }),
       });
+    } else if (stage.kind === "check") {
+      const start = await mirror.mergeBase(project.repo, main, base);
+      invocation = checkInvocation({
+        image: stage.image,
+        command: stage.command,
+        home: CHECK_HOME,
+        settings: stage.settings,
+        task: {
+          runId: run.id,
+          stage: stage.name,
+          workspace: WORKSPACE,
+          base: start ?? main,
+          failOn: stage.failOn,
+        },
+      });
+      await this.#reportCheck(context, ref, { state: "pending", description: "Checking" });
     } else {
       invocation = {
         image: project.image,
@@ -1338,7 +1370,8 @@ export class Factory {
       await this.#reportCheck(context, ref, { state: "pending", description: "Running" });
     }
     let { image } = invocation;
-    if (project.config.sandbox !== undefined) {
+    // A check brings its own image; the project's sandbox is for its agents and commands.
+    if (project.config.sandbox !== undefined && stage.kind !== "check") {
       const built = await this.#sandboxImage(context, project, run.id, main, image);
       if (!built.ok) {
         await this.#finish(context, run.id, ref, built);
@@ -1502,6 +1535,15 @@ export class Factory {
     let end: Extract<RunnerEvent, { type: "end" }> | undefined;
 
     const last: string[] = [];
+    // A check is no agent: it reports findings by its own contract.
+    const stageHere =
+      agent === undefined
+        ? this.#pipeline(project, ticket).stages.find(({ name }) => name === ref.stage)
+        : undefined;
+    const check = stageHere?.kind === "check" ? stageHere : undefined;
+    const findings: Finding[] = [];
+    let found = 0;
+    let checked: Extract<CheckEvent, { type: "result" }> | undefined;
     const log = await this.#options.logs.open(runId);
     try {
       await this.#options.pool.query("update runs set log_uri = $2 where id = $1", [
@@ -1515,6 +1557,18 @@ export class Factory {
           break;
         }
         await log.write(event.stream, event.line);
+        if (check !== undefined && event.stream === "stdout") {
+          const parsed = parseCheckLine(event.line);
+          if (parsed?.type === "finding") {
+            found += 1;
+            if (findings.length < MAX_FINDINGS) findings.push(parsed);
+            continue;
+          }
+          if (parsed?.type === "result") {
+            checked = parsed;
+            continue;
+          }
+        }
         if (agent === undefined) {
           last.push(event.line.slice(0, MAX_ERROR_LINE));
           if (last.length > COMMAND_ERROR_LINES) last.shift();
@@ -1578,8 +1632,28 @@ export class Factory {
         ok: false,
         reason: agent
           ? `the agent stopped: ${how}`
-          : [`the command failed: ${how}`, ...last].join("\n"),
+          : [`the ${check ? "check" : "command"} failed: ${how}`, ...last].join("\n"),
         cancelled: end.reason === "cancelled",
+      });
+      return;
+    }
+    if (check !== undefined) {
+      if (checked?.outcome !== "succeeded") {
+        // It could not look: that is no finding. It is tried again, then a person looks.
+        await this.#finish(context, runId, ref, {
+          ok: false,
+          reason: checked ? `the check failed: ${checked.summary}` : "the check reported no result",
+        });
+        return;
+      }
+      const review = checkVerdict(check, findings);
+      await this.#say(context, project, ticket, checkComment(base, check, findings, review));
+      const counts = findingCounts(findings);
+      const more = found > findings.length ? ` (${found} in all; the log has every one)` : "";
+      await this.#finish(context, runId, ref, {
+        ok: true,
+        summary: `${checked.summary}${counts === "" ? "" : `\n\nFound: ${counts}${more}.`}`,
+        review,
       });
       return;
     }

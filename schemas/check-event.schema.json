@@ -1,0 +1,108 @@
+{
+  "$id": "https://nightmill.io/schemas/check-event.schema.json",
+  "title": "nightmill check event, contract 1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "finding"
+        },
+        "severity": {
+          "type": "string",
+          "enum": [
+            "critical",
+            "high",
+            "medium",
+            "low",
+            "info"
+          ]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500,
+          "description": "What is wrong, in one line"
+        },
+        "path": {
+          "description": "The file, in the working copy",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "line": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "rule": {
+          "description": "The check's own name for the rule",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "detail": {
+          "description": "Why it matters, and how to fix it",
+          "type": "string",
+          "maxLength": 100000
+        }
+      },
+      "required": [
+        "type",
+        "severity",
+        "title"
+      ],
+      "additionalProperties": false,
+      "description": "Something the check found"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "log"
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 100000
+        }
+      },
+      "required": [
+        "type",
+        "text"
+      ],
+      "additionalProperties": false,
+      "description": "A note for the run's log"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "result"
+        },
+        "outcome": {
+          "type": "string",
+          "enum": [
+            "succeeded",
+            "failed"
+          ]
+        },
+        "summary": {
+          "type": "string",
+          "maxLength": 100000
+        }
+      },
+      "required": [
+        "type",
+        "outcome",
+        "summary"
+      ],
+      "additionalProperties": false,
+      "description": "The end: `succeeded` once it looked at everything, whatever it found; `failed` if it could not"
+    }
+  ],
+  "description": "One line of a check's output: one of nightmill's events"
+}

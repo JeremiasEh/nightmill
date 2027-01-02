@@ -500,11 +500,12 @@ export const StageInput = z
       .optional()
       .meta({ description: "Settings for the plugin that runs this stage." }),
     kind: z
-      .enum(["merge", "notify", "risk", "approval", "review"])
+      .enum(["merge", "notify", "risk", "approval", "review", "check"])
       .optional()
       .meta({
         description:
-          "A stage that is none of the kinds the other fields define: `merge` merges the " +
+          "A stage that is none of the kinds the other fields define: `check` runs a container " +
+          "image that looks at the change and reports findings, such as a scanner; `merge` merges the " +
           "ticket's pull request (by itself where `risk.autoMerge` lets it, else a person does), " +
           "and the stages after it run once it is merged; `notify` tells channels that the " +
           "ticket got there, and goes on at once; `review` has an agent review the work so " +
@@ -574,6 +575,29 @@ export const StageInput = z
     message: z.string().trim().min(1).max(500).optional().meta({
       description: "For `kind: notify`: what it says. Without it, where the ticket is.",
     }),
+    image: z
+      .string()
+      .regex(
+        /^[a-z0-9][a-z0-9.:_/-]*@sha256:[0-9a-f]{64}$/,
+        "must be an image pinned by its digest: `<registry>/<name>@sha256:<digest>`",
+      )
+      .optional()
+      .meta({
+        description:
+          "For `kind: check`: the image that checks, pinned by its digest, such as " +
+          "`ghcr.io/acme/scanner@sha256:…`. It keeps to nightmill's check contract.",
+      }),
+    command: z.array(z.string().min(1).max(1000)).min(1).max(50).optional().meta({
+      description: "For `kind: check`: what runs in the image. Default: `nightmill-check`.",
+    }),
+    failOn: z
+      .enum(["critical", "high", "medium", "low"])
+      .optional()
+      .meta({
+        description:
+          "For `kind: check`: findings this bad or worse fail it, and the work goes back. " +
+          "Default: `high`.",
+      }),
   })
   .strict()
   .meta({
@@ -1146,13 +1170,14 @@ export const FactoryInput = z
         seenIn.set(name, key);
         const checks =
           stage.suites !== undefined ||
+          stage.kind === "check" ||
           (stage.agent !== undefined &&
             stage.kind === undefined &&
             (stage.verifies === true ||
               (stage.uses !== undefined && !stage.uses.startsWith("org://"))));
         if (!checks) {
           issue(
-            "only tests and stages that verify run side by side: they change nothing, so no two agents push to the branch at once",
+            "only tests, checks and stages that verify run side by side: they change nothing, so no two agents push to the branch at once",
           );
         }
         if (stage.gate !== undefined && stage.gate !== "auto") {
@@ -1322,7 +1347,9 @@ function checkStage(
         ? ["approvers", "gateKind", "autoApprove"]
         : stage.kind === "review"
           ? ["network"]
-          : [];
+          : stage.kind === "check"
+            ? ["network", "with"]
+            : [];
     for (const field of ["gate", "approvers", "gateKind", "network", "with"] as const) {
       if (stage[field] !== undefined && !who.includes(field)) {
         const article = stage.kind === "approval" ? "an" : "a";
@@ -1331,6 +1358,12 @@ function checkStage(
     }
   }
   if (stage.rounds !== undefined && !review) issue("rounds", "only a `review` stage has `rounds`");
+  const check = stage.kind === "check";
+  if (check && stage.image === undefined) issue("image", "a `check` stage names its `image`");
+  for (const field of ["image", "command", "failOn"] as const) {
+    if (stage[field] !== undefined && !check)
+      issue(field, `only a \`check\` stage has \`${field}\``);
+  }
   // Resolved before validation where the organization's library is known: here it is not.
   if (stage.uses?.startsWith("org://")) {
     issue("uses", `your organization's library has no stage \`${stage.uses.slice(6)}\` here`);
@@ -1343,6 +1376,7 @@ function checkStage(
       stage.verifies === true ||
       stage.uses !== undefined ||
       stage.kind === "review" ||
+      stage.kind === "check" ||
       stage.kind === "approval" ||
       stage.kind === "merge";
     if (!fails) {
@@ -1359,9 +1393,13 @@ function checkStage(
     const runs =
       (stage.agent !== undefined && stage.kind === undefined) ||
       stage.suites !== undefined ||
-      review;
+      review ||
+      check;
     if (!runs)
-      issue("limits", "only stages with runs of their own have `limits`: agents, tests, reviews");
+      issue(
+        "limits",
+        "only stages with runs of their own have `limits`: agents, tests, reviews, checks",
+      );
   }
   if (review) {
     // It looks and changes nothing: what it is told, and by which agent and model, is all.

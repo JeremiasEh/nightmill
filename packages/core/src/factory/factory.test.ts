@@ -729,6 +729,77 @@ describe("stages of the organization's library", () => {
   });
 });
 
+describe("check stages", () => {
+  const image = `ghcr.io/acme/scanner@sha256:${"a".repeat(64)}`;
+  const secrets = {
+    kind: "check",
+    description: "Secrets in the code",
+    image,
+    with: { rules: "strict" },
+    failOn: "medium",
+    onFail: { sendBackTo: "build" },
+    limits: { timeout: 10 },
+  };
+
+  it("come from the organization's library, with their image, command and threshold", () => {
+    const result = parseFactoryYaml(
+      withStages("  build: { agent: developer }\n  secrets: { uses: org://secrets }\n"),
+      { stages: { secrets } },
+    );
+    if (!result.ok) throw new Error(JSON.stringify(result.errors));
+    expect(result.config.stages[1]).toEqual({
+      kind: "check",
+      name: "secrets",
+      description: "Secrets in the code",
+      image,
+      command: ["nightmill-check"],
+      failOn: "medium",
+      onFail: { sendBackTo: "build" },
+      limits: { timeout: 10 },
+      network: [],
+      settings: { rules: "strict" },
+      from: "org://secrets",
+    });
+    expect(checkLibraryStage(secrets)).toEqual([]);
+    expect(checkLibraryStage({ kind: "check", image, command: ["scan", "--all"] })).toEqual([]);
+  });
+
+  it("are not written in a project's own file: they run an image on its code", () => {
+    const own = parseFactoryYaml(
+      withStages(`  build: { agent: developer }\n  secrets: { kind: check, image: "${image}" }\n`),
+    );
+    expect(own.ok ? [] : own.errors).toEqual([
+      expect.objectContaining({
+        path: "stages.secrets.kind",
+        message: expect.stringContaining("your organization defines it"),
+        line: 6,
+      }),
+    ]);
+  });
+
+  it("name an image pinned by its digest, and only they have one", () => {
+    const used = (stage: Record<string, unknown>) => {
+      const result = parseFactoryYaml(
+        withStages("  build: { agent: developer }\n  secrets: { uses: org://secrets }\n"),
+        { stages: { secrets: stage } },
+      );
+      return result.ok ? [] : result.errors.map(({ path, message }) => ({ path, message }));
+    };
+    expect(used({ kind: "check" })).toEqual([
+      { path: "stages.secrets.image", message: "a `check` stage names its `image`" },
+    ]);
+    expect(checkLibraryStage({ kind: "check", image: "ghcr.io/acme/scanner:latest" })).toEqual([
+      expect.objectContaining({ path: "image", message: expect.stringContaining("by its digest") }),
+    ]);
+    expect(used({ kind: "check", image, gate: "auto" })).toEqual([
+      { path: "stages.secrets.gate", message: "a `check` stage has no `gate`" },
+    ]);
+    expect(used({ agent: "developer", failOn: "low" })).toEqual([
+      { path: "stages.secrets.failOn", message: "only a `check` stage has `failOn`" },
+    ]);
+  });
+});
+
 describe("conditions on stages", () => {
   it("are kept as they are written", () => {
     const when = {

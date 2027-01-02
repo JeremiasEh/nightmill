@@ -603,14 +603,15 @@
             "additionalProperties": {}
           },
           "kind": {
-            "description": "A stage that is none of the kinds the other fields define: `merge` merges the ticket's pull request (by itself where `risk.autoMerge` lets it, else a person does), and the stages after it run once it is merged; `notify` tells channels that the ticket got there, and goes on at once; `review` has an agent review the work so far, and sends it back with the comments; `risk` rates the risk of the change so far; `approval` waits until people approve, or passes by itself where `risk.autoApprove` lets the rated risk pass.",
+            "description": "A stage that is none of the kinds the other fields define: `check` runs a container image that looks at the change and reports findings, such as a scanner; `merge` merges the ticket's pull request (by itself where `risk.autoMerge` lets it, else a person does), and the stages after it run once it is merged; `notify` tells channels that the ticket got there, and goes on at once; `review` has an agent review the work so far, and sends it back with the comments; `risk` rates the risk of the change so far; `approval` waits until people approve, or passes by itself where `risk.autoApprove` lets the rated risk pass.",
             "type": "string",
             "enum": [
               "merge",
               "notify",
               "risk",
               "approval",
-              "review"
+              "review",
+              "check"
             ]
           },
           "onFail": {
@@ -681,6 +682,32 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 500
+          },
+          "image": {
+            "description": "For `kind: check`: the image that checks, pinned by its digest, such as `ghcr.io/acme/scanner@sha256:…`. It keeps to nightmill's check contract.",
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9.:_/-]*@sha256:[0-9a-f]{64}$"
+          },
+          "command": {
+            "description": "For `kind: check`: what runs in the image. Default: `nightmill-check`.",
+            "minItems": 1,
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1000
+            }
+          },
+          "failOn": {
+            "description": "For `kind: check`: findings this bad or worse fail it, and the work goes back. Default: `high`.",
+            "type": "string",
+            "enum": [
+              "critical",
+              "high",
+              "medium",
+              "low"
+            ]
           }
         },
         "additionalProperties": false,

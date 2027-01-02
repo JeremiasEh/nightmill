@@ -6,7 +6,12 @@ import {
   type TicketState,
   type TicketStatus,
 } from "@nightmill/core";
-import type { AgentEvent, AgentRuntime } from "@nightmill/sdk";
+import {
+  type AgentEvent,
+  type AgentRuntime,
+  type CheckEvent,
+  parseCheckLine,
+} from "@nightmill/sdk";
 import type { Pool } from "pg";
 import {
   type Budget,
@@ -360,6 +365,26 @@ function describe(at: string, event: AgentEvent): LogEntry[] {
   }
 }
 
+function describeCheck(at: string, event: CheckEvent): LogEntry[] {
+  switch (event.type) {
+    case "finding": {
+      const where =
+        event.path === undefined
+          ? ""
+          : ` (${event.path}${event.line === undefined ? "" : `:${event.line}`})`;
+      const rule = event.rule === undefined ? "" : ` [${event.rule}]`;
+      const detail = event.detail === undefined ? "" : `\n${event.detail}`;
+      return [
+        { at, kind: "message", text: `${event.severity}: ${event.title}${where}${rule}${detail}` },
+      ];
+    }
+    case "log":
+      return [{ at, kind: "output", stream: "stdout", text: event.text }];
+    case "result":
+      return [{ at, kind: "result", outcome: event.outcome, text: event.summary }];
+  }
+}
+
 export async function readRunLog(
   { pool, logs, agent }: { pool: Pool; logs: RunLogs; agent: AgentOf },
   orgIds: string[],
@@ -388,11 +413,15 @@ export async function readRunLog(
   const part = await logs.readFrom(run.location, after);
   if (part === undefined) return { ...empty, deleted: true };
   const runtime = run.agent === null ? undefined : await agent(run.agent, run.model);
-  const entries = part.lines.flatMap(({ time, stream, line }): LogEntry[] =>
-    stream === "stdout" && runtime !== undefined
-      ? runtime.parseLine(line).flatMap((event) => describe(time, event))
-      : [{ at: time, kind: "output", stream, text: line }],
-  );
+  const entries = part.lines.flatMap(({ time, stream, line }): LogEntry[] => {
+    if (stream === "stdout" && runtime !== undefined) {
+      return runtime.parseLine(line).flatMap((event) => describe(time, event));
+    }
+    // A run without an agent may be a check: its findings read as what it says.
+    const checked = stream === "stdout" ? parseCheckLine(line) : undefined;
+    if (checked !== undefined) return describeCheck(time, checked);
+    return [{ at: time, kind: "output", stream, text: line }];
+  });
   return { entries, start: part.start, next: part.next, more: part.more, ended, deleted: false };
 }
 

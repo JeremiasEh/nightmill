@@ -308,6 +308,37 @@ export interface RiskStage {
   settings: Record<string, unknown>;
 }
 
+/** How bad a check's finding is, the worst first. */
+export const FINDING_SEVERITIES = ["critical", "high", "medium", "low", "info"] as const;
+export type FindingSeverity = (typeof FINDING_SEVERITIES)[number];
+/** The command a check's image runs, unless the stage names another. */
+export const CHECK_COMMAND = "nightmill-check";
+
+/**
+ * A container image, by digest, looks at the change and reports findings: a
+ * scanner or compliance tool that is not an agent. It gets the working copy
+ * and changes nothing. It passes when no finding is as bad as `failOn`;
+ * otherwise the work goes back, with the findings, as after a verification.
+ */
+export interface CheckStage {
+  kind: "check";
+  name: string;
+  description?: string;
+  when?: Condition;
+  from?: string;
+  onFail?: OnFail;
+  limits?: StageLimits;
+  /** `<registry>/<name>@sha256:<digest>`. */
+  image: string;
+  /** What runs in it; default `nightmill-check`. */
+  command: string[];
+  /** Findings this bad, or worse, fail it. */
+  failOn: Exclude<FindingSeverity, "info">;
+  network: string[];
+  /** Its settings, for the image to read in its task. */
+  settings: Record<string, unknown>;
+}
+
 /** Tells channels that the ticket got here, and goes on at once. */
 export interface NotifyStage {
   kind: "notify";
@@ -335,7 +366,8 @@ export type Stage =
   | NotifyStage
   | ApprovalStage
   | RiskStage
-  | ReviewStage;
+  | ReviewStage
+  | CheckStage;
 
 /** Work nightmill starts by itself. Each time it gets a ticket whose pipeline is just `stage`. */
 export interface Task {
@@ -582,6 +614,15 @@ function normalizeStage(input: ValidInput, name: string, stage: ValidStage): Sta
       suites: stage.suites,
       ...(run && { run }),
       ...(hidden && { hidden: true as const }),
+    };
+  }
+  if (stage.kind === "check") {
+    return {
+      ...base,
+      kind: "check",
+      image: stage.image as string,
+      command: stage.command ?? [CHECK_COMMAND],
+      failOn: stage.failOn ?? "high",
     };
   }
   if (stage.kind === "merge") return { ...base, kind: "merge" };

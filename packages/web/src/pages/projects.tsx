@@ -11,6 +11,7 @@ import {
   Megaphone,
   Rocket,
   ScanSearch,
+  ShieldCheck,
   UserCheck,
 } from "lucide-react";
 import { type FormEvent, useRef, useState } from "react";
@@ -705,6 +706,7 @@ function ProjectFlowForm({
           ]),
         ].sort()}
         builtin={policies.data?.builtinStages ?? []}
+        checks={false}
         onYamlProblem={setYamlProblem}
       />
       {(yamlProblem ?? (propose.isError ? propose.error.message : undefined)) && (
@@ -999,6 +1001,7 @@ const DOER: Record<StageView["kind"], { icon: LucideIcon; text: (stage: StageVie
     icon: ScanSearch,
     text: ({ agent }) => `The agent ${agent ?? "of the work"} reviews it, and changes nothing`,
   },
+  check: { icon: ShieldCheck, text: () => "An image checks the change, and changes nothing" },
 };
 
 /** What happens when the stage is done, in plain words. */

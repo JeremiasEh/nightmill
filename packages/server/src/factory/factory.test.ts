@@ -3802,6 +3802,79 @@ stages:
     });
   });
 
+  it("runs a check's image at the ticket's branch, and sends its findings back", async () => {
+    const image = `registry.example.com/scanner@sha256:${"c".repeat(64)}`;
+    // What the image does, as a script: it finds a key while the file has one.
+    const script = [
+      'echo "scanning"',
+      'if grep -q KEY feature.txt; then echo \'{"type":"finding","severity":"high","title":"A key in the code","path":"feature.txt","line":1,"rule":"keys"}\'; fi',
+      'echo \'{"type":"finding","severity":"low","title":"A long line"}\'',
+      'echo \'{"type":"result","outcome":"succeeded","summary":"Scanned 1 file."}\'',
+    ].join("\n");
+    const parsed = parseFactoryYaml(
+      `version: 1
+models: { default: anthropic/claude-opus-5-5 }
+stages:
+  implement: { agent: developer, gate: auto }
+  secrets: { uses: org://secrets }
+`,
+      {
+        stages: {
+          secrets: { kind: "check", image, command: ["/bin/sh", "-c", script], with: { depth: 1 } },
+        },
+      },
+    );
+    if (!parsed.ok) throw new Error(JSON.stringify(parsed.errors));
+    const t = await setUp(
+      async (work, task) =>
+        commitFile("feature.txt", task.feedback.length === 0 ? "KEY=1\n" : "clean\n")(work, task),
+      parsed.config,
+    );
+    t.tracker.tickets.push({ externalId: "CK-1", title: "C", body: "Do it.", labels: [] });
+    await t.poll();
+    const done = await until(
+      () => t.state("CK-1"),
+      (s) => s.phase === "merge",
+    );
+    expect(done.status).toBe("waiting");
+    // The agent got the findings, the worst first, and fixed them.
+    const [, second] = t.agent.tasks;
+    expect(
+      second?.feedback.map(({ author, body, path, line }) => ({ author, body, path, line })),
+    ).toEqual([
+      {
+        author: "the check `secrets`",
+        body: "high: A key in the code (keys)",
+        path: "feature.txt",
+        line: 1,
+      },
+      { author: "the check `secrets`", body: "low: A long line", path: undefined, line: undefined },
+    ]);
+    // It ran its own image at the ticket's branch, with its task and no network.
+    const checks = t.runner.specs.filter((spec) => spec.about.stage === "secrets");
+    expect(checks).toHaveLength(2);
+    expect(checks[0]).toMatchObject({
+      image,
+      models: [],
+      egress: [],
+      workspace: { branch: "nightmill/ck-1" },
+      env: { NIGHTMILL_TASK: "/home/nightmill/.nightmill/task.json" },
+    });
+    const task = JSON.parse(checks[0]?.files[0]?.content ?? "{}");
+    expect(task).toMatchObject({
+      contract: 1,
+      kind: "check",
+      settings: { depth: 1 },
+      task: { stage: "secrets", workspace: "/workspace", failOn: "high" },
+    });
+    // The pull request says what it found, both times.
+    const said = t.scm.comments
+      .map(({ body }) => body)
+      .filter((body) => body.includes("`secrets`"));
+    expect(said[0]).toContain("found 1 high, 1 low, so the work goes back");
+    expect(said[1]).toContain("found 1 low: nothing as bad as high, so the work goes on");
+  });
+
   it("deploys to each environment at the ticket's branch and checks it", async () => {
     const t = await setUp(
       commitFile("feature.txt", "good\n"),

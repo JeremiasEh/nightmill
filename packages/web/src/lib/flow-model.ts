@@ -209,6 +209,10 @@ export function stageWords(stage: Record<string, unknown>): { kind: string; deta
   const list = (value: unknown) => (Array.isArray(value) ? value.join(", ") : "");
   if (typeof stage.uses === "string") return { kind: "library", detail: stage.uses };
   if (typeof stage.kind === "string") {
+    if (stage.kind === "check" && typeof stage.image === "string") {
+      const image = stage.image.split("@")[0]?.split("/").at(-1) ?? stage.image;
+      return { kind: "check", detail: image };
+    }
     return { kind: stage.kind, detail: stage.kind === "notify" ? list(stage.to) : "" };
   }
   if (stage.suites !== undefined) return { kind: "tests", detail: list(stage.suites) };

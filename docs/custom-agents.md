@@ -214,6 +214,60 @@ docker run --rm --read-only --user 1000:1000 --tmpfs /tmp \
   registry.example.com/agents/my-agent@sha256:… nightmill-agent
 ```
 
+## The check contract
+
+A [`check` stage](factory-yaml.md#checks) runs an image that is not an agent: a
+scanner or a compliance tool. It keeps to a contract of its own, version 1,
+whose JSON Schemas are
+[`schemas/check-task.schema.json`](../schemas/check-task.schema.json) and
+[`schemas/check-event.schema.json`](../schemas/check-event.schema.json).
+
+**The task.** As for agents, nightmill writes it to the path in
+`NIGHTMILL_TASK`, and starts the stage's `command` (default `nightmill-check`)
+in the working copy, at the ticket's branch:
+
+```json
+{
+  "contract": 1,
+  "kind": "check",
+  "home": "/home/nightmill",
+  "settings": { "paths": ["src"] },
+  "task": {
+    "runId": "0f5c…",
+    "stage": "secrets",
+    "workspace": "/workspace",
+    "base": "3a1e…",
+    "failOn": "high"
+  }
+}
+```
+
+`git diff <base> HEAD` in `workspace` is the change to check; a check may look
+at the whole working copy as well. `settings` is the stage's `with`.
+
+**The events**, on standard output, one JSON object per line:
+
+| Event                                                                                                 | What it says                                                                                              |
+| ----------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `{"type":"finding","severity":"high","title":"…","path":"src/a.ts","line":3,"rule":"…","detail":"…"}` | Something it found. `severity` is `critical`, `high`, `medium`, `low` or `info`; all but `title` optional |
+| `{"type":"log","text":"…"}`                                                                           | A note for the run's log                                                                                  |
+| `{"type":"result","outcome":"succeeded","summary":"…"}`                                               | The end, once: `succeeded` once it looked at everything, whatever it found; `failed` if it could not      |
+
+Other lines, and standard error, are kept in the run's log as they are.
+
+**nightmill decides**, not the check: the stage passes when no finding is as
+bad as its `failOn`. Report everything you find; the organization sets the
+threshold. A check that exits with another code than 0, or without a `result`
+of `succeeded`, could not do its work: it is tried again, and then a person
+looks. A tool that writes SARIF needs a few lines that turn each result into a
+`finding`.
+
+The sandbox is an agent's: uid 1000, a read-only root file system, the home
+directory and `/tmp` writable, no capabilities, gVisor where the runner has it,
+and no network but the stage's `network` profiles. What the check changes in
+the working copy is dropped. [`examples/checks/todo`](../examples/checks/todo)
+is a complete check in a few lines of shell.
+
 ## nightmill's own agents
 
 `nightmill-harness <agent>` in the base image runs Claude Code, Codex, Gemini

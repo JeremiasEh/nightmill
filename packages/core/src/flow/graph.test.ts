@@ -304,8 +304,8 @@ edges:
 
   it("are only checks with auto gates, in one group, led to as a group", () => {
     expect(errors("  - tests -> [docs, sign-off]\n")).toEqual([
-      "stages.docs: only tests and stages that verify run side by side: they change nothing, so no two agents push to the branch at once",
-      "stages.sign-off: only tests and stages that verify run side by side: they change nothing, so no two agents push to the branch at once",
+      "stages.docs: only tests, checks and stages that verify run side by side: they change nothing, so no two agents push to the branch at once",
+      "stages.sign-off: only tests, checks and stages that verify run side by side: they change nothing, so no two agents push to the branch at once",
       "stages.sign-off: a stage that runs side by side has an `auto` gate: its group decides as one",
     ]);
     expect(errors("  - build -> [tests, security]\n  - security -> docs\n")).toEqual([
