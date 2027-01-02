@@ -291,6 +291,8 @@ export interface TicketDetailView extends TicketView {
   pipeline?: PipelineStepView[] | null;
   /** Where it can be looked at: environments it was deployed to that name an address. */
   previews?: { stage: string; environment: string; url: string }[];
+  /** The flow it takes, as a picture; null if the project is gone. */
+  flow?: FlowPicture | null;
 }
 
 export interface PipelineStepView {

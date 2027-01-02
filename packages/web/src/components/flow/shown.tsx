@@ -4,6 +4,7 @@ import { lazy, Suspense, useState } from "react";
 import { stringify } from "yaml";
 import { checkFlow } from "../../lib/api.js";
 import { Button } from "../ui/button.js";
+import type { Progress } from "./picture.js";
 
 // Loaded only when a flow is shown: the board and most pages need none of it.
 const Picture = lazy(() => import("./picture.js"));
@@ -23,10 +24,10 @@ export function stageOf(path: string): string | undefined {
 }
 
 /** A picture the server drew, loaded when it is shown. */
-export function PictureOf({ picture }: { picture: FlowPicture }) {
+export function PictureOf({ picture, progress }: { picture: FlowPicture; progress?: Progress }) {
   return (
     <Suspense fallback={<p className="mt-2 text-muted-foreground text-sm">Drawing the flow…</p>}>
-      <Picture picture={picture} />
+      <Picture picture={picture} {...(progress && { progress })} />
     </Suspense>
   );
 }

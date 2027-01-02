@@ -32,9 +32,44 @@ const STAGE_WIDTH = 220;
 const LINE = 16;
 
 /** The lines a stage shows below its name. */
-function linesOf(stage: PictureStage): number {
-  return [stage.detail, stage.when, stage.from].filter(Boolean).length;
+/** How far a ticket got in a stage, for the ticket's page. */
+export type Progress = Record<
+  string,
+  {
+    state: "done" | "skipped" | "working" | "waiting" | "failed" | "next" | "unreached";
+    status: string;
+  }
+>;
+type Shown = PictureStage & { progress?: Progress[string] | undefined };
+
+function linesOf(stage: Shown): number {
+  return [stage.detail, stage.when, stage.from, stage.progress].filter(Boolean).length;
 }
+
+/** The stages with how far the ticket got in each. */
+function withProgress(picture: FlowPicture, progress: Progress | undefined): FlowPicture {
+  if (progress === undefined) return picture;
+  const shown = (stage: PictureStage): Shown => ({ ...stage, progress: progress[stage.name] });
+  return {
+    ...picture,
+    nodes: picture.nodes.map((node) => ({
+      ...node,
+      ...(node.stage && { stage: shown(node.stage) }),
+      ...(node.members && { members: node.members.map(shown) }),
+    })),
+  };
+}
+
+/** The look of a stage by how far the ticket got in it. */
+const PROGRESS_LOOK: Record<Progress[string]["state"], { border: string; text: string }> = {
+  done: { border: "border-success", text: "text-success" },
+  working: { border: "border-info", text: "text-info" },
+  waiting: { border: "border-primary", text: "text-primary" },
+  failed: { border: "border-destructive", text: "text-destructive" },
+  skipped: { border: "border-dashed border-border opacity-70", text: "text-muted-foreground" },
+  next: { border: "border-dashed border-border", text: "text-muted-foreground" },
+  unreached: { border: "border-dashed border-border opacity-70", text: "text-muted-foreground" },
+};
 
 function sizeOf(node: PictureNode): { width: number; height: number } {
   if (node.type === "start" || node.type === "end") return { width: 96, height: 32 };
@@ -53,8 +88,8 @@ function sizeOf(node: PictureNode): { width: number; height: number } {
 
 /** In the editor: handles to connect stages, and the one that is chosen. */
 type Editing = { editable?: boolean; chosen?: boolean };
-type StageData = { stage: PictureStage; wrong: boolean } & Editing;
-type GroupData = { members: PictureStage[]; join: "all" | "any"; wrong: Set<string> } & Editing;
+type StageData = { stage: Shown; wrong: boolean } & Editing;
+type GroupData = { members: Shown[]; join: "all" | "any"; wrong: Set<string> } & Editing;
 type EndData = { type: "start" | "end" } & Editing;
 
 /**
@@ -62,11 +97,40 @@ type EndData = { type: "start" | "end" } & Editing;
  * back, where failed work goes, do not move anything.
  */
 export function layout(
-  picture: FlowPicture,
+  given: FlowPicture,
   wrong: ReadonlySet<string> = new Set(),
   editing?: { chosen?: string | undefined; chosenEdge?: number | undefined },
+  progress?: Progress,
 ): { nodes: Node[]; edges: Edge[]; width: number; height: number } {
   const editable = editing !== undefined;
+  const picture = withProgress(given, progress);
+  // Where the ticket went: from a stage it passed to one it reached.
+  const passed = (id: string) =>
+    id === "@start" ||
+    (() => {
+      const node = picture.nodes.find((each) => each.id === id);
+      const stages = node?.stage ? [node.stage] : (node?.members ?? []);
+      return (
+        stages.length > 0 &&
+        stages.every((stage) => {
+          const state = progress?.[stage.name]?.state;
+          return state === "done" || state === "skipped";
+        })
+      );
+    })();
+  const reached = (id: string) =>
+    id === "@end"
+      ? picture.nodes.length > 0 &&
+        progress !== undefined &&
+        Object.values(progress).every(({ state }) => state === "done" || state === "skipped")
+      : (() => {
+          const node = picture.nodes.find((each) => each.id === id);
+          const stages = node?.stage ? [node.stage] : (node?.members ?? []);
+          return stages.some((stage) => {
+            const state = progress?.[stage.name]?.state;
+            return state !== undefined && state !== "next" && state !== "unreached";
+          });
+        })();
   const graph = new dagre.graphlib.Graph({ multigraph: true });
   graph.setGraph({ rankdir: "TB", nodesep: 36, ranksep: 44, marginx: 8, marginy: 8 });
   graph.setDefaultEdgeLabel(() => ({}));
@@ -120,12 +184,15 @@ export function layout(
     // An edge to a stage that is not there is drawn once it is.
     if (!known.has(edge.from) || !known.has(edge.to)) return [];
     const failed = edge.on === "failed";
+    const taken = progress !== undefined && !failed && passed(edge.from) && reached(edge.to);
     const color =
       editing?.chosenEdge === index
         ? "var(--primary)"
         : failed
           ? "var(--destructive)"
-          : "var(--muted-foreground)";
+          : taken
+            ? "var(--success)"
+            : "var(--muted-foreground)";
     const common = {
       id: `${index}`,
       source: edge.from,
@@ -241,7 +308,7 @@ function Ends({
   );
 }
 
-function StageLines({ stage }: { stage: PictureStage }) {
+function StageLines({ stage }: { stage: Shown }) {
   return (
     <>
       <div className="flex items-baseline gap-2">
@@ -255,14 +322,25 @@ function StageLines({ stage }: { stage: PictureStage }) {
       {stage.from && (
         <div className="truncate font-mono text-muted-foreground text-xs">{stage.from}</div>
       )}
+      {stage.progress && (
+        <div className={`truncate text-xs ${PROGRESS_LOOK[stage.progress.state].text}`}>
+          {stage.progress.status}
+        </div>
+      )}
     </>
   );
+}
+
+/** A stage's border: red where something is wrong with it, else by how far the ticket got. */
+function lookOf(stage: Shown, wrong: boolean): string {
+  if (wrong) return "border-destructive";
+  return stage.progress ? PROGRESS_LOOK[stage.progress.state].border : "border-border";
 }
 
 function StageNode({ data }: NodeProps<Node<StageData>>) {
   return (
     <div
-      className={`h-full rounded-md border bg-card px-3 py-2 text-left ${data.chosen ? "ring-2 ring-primary" : ""} ${data.editable ? "cursor-pointer" : ""} ${data.wrong ? "border-destructive" : "border-border"}`}
+      className={`h-full rounded-md border bg-card px-3 py-2 text-left ${data.chosen ? "ring-2 ring-primary" : ""} ${data.editable ? "cursor-pointer" : ""} ${lookOf(data.stage, data.wrong)}`}
     >
       <Ends editable={data.editable} />
       <StageLines stage={data.stage} />
@@ -283,7 +361,7 @@ function GroupNode({ data }: NodeProps<Node<GroupData>>) {
         {data.members.map((member) => (
           <div
             key={member.name}
-            className={`rounded-md border bg-card px-3 py-1.5 ${data.wrong.has(member.name) ? "border-destructive" : "border-border"}`}
+            className={`rounded-md border bg-card px-3 py-1.5 ${lookOf(member, data.wrong.has(member.name))}`}
           >
             <StageLines stage={member} />
           </div>
@@ -382,11 +460,14 @@ export function summaryOf(picture: FlowPicture): string {
 export default function FlowPictureView({
   picture,
   wrong,
+  progress,
 }: {
   picture: FlowPicture;
   wrong?: ReadonlySet<string>;
+  /** On the ticket's page: how far it got in each stage. */
+  progress?: Progress;
 }) {
-  const { nodes, edges, height } = layout(picture, wrong);
+  const { nodes, edges, height } = layout(picture, wrong, undefined, progress);
   const back = picture.edges.some(({ on }) => on === "failed");
   return (
     <figure className="mt-2">

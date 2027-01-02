@@ -45,6 +45,7 @@ stages: # only needed for `own`
   - **Click a stage** to rename it, change its settings as YAML, remove it, or lead ways from it without the canvas. **Click an arrow** to give it a condition on labels (or any condition, as YAML), to say whether stages side by side go on once all or one of them passed, or to remove it.
   - **Write in the YAML view**, and the canvas follows once it reads.
   - While it changes, nightmill checks it as projects would take it, and says what would stop them, with the stages it is about marked.
+  - A project with stages of its own changes them in the same editor: **Projects → Change its flow…** checks them with the project's groups and minimum, and proposes them as a pull request of its `factory.yaml`.
   - **Compare** shows what changed between two versions, or a version and the draft: the stages and ways added, removed and changed, and the YAML line by line.
 
 #### Which flows a project may take

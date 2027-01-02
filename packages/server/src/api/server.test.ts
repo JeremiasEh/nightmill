@@ -1973,6 +1973,11 @@ describe.skipIf(!databaseUrl)("API", () => {
             proposed.push({ slug, change });
             return { pullRequest: "https://github.com/acme/shop/pull/2", changes: ["x"] };
           },
+          ownFlow: async (slug) => {
+            if (slug !== "shop")
+              throw new ProjectSetupError(`there is no project ${slug}`, "invalid");
+            return { stages: { build: { agent: "developer" } }, edges: null, takes: null };
+          },
           update: async (slug, change, author) => {
             changed.push({ slug, change, author });
             if (slug === "file") {
@@ -2076,6 +2081,20 @@ describe.skipIf(!databaseUrl)("API", () => {
       expect(
         (await call("POST", "/setup/projects/shop/factory", { body: bad }, api)).statusCode,
       ).toBe(400);
+      // Its own flow, to change in the editor and propose as a whole.
+      expect((await call("GET", "/setup/projects/shop/flow", {}, api)).json()).toEqual({
+        stages: { build: { agent: "developer" } },
+        edges: null,
+        takes: null,
+      });
+      expect((await call("GET", "/setup/projects/none/flow", {}, api)).statusCode).toBe(400);
+      const flow = {
+        flow: { stages: { build: { agent: "developer" } }, edges: ["start -> build"] },
+      };
+      expect(
+        (await call("POST", "/setup/projects/shop/factory", { body: flow }, api)).statusCode,
+      ).toBe(200);
+      expect(proposed.at(-1)).toEqual({ slug: "shop", change: flow });
     });
 
     it("is only for admins", async () => {
@@ -5069,6 +5088,53 @@ describe.skipIf(!databaseUrl)("API", () => {
         "project group web: flow policy: projects choose among nightmill://secure",
       );
       await accounts.remove("m@example.com");
+    });
+
+    it("checks a project's own flow as the project would take it", async () => {
+      await start({
+        scm: { github: {} },
+        projects: [{ slug: "shop", repository: "github.com/acme/shop" }],
+      });
+      await call(
+        "PUT",
+        "/policies/stages/secrets",
+        { body: { agent: "reviewer", verifies: true } },
+        api,
+      );
+      await call("PUT", "/policies/groups/web", { body: { projects: ["shop"] } }, api);
+      await call(
+        "PUT",
+        "/policies/groups/web/minimum",
+        { body: { gate: "auto", autoApprove: "medium", autoMerge: true, library: ["secrets"] } },
+        api,
+      );
+      const list = { stages: { build: { agent: "developer" }, merge: { kind: "merge" } } };
+      const checked = (
+        await call("POST", "/setup/projects/shop/flow/check", { body: list }, api)
+      ).json();
+      expect(checked.problems).toEqual([]);
+      expect(checked.picture.nodes.map(({ id }: { id: string }) => id)).toEqual([
+        "@start",
+        "build",
+        "secrets",
+        "merge",
+        "@end",
+      ]);
+      expect(
+        (await call("POST", "/setup/projects/none/flow/check", { body: list }, api)).statusCode,
+      ).toBe(404);
+      const as = await login("v@example.com", await accounts.add("v@example.com", "V", "viewer"));
+      expect(
+        (
+          await call(
+            "POST",
+            "/setup/projects/shop/flow/check",
+            { body: list, headers: { cookie: as.cookie } },
+            api,
+          )
+        ).statusCode,
+      ).toBe(403);
+      await accounts.remove("v@example.com");
     });
 
     it("checks a flow as projects of a scope would take it, and draws it", async () => {

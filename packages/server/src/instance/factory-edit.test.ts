@@ -1,5 +1,6 @@
 import { parseFactoryYaml } from "@nightmill/core";
 import { describe, expect, it } from "vitest";
+import { parse as parseFactoryYamlRaw } from "yaml";
 import { editFactory, FactoryEditError } from "./factory-edit.js";
 
 const FILE = `# How nightmill works here.
@@ -84,5 +85,48 @@ describe("changing factory.yaml for a pull request", () => {
       editFactory(FILE, { stages: { deploy: { environments: { qa: "auto" } } } }),
     ).toThrow("deploy has no environment qa");
     expect(() => editFactory("stages: [", {})).toThrow(FactoryEditError);
+  });
+
+  it("writes the project's own flow as a whole, and says what changed", () => {
+    const stages = {
+      story: { agent: "developer", delivers: "docs/stories/<ticket>.md" },
+      implementation: { agent: "developer", model: "anthropic/claude-opus-5-5", gate: "auto" },
+      tests: { suites: ["unit"] },
+    };
+    const { text, changes } = editFactory(FILE, {
+      flow: {
+        stages,
+        edges: [
+          "start -> story",
+          "story -> implementation",
+          "implementation -> tests",
+          "tests -> end",
+          { from: "tests", to: "implementation", on: "failed" },
+        ],
+      },
+    });
+    expect(changes).toEqual([
+      "stage tests added",
+      "stage deploy removed",
+      "the ways between the stages changed",
+    ]);
+    expect(text).toContain("# How nightmill works here.");
+    expect(text).toContain("autoApprove: low # high risk always waits");
+    const parsed = parseFactoryYaml(text);
+    if (!parsed.ok) throw new Error(JSON.stringify(parsed.errors));
+    expect(parsed.config.stages.map(({ name }) => name)).toEqual([
+      "story",
+      "implementation",
+      "tests",
+    ]);
+    // The same flow changes nothing; without edges, they go.
+    const { edges } = parseFactoryYamlRaw(text) as { edges: unknown[] };
+    expect(editFactory(text, { flow: { stages, edges } }).changes).toEqual([]);
+    expect(editFactory(text, { flow: { stages } }).changes).toEqual([
+      "no edges: the stages run in the order they are listed",
+    ]);
+    expect(() => editFactory("flows: { default: org://standard }\n", { flow: { stages } })).toThrow(
+      "the project takes the flow org://standard",
+    );
   });
 });

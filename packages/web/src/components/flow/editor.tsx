@@ -1,7 +1,7 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { lazy, Suspense, useEffect, useId, useState } from "react";
 import { parse, stringify } from "yaml";
-import { checkFlow } from "../../lib/api.js";
+import type { FlowCheckView } from "../../lib/api.js";
 import {
   addStage,
   connect,
@@ -74,14 +74,18 @@ const textOf = (draft: FlowDraft) =>
 export function FlowEditor({
   value,
   onChange,
-  group,
+  check: checkWith,
+  scope,
   library,
   builtin,
   onYamlProblem,
 }: {
   value: FlowDraft;
   onChange: (draft: FlowDraft) => void;
-  group: string | undefined;
+  /** How projects would take it: for the library's scope, or for one project. */
+  check: (draft: FlowDraft) => Promise<FlowCheckView>;
+  /** Whose rules check it, such as `policies:` or `project:shop`, to keep the answers apart. */
+  scope: string;
   /** The stages of the scope's library, by name. */
   library: string[];
   /** nightmill's stages an agent can take the instructions of. */
@@ -99,8 +103,8 @@ export function FlowEditor({
   }, [value, writing]);
   const checked = useDebounced(value, 400);
   const check = useQuery({
-    queryKey: ["flow-check", group ?? null, checked],
-    queryFn: () => checkFlow(checked, group),
+    queryKey: ["flow-check", scope, checked],
+    queryFn: () => checkWith(checked),
     enabled: Object.keys(checked.stages).length > 0,
     placeholderData: keepPreviousData,
   });

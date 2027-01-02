@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 import {
+  checkFlow,
   dropFlowDraft,
   type PoliciesView,
   publishFlow,
@@ -350,7 +351,8 @@ function FlowForm({
         <FlowEditor
           value={draft}
           onChange={setDraft}
-          group={group}
+          check={(flow) => checkFlow(flow, group)}
+          scope={`policies:${group ?? ""}`}
           library={library}
           builtin={builtinStages}
           onYamlProblem={setYamlProblem}
