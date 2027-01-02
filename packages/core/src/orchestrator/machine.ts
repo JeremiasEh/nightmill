@@ -129,6 +129,10 @@ export interface TicketState {
   approved?: true;
   /** In `taken`: who works on the branch. */
   takenBy?: string;
+  /** Everyone who took the ticket over: at an approval stage of four eyes, they do not count. */
+  authors?: string[];
+  /** At an approval stage that more people approve: who approved so far. */
+  approvedBy?: string[];
   /** Its change request is merged, at a `merge` stage or before it: what follows runs after the merge. */
   merged?: true;
   /** Times the agent ran again to resolve conflicts a `merge` stage met. */
@@ -281,7 +285,14 @@ export type TicketEvent =
       labels?: string[];
     } & RunRef)
   | ({ type: "change.publish_failed"; reason: string } & RunRef)
-  | { type: "gate.decided"; stage: string; decision: "approved" | "rejected"; feedback: Feedback[] }
+  | {
+      type: "gate.decided";
+      stage: string;
+      decision: "approved" | "rejected";
+      feedback: Feedback[];
+      /** Who decided, as `ticket.taken` names them: approval stages of four eyes count people. */
+      by?: string;
+    }
   /** The change request was merged: the work is accepted as it is. */
   | { type: "change.merged" }
   /**
@@ -509,8 +520,10 @@ function ticketWideOf({
   paths,
   manyPaths,
   skipped,
+  authors,
 }: TicketState): Partial<TicketState> {
   return {
+    ...(authors === undefined ? {} : { authors }),
     ...(sentBack === undefined ? {} : { sentBack }),
     ...(labels === undefined ? {} : { labels }),
     ...(paths === undefined ? {} : { paths }),
@@ -718,10 +731,18 @@ function reachApproval(
   stage: ApprovalStage,
   here: TicketState,
 ): Transition {
-  const limit = stage.autoApprove === false ? undefined : config.risk?.autoApprove;
+  const limit =
+    stage.autoApprove === false || (stage.approvals ?? 1) > 1
+      ? undefined
+      : config.risk?.autoApprove;
   const { risk } = here;
   if (limit === undefined || limit === "none") {
-    return chain(before, [], askHuman(config, here, `waits for approval at \`${stage.name}\``));
+    const people = (stage.approvals ?? 1) > 1 ? ` of ${stage.approvals} people` : "";
+    return chain(
+      before,
+      [],
+      askHuman(config, here, `waits for approval${people} at \`${stage.name}\``),
+    );
   }
   if (risk === undefined) {
     return chain(before, [], askHuman(config, here, "the risk of this change is not known"));
@@ -1721,8 +1742,25 @@ export function decide(
         const { approved: _, ...unapproved } = state;
         return backToWriter(config, unapproved, event.feedback, options);
       }
+      const needed = stage.kind === "approval" ? (stage.approvals ?? 1) : 1;
+      if (event.decision === "approved" && needed > 1) {
+        // Four eyes: different people, none of whom changed it by hand.
+        if (event.by === undefined) return ignore(state, "who approves has to be known here");
+        if (state.authors?.includes(event.by)) {
+          return ignore(state, "you worked on this change by hand: another person approves it");
+        }
+        const so = state.approvedBy ?? [];
+        if (so.includes(event.by))
+          return ignore(state, "you approved it already: another person approves it");
+        const approvedBy = [...so, event.by];
+        if (approvedBy.length < needed) {
+          const reason = `${approvedBy.length} of ${needed} approvals at \`${stage.name}\`: waits for another person`;
+          return to(state, { ...state, approvedBy, reason }, []);
+        }
+      }
       // Whatever comes after it without a human, a human merges.
-      const approved: TicketState = { ...state, approved: true };
+      const { approvedBy: _approvals, ...decided } = state;
+      const approved: TicketState = { ...decided, approved: true };
       if (event.decision === "approved" && stage.kind === "deploy") {
         return nextEnvironment(config, approved, stage);
       }
@@ -1826,6 +1864,7 @@ export function decide(
           phase: "taken",
           status: "waiting",
           takenBy: event.by,
+          authors: [...new Set([...(state.authors ?? []), event.by])],
           reason: `${event.by} works on the branch by hand`,
         },
         [],

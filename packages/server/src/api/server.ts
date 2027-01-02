@@ -4966,7 +4966,8 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
             })),
           ]
         : [];
-    return act(request, { type: "gate.decided", stage, decision, feedback }, (state, config) => {
+    const event = { type: "gate.decided", stage, decision, feedback, by: name } as const;
+    return act(request, event, (state, config) => {
       const objects = state.phase === "merge" && decision === "rejected";
       if (state.phase !== "gate" && state.phase !== "manual" && !objects) {
         throw new ApiError(

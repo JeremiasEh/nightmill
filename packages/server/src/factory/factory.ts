@@ -3793,6 +3793,10 @@ export class Factory {
     // Waiting for a person to merge it: only a request for changes still counts.
     if (decision === undefined || (row.phase === "merge" && decision.decision !== "rejected"))
       return;
+    // Four eyes count accounts: a reviewer on the host could be one of them again. (An approval
+    // stage publishes nothing of its own, so today this is never reached; it stays so.)
+    const fourEyes = stage?.kind === "approval" && (stage.approvals ?? 1) > 1;
+    if (fourEyes && decision.decision === "approved") return;
     await store.submit(
       row.ticketId,
       {
@@ -3800,6 +3804,7 @@ export class Factory {
         stage: row.stage,
         decision: decision.decision,
         feedback: decision.feedback,
+        by: decision.by,
       },
       { type: "user", id: decision.by },
     );

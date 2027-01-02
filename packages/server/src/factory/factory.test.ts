@@ -1568,6 +1568,32 @@ stages:
     expect((await t.state("RS-1")).status).toBe("done");
   });
 
+  it("takes approvals of four eyes in nightmill only, not from the pull request", async () => {
+    const config = factoryConfig(`
+risk: { autoApprove: low }
+stages:
+  implement: { agent: developer, gate: auto }
+  approve: { kind: approval, approvals: 2, approvers: [role:architect] }
+`);
+    const t = await setUp(write("docs/notes.md"), config);
+    t.tracker.tickets.push({ externalId: "FE-1", title: "Notes", body: "Notes.", labels: [] });
+    t.scm.results = { state: "passed", failures: [] };
+    await t.poll();
+    const waiting = await until(
+      () => t.state("FE-1"),
+      (s) => s.stage === "approve" && s.phase === "gate",
+    );
+    expect(waiting.reason).toBe("waits for approval of 2 people at `approve`");
+    const head = git(t.origin, "rev-parse", "refs/heads/nightmill/fe-1");
+    t.scm.review("1", { author: "alice", verdict: "approved", body: "", commitSha: head });
+    await t.poll();
+    await t.poll();
+    const after = await t.state("FE-1");
+    expect(after).toMatchObject({ stage: "approve", phase: "gate" });
+    // Not even one of the two: the reviewer could be one of the accounts as well.
+    expect(after.approvedBy).toBeUndefined();
+  });
+
   it("opens a follow-up pull request for what stages after a merge change, and merges it", async () => {
     const config = factoryConfig(`
 risk: { autoApprove: low, autoMerge: true }

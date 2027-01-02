@@ -55,6 +55,17 @@ describe("checkFlow", () => {
     expect(picture?.edges).toContainEqual({ from: "merge", to: "@end", on: "passed" });
   });
 
+  it("says how many people an approval of four eyes waits for", () => {
+    const { picture } = checkFlow(
+      { stages: { build: { agent: "developer" }, approve: { kind: "approval", approvals: 2 } } },
+      defaults,
+    );
+    expect(picture?.nodes[2]?.stage).toMatchObject({
+      kind: "approval",
+      detail: "2 people, four eyes",
+    });
+  });
+
   it("draws stages side by side as one node, and conditions on edges", () => {
     const { errors, picture } = checkFlow(
       {
