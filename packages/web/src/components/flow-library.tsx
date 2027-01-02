@@ -15,6 +15,7 @@ import { Input } from "./ui/input.js";
 import { Textarea } from "./ui/textarea.js";
 
 type LibraryFlow = PoliciesView["flows"][number];
+type BuiltinFlow = PoliciesView["builtinFlows"][number];
 
 const EXAMPLE = `stages:
   build: { agent: developer }
@@ -34,10 +35,13 @@ edges:
  */
 export function FlowLibrarySection({
   flows,
+  builtin,
   group,
   changeable,
 }: {
   flows: LibraryFlow[];
+  /** nightmill's own flows, shown to choose from; none in a group's part. */
+  builtin: BuiltinFlow[];
   /** The project group it belongs to; left out: all projects. */
   group: string | undefined;
   changeable: boolean;
@@ -84,6 +88,35 @@ export function FlowLibrarySection({
         <Button className="mt-3" onClick={() => setEditing("new")}>
           Add a flow
         </Button>
+      )}
+      {builtin.length > 0 && (
+        <details className="mt-4">
+          <summary className="cursor-pointer text-sm">
+            nightmill's flows: projects take them as <code>nightmill://&lt;name&gt;</code>
+          </summary>
+          <p className="mt-2 max-w-2xl text-muted-foreground text-sm">
+            <code>$agent</code> is the agent that does the work: the project's{" "}
+            <code>flows.agent</code>, or else the first agent under Agents. A new version comes with
+            an update of nightmill; a project pins one with <code>@&lt;version&gt;</code>.
+          </p>
+          <div className="mt-2 space-y-3">
+            {builtin.map((flow) => (
+              <Card key={flow.name} className="p-4">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="font-medium">{flow.title}</h3>
+                  <Badge>
+                    <code>nightmill://{flow.name}</code>
+                  </Badge>
+                  <Badge tone="info">version {flow.version}</Badge>
+                </div>
+                <p className="mt-1 text-muted-foreground text-sm">{flow.description}</p>
+                <pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap text-muted-foreground text-sm">
+                  {yamlOf(flow)}
+                </pre>
+              </Card>
+            ))}
+          </div>
+        </details>
       )}
     </section>
   );

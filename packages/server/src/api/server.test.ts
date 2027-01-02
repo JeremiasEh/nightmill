@@ -3972,6 +3972,9 @@ describe.skipIf(!databaseUrl)("API", () => {
         builtinStages: expect.arrayContaining([
           expect.objectContaining({ name: "security-review", title: "Security review" }),
         ]),
+        builtinFlows: expect.arrayContaining([
+          expect.objectContaining({ name: "quick", version: 1 }),
+        ]),
         changeable: true,
       });
       expect(
@@ -4033,6 +4036,7 @@ describe.skipIf(!databaseUrl)("API", () => {
         limited: [],
         exceptions: [],
         builtinStages: expect.any(Array),
+        builtinFlows: expect.any(Array),
         changeable: false,
       });
       expect((await put("style", { text: "x", required: false })).statusCode).toBe(409);

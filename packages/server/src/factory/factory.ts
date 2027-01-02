@@ -126,7 +126,13 @@ import { costOf, type Prices } from "./prices.js";
 import type { Project, Projects } from "./projects.js";
 import { parseQuestions, QUESTIONS_NOTE, questionsMarkdown } from "./questions.js";
 import { Recordings } from "./recordings.js";
-import { repoPath, resolveApprovers, resolveHosts, resolvePrinciples } from "./resolve.js";
+import {
+  builtinPrompt,
+  repoPath,
+  resolveApprovers,
+  resolveHosts,
+  resolvePrinciples,
+} from "./resolve.js";
 import {
   checksFeedback,
   commentCommands,
@@ -756,7 +762,8 @@ export class Factory {
         ? task?.learn
           ? LEARN_PROMPT
           : DEFAULT_PROMPT
-        : await this.#options.mirror.readFile(project.repo, main, repoPath(stage.prompt));
+        : (builtinPrompt(stage.prompt) ??
+          (await this.#options.mirror.readFile(project.repo, main, repoPath(stage.prompt))));
     if (instructions === undefined) throw new Error(`the prompt ${stage.prompt} does not exist`);
     if (ticket.task !== null) {
       const lessons =
@@ -1233,7 +1240,9 @@ export class Factory {
       const verifies = stage.verifies === true && about === undefined;
       if (prompt !== undefined && (about !== undefined || verifies)) {
         const file = stage.prompt;
-        const instructions = file && (await mirror.readFile(project.repo, main, repoPath(file)));
+        const instructions =
+          file &&
+          (builtinPrompt(file) ?? (await mirror.readFile(project.repo, main, repoPath(file))));
         if (file && instructions === undefined)
           throw new Error(`the prompt ${file} does not exist`);
         const start = replay?.start ?? (await mirror.mergeBase(project.repo, main, base));

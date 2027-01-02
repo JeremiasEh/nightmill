@@ -670,6 +670,10 @@ export function factoryOptions(config: InstanceConfig, slug: string) {
         agent.model === undefined ? [] : [[name, agent.model]],
       ),
     ),
+    // nightmill's flows are done by the first agent, unless a project names one.
+    ...(Object.keys(config.agents)[0] !== undefined && {
+      flowAgent: Object.keys(config.agents)[0],
+    }),
   };
 }
 

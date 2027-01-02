@@ -3753,6 +3753,16 @@ describe("audit log", () => {
         costs: {},
         limited: [],
         builtinStages: [],
+        builtinFlows: [
+          {
+            name: "quick",
+            title: "Straight to code",
+            description: "An agent does the work.",
+            version: 1,
+            stages: { implementation: { agent: "$agent", gate: "review" } },
+            edges: null,
+          },
+        ],
         groups: [],
         projects: ["shop"],
         projectModels: {},
@@ -3813,11 +3823,14 @@ describe("audit log", () => {
     if (card === null) throw new Error("no card");
     expect(within(card).getByText("not published")).toBeTruthy();
     await user.click(within(card).getByRole("button", { name: "Publish version 1" }));
-    const published = (await screen.findByText("version 1")).closest("div");
-    if (published === null) throw new Error("no card");
-    expect(within(published).queryByText("draft")).toBeNull();
+    await waitFor(() => expect(within(card).queryByText("not published")).toBeNull());
+    expect(within(card).getByText("version 1")).toBeTruthy();
+    expect(within(card).queryByText("draft")).toBeNull();
     await user.click(screen.getByRole("button", { name: "@1" }));
     expect(await screen.findByText(/fix:/)).toBeTruthy();
+    await user.click(screen.getByText(/^nightmill's flows/));
+    expect(screen.getByText("nightmill://quick")).toBeTruthy();
+    expect(screen.getByText(/agent: \$agent/)).toBeTruthy();
   });
 
   it("lets a project off a rule until a day, and shows each project's compliance", async () => {

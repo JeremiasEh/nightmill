@@ -252,9 +252,9 @@
             ]
           },
           "prompt": {
-            "description": "Prompt for the agent, as `repo://<path>` in the repository.",
+            "description": "Prompt for the agent, as `repo://<path>` in the repository, or one of nightmill's: `nightmill://story`, `nightmill://architecture`.",
             "type": "string",
-            "pattern": "^repo:\\/\\/\\S+$"
+            "pattern": "^(repo:\\/\\/\\S+|nightmill:\\/\\/(story|architecture))$"
           },
           "agentReview": {
             "description": "A second agent reviews the pull request before its gate. `true`, or its settings.",
@@ -773,9 +773,9 @@
       "type": "object",
       "properties": {
         "default": {
-          "description": "The flow of the project's tickets: `org://<name>` of the organization's flows, `@<version>` to pin one, or `own` for the project's `stages`. Default: `own`.",
+          "description": "The flow of the project's tickets: `org://<name>` of the organization's flows, `nightmill://<name>` of nightmill's, `@<version>` to pin one, or `own` for the project's `stages`. Default: `own`.",
           "type": "string",
-          "pattern": "^(own|org:\\/\\/([a-z0-9][a-z0-9-]{0,62})(?:@([1-9][0-9]{0,5}))?)$"
+          "pattern": "^(own|(org|nightmill):\\/\\/([a-z0-9][a-z0-9-]{0,62})(?:@([1-9][0-9]{0,5}))?)$"
         },
         "rules": {
           "description": "The first rule whose `when` holds gives a ticket its flow.",
@@ -791,7 +791,7 @@
               },
               "flow": {
                 "type": "string",
-                "pattern": "^(own|org:\\/\\/([a-z0-9][a-z0-9-]{0,62})(?:@([1-9][0-9]{0,5}))?)$"
+                "pattern": "^(own|(org|nightmill):\\/\\/([a-z0-9][a-z0-9-]{0,62})(?:@([1-9][0-9]{0,5}))?)$"
               }
             },
             "required": [
@@ -800,6 +800,11 @@
             ],
             "additionalProperties": false
           }
+        },
+        "agent": {
+          "description": "The agent that does the work of nightmill's flows (`nightmill://…`). Default: the first of the instance's agents.",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
         }
       },
       "additionalProperties": false
@@ -958,9 +963,9 @@
             ]
           },
           "prompt": {
-            "description": "Prompt for the agent, as `repo://<path>` in the repository.",
+            "description": "Prompt for the agent, as `repo://<path>` in the repository, or one of nightmill's: `nightmill://story`, `nightmill://architecture`.",
             "type": "string",
-            "pattern": "^repo:\\/\\/\\S+$"
+            "pattern": "^(repo:\\/\\/\\S+|nightmill:\\/\\/(story|architecture))$"
           },
           "learn": {
             "description": "The agent gets the reasons why work was sent back since the last time, and proposes better `principles`. Does not start if there are none. Needs no `prompt`.",

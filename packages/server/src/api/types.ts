@@ -677,6 +677,18 @@ export interface PoliciesView extends PoliciesContentView {
   limited: { project: string; notes: string[] }[];
   /** nightmill's built-in stages, which the minimum can require. */
   builtinStages: { name: string; title: string; description: string }[];
+  /**
+   * nightmill's flows, which projects take as `nightmill://<name>`: their latest
+   * version, whose agent stages say `$agent` for the agent that does the work.
+   */
+  builtinFlows: {
+    name: string;
+    title: string;
+    description: string;
+    version: number;
+    stages: Record<string, unknown>;
+    edges: string[] | null;
+  }[];
   /** Projects let off one of the rules, those that ended included. */
   exceptions: PolicyExceptionView[];
   /** Whether it can be changed here; not where nightmill.yaml sets it, or locks the settings. */

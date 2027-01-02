@@ -12,6 +12,7 @@ import { z } from "zod";
 import { GATE_MODES } from "../domain.js";
 import { type Condition, looksAtChange } from "../flow/condition.js";
 import { parseRule } from "./architecture-rules.js";
+import { BUILTIN_PROMPT_NAMES } from "./builtin-flows.js";
 import { BUILTIN_STAGE_NAMES, type BuiltinStage } from "./builtin-stages.js";
 import { deliversDocuments } from "./documents.js";
 import { AUTO_APPROVE, DEFAULT_RISK, MERGE_METHODS, RISK_LEVELS } from "./risk.js";
@@ -327,10 +328,14 @@ export const FlowDefinition = z
   .strict();
 
 /** A flow: of the organization's, pinned or not, or the project's own `stages`. */
-export const FLOW_REF = /^(own|org:\/\/([a-z0-9][a-z0-9-]{0,62})(?:@([1-9][0-9]{0,5}))?)$/;
+export const FLOW_REF =
+  /^(own|(org|nightmill):\/\/([a-z0-9][a-z0-9-]{0,62})(?:@([1-9][0-9]{0,5}))?)$/;
 const FlowRef = z
   .string()
-  .regex(FLOW_REF, "`own`, or `org://<name>`, with `@<version>` to pin one");
+  .regex(
+    FLOW_REF,
+    "`own`, `org://<name>` for one of your organization's, or `nightmill://<name>` for one of nightmill's, with `@<version>` to pin one",
+  );
 
 const EdgeInput = z.union(
   [
@@ -404,9 +409,15 @@ export const StageInput = z
     }),
     prompt: z
       .string()
-      .regex(/^repo:\/\/\S+$/, "must be `repo://<path>`")
+      .regex(
+        new RegExp(`^(repo://\\S+|nightmill://(${BUILTIN_PROMPT_NAMES.join("|")}))$`),
+        `must be \`repo://<path>\`, or one of nightmill's prompts: ${BUILTIN_PROMPT_NAMES.map((name) => `\`nightmill://${name}\``).join(", ")}`,
+      )
       .optional()
-      .meta({ description: "Prompt for the agent, as `repo://<path>` in the repository." }),
+      .meta({
+        description:
+          "Prompt for the agent, as `repo://<path>` in the repository, or one of nightmill's: `nightmill://story`, `nightmill://architecture`.",
+      }),
     agentReview: z
       .union([z.literal(true), AgentReview])
       .optional()
@@ -886,7 +897,7 @@ export const FactoryInput = z
       .object({
         default: FlowRef.optional().meta({
           description:
-            "The flow of the project's tickets: `org://<name>` of the organization's flows, " +
+            "The flow of the project's tickets: `org://<name>` of the organization's flows, `nightmill://<name>` of nightmill's, " +
             "`@<version>` to pin one, or `own` for the project's `stages`. Default: `own`.",
         }),
         rules: z
@@ -904,6 +915,10 @@ export const FactoryInput = z
           .max(50)
           .optional()
           .meta({ description: "The first rule whose `when` holds gives a ticket its flow." }),
+        agent: Name.optional().meta({
+          description:
+            "The agent that does the work of nightmill's flows (`nightmill://…`). Default: the first of the instance's agents.",
+        }),
       })
       .strict()
       .optional()

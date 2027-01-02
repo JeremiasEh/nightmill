@@ -39,6 +39,25 @@ stages: # only needed for `own`
 - `default: own`, or no `default`, is the project's own `stages` and `edges`. A group's flow of a name comes before the one for all projects.
 - The project's page shows which flow its stages are, and the rules.
 
+#### nightmill's flows
+
+nightmill comes with flows a project takes as `nightmill://<name>`, in `default` or in a rule, and pins with `@<version>`; Policies → Guardrails → Flows shows them. Their agent stages are done by `flows.agent`, or else the first agent under `agents`:
+
+```yaml
+flows: { default: nightmill://story, agent: developer }
+```
+
+| Flow           | Stages                                                                                                                         |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `quick`        | `implementation`, whose gate decides by the project's risk rules                                                               |
+| `story`        | `story` (a user story, `nightmill://story`, a person approves it), then `implementation`                                       |
+| `architecture` | as `story`, and between them `architecture` (the change to the LikeC4 model, `nightmill://architecture`, a person approves it) |
+| `reviewed`     | `implementation`, a `review` stage, an `approval` stage                                                                        |
+| `secure`       | `implementation`, then `security-review`, `api-compatibility` and `migration-review` side by side, then an `approval` stage    |
+| `docs-only`    | `docs` (changes only `docs/` and `README.md`), `docs-review`, an `approval` stage                                              |
+
+A stage of the project's own can use their prompts too: `prompt: nightmill://story` or `nightmill://architecture`, in place of a `repo://` file.
+
 ## Top level
 
 | Field         | Required | Description                                                                                                                                            |
@@ -344,7 +363,7 @@ A list under a heading or line **Acceptance criteria**, in the ticket or in a do
 - **Every later stage is told them,** numbered, and to make sure each one holds.
 - **The newest list counts:** that of the latest document with one, such as the story, and the ticket's only until then.
 - **The [agent review](#agent-review) checks exactly them,** one by one, with evidence, and sends back what is not met. The [review page](web.md#review) shows each with its verdict.
-- The story prompt of the **Story first** preset writes them. At most 20 are taken.
+- The story prompt, `nightmill://story`, writes them. At most 20 are taken.
 
 ### Architecture
 

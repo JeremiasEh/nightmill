@@ -1,5 +1,5 @@
 import { matchesGlob } from "node:path/posix";
-import type { FactoryConfig } from "@nightmill/core";
+import { BUILTIN_PROMPTS, type BuiltinPrompt, type FactoryConfig } from "@nightmill/core";
 
 /** What an instance offers to the `factory.yaml` of its projects. */
 export interface Offer {
@@ -31,6 +31,15 @@ const ORG = "org://";
 export const DEFAULTS = "org://defaults";
 
 const REPO = "repo://";
+
+/** The text of one of nightmill's prompts, `nightmill://<name>`; undefined for any other. */
+export function builtinPrompt(reference: string): string | undefined {
+  const name = reference.startsWith(NIGHTMILL) ? reference.slice(NIGHTMILL.length) : undefined;
+  return name !== undefined && Object.hasOwn(BUILTIN_PROMPTS, name)
+    ? BUILTIN_PROMPTS[name as BuiltinPrompt]
+    : undefined;
+}
+const NIGHTMILL = "nightmill://";
 
 /** `repo://docs/x.md` → `docs/x.md`. */
 export function repoPath(reference: string): string {
@@ -239,7 +248,9 @@ export function checkOffer(config: FactoryConfig, offer: Offer): string[] {
       problems.push(`${where}.mcp: this project may not use an MCP server \`${server}\``);
     }
     const { prompt } = stage;
-    if (prompt !== undefined) attempt(`${where}.prompt`, () => repoPath(prompt));
+    if (prompt !== undefined && builtinPrompt(prompt) === undefined) {
+      attempt(`${where}.prompt`, () => repoPath(prompt));
+    }
     const review = stage.agentReview;
     if (review === undefined) continue;
     if (!offer.agents.includes(review.agent)) {

@@ -2,6 +2,12 @@ import { isMap, isNode, isScalar, isSeq, LineCounter, type Node, parseDocument }
 import type { z } from "zod";
 import { flowChecks } from "../flow/graph.js";
 import {
+  BUILTIN_FLOWS,
+  type BuiltinFlow,
+  type BuiltinFlowName,
+  withFlowAgent,
+} from "./builtin-flows.js";
+import {
   type FactoryConfig,
   type FactoryDefaults,
   type FlowPipeline,
@@ -72,7 +78,7 @@ export function parseFactoryYaml(text: string, defaults?: FactoryDefaults): Fact
     }));
     if (fixed.length > 0) return { ok: false, errors: fixed };
   }
-  const flows = withFlows(raw, defaults?.flows);
+  const flows = withFlows(raw, defaults?.flows, defaults?.flowAgent);
   if (flows.errors.length > 0) {
     return {
       ok: false,
@@ -224,6 +230,7 @@ export function checkLibraryStage(value: unknown): FactoryError[] {
 function withFlows(
   input: unknown,
   library: Readonly<Record<string, LibraryFlow>> | undefined,
+  flowAgent: string | undefined,
 ): {
   main: unknown;
   mainRef?: string;
@@ -234,6 +241,40 @@ function withFlows(
   const alternatives = new Map<string, unknown>();
   if (!isObject(input) || !isObject(input.flows)) return { main: input, alternatives, errors };
   const { flows, ...rest } = input;
+  // One of nightmill's flows, done by the project's agent.
+  const builtin = (name: string, pinned: string | undefined, path: PathKey[]) => {
+    const flow = Object.hasOwn(BUILTIN_FLOWS, name)
+      ? (BUILTIN_FLOWS[name as BuiltinFlowName] as BuiltinFlow)
+      : undefined;
+    if (flow === undefined) {
+      errors.push({
+        path,
+        message: `nightmill has no flow \`${name}\`: it has ${Object.keys(BUILTIN_FLOWS).join(", ")}`,
+      });
+      return undefined;
+    }
+    const version =
+      pinned === undefined
+        ? flow.versions.at(-1)
+        : flow.versions.find((each) => each.version === Number(pinned));
+    if (version === undefined) {
+      errors.push({ path, message: `nightmill's flow \`${name}\` has no version ${pinned}` });
+      return undefined;
+    }
+    const agent = typeof flows.agent === "string" ? flows.agent : flowAgent;
+    if (agent === undefined) {
+      errors.push({
+        path: ["flows"],
+        message: "name the agent that does the work of nightmill's flows: `flows.agent`",
+      });
+      return undefined;
+    }
+    return {
+      ref: `nightmill://${name}@${version.version}`,
+      stages: withFlowAgent(version.stages, agent),
+      edges: version.edges,
+    };
+  };
   // A flow's pipeline, and its reference with the version it is.
   const resolve = (
     ref: unknown,
@@ -249,7 +290,8 @@ function withFlows(
     }
     const match = FLOW_REF.exec(ref);
     if (match === null) return undefined;
-    const [, , name = "", pinned] = match;
+    const [, , scheme, name = "", pinned] = match;
+    if (scheme === "nightmill") return builtin(name, pinned, path);
     if (library === undefined) {
       errors.push({ path, message: `your organization's flows are not known here` });
       return undefined;

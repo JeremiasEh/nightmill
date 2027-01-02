@@ -326,6 +326,7 @@ export function PoliciesPage() {
               />
               <FlowLibrarySection
                 flows={content.flows ?? []}
+                builtin={group ? [] : (policies.data.builtinFlows ?? [])}
                 group={group?.name}
                 changeable={changeable}
               />

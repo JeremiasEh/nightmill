@@ -189,10 +189,10 @@ describe.skipIf(!databaseUrl)("adding a project from the web interface", () => {
       "--name-only",
       "nightmill/setup-shop",
     );
-    expect(files.split("\n")).toEqual([".nightmill/story.md", "README.md", "factory.yaml"]);
-    expect(git(dir, "--git-dir", origin, "show", "nightmill/setup-shop:factory.yaml")).toContain(
-      "autoApprove: low",
-    );
+    expect(files.split("\n")).toEqual(["README.md", "factory.yaml"]);
+    const factory = git(dir, "--git-dir", origin, "show", "nightmill/setup-shop:factory.yaml");
+    expect(factory).toContain("autoApprove: low");
+    expect(factory).toContain("default: nightmill://story");
     // main itself is unchanged.
     expect(git(dir, "--git-dir", origin, "ls-tree", "--name-only", "main")).toBe("README.md");
 

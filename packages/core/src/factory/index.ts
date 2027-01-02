@@ -8,6 +8,14 @@ export {
   selects,
 } from "./architecture-rules.js";
 export {
+  BUILTIN_FLOWS,
+  BUILTIN_PROMPT_NAMES,
+  BUILTIN_PROMPTS,
+  type BuiltinFlow,
+  type BuiltinFlowName,
+  type BuiltinPrompt,
+} from "./builtin-flows.js";
+export {
   applyRequiredStages,
   BUILTIN_STAGE_NAMES,
   BUILTIN_STAGES,
