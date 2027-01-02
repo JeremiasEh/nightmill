@@ -1,12 +1,12 @@
 import { readFile } from "node:fs/promises";
 import {
-  BUILTIN_STAGE_NAMES,
-  type BuiltinStage,
   checkLibraryFlow,
   checkLibraryStage,
   DEFAULT_OPTIONS,
   FLOW_REF,
   GATE_KINDS,
+  REQUIRABLE_STAGE_NAMES,
+  type RequiredStage,
   RiskInput,
 } from "@nightmill/core";
 import { ISOLATIONS, isEgressHost } from "@nightmill/sdk";
@@ -16,8 +16,8 @@ import { BUILT_IN_ROLES, DEFAULT_ROLES, ROLE_NAME, ROLES } from "../api/roles.js
 import type { SharedBudget } from "../factory/budget.js";
 
 export const BuiltinStages = z
-  .array(z.enum(BUILTIN_STAGE_NAMES as [BuiltinStage, ...BuiltinStage[]]))
-  .max(BUILTIN_STAGE_NAMES.length)
+  .array(z.enum(REQUIRABLE_STAGE_NAMES as [RequiredStage, ...RequiredStage[]]))
+  .max(REQUIRABLE_STAGE_NAMES.length)
   .refine((names) => new Set(names).size === names.length, "names one twice");
 
 const Name = z

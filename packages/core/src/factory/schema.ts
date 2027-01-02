@@ -13,7 +13,14 @@ import { GATE_MODES } from "../domain.js";
 import { type Condition, looksAtChange } from "../flow/condition.js";
 import { parseRule } from "./architecture-rules.js";
 import { BUILTIN_PROMPT_NAMES } from "./builtin-flows.js";
-import { BUILTIN_STAGE_NAMES, type BuiltinStage } from "./builtin-stages.js";
+import {
+  BUILTIN_CHECK_NAMES,
+  BUILTIN_STAGE_NAMES,
+  type BuiltinCheck,
+  type BuiltinStage,
+  builtinCheckImage,
+  isBuiltinCheck,
+} from "./builtin-stages.js";
 import { deliversDocuments } from "./documents.js";
 import { AUTO_APPROVE, DEFAULT_RISK, MERGE_METHODS, RISK_LEVELS } from "./risk.js";
 import { isTimeZone, scheduleProblem } from "./schedule.js";
@@ -395,7 +402,7 @@ const ConditionInput: z.ZodType<Condition> = z.lazy(() =>
 );
 
 /** What `uses` may say. */
-const USES_MESSAGE = `one of nightmill's built-in stages (${BUILTIN_STAGE_NAMES.join(", ")}), or \`org://<name>\` for one of your organization's library`;
+const USES_MESSAGE = `one of nightmill's built-in stages (${[...BUILTIN_STAGE_NAMES, ...BUILTIN_CHECK_NAMES].join(", ")}), or \`org://<name>\` for one of your organization's library`;
 
 export const StageInput = z
   .object({
@@ -466,7 +473,10 @@ export const StageInput = z
     uses: z
       .union(
         [
-          z.enum(BUILTIN_STAGE_NAMES as [BuiltinStage, ...BuiltinStage[]]),
+          z.enum([...BUILTIN_STAGE_NAMES, ...BUILTIN_CHECK_NAMES] as [
+            BuiltinStage | BuiltinCheck,
+            ...(BuiltinStage | BuiltinCheck)[],
+          ]),
           z.string().regex(/^org:\/\/[a-z0-9][a-z0-9-]{0,62}$/, { error: USES_MESSAGE }),
         ],
         { error: USES_MESSAGE },
@@ -1171,6 +1181,7 @@ export const FactoryInput = z
         const checks =
           stage.suites !== undefined ||
           stage.kind === "check" ||
+          (stage.uses !== undefined && isBuiltinCheck(stage.uses)) ||
           (stage.agent !== undefined &&
             stage.kind === undefined &&
             (stage.verifies === true ||
@@ -1321,11 +1332,29 @@ function checkTrigger(path: string[], on: z.output<typeof Trigger>, ctx: z.Refin
 function checkStage(
   config: z.output<typeof FactoryInput>,
   path: [section: "stages" | "tasks", name: string],
-  stage: z.output<typeof StageInput>,
+  written: z.output<typeof StageInput>,
   ctx: z.RefinementCtx,
 ): void {
   const issue = (field: string, message: string) =>
     ctx.addIssue({ code: "custom", path: [...path, field], message });
+  // nightmill's checks are `check` stages with nightmill's image.
+  const builtin =
+    written.uses !== undefined && isBuiltinCheck(written.uses) ? written.uses : undefined;
+  if (builtin !== undefined) {
+    for (const field of ["agent", "kind", "image", "command"] as const) {
+      if (written[field] !== undefined) {
+        issue(field, `\`${builtin}\` is nightmill's check, with its image: it has no \`${field}\``);
+      }
+    }
+  }
+  const stage: z.output<typeof StageInput> =
+    builtin === undefined
+      ? written
+      : (({ uses: _, agent: __, command: ___, ...rest }) => ({
+          ...rest,
+          kind: "check" as const,
+          image: builtinCheckImage(builtin),
+        }))(written);
 
   // A `review` stage may name the agent that reviews.
   const review = stage.kind === "review";

@@ -4,6 +4,7 @@
  * the engine follows, so a list of stages and a graph look the way they run.
  */
 
+import { BUILTIN_CHECKS, builtinCheckOf } from "../factory/builtin-stages.js";
 import type { FactoryConfig, Stage } from "../factory/config.js";
 import { describeCondition } from "./condition.js";
 import { END, flowOf, START } from "./graph.js";
@@ -58,8 +59,12 @@ function detailOf(stage: Stage): string {
     case "manual":
       return "a person";
     case "check": {
-      // The image's name, without its registry and digest: `gitleaks`, fails on `high`.
-      const image = stage.image.split("@")[0]?.split("/").at(-1) ?? stage.image;
+      // nightmill's check by its title; else the image's name, without its registry and
+      // digest: `gitleaks`, fails on `high`.
+      const builtin = builtinCheckOf(stage.image);
+      const image = builtin
+        ? BUILTIN_CHECKS[builtin].title
+        : (stage.image.split("@")[0]?.split("/").at(-1) ?? stage.image);
       return `${image}, fails on ${stage.failOn}`;
     }
     default:

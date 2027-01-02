@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import cookie from "@fastify/cookie";
 import {
   answersFeedback,
+  BUILTIN_CHECKS,
   BUILTIN_FLOWS,
   BUILTIN_STAGES,
   type BuiltinFlow,
@@ -1876,11 +1877,20 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
           ...exception,
           active: exceptionActive(exception, new Date()),
         })),
-        builtinStages: Object.entries(BUILTIN_STAGES).map(([name, { title, description }]) => ({
-          name,
-          title,
-          description,
-        })),
+        builtinStages: [
+          ...Object.entries(BUILTIN_STAGES).map(([name, { title, description }]) => ({
+            name,
+            title,
+            description,
+            kind: "review" as const,
+          })),
+          ...Object.entries(BUILTIN_CHECKS).map(([name, { title, description }]) => ({
+            name,
+            title,
+            description,
+            kind: "check" as const,
+          })),
+        ],
         builtinFlows: Object.entries(BUILTIN_FLOWS).map(([name, flow]) => {
           const latest = (flow as BuiltinFlow).versions.at(-1);
           const stages = (latest?.stages ?? {}) as Record<string, unknown>;

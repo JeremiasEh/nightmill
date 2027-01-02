@@ -1,0 +1,23 @@
+#!/bin/sh
+# Turns a SARIF report on standard input into the check contract's findings on
+# standard output, one JSON object per line.
+#   nightmill-sarif [<severity>] [<workspace>]
+# <severity>: every finding's, such as `high`; without it (or `-`), by each
+# result's level: error is high, warning medium, note low, none info.
+# <workspace>: taken off the start of absolute paths, so that they are the
+# repository's.
+set -eu
+exec jq -c --arg severity "${1:--}" --arg workspace "${2:-}" '
+  def severity_of: {"error": "high", "warning": "medium", "note": "low", "none": "info"}[. // "warning"] // "medium";
+  def relative: sub("^file://"; "") | if $workspace != "" and startswith($workspace + "/") then .[($workspace | length) + 1:] else . end;
+  .runs[]? | .results[]? |
+  ((.locations // [])[0].physicalLocation // {}) as $at |
+  {
+    type: "finding",
+    severity: (if $severity == "-" then (.level | severity_of) else $severity end),
+    title: ((.message.text // .ruleId // "A finding") | split("\n")[0] | .[0:500] | if test("^\\s*$") then "A finding" else . end)
+  }
+  + (if ($at.artifactLocation.uri // "") != "" then { path: ($at.artifactLocation.uri | relative | .[0:500]) } else {} end)
+  + (if ($at.region.startLine // 0) > 0 then { line: $at.region.startLine } else {} end)
+  + (if (.ruleId // "") != "" then { rule: (.ruleId | .[0:200]) } else {} end)
+'

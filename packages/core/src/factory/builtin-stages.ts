@@ -1,5 +1,5 @@
 import { insertAfter } from "../flow/graph.js";
-import type { AgentStage, FactoryConfig } from "./config.js";
+import type { AgentStage, CheckStage, FactoryConfig } from "./config.js";
 import { deliversDocuments } from "./documents.js";
 
 /**
@@ -53,6 +53,50 @@ export const BUILTIN_STAGES = {
 export type BuiltinStage = keyof typeof BUILTIN_STAGES;
 export const BUILTIN_STAGE_NAMES = Object.keys(BUILTIN_STAGES) as BuiltinStage[];
 
+/** The command a check's image runs, unless the stage names another. */
+export const CHECK_COMMAND = "nightmill-check";
+
+/**
+ * Checks that come with nightmill: an image of nightmill's own, of this
+ * installation, looks at the change (images/check-*). A stage takes one with
+ * `uses: <name>`, which stands for `kind: check` with `image: nightmill://<name>`;
+ * projects may use them, as the image is nightmill's. The organization can
+ * require them, as it requires the reviews.
+ */
+export const BUILTIN_CHECKS = {
+  "secret-scan": {
+    title: "Secret scan",
+    description:
+      "gitleaks looks for passwords, keys and tokens in the commits of the change, even ones taken out again.",
+  },
+  "licence-check": {
+    title: "Licence check",
+    description:
+      "syft reads the packages the change adds, and finds those under licences the organization does not allow.",
+  },
+} as const satisfies Record<string, { title: string; description: string }>;
+
+export type BuiltinCheck = keyof typeof BUILTIN_CHECKS;
+export const BUILTIN_CHECK_NAMES = Object.keys(BUILTIN_CHECKS) as BuiltinCheck[];
+/** What a built-in check's `image` says: the installation supplies the image. */
+export const BUILTIN_CHECK_IMAGE = "nightmill://";
+export const builtinCheckImage = (name: BuiltinCheck) => `${BUILTIN_CHECK_IMAGE}${name}`;
+/** The built-in check that `image` names, if it names one. */
+export function builtinCheckOf(image: string): BuiltinCheck | undefined {
+  if (!image.startsWith(BUILTIN_CHECK_IMAGE)) return undefined;
+  const name = image.slice(BUILTIN_CHECK_IMAGE.length);
+  return (BUILTIN_CHECK_NAMES as string[]).includes(name) ? (name as BuiltinCheck) : undefined;
+}
+export const isBuiltinCheck = (name: string): name is BuiltinCheck =>
+  (BUILTIN_CHECK_NAMES as string[]).includes(name);
+
+/** What the organization can require: nightmill's reviews and checks. */
+export type RequiredStage = BuiltinStage | BuiltinCheck;
+export const REQUIRABLE_STAGE_NAMES: RequiredStage[] = [
+  ...BUILTIN_STAGE_NAMES,
+  ...BUILTIN_CHECK_NAMES,
+];
+
 /** A stage that may change code: an agent that neither only looks nor only writes documents. */
 export function changesCode(stage: FactoryConfig["stages"][number]): stage is AgentStage {
   return stage.kind === "agent" && !stage.verifies && !deliversDocuments(stage.delivers);
@@ -65,17 +109,24 @@ export function changesCode(stage: FactoryConfig["stages"][number]): stage is Ag
  */
 export function applyRequiredStages(
   config: FactoryConfig,
-  required: readonly BuiltinStage[],
+  required: readonly RequiredStage[],
 ): FactoryConfig {
   const last = config.stages.findLastIndex(changesCode);
   // Only where it sees all the code: one of the project's own before that checks less. And
   // only one that always runs: a condition could leave it out.
   const used = new Set(
-    config.stages
-      .slice(last + 1)
-      .flatMap((stage) =>
-        stage.kind === "agent" && stage.uses && stage.when === undefined ? [stage.uses] : [],
-      ),
+    config.stages.slice(last + 1).flatMap((stage): string[] => {
+      if (stage.when !== undefined) return [];
+      if (stage.kind === "agent" && stage.uses) return [stage.uses];
+      // A check of the project's own counts only as strict as the one it requires: with
+      // its settings or a higher threshold, it could let through what that one stops.
+      const check = stage.kind === "check" ? builtinCheckOf(stage.image) : undefined;
+      const strict =
+        stage.kind === "check" &&
+        stage.failOn !== "critical" &&
+        Object.keys(stage.settings).length === 0;
+      return check && strict ? [check] : [];
+    }),
   );
   const missing = required.filter((name) => !used.has(name));
   if (missing.length === 0) return config;
@@ -88,13 +139,24 @@ export function applyRequiredStages(
   }
   const code = config.stages[last] as AgentStage;
   const names = new Set(config.stages.map((stage) => stage.name));
-  const added: AgentStage[] = missing.map((uses) => {
+  const added: (AgentStage | CheckStage)[] = missing.map((uses) => {
     let name: string = uses;
     for (let n = 2; names.has(name); n++) name = `${uses}-${n}`;
     names.add(name);
     notes.push(
       `stages: \`${name}\` added after \`${code.name}\`, because the organization requires it`,
     );
+    if (isBuiltinCheck(uses)) {
+      return {
+        name,
+        kind: "check",
+        network: [],
+        settings: {},
+        image: builtinCheckImage(uses),
+        command: [CHECK_COMMAND],
+        failOn: "high",
+      };
+    }
     return {
       name,
       kind: "agent",

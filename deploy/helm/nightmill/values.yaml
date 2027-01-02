@@ -22,6 +22,12 @@ images:
   # (ghcr.io/jeremiaseh/nightmill-agent-gemini-cli); for agents that run with
   # Gemini CLI.
   agentGeminiCli: ""
+  # images/check-secrets and images/check-licences, as a release publishes them
+  # (ghcr.io/jeremiaseh/nightmill-check-secrets, -check-licences): nightmill's
+  # secret scan and licence check, for stages with `uses: secret-scan` or
+  # `uses: licence-check`.
+  checkSecrets: ""
+  checkLicences: ""
 # Secrets for private registries. For runs, create them in the runs namespace too.
 imagePullSecrets: []
 

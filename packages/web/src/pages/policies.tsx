@@ -876,9 +876,9 @@ function MinimumSection({
             <fieldset className="space-y-2">
               <legend className="text-sm">Built-in stages every pipeline has</legend>
               <p className="text-muted-foreground text-sm">
-                An agent checks the work for one concern and sends back what has to be fixed. Each
-                goes after the last stage that changes code, unless the pipeline has it there
-                already.
+                An agent reviews the work for one concern, or one of nightmill's images checks it,
+                and what has to be fixed goes back. Each goes after the last stage that changes
+                code, unless the pipeline has it there already.
               </p>
               {builtinStages.map(({ name, title, description }) => (
                 <label key={name} className="flex items-start gap-2 text-sm">

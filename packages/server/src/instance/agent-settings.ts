@@ -3,6 +3,7 @@ import { CodexSettings } from "@nightmill/agent-codex";
 import { CustomSettings } from "@nightmill/agent-custom";
 import { GeminiCliSettings } from "@nightmill/agent-gemini-cli";
 import { OpenCodeSettings } from "@nightmill/agent-opencode";
+import type { BuiltinCheck } from "@nightmill/core";
 import { z } from "zod";
 import type { InstanceConfig } from "./config.js";
 
@@ -34,6 +35,19 @@ export const AGENT_IMAGES: Record<AgentPlugin, string> = {
   codex: "NIGHTMILL_CODEX_IMAGE",
   "gemini-cli": "NIGHTMILL_GEMINI_CLI_IMAGE",
 };
+
+/** The environment variables with the ids of nightmill's check images (images/check-*). */
+export const CHECK_IMAGES: Record<BuiltinCheck, string> = {
+  "secret-scan": "NIGHTMILL_CHECK_SECRETS_IMAGE",
+  "licence-check": "NIGHTMILL_CHECK_LICENCES_IMAGE",
+};
+/** The images of nightmill's checks that the deployment has. */
+export const checkImages = (env: Record<string, string | undefined> = process.env) =>
+  Object.fromEntries(
+    Object.entries(CHECK_IMAGES).flatMap(([check, variable]) =>
+      env[variable] ? [[check, env[variable]]] : [],
+    ),
+  ) as Partial<Record<BuiltinCheck, string>>;
 
 /** The runtimes whose image the deployment does not have (yet). */
 export const missingImages = (env: Record<string, string | undefined> = process.env) =>

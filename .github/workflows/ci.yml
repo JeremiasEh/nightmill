@@ -72,6 +72,12 @@ jobs:
         run: echo "NIGHTMILL_TEST_CODEX_IMAGE=$(docker build --quiet images/agent-codex)" >> "$GITHUB_ENV"
       - name: Build the Gemini CLI agent image
         run: echo "NIGHTMILL_TEST_GEMINI_CLI_IMAGE=$(docker build --quiet images/agent-gemini-cli)" >> "$GITHUB_ENV"
+      # nightmill's checks, on their base image by its local name (images/check-*/Dockerfile).
+      - name: Build the check images
+        run: |
+          docker build --quiet --tag nightmill/check-base:local images/check-base
+          echo "NIGHTMILL_TEST_CHECK_SECRETS_IMAGE=$(docker build --quiet images/check-secrets)" >> "$GITHUB_ENV"
+          echo "NIGHTMILL_TEST_CHECK_LICENCES_IMAGE=$(docker build --quiet images/check-licences)" >> "$GITHUB_ENV"
       # S3-compatible storage, for the copies of backups: Versity's S3 gateway.
       - name: Start S3 storage
         run: |
@@ -183,6 +189,12 @@ jobs:
         run: echo "NIGHTMILL_TEST_CODEX_IMAGE=$(docker build --quiet images/agent-codex)" >> "$GITHUB_ENV"
       - name: Build the Gemini CLI agent image
         run: echo "NIGHTMILL_TEST_GEMINI_CLI_IMAGE=$(docker build --quiet images/agent-gemini-cli)" >> "$GITHUB_ENV"
+      # nightmill's checks, on their base image by its local name (images/check-*/Dockerfile).
+      - name: Build the check images
+        run: |
+          docker build --quiet --tag nightmill/check-base:local images/check-base
+          echo "NIGHTMILL_TEST_CHECK_SECRETS_IMAGE=$(docker build --quiet images/check-secrets)" >> "$GITHUB_ENV"
+          echo "NIGHTMILL_TEST_CHECK_LICENCES_IMAGE=$(docker build --quiet images/check-licences)" >> "$GITHUB_ENV"
       - name: Run the sandbox tests
         run: pnpm exec vitest run --project runner --project harness --project agent-opencode --project agent-codex --project agent-gemini-cli
       - name: Start the deployment

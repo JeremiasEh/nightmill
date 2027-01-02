@@ -295,7 +295,7 @@ policies:
     gate: review # `auto` gates count as `review`, also those of deploys and tasks
     autoApprove: low # the most risk a project approves by itself: none, low or medium
     autoMerge: false # no project merges by itself
-    stages: [security-review] # built-in stages every pipeline has
+    stages: [security-review, secret-scan] # built-in stages every pipeline has
     library: [pci-review] # stages of the library every pipeline has
     suites: # checks every pipeline runs
       secrets: { command: gitleaks detect --no-banner }
@@ -305,7 +305,7 @@ policies:
 ```
 
 - A stricter setting in `factory.yaml` stays as it is.
-- Each of the [built-in stages](factory-yaml.md#built-in-stages) under `stages` that a pipeline does not use after its last stage that changes code is added right after that stage, with that stage's agent and model and an `auto` gate (raised by `gate: review`). A pipeline in which no stage changes code gets none. Policies offers them as checkboxes.
+- Each of the [built-in stages](factory-yaml.md#built-in-stages) under `stages` that a pipeline does not use after its last stage that changes code is added right after that stage, with that stage's agent and model and an `auto` gate (raised by `gate: review`). So is each of [nightmill's checks](factory-yaml.md#nightmills-checks) (`secret-scan`, `licence-check`), with its defaults; a pipeline's own counts only without `with` and with a `failOn` of `high` or lower, as it could otherwise let through what the required one stops. A pipeline in which no stage changes code gets none. Policies offers them as checkboxes.
 - Each stage of the [library](factory-yaml.md#a-library-of-stages) under `library` is added the same way where a pipeline lacks it after its last stage that changes code (one the project takes with `uses: org://<name>` and no `when` counts), read as if the project wrote `uses: org://<name>`, with all the library's settings. Edges are led through it, and a project's edges may not lead around it. It is added to every [flow](factory-yaml.md#flows) a project's tickets may take. Of the company and the project's groups, the lists add up; `stage:<name>` lets a project off one.
 - **Required checks** (`suites`) are commands, not prompts: each a shell script, run in the project's sandbox as `org-<name>` in a stage `required-checks` right after the last stage that changes code (before the built-in stages, which then review checked work), with the network profiles it names. If one fails, the work goes back to that stage as for failed [tests](factory-yaml.md#tests); its gate is `auto` (raised by `gate: review`). No `factory.yaml` can drop it, and a project's own suite named `org-<name>` gives way to it. Of several project groups, the checks add up. A pipeline in which no stage changes code, and [tasks](tasks.md), get none. A check runs in the project's sandbox, next to the code it checks, so it is as good as the tools it finds there: where that matters, let the command fetch its tool itself and check its checksum, rather than trust what the project's image has.
 - **Network profiles** (`networks`): a `factory.yaml` whose stages, suites, agent reviews, deploys or sandbox name a profile not on the list is not taken: the project stops with a message naming the profile, as `nightmill check` shows. The required checks may use any profile. Of several lists (the company's and its groups'), only what all of them allow counts. Left out, any profile is allowed.

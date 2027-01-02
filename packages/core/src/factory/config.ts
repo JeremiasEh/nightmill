@@ -17,7 +17,12 @@ import {
   START,
 } from "../flow/graph.js";
 import { type ArchitectureRule, parseRule } from "./architecture-rules.js";
-import type { BuiltinStage } from "./builtin-stages.js";
+import {
+  type BuiltinStage,
+  builtinCheckImage,
+  CHECK_COMMAND,
+  isBuiltinCheck,
+} from "./builtin-stages.js";
 import { deliversDocuments } from "./documents.js";
 import { applyMinimum, type Minimum } from "./minimum.js";
 import type { ModelLimits } from "./model-limits.js";
@@ -311,8 +316,7 @@ export interface RiskStage {
 /** How bad a check's finding is, the worst first. */
 export const FINDING_SEVERITIES = ["critical", "high", "medium", "low", "info"] as const;
 export type FindingSeverity = (typeof FINDING_SEVERITIES)[number];
-/** The command a check's image runs, unless the stage names another. */
-export const CHECK_COMMAND = "nightmill-check";
+export { CHECK_COMMAND };
 
 /**
  * A container image, by digest, looks at the change and reports findings: a
@@ -614,6 +618,15 @@ function normalizeStage(input: ValidInput, name: string, stage: ValidStage): Sta
       suites: stage.suites,
       ...(run && { run }),
       ...(hidden && { hidden: true as const }),
+    };
+  }
+  if (stage.uses !== undefined && isBuiltinCheck(stage.uses)) {
+    return {
+      ...base,
+      kind: "check",
+      image: builtinCheckImage(stage.uses),
+      command: [CHECK_COMMAND],
+      failOn: stage.failOn ?? "high",
     };
   }
   if (stage.kind === "check") {

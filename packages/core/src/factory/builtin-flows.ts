@@ -143,6 +143,33 @@ export const BUILTIN_FLOWS = {
       },
     ],
   },
+  regulated: {
+    title: "Regulated",
+    description:
+      "A story and the architecture first, each approved; after the work, an agent reviews security while nightmill's images scan for secrets and check licences, side by side; then the risk is rated and a person approves.",
+    versions: [
+      {
+        version: 1,
+        stages: {
+          story,
+          architecture,
+          implementation: { agent: FLOW_AGENT, gate: "auto" },
+          security: { uses: "security-review", agent: FLOW_AGENT },
+          secrets: { uses: "secret-scan" },
+          licences: { uses: "licence-check" },
+          risk: { kind: "risk" },
+          approval: { kind: "approval" },
+        },
+        edges: [
+          "story -> architecture",
+          "architecture -> implementation",
+          "implementation -> [security, secrets, licences]",
+          "[security, secrets, licences] -> risk",
+          "risk -> approval",
+        ],
+      },
+    ],
+  },
 } as const satisfies Record<string, BuiltinFlow>;
 export type BuiltinFlowName = keyof typeof BUILTIN_FLOWS;
 

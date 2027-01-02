@@ -308,6 +308,13 @@ class FakeRunner implements Runner, ImageBuilder {
         if (prepared.status !== 0) throw new Error(`prepare failed: ${prepared.stderr}`);
         history.set(spec.runId, Number(git(work, "rev-list", "--count", "HEAD")));
         const [program, ...args] = spec.command;
+        // nightmill's own checks: they find nothing here.
+        if (program === "nightmill-check") {
+          const line = JSON.stringify({ type: "result", outcome: "succeeded", summary: "Clean." });
+          yield { type: "output", stream: "stdout", line };
+          yield { type: "end", reason: "exited", exitCode: 0 };
+          return;
+        }
         if (program === "/bin/sh") {
           const { status, stdout } = spawnSync(program, args, {
             cwd: work,
@@ -495,6 +502,8 @@ describe.skipIf(!databaseUrl)("Factory", () => {
     const spans: SpanRecord[] = [];
     const factory = new Factory({
       registryLogins: { "registry.example.com": { username: "robot", password: SEALED } },
+      // The licence check's image is missing, as if the deployment had not built it yet.
+      checkImages: { "secret-scan": `sha256:${"5".repeat(64)}` },
       tracer: { record: (span: SpanRecord) => spans.push(span) } as unknown as Tracer,
       logs,
       pool: db.pool,
@@ -3873,6 +3882,33 @@ stages:
       .filter((body) => body.includes("`secrets`"));
     expect(said[0]).toContain("found 1 high, 1 low, so the work goes back");
     expect(said[1]).toContain("found 1 low: nothing as bad as high, so the work goes on");
+  });
+
+  it("runs nightmill's checks with the deployment's images, and says which one is missing", async () => {
+    const t = await setUp(
+      commitFile("feature.txt", "good\n"),
+      factoryConfig(`stages:
+  implement: { agent: developer, gate: auto }
+  secrets: { uses: secret-scan }
+  licences: { uses: licence-check }
+`),
+    );
+    t.tracker.tickets.push({ externalId: "NC-1", title: "C", body: "Do it.", labels: [] });
+    await t.poll();
+    const blocked = await until(
+      () => t.state("NC-1"),
+      (s) => s.phase === "blocked",
+    );
+    expect(blocked.reason).toContain(
+      "this nightmill has no image for its licence check: run ./setup.sh again",
+    );
+    const secrets = t.runner.specs.find((spec) => spec.about.stage === "secrets");
+    expect(secrets).toMatchObject({
+      image: `sha256:${"5".repeat(64)}`,
+      command: ["nightmill-check"],
+      egress: [],
+    });
+    expect(t.runner.specs.some((spec) => spec.about.stage === "licences")).toBe(false);
   });
 
   it("deploys to each environment at the ticket's branch and checks it", async () => {

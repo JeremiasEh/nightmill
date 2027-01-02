@@ -711,7 +711,8 @@ export interface PoliciesView extends PoliciesContentView {
   /** What the minimum gates change, in the projects of the reader's organizations that they change. */
   limited: { project: string; notes: string[] }[];
   /** nightmill's built-in stages, which the minimum can require. */
-  builtinStages: { name: string; title: string; description: string }[];
+  /** nightmill's stages: an agent reviews one concern, or an image of nightmill's checks. */
+  builtinStages: { name: string; title: string; description: string; kind: "review" | "check" }[];
   /**
    * nightmill's flows, which projects take as `nightmill://<name>`: their latest
    * version, whose agent stages say `$agent` for the agent that does the work.
