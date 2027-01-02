@@ -278,6 +278,15 @@ describe("the organization's required library stages", () => {
     expect(config.edges).toContainEqual(expect.objectContaining({ from: "pci", to: "merge" }));
   });
 
+  it("may be a stage pack's, which runs under its own name", () => {
+    const config = parse(`${HEAD}stages:\n  build: { agent: developer }\n`, {
+      stages: { "acme/pci": stages.pci },
+      minimum: { library: ["acme/pci"] },
+    });
+    expect(config.stages.map(({ name }) => name)).toEqual(["build", "pci"]);
+    expect(config.stages[1]).toMatchObject({ kind: "review", from: "org://acme/pci" });
+  });
+
   it("name the requirement when it cannot be read", () => {
     const result = parseFactoryYaml(`${HEAD}stages:\n  build: { agent: developer }\n`, {
       stages: {},

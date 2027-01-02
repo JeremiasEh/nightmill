@@ -91,6 +91,7 @@ import {
   type PoliciesContent,
   RoleDefinitionInput,
   SETTINGS_KEYS,
+  StagePack,
 } from "../instance/config.js";
 import {
   COPY_SECRETS,
@@ -100,6 +101,7 @@ import {
 } from "../instance/copy-targets.js";
 import { FactoryChange } from "../instance/factory-edit.js";
 import type { NeededSecret } from "../instance/needed-secrets.js";
+import { type LoadedPack, type PackContent, packChanges } from "../instance/packs.js";
 import {
   NewProject,
   ProjectChange,
@@ -179,6 +181,7 @@ import type {
   LoginView,
   NewPasswordView,
   NotificationChannelView,
+  PackPreviewView,
   PoliciesContentView,
   PoliciesPreviewView,
   PoliciesView,
@@ -235,6 +238,17 @@ export interface ApiOptions {
   scim?: { directory: ScimDirectory; token: () => Promise<Secret | undefined> } | undefined;
   /** The client secret of the Sentry integration that sends alerts, if there is one. */
   sentrySecret?: (() => Promise<Secret | undefined>) | undefined;
+  /** The stage packs: as the server read them, and to read one at another ref. */
+  packs?: {
+    list(): LoadedPack[];
+    read(
+      name: string,
+      repository: string,
+      ref: string,
+      scm: string | undefined,
+    ): Promise<{ commit: string; content: PackContent }>;
+    tags(repository: string, scm: string | undefined): Promise<{ name: string; commit: string }[]>;
+  };
   /** Takes the signed answer of an `external` stage's system, for its run. */
   stageAnswer?: (
     runId: string,
@@ -558,7 +572,7 @@ const PoliciesMinimum = z.strictObject({
   /** Left out: as they are. */
   stages: BuiltinStages.optional(),
   /** Stages of the library every pipeline has, by name; left out: as they are. */
-  library: z.array(z.string().max(63)).max(20).optional(),
+  library: z.array(z.string().max(104)).max(20).optional(),
   /** Checks every pipeline runs, by name; left out: as they are. */
   suites: z
     .record(
@@ -637,6 +651,13 @@ const LibraryStageName = z.object({
     .max(63)
     .regex(/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/, "use lowercase letters, digits and dashes"),
 });
+const PackName = z.object({
+  name: z
+    .string()
+    .max(40)
+    .regex(/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/, "use lowercase letters, digits and dashes"),
+});
+const StagePackInput = StagePack;
 const CopiesSetup = z.strictObject({
   /** One of them, as under `backups.copies` in nightmill.yaml. */
   s3: z.record(z.string(), z.unknown()).optional(),
@@ -1836,6 +1857,7 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
           return {
             name,
             stage,
+            pack: name.includes("/") ? (name.split("/")[0] as string) : null,
             version: currentVersion(earlier),
             earlier: earlier
               .map(({ version, stage: before, replacedBy, replacedAt }) => ({
@@ -1851,6 +1873,7 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       flows: Object.entries(part.flows)
         .map(([name, flow]) => ({
           name,
+          pack: name.includes("/") ? (name.split("/")[0] as string) : null,
           title: flow.title ?? null,
           description: flow.description ?? null,
           versions: [...flow.versions]
@@ -1887,10 +1910,28 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
         .filter(({ orgId }) => orgIds.includes(orgId))
         .map(({ slug, notes }) => ({ project: slug, notes }))
         .sort((a, b) => a.project.localeCompare(b.project));
-      const { groups, budget, ...all } = current.config.policies;
+      const { groups, budget, packs, ...all } = current.config.policies;
+      const loaded = new Map((options.packs?.list() ?? []).map((pack) => [pack.name, pack]));
       return {
         ...contentView(all),
         budget: budget ?? null,
+        packs: Object.entries(packs)
+          .map(([name, { repository, ref, scm }]) => {
+            // As the server read it when it started; a change counts after the restart.
+            const pack = loaded.get(name);
+            const same = pack?.repository === repository && pack.ref === ref;
+            return {
+              name,
+              repository,
+              ref,
+              scm: scm ?? null,
+              commit: same ? (pack?.commit ?? null) : null,
+              stages: same ? Object.keys(pack?.content?.stages ?? {}).sort() : [],
+              flows: same ? Object.keys(pack?.content?.flows ?? {}).sort() : [],
+              problem: same ? (pack?.problem ?? null) : "counts once nightmill restarts",
+            };
+          })
+          .sort(byName),
         groups: Object.entries(groups)
           .map(([name, { description, projects, maintainers, budget, ...content }]) => ({
             name,
@@ -2171,6 +2212,82 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       !includesRole(accountOf(request).role, "admin");
     /** The company's own part of the policies, as they count now. */
     const companyPolicies = async () => (await policies.load()).config.policies;
+    // Stage packs: git repositories of stages and flows, for all projects; only administrators.
+    const packOf = async (name: string) => {
+      const pack = (await companyPolicies()).packs[name];
+      if (pack === undefined) throw new ApiError(404, `there is no stage pack ${name}`);
+      return pack;
+    };
+    const readPackAt = async (name: string, repository: string, ref: string, scm?: string) => {
+      if (options.packs === undefined)
+        throw new ApiError(404, "this nightmill reads no stage packs");
+      try {
+        return await options.packs.read(name, repository, ref, scm);
+      } catch (error) {
+        throw new ApiError(
+          400,
+          `cannot read the stage pack: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    };
+    app.put("/api/v1/policies/packs/:name", { config: { role: "admin" } }, async (request) => {
+      const { name } = parse(PackName, request.params);
+      const pack = parse(StagePackInput, request.body);
+      // Read before it counts: a pack that cannot be read stops no project.
+      const { commit } = await readPackAt(name, pack.repository, pack.ref, pack.scm);
+      return changeScope(request, undefined, (scope) => {
+        const packs = objectOf(scope.packs);
+        return [
+          { ...scope, packs: { ...packs, [name]: pack } },
+          `stage pack ${name} ${Object.hasOwn(packs, name) ? "now at" : "added at"} ${pack.ref} (${commit.slice(0, 12)})`,
+        ];
+      });
+    });
+    app.delete("/api/v1/policies/packs/:name", { config: { role: "admin" } }, async (request) => {
+      const { name } = parse(PackName, request.params);
+      return changeScope(request, undefined, (scope) => {
+        const packs = objectOf(scope.packs);
+        if (!Object.hasOwn(packs, name)) {
+          throw new ApiError(404, `there is no stage pack ${name} stored in nightmill`);
+        }
+        const { [name]: _, ...rest } = packs;
+        return [{ ...scope, packs: rest }, `stage pack ${name} removed`];
+      });
+    });
+    app.get("/api/v1/policies/packs/:name/tags", { config: { role: "admin" } }, async (request) => {
+      const { name } = parse(PackName, request.params);
+      const pack = await packOf(name);
+      if (options.packs === undefined)
+        throw new ApiError(404, "this nightmill reads no stage packs");
+      try {
+        return { tags: (await options.packs.tags(pack.repository, pack.scm)).slice(0, 100) };
+      } catch (error) {
+        throw new ApiError(
+          502,
+          `cannot list the tags of ${pack.repository}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    });
+    app.post(
+      "/api/v1/policies/packs/:name/preview",
+      { config: { role: "admin" } },
+      async (request): Promise<PackPreviewView> => {
+        const { name } = parse(PackName, request.params);
+        const { ref } = parse(z.strictObject({ ref: StagePackInput.shape.ref }), request.body);
+        const pack = await packOf(name);
+        const { commit, content } = await readPackAt(name, pack.repository, ref, pack.scm);
+        const now = options.packs?.list().find((loaded) => loaded.name === name)?.content;
+        return {
+          commit,
+          changes: packChanges(now, content).map((change) => ({
+            ...change,
+            before: change.before ?? null,
+            after: change.after ?? null,
+          })),
+        };
+      },
+    );
+
     for (const { prefix, groupOf } of scopes) {
       const admin = { config: { role: "admin" } } as const;
       // A group's flows, library stages and flow policy: also its maintainers.
@@ -5115,6 +5232,31 @@ function describeModels(models: {
   ].join("; ");
 }
 
+/** The stage packs' routes: only for all projects. */
+const PACK_DOCS: Record<string, RouteDoc> = {
+  "PUT /api/v1/policies/packs/:name": {
+    summary: "Adds a stage pack, or takes it at another tag or commit",
+    description:
+      "The body is `{ repository, ref, scm? }`. nightmill reads the pack first: one it cannot read, or whose stages and flows are wrong, is refused with why. It counts once nightmill restarts, as after any change of the settings. See docs/factory-yaml.md#stage-packs.",
+    body: StagePackInput,
+    answer: "`{ version }`",
+  },
+  "DELETE /api/v1/policies/packs/:name": {
+    summary: "Removes a stage pack",
+    answer: "`{ version }`",
+  },
+  "GET /api/v1/policies/packs/:name/tags": {
+    summary: "Lists the tags of a stage pack's repository, to choose its next version",
+    answer: "`{ tags: [{ name, commit }] }`, the newest first",
+  },
+  "POST /api/v1/policies/packs/:name/preview": {
+    summary: "Shows what a stage pack at another ref changes in the library",
+    description: "The body is `{ ref }`. Stores nothing in the settings.",
+    answer:
+      "`PackPreviewView`: `{ commit, changes: [{ kind, name, change: added | removed | changed, before, after }] }`",
+  },
+};
+
 /** The policies' routes, for what all projects get or, under a prefix, for a project group. */
 function policiesDocs(prefix: string, part: string): Record<string, RouteDoc> {
   return {
@@ -5348,6 +5490,7 @@ export const ROUTE_DOCS: Readonly<Record<string, RouteDoc>> = {
   },
   "GET /api/v1/policies": { summary: "The organization's policies", answer: "PoliciesView" },
   ...policiesDocs("/api/v1/policies", ""),
+  ...PACK_DOCS,
   ...policiesDocs("/api/v1/policies/groups/:group", " for a project group"),
   "PUT /api/v1/policies/groups/:group": {
     summary: "Adds or changes a project group",

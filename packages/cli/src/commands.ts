@@ -41,6 +41,11 @@ export const USAGE = `usage: nightmill <command>
                             with settings.fromFile, to change it in nightmill once it is
                             removed from the file
   config history            who changed the settings when
+  pack list                 the stage packs, at which tag, and what the server read
+  pack tags <name>          the tags of a stage pack's repository
+  pack update <name> <tag or commit> [--dry-run]
+                            read a stage pack there, show what changes in the library,
+                            and store it; the server restarts
   secret list               secrets set in nightmill (never their values)
   secret set <name>         set one from standard input, such as github_private_key;
                             a file in the secrets directory wins over it

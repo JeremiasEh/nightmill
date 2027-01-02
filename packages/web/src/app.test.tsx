@@ -3844,6 +3844,119 @@ describe("audit log", () => {
     expect(await screen.findByText(/^No stages yet/)).toBeTruthy();
   });
 
+  it("takes stage packs from git, at a tag, after showing what changes", async () => {
+    const pack = {
+      name: "acme",
+      repository: "github.com/acme/stages",
+      ref: "v1",
+      scm: null,
+      commit: "a".repeat(40),
+      stages: ["pci-review"],
+      flows: [],
+      problem: null,
+    };
+    let packs: (typeof pack)[] = [];
+    answers["GET /policies"] = () => [
+      200,
+      {
+        principles: [],
+        skills: [],
+        mcp: [],
+        stages:
+          packs.length === 0
+            ? []
+            : [
+                {
+                  name: "acme/pci-review",
+                  stage: { kind: "review" },
+                  pack: "acme",
+                  version: 1,
+                  earlier: [],
+                },
+              ],
+        packs,
+        minimum: { gate: "auto", autoApprove: "medium", autoMerge: true, stages: [] },
+        models: { aliases: {}, allowed: [] },
+        runs: {},
+        budget: null,
+        costs: {},
+        limited: [],
+        builtinStages: [],
+        groups: [],
+        projects: ["shop"],
+        projectModels: {},
+        projectRuns: {},
+        projectCosts: {},
+        costDefaults: { ticketUsd: 50, unusual: 3 },
+        autonomyDefaults: { failureRate: 0.2, reworkRate: 0.5, window: 20 },
+        exceptions: [],
+        changeable: true,
+      },
+    ];
+    const sent: unknown[] = [];
+    answers["PUT /policies/packs/acme"] = ({ body }) => {
+      sent.push(body);
+      const { ref } = body as { ref: string };
+      if (ref === "v0") return [400, { error: "cannot read the stage pack: no tag v0" }];
+      packs = [{ ...pack, ref }];
+      return [200, { version: 1 }];
+    };
+    answers["GET /policies/packs/acme/tags"] = () => [
+      200,
+      {
+        tags: [
+          { name: "v2", commit: "b".repeat(40) },
+          { name: "v1", commit: pack.commit },
+        ],
+      },
+    ];
+    answers["POST /policies/packs/acme/preview"] = () => [
+      200,
+      {
+        commit: "b".repeat(40),
+        changes: [
+          {
+            kind: "stage",
+            name: "docs",
+            change: "added",
+            before: null,
+            after: { kind: "notify", to: ["team"] },
+          },
+        ],
+      },
+    ];
+    open("/library?part=guardrails");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Add a stage pack" }));
+    await user.type(screen.getByLabelText(/^Name, as projects use it: org:\/\/<name>/), "acme");
+    await user.type(screen.getByLabelText("Repository"), "github.com/acme/stages");
+    await user.type(screen.getByLabelText("Tag or commit"), "v0");
+    await user.click(screen.getByRole("button", { name: "Add" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "cannot read the stage pack: no tag v0",
+    );
+    await user.clear(screen.getByLabelText("Tag or commit"));
+    await user.type(screen.getByLabelText("Tag or commit"), "v1");
+    await user.click(screen.getByRole("button", { name: "Add" }));
+    const card = (await screen.findByRole("heading", { name: "acme" })).closest(
+      "div",
+    )?.parentElement;
+    if (!card) throw new Error("no card");
+    expect(within(card).getByText("Stages: acme/pci-review")).toBeTruthy();
+    // Its stages are in the library, and change in the pack, not here.
+    const stage = (await screen.findByRole("heading", { name: "acme/pci-review" })).closest("div");
+    if (stage === null) throw new Error("no stage card");
+    expect(within(stage).getByText("from the pack acme")).toBeTruthy();
+    expect(within(stage).queryByRole("button", { name: "Change…" })).toBeNull();
+    await user.click(within(card).getByRole("button", { name: "Check for updates" }));
+    await user.selectOptions(await within(card).findByLabelText("Take it at"), "v2");
+    expect(await within(card).findByText("stage acme/docs: added")).toBeTruthy();
+    await user.click(within(card).getByRole("button", { name: "Take acme at v2" }));
+    await waitFor(() =>
+      expect(sent.at(-1)).toEqual({ repository: "github.com/acme/stages", ref: "v2" }),
+    );
+  });
+
   it("keeps flows as drafts until they are published as versions", async () => {
     type Flow = {
       name: string;
@@ -4105,6 +4218,7 @@ describe("audit log", () => {
       <FlowCompare
         flow={{
           name: "standard",
+          pack: null,
           title: null,
           description: null,
           versions: [

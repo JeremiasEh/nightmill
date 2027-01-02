@@ -3804,7 +3804,7 @@
                     "type": "array",
                     "items": {
                       "type": "string",
-                      "maxLength": 63
+                      "maxLength": 104
                     }
                   },
                   "suites": {
@@ -4357,7 +4357,7 @@
                     "type": "array",
                     "items": {
                       "type": "string",
-                      "maxLength": 63
+                      "maxLength": 104
                     }
                   },
                   "suites": {
@@ -4503,6 +4503,212 @@
         "responses": {
           "200": {
             "description": "`{ version }`",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/policies/packs/{name}": {
+      "put": {
+        "operationId": "putPoliciesPacksName",
+        "tags": ["Policies"],
+        "summary": "Adds a stage pack, or takes it at another tag or commit",
+        "description": "The body is `{ repository, ref, scm? }`. nightmill reads the pack first: one it cannot read, or whose stages and flows are wrong, is refused with why. It counts once nightmill restarts, as after any change of the settings. See docs/factory-yaml.md#stage-packs.\n\nNeeds the role admin.\n\nAnswers `{ version }`.",
+        "x-nightmill-role": "admin",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "repository": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9.-]+(:\\d+)?(\\/[A-Za-z0-9._-]+){2,}$"
+                  },
+                  "ref": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]*$"
+                  },
+                  "scm": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+                  }
+                },
+                "required": ["repository", "ref"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`{ version }`",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deletePoliciesPacksName",
+        "tags": ["Policies"],
+        "summary": "Removes a stage pack",
+        "description": "Needs the role admin.\n\nAnswers `{ version }`.",
+        "x-nightmill-role": "admin",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ version }`",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/policies/packs/{name}/preview": {
+      "post": {
+        "operationId": "postPoliciesPacksNamePreview",
+        "tags": ["Policies"],
+        "summary": "Shows what a stage pack at another ref changes in the library",
+        "description": "The body is `{ ref }`. Stores nothing in the settings.\n\nNeeds the role admin.\n\nAnswers `PackPreviewView`: `{ commit, changes: [{ kind, name, change: added | removed | changed, before, after }] }`.",
+        "x-nightmill-role": "admin",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`PackPreviewView`: `{ commit, changes: [{ kind, name, change: added | removed | changed, before, after }] }`",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused: `{ error }` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/policies/packs/{name}/tags": {
+      "get": {
+        "operationId": "getPoliciesPacksNameTags",
+        "tags": ["Policies"],
+        "summary": "Lists the tags of a stage pack's repository, to choose its next version",
+        "description": "Needs the role admin.\n\nAnswers `{ tags: [{ name, commit }] }`, the newest first.",
+        "x-nightmill-role": "admin",
+        "x-nightmill-token": false,
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ tags: [{ name, commit }] }`, the newest first",
             "content": {
               "application/json": {
                 "schema": {}

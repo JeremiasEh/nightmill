@@ -554,6 +554,8 @@ export interface LibraryFlowView {
   description: string | null;
   versions: FlowVersionView[];
   draft: Omit<FlowVersionView, "version"> | null;
+  /** The stage pack it comes from: it is changed there, not here. */
+  pack: string | null;
 }
 
 export interface FlowVersionView {
@@ -593,6 +595,8 @@ export interface PoliciesContentView {
     stage: Record<string, unknown>;
     /** The version it is now: projects pin one as `uses: org://<name>@<version>`. */
     version: number;
+    /** The stage pack it comes from: it is changed there, not here. */
+    pack: string | null;
     /** The earlier versions, the last one first. */
     earlier: {
       version: number;
@@ -696,9 +700,38 @@ export interface ModelRulesView {
 }
 
 /** What all projects get, at the top, and what each project group gives. */
+/** A stage pack, as the server read it when it started. */
+export interface PackView {
+  name: string;
+  repository: string;
+  ref: string;
+  scm: string | null;
+  /** The commit its ref named; null until it was read. */
+  commit: string | null;
+  /** Its stages and flows, as projects name them after `org://`. */
+  stages: string[];
+  flows: string[];
+  /** Why it could not be read; null if it was. */
+  problem: string | null;
+}
+
+/** What a stage pack at another ref changes in the library. */
+export interface PackPreviewView {
+  commit: string;
+  changes: {
+    kind: "stage" | "flow";
+    name: string;
+    change: "added" | "removed" | "changed";
+    before: Record<string, unknown> | null;
+    after: Record<string, unknown> | null;
+  }[];
+}
+
 export interface PoliciesView extends PoliciesContentView {
   /** What all projects together may spend. */
   budget: BudgetView | null;
+  /** The stage packs: their stages and flows are in the library as `<pack>/<name>`. */
+  packs: PackView[];
   groups: (PoliciesContentView & {
     name: string;
     description: string | null;

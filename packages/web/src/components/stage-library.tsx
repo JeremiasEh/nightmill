@@ -107,7 +107,8 @@ function StageCard({
         </Badge>
         {kind && <Badge tone="info">{kind}</Badge>}
         <Badge>version {stage.version}</Badge>
-        {changeable && (
+        {stage.pack && <Badge tone="info">from the pack {stage.pack}</Badge>}
+        {changeable && !stage.pack && (
           <span className="ml-auto flex gap-2">
             <Button className="h-8" variant="outline" onClick={onEdit}>
               Change…

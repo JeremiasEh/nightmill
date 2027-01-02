@@ -209,8 +209,10 @@ export function missingLibraryStages(
   return required
     .filter((library) => !after.some((stage) => isLibraryStage(stage, library)))
     .map((library) => {
-      let name = library;
-      for (let n = 2; names.has(name); n++) name = `${library}-${n}`;
+      // A stage pack's `acme/pci-review` runs as `pci-review`.
+      const base = library.slice(library.lastIndexOf("/") + 1);
+      let name = base;
+      for (let n = 2; names.has(name); n++) name = `${base}-${n}`;
       names.add(name);
       return { library, name };
     });

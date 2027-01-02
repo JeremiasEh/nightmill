@@ -156,7 +156,8 @@ function FlowCard({
           <Badge tone="warning">not published</Badge>
         )}
         {flow.draft && <Badge tone="warning">draft</Badge>}
-        {changeable && (
+        {flow.pack && <Badge tone="info">from the pack {flow.pack}</Badge>}
+        {changeable && !flow.pack && (
           <span className="ml-auto flex flex-wrap gap-2">
             <Button className="h-8" variant="outline" onClick={onEdit}>
               {flow.draft ? "Change the draft…" : "Change…"}

@@ -4067,6 +4067,7 @@ describe.skipIf(!databaseUrl)("API", () => {
         autonomyDefaults: { failureRate: 0.2, reworkRate: 0.5, window: 20 },
         limited: [],
         exceptions: [],
+        packs: [],
         builtinStages: expect.arrayContaining([
           expect.objectContaining({ name: "security-review", title: "Security review" }),
         ]),
@@ -4136,6 +4137,7 @@ describe.skipIf(!databaseUrl)("API", () => {
         autonomyDefaults: { failureRate: 0.2, reworkRate: 0.5, window: 20 },
         limited: [],
         exceptions: [],
+        packs: [],
         builtinStages: expect.any(Array),
         builtinFlows: expect.any(Array),
         changeable: false,
@@ -4935,7 +4937,7 @@ describe.skipIf(!databaseUrl)("API", () => {
       const first = await put("pci-review", stage);
       expect(first.json()).toEqual({ version: 1 });
       expect((await call("GET", "/policies", {}, api)).json().stages).toEqual([
-        { name: "pci-review", stage, version: 1, earlier: [] },
+        { name: "pci-review", pack: null, stage, version: 1, earlier: [] },
       ]);
       // A change makes the next version; the one before stays, for projects that pin it.
       const stricter = { ...stage, onFail: { block: true } };
@@ -4944,6 +4946,7 @@ describe.skipIf(!databaseUrl)("API", () => {
       const [versioned] = (await call("GET", "/policies", {}, api)).json().stages;
       expect(versioned).toEqual({
         name: "pci-review",
+        pack: null,
         stage: stricter,
         version: 2,
         earlier: [
@@ -4969,6 +4972,105 @@ describe.skipIf(!databaseUrl)("API", () => {
         "stageVersions",
         "pci-review",
       ]);
+    });
+
+    it("takes stage packs once it could read them, and shows what another tag changes", async () => {
+      await start();
+      const content = (prompt: string) => ({
+        stages: { "pci-review": { kind: "review", prompt } },
+        flows: {},
+      });
+      const reads: string[] = [];
+      const packApi = await createApi({
+        ...options,
+        settings: settingsStore,
+        packs: {
+          list: () => [
+            {
+              name: "acme",
+              repository: "github.com/acme/stages",
+              ref: "v1",
+              commit: "a".repeat(40),
+              content: content("repo://old.md"),
+            },
+          ],
+          read: async (_name, _repository, ref) => {
+            reads.push(ref);
+            if (ref === "v0") throw new Error("github.com/acme/stages has no tag v0");
+            return {
+              commit: ref === "v2" ? "b".repeat(40) : "a".repeat(40),
+              content: content(`repo://${ref}.md`),
+            };
+          },
+          tags: async () => [
+            { name: "v2", commit: "b".repeat(40) },
+            { name: "v1", commit: "a".repeat(40) },
+          ],
+        },
+      });
+      const put = (name: string, body: unknown) =>
+        call("PUT", `/policies/packs/${name}`, { body }, packApi);
+      const refused = await put("acme", { repository: "github.com/acme/stages", ref: "v0" });
+      expect(refused.statusCode).toBe(400);
+      expect(refused.json().error).toBe(
+        "cannot read the stage pack: github.com/acme/stages has no tag v0",
+      );
+      expect(
+        (await put("Bad", { repository: "github.com/acme/stages", ref: "v1" })).statusCode,
+      ).toBe(400);
+      expect(
+        (await put("acme", { repository: "github.com/acme/stages", ref: "v1" })).statusCode,
+      ).toBe(200);
+      const view = (await call("GET", "/policies", {}, packApi)).json();
+      expect(view.packs).toEqual([
+        {
+          name: "acme",
+          repository: "github.com/acme/stages",
+          ref: "v1",
+          scm: null,
+          commit: "a".repeat(40),
+          stages: ["pci-review"],
+          flows: [],
+          problem: null,
+        },
+      ]);
+      expect((await call("GET", "/policies/packs/acme/tags", {}, packApi)).json().tags[0]).toEqual({
+        name: "v2",
+        commit: "b".repeat(40),
+      });
+      const preview = await call(
+        "POST",
+        "/policies/packs/acme/preview",
+        { body: { ref: "v2" } },
+        packApi,
+      );
+      expect(preview.json()).toEqual({
+        commit: "b".repeat(40),
+        changes: [
+          {
+            kind: "stage",
+            name: "pci-review",
+            change: "changed",
+            before: { kind: "review", prompt: "repo://old.md" },
+            after: { kind: "review", prompt: "repo://v2.md" },
+          },
+        ],
+      });
+      expect(
+        (await put("acme", { repository: "github.com/acme/stages", ref: "v2" })).statusCode,
+      ).toBe(200);
+      // Until the restart, the server still has v1.
+      expect((await call("GET", "/policies", {}, packApi)).json().packs[0].problem).toBe(
+        "counts once nightmill restarts",
+      );
+      expect((await call("DELETE", "/policies/packs/acme", {}, packApi)).statusCode).toBe(200);
+      expect((await call("DELETE", "/policies/packs/acme", {}, packApi)).statusCode).toBe(404);
+      expect((await settingsStore.history()).map((version) => version.comment)).toEqual([
+        "stage pack acme removed",
+        `stage pack acme now at v2 (${"b".repeat(12)})`,
+        `stage pack acme added at v1 (${"a".repeat(12)})`,
+      ]);
+      await packApi.close();
     });
 
     it("keeps flows: drafts, and the versions they are published as", async () => {

@@ -994,3 +994,26 @@ export const ticketSnoozes = pgTable(
   },
   (t) => [primaryKey({ columns: [t.userId, t.ticketId] })],
 );
+
+/**
+ * A stage pack as nightmill read it from git: the commit its ref named, and
+ * the stages and flows in it. A tag or commit is read once; the settings
+ * name which ref of a pack counts.
+ */
+export const stagePacks = pgTable(
+  "stage_packs",
+  {
+    /** Such as `github.com/acme/nightmill-stages`. */
+    repository: text("repository").notNull(),
+    /** The tag or commit the settings name. */
+    ref: text("ref").notNull(),
+    commit: text("commit").notNull(),
+    /** `{ stages: { <name>: stage }, flows: { <name>: flow } }`, as the files say. */
+    content: jsonb("content").notNull().$type<{
+      stages: Record<string, Record<string, unknown>>;
+      flows: Record<string, Record<string, unknown>>;
+    }>(),
+    readAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.repository, t.ref] })],
+);

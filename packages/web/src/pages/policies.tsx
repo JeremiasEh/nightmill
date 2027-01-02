@@ -9,6 +9,7 @@ import { FlowPolicySection } from "../components/flow-policy.js";
 import { Message } from "../components/message.js";
 import { PageHeader } from "../components/page-header.js";
 import { StageLibrarySection } from "../components/stage-library.js";
+import { StagePacksSection } from "../components/stage-packs.js";
 import { Badge } from "../components/ui/badge.js";
 import { Button } from "../components/ui/button.js";
 import { Card } from "../components/ui/card.js";
@@ -332,6 +333,9 @@ export function PoliciesPage() {
                 ].sort()}
                 changeable={changeable}
               />
+              {scope === undefined && (
+                <StagePacksSection packs={policies.data.packs ?? []} changeable={changeable} />
+              )}
               <StageLibrarySection
                 stages={content.stages ?? []}
                 group={group?.name}
