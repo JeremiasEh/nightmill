@@ -146,7 +146,7 @@ export interface TicketState {
   /** In a group of stages side by side: the group's node in the flow. */
   group?: string;
   /** In such a group: the run of each of its stages, and whether it passed or failed. */
-  alongside?: Record<string, { attempt: number; passed?: true; failed?: true }>;
+  alongside?: Record<string, { attempt: number; passed?: true; failed?: true; held?: true }>;
 }
 
 /** The most changed files a ticket's state keeps for conditions. */
@@ -558,6 +558,7 @@ function round(state: TicketState): Partial<TicketState> {
     ...(targetRepository === undefined ? {} : { targetRepository }),
     ...(feedback === undefined ? {} : { feedback }),
     ...(group === undefined ? {} : { group }),
+    ...(state.alongside === undefined ? {} : { alongside: state.alongside }),
   };
 }
 
@@ -995,15 +996,27 @@ function advance(config: FactoryConfig, before: TicketState): Transition {
  * Starts the stages of a group side by side: each one's run at once. The
  * ticket shows at the first of them; its state keeps each one's run.
  */
-function enterGroup(config: FactoryConfig, before: TicketState, group: FlowGroup): Transition {
+function enterGroup(
+  config: FactoryConfig,
+  before: TicketState,
+  group: FlowGroup,
+  /** On a retry: the stages that passed already, which do not run again. */
+  through: Readonly<Record<string, { attempt: number; passed?: true }>> = {},
+): Transition {
   const members = group.stages.map((name) => config.stages.find((stage) => stage.name === name));
   const gone = group.stages.find((_, index) => members[index] === undefined);
   if (gone !== undefined) return missing(before, gone);
   const { risk, ...kept } = ticketWideOf(before);
   const wide = { ...kept, ...(risk === undefined || !actsOnRisk(config) ? {} : { risk }) };
-  const alongside = Object.fromEntries(
-    group.stages.map((name) => [name, { attempt: (before.attempts?.[name] ?? 0) + 1 }]),
+  type Run = NonNullable<TicketState["alongside"]>[string];
+  const alongside: Record<string, Run> = Object.fromEntries(
+    group.stages.map((name): [string, Run] => {
+      const passed = through[name];
+      if (passed?.passed) return [name, { attempt: passed.attempt, passed: true }];
+      return [name, { attempt: (before.attempts?.[name] ?? 0) + 1 }];
+    }),
   );
+  const starting = group.stages.filter((name) => !alongside[name]?.passed);
   const [lead = ""] = group.stages;
   const after = inPhase(lead, "running", {
     ...wide,
@@ -1015,14 +1028,14 @@ function enterGroup(config: FactoryConfig, before: TicketState, group: FlowGroup
   return to(
     before,
     after,
-    group.stages.map((name) => startRun(after, name, alongside[name]?.attempt ?? 1, [], false)),
+    starting.map((name) => startRun(after, name, alongside[name]?.attempt ?? 1, [], false)),
   );
 }
 
 /** The runs of a group's stages that have no result yet, to be stopped, but `except`. */
 function stopAlongside(state: TicketState, except?: string): Command[] {
   return Object.entries(state.alongside ?? {}).flatMap(([name, run]) =>
-    name === except || run.passed || run.failed
+    name === except || run.passed || run.failed || run.held
       ? []
       : [{ type: "cancel-run" as const, stage: name, attempt: run.attempt }],
   );
@@ -1071,16 +1084,34 @@ function atMember(
   }
   const stopped = stopAlongside(state, event.stage);
   const alone = outOfGroup(state, event.stage);
-  // It did not run, or could not: all of the group runs again once a person retries.
-  if (event.type === "run.held" || (event.type === "run.failed" && stage.kind !== "tests")) {
-    const reason =
-      event.type === "run.held"
-        ? event.reason
-        : `run ${run.attempt} of \`${stage.name}\` failed: ${event.reason}`;
-    // Its runs count, so that the next ones have numbers of their own.
-    const after = blocked({ ...alone, group: group.node }, "running", reason);
-    const held = event.type === "run.held" && !event.person;
-    return to(state, held ? { ...after, held: true } : after, stopped);
+  type Run = NonNullable<TicketState["alongside"]>[string];
+  // Those that passed keep their result; a retry runs only the others.
+  const passedOnly = (all: Record<string, Run>) =>
+    Object.fromEntries(Object.entries(all).filter(([, each]) => each.passed));
+  // It could not start, such as while the project runs as many as it may: it waits for
+  // the others, and starts again once one of them is through.
+  if (event.type === "run.held") {
+    const marked: Record<string, Run> = {
+      ...state.alongside,
+      [event.stage]: { attempt: run.attempt, held: true },
+    };
+    const busy = Object.values(marked).some((each) => !each.passed && !each.failed && !each.held);
+    if (busy && !event.person) return to(state, { ...state, alongside: marked }, []);
+    // Nothing runs any more: the ticket waits, and a retry starts what has not passed.
+    const after = {
+      ...blocked({ ...alone, group: group.node }, "running", event.reason),
+      alongside: passedOnly(marked),
+    };
+    return to(state, event.person ? after : { ...after, held: true }, stopped);
+  }
+  // An agent's run failed: a person looks, and a retry starts what has not passed.
+  if (event.type === "run.failed" && stage.kind !== "tests") {
+    const reason = `run ${run.attempt} of \`${stage.name}\` failed: ${event.reason}`;
+    const after = {
+      ...blocked({ ...alone, group: group.node }, "running", reason),
+      alongside: passedOnly(state.alongside ?? {}),
+    };
+    return to(state, after, stopped);
   }
   let failure: (() => Transition) | undefined;
   if (event.type === "run.failed") {
@@ -1095,7 +1126,6 @@ function atMember(
       failure = () => notVerified(config, alone, review, options, check);
     }
   }
-  type Run = NonNullable<TicketState["alongside"]>[string];
   const result: Run = failure
     ? { attempt: run.attempt, failed: true }
     : { attempt: run.attempt, passed: true };
@@ -1109,7 +1139,20 @@ function atMember(
     return chain(state, stopped, failure());
   }
   const done = group.join === "any" || results.every((each) => each.passed);
-  if (!done) return to(state, { ...state, alongside: marked }, []);
+  if (!done) {
+    // One is through: those that could not start try again.
+    const again = Object.entries(marked).filter(([, each]) => each.held);
+    const restarted: Record<string, Run> = {
+      ...marked,
+      ...Object.fromEntries(again.map(([name, each]) => [name, { attempt: each.attempt + 1 }])),
+    };
+    const next = { ...state, alongside: restarted };
+    return to(
+      state,
+      next,
+      again.map(([name, each]) => startRun(next, name, each.attempt + 1, [], false)),
+    );
+  }
   // All through: the group's way goes on, as a stage's would once it passed.
   const through = { ...outOfGroup({ ...state, alongside: marked }, event.stage) };
   if (
@@ -1701,8 +1744,8 @@ export function decide(
       // Stages side by side run again together.
       const group = state.group === undefined ? undefined : groupOf(flowOf(config), state.group);
       if (group !== undefined) {
-        const { group: _, ...again } = round(state);
-        return enterGroup(config, { ...state, ...again, status: state.status }, group);
+        const { group: _, alongside: through = {}, ...again } = round(state);
+        return enterGroup(config, { ...state, ...again, status: state.status }, group, through);
       }
       const attempt = state.attempt + 1;
       const again = { ...round(state), attempt, tries: state.tries + 1 };

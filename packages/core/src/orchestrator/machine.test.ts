@@ -2124,18 +2124,60 @@ edges:
     expect(through.state).toMatchObject({ stage: "sign-off" });
   });
 
-  it("run again together after a run that could not start", () => {
+  it("start a run that could not start again once another is through", () => {
     const config = pipeline();
     const { state } = entered(config);
     const held = run(
       config,
-      [{ type: "run.held", ...ref(1, "security"), reason: "no runner" }],
+      [{ type: "run.held", ...ref(1, "security"), reason: "no slot" }],
       state,
     );
-    expect(held.state).toMatchObject({ phase: "blocked", held: true, group: "@[security,tests]" });
-    expect(held.commands).toContainEqual({ type: "cancel-run", stage: "tests", attempt: 1 });
-    const retried = run(config, [{ type: "ticket.retried" }], held.state);
-    expect(retried.state.alongside).toEqual({ tests: { attempt: 2 }, security: { attempt: 2 } });
+    // The tests still run: it waits for them, and nothing stops.
+    expect(held.state).toMatchObject({ phase: "running", alongside: { security: { held: true } } });
+    expect(held.commands.filter(({ type }) => type === "cancel-run")).toEqual([]);
+    const next = run(config, [{ type: "run.succeeded", ...ref(1, "tests") }], held.state);
+    expect(next.state.alongside).toEqual({
+      tests: { attempt: 1, passed: true },
+      security: { attempt: 2 },
+    });
+    expect(next.commands.at(-1)).toMatchObject({
+      type: "start-run",
+      stage: "security",
+      attempt: 2,
+    });
+  });
+
+  it("wait once nothing runs, and a retry starts only what has not passed", () => {
+    const config = pipeline();
+    const { state } = entered(config);
+    const blockedState = run(
+      config,
+      [
+        { type: "run.succeeded", ...ref(1, "tests") },
+        { type: "run.held", ...ref(1, "security"), reason: "no slot" },
+      ],
+      state,
+    ).state;
+    expect(blockedState).toMatchObject({
+      phase: "blocked",
+      held: true,
+      group: "@[security,tests]",
+      alongside: { tests: { attempt: 1, passed: true } },
+    });
+    const retried = run(config, [{ type: "ticket.retried" }], blockedState);
+    expect(retried.state.alongside).toEqual({
+      tests: { attempt: 1, passed: true },
+      security: { attempt: 2 },
+    });
+    expect(retried.commands.filter(({ type }) => type === "start-run")).toMatchObject([
+      { stage: "security", attempt: 2 },
+    ]);
+    const through = run(
+      config,
+      [{ type: "run.succeeded", ...ref(2, "security"), review: approved }],
+      retried.state,
+    ).state;
+    expect(through).toMatchObject({ stage: "sign-off" });
   });
 
   it("stop together when the ticket is cancelled", () => {

@@ -598,7 +598,7 @@ edges:
 - Only tests stages and agent stages that [verify](#verification), such as the [built-in stages](#built-in-stages), run side by side, each with an `auto` gate and no `when` (put the condition on the edge to the group). They change nothing, so no two agents ever push to the branch at once.
 - The same stages make one group, whatever order they are named in. A stage runs in one group only, and edges lead to and from the group, not its stages.
 - `join: all` (the default) goes on once all of them passed; `join: any` once one did. A stage that fails sends the work back as it would alone (its `onFail`, or the last agent stage before it that does the work), and the others stop; with `join: any`, only once none of them can pass any more.
-- A run that could not start, or an agent's run that failed, holds the ticket; a retry runs all of the group again.
+- A run that could not start, such as while the project runs as many as it may, starts again once another stage of the group is through; only when nothing runs any more does the ticket wait. An agent's run that failed holds the ticket for a person. A retry runs the stages of the group that have not passed.
 - With `join: any`, a stage the organization [requires](deployment.md#minimum-gates) does not count as passed: it has to be on the way in another place.
 - The ticket's page shows each stage of the group with its own progress.
 
