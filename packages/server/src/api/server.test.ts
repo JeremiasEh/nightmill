@@ -3963,6 +3963,7 @@ describe.skipIf(!databaseUrl)("API", () => {
         autonomy: {},
         budget: null,
         groups: [],
+        maintains: [],
         projects: [],
         projectModels: {},
         projectRuns: {},
@@ -4031,6 +4032,7 @@ describe.skipIf(!databaseUrl)("API", () => {
         autonomy: {},
         budget: null,
         groups: [],
+        maintains: [],
         projects: [],
         projectModels: {},
         projectRuns: {},
@@ -4082,6 +4084,7 @@ describe.skipIf(!databaseUrl)("API", () => {
           name: "regulated",
           description: "Payments",
           projects: ["shop"],
+          maintainers: [],
           principles: [{ name: "pci", ...pci }],
           skills: [],
           mcp: [],
@@ -4963,6 +4966,109 @@ describe.skipIf(!databaseUrl)("API", () => {
         "skill release-notes removed",
         "skill release-notes added",
       ]);
+    });
+
+    it("lets a group's maintainers change its flows, stages and flow policy, no looser than the company's", async () => {
+      await start({
+        scm: { github: {} },
+        projects: [{ slug: "shop", repository: "github.com/acme/shop" }],
+      });
+      const stage = { kind: "review", prompt: "repo://pci.md" };
+      // The company's part, by an administrator.
+      await call("PUT", "/policies/stages/pci", { body: stage }, api);
+      await call(
+        "PUT",
+        "/policies/flow-policy",
+        { body: { mode: "choose", offer: ["nightmill://quick", "nightmill://secure"] } },
+        api,
+      );
+      await call("PUT", "/policies/groups/other", { body: { projects: [] } }, api);
+      await call("PUT", "/policies/groups/other/stages/a11y", { body: stage }, api);
+      expect(
+        (
+          await call(
+            "PUT",
+            "/policies/groups/web",
+            { body: { projects: ["shop"], maintainers: ["user:m@example.com", "bad"] } },
+            api,
+          )
+        ).statusCode,
+      ).toBe(400);
+      await call(
+        "PUT",
+        "/policies/groups/web",
+        { body: { projects: ["shop"], maintainers: ["user:M@example.com"] } },
+        api,
+      );
+      const as = await login("m@example.com", await accounts.add("m@example.com", "M", "viewer"));
+      const headers = { cookie: as.cookie };
+      const view = (await call("GET", "/policies", { headers }, api)).json();
+      expect(view.maintains).toEqual(["web"]);
+      expect(view.groups.find((g: { name: string }) => g.name === "web").maintainers).toEqual([
+        "user:M@example.com",
+      ]);
+      const put = (path: string, body: unknown) => call("PUT", path, { body, headers }, api);
+      expect((await put("/policies/groups/web/stages/checkout", stage)).statusCode).toBe(200);
+      // Neither the company's names nor another group's: those would replace them.
+      const company = await put("/policies/groups/web/stages/pci", stage);
+      expect(company.statusCode).toBe(403);
+      expect(company.json().error).toMatch(/has a stage pci: as a maintainer, use another name/);
+      expect((await put("/policies/groups/web/stages/a11y", stage)).statusCode).toBe(403);
+      // A stage the group's minimum requires: an administrator's to change.
+      await call("PUT", "/policies/groups/web/stages/secrets", { body: stage }, api);
+      await call(
+        "PUT",
+        "/policies/groups/web/minimum",
+        { body: { gate: "auto", autoApprove: "medium", autoMerge: true, library: ["secrets"] } },
+        api,
+      );
+      const required = await put("/policies/groups/web/stages/secrets", { kind: "review" });
+      expect(required.json().error).toBe(
+        "the policies require the stage org://secrets: only an administrator changes it",
+      );
+      expect(
+        (await put("/policies/groups/web/flows/fast", { stages: { a: { agent: "developer" } } }))
+          .statusCode,
+      ).toBe(200);
+      expect(
+        (await call("POST", "/policies/groups/web/flows/fast/publish", { headers }, api))
+          .statusCode,
+      ).toBe(200);
+      // As strict as the company's, or stricter.
+      expect(
+        (
+          await put("/policies/groups/web/flow-policy", {
+            mode: "choose",
+            offer: ["nightmill://secure"],
+          })
+        ).statusCode,
+      ).toBe(200);
+      const open = await put("/policies/groups/web/flow-policy", { mode: "open" });
+      expect(open.statusCode).toBe(403);
+      expect(open.json().error).toMatch(/only among the flows it offers/);
+      const other = await put("/policies/groups/web/flow-policy", {
+        mode: "enforced",
+        flow: "org://fast",
+      });
+      expect(other.json().error).toMatch(/^the organization does not offer org:\/\/fast/);
+      // Nothing else: not the company's part, another group, or the group's minimum.
+      expect((await put("/policies/stages/x", stage)).statusCode).toBe(403);
+      expect((await put("/policies/groups/other/stages/x", stage)).statusCode).toBe(403);
+      expect(
+        (
+          await put("/policies/groups/web/minimum", {
+            gate: "auto",
+            autoApprove: "medium",
+            autoMerge: true,
+          })
+        ).statusCode,
+      ).toBe(403);
+      expect((await put("/policies/groups/web", { projects: [] })).statusCode).toBe(403);
+      const history = (await settingsStore.history()).map((version) => version.comment);
+      expect(history[0]).toBe(
+        "project group web: flow policy: projects choose among nightmill://secure",
+      );
+      await accounts.remove("m@example.com");
     });
 
     it("may be read by everyone, changed by admins", async () => {

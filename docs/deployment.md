@@ -262,6 +262,7 @@ policies:
     regulated:
       description: Payments and personal data
       projects: [shop, billing]
+      maintainers: [user:ada@example.com, group:payments-leads]
       principles:
         pci:
           required: true
@@ -274,6 +275,12 @@ policies:
 - A group's required principles and skills go to its projects only. They take its others by name, `org://pci`, or with `extends: org://defaults`; a project outside the group that names one is stopped with a message.
 - Names are unique in all the policies, so `org://<name>` always means one entry.
 - MCP servers add up; of the minimum gates, the strictest counts.
+- **Maintainers** (`maintainers`: `user:<e-mail address>`, or `group:<group>` of the [sign-in provider](login.md#login-through-openid-connect) at their login) change the group's library stages, flows and [flow policy](factory-yaml.md#which-flows-a-project-may-take) without being administrators, under Policies with the group chosen. Nothing else: not its principles, minimum gates, budget or projects, and no other group. They cannot loosen what all projects get:
+  - their flow policy is as strict as the company's or stricter: under `choose`, they offer only flows it offers, or enforce one of them; under `enforced`, only an administrator changes it;
+  - they give stages and flows names that the company's library and other groups' do not use, since a group's entry of a name replaces that one for its projects.
+  - they leave alone the stages a minimum requires (`minimum.library`) and the flows the company's flow policy names: only an administrator changes those.
+
+  API tokens do not act as maintainers. Each change is in the settings' history with who made it, as every change of the policies.
 - `nightmill check` names the groups of each project.
 - Policies edits them like the rest of the policies: pick the group above the principles.
 

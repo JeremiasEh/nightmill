@@ -151,6 +151,11 @@ export function PoliciesPage() {
       ? undefined
       : policies.data?.groups.find(({ name }) => name === scope);
   const content = group ?? policies.data;
+  // A group's maintainer changes its flows, library stages and flow policy.
+  const maintained =
+    group !== undefined &&
+    policies.data?.changeable === true &&
+    (policies.data.maintains ?? []).includes(group.name);
   const parts = POLICY_PARTS.filter(({ id }) => id !== "compliance" || group === undefined);
   const wanted = PART_OF[hash] ?? search.part ?? "guidance";
   const part = parts.some(({ id }) => id === wanted) ? wanted : "guidance";
@@ -330,7 +335,7 @@ export function PoliciesPage() {
               <StageLibrarySection
                 stages={content.stages ?? []}
                 group={group?.name}
-                changeable={changeable}
+                changeable={changeable || maintained}
               />
               <FlowPolicySection
                 key={`${group?.name ?? ""} ${JSON.stringify(content.flowPolicy ?? null)}`}
@@ -345,13 +350,13 @@ export function PoliciesPage() {
                   })),
                 ])}
                 group={group?.name}
-                changeable={changeable}
+                changeable={changeable || maintained}
               />
               <FlowLibrarySection
                 flows={content.flows ?? []}
                 builtin={group ? [] : (policies.data.builtinFlows ?? [])}
                 group={group?.name}
-                changeable={changeable}
+                changeable={changeable || maintained}
               />
               {scope === undefined && (
                 <ExceptionsSection
@@ -526,6 +531,11 @@ function GroupHeader({
           ? "No projects yet."
           : `Its projects: ${group.projects.join(", ")}. They get what all projects get, and what is below; of the minimum gates, the strictest counts.`}
       </p>
+      {(group.maintainers ?? []).length > 0 && (
+        <p className="mt-1 text-muted-foreground text-sm">
+          Maintained by {(group.maintainers ?? []).join(", ")}.
+        </p>
+      )}
       {remove.isError && (
         <p role="alert" className="mt-2 text-destructive text-sm">
           {remove.error.message}
@@ -550,9 +560,15 @@ function GroupForm({
   const client = useQueryClient();
   const [name, setName] = useState(group?.name ?? "");
   const save = useMutation({
-    mutationFn: (input: { name: string; description: string; projects: string[] }) =>
+    mutationFn: (input: {
+      name: string;
+      description: string;
+      projects: string[];
+      maintainers: string[];
+    }) =>
       setPoliciesGroup(input.name, {
         projects: input.projects,
+        maintainers: input.maintainers,
         ...(input.description ? { description: input.description } : {}),
       }),
     onSuccess: async (_, input) => {
@@ -568,6 +584,10 @@ function GroupForm({
       name: name.trim(),
       description: String(data.get("description") ?? "").trim(),
       projects: data.getAll("projects").map(String),
+      maintainers: String(data.get("maintainers") ?? "")
+        .split(/[\s,]+/)
+        .map((each) => each.trim())
+        .filter(Boolean),
     });
   };
   return (
@@ -607,6 +627,21 @@ function GroupForm({
             defaultValue={group?.description ?? ""}
             maxLength={500}
             placeholder="Projects that handle payments or personal data"
+          />
+        </div>
+        <div className="space-y-2">
+          <label htmlFor="group-maintainers" className="block text-sm">
+            Maintainers: they change its flows, library stages and flow policy, never looser than
+            for all projects. <code>user:&lt;e-mail address&gt;</code> or{" "}
+            <code>group:&lt;group of your sign-in provider&gt;</code>, one per line
+          </label>
+          <Textarea
+            id="group-maintainers"
+            name="maintainers"
+            rows={2}
+            className="font-mono"
+            defaultValue={(group?.maintainers ?? []).join("\n")}
+            placeholder="user:ada@example.com"
           />
         </div>
         <fieldset className="space-y-1">

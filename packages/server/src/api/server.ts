@@ -77,6 +77,9 @@ import {
   type InstanceConfig,
   InstanceCopies,
   InstanceRecordings,
+  looserFlowPolicy,
+  Maintainer,
+  maintains,
   OidcConfig,
   type PoliciesContent,
   RoleDefinitionInput,
@@ -195,6 +198,8 @@ declare module "fastify" {
      * ticket `:id`. A project's `roles` may give more there than elsewhere.
      */
     inProject?: boolean;
+    /** Besides the role, the project group's maintainers reach it: see its preHandler. */
+    groupMaintainers?: boolean;
   }
   interface FastifyRequest {
     account: Account | null;
@@ -580,6 +585,8 @@ const GroupParams = z.object({
 const GroupInput = z.strictObject({
   description: z.string().trim().max(500).optional(),
   projects: z.array(z.string()).max(1000),
+  /** `user:<e-mail address>` or `group:<group>`; left out: as they are. */
+  maintainers: z.array(Maintainer).max(100).optional(),
 });
 const SkillInput = PrincipleInput.extend({ description: z.string().trim().min(1).max(1024) });
 /** A stage of the library, as `factory.yaml` writes one; the settings check it in full. */
@@ -1817,14 +1824,22 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
         ...contentView(all),
         budget: budget ?? null,
         groups: Object.entries(groups)
-          .map(([name, { description, projects, budget, ...content }]) => ({
+          .map(([name, { description, projects, maintainers, budget, ...content }]) => ({
             name,
             description: description ?? null,
             projects,
+            maintainers,
             ...contentView(content),
             budget: budget ?? null,
           }))
           .sort(byName),
+        maintains:
+          accountOf(request).token === undefined
+            ? Object.entries(groups)
+                .filter(([, group]) => maintains(group.maintainers, accountOf(request)))
+                .map(([name]) => name)
+                .sort()
+            : [],
         projects: current.config.projects.map(({ slug }) => slug).sort(),
         projectRuns: Object.fromEntries(
           current.config.projects.flatMap(({ slug, runs }) =>
@@ -2019,8 +2034,74 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
         groupOf: (request: FastifyRequest) => parse(GroupParams, request.params).group,
       },
     ];
+    /** Whether the request changes a group as its maintainer, not as an administrator. */
+    const asMaintainer = (request: FastifyRequest) =>
+      !includesRole(accountOf(request).role, "admin");
+    /** The company's own part of the policies, as they count now. */
+    const companyPolicies = async () => (await policies.load()).config.policies;
     for (const { prefix, groupOf } of scopes) {
       const admin = { config: { role: "admin" } } as const;
+      // A group's flows, library stages and flow policy: also its maintainers.
+      const maintained =
+        prefix === "/api/v1/policies"
+          ? admin
+          : ({
+              config: { role: "viewer", groupMaintainers: true },
+              preHandler: async (request: FastifyRequest) => {
+                const account = accountOf(request);
+                if (includesRole(account.role, "admin")) return;
+                const group = groupOf(request) as string;
+                const rules = (await companyPolicies()).groups[group]?.maintainers ?? [];
+                if (account.token !== undefined || !maintains(rules, account)) {
+                  throw new ApiError(
+                    403,
+                    `this takes the role admin, or maintaining the project group ${group}`,
+                  );
+                }
+              },
+            } as const);
+      /** A maintainer leaves the company's library alone: a group's stage or flow of a name would replace it. */
+      const notTheCompanys = async (
+        request: FastifyRequest,
+        kind: "stages" | "flows",
+        name: string,
+      ) => {
+        if (!asMaintainer(request)) return;
+        // Nor another group's: for a project in both, one of them would replace the other.
+        const company = await companyPolicies();
+        const own = groupOf(request);
+        const taken = [
+          company,
+          ...Object.entries(company.groups).flatMap(([other, part]) =>
+            other === own ? [] : [part],
+          ),
+        ].some((part) => Object.hasOwn(part[kind], name));
+        if (taken) {
+          throw new ApiError(
+            403,
+            `the organization's library, or another group's, has a ${kind === "stages" ? "stage" : "flow"} ${name}: as a maintainer, use another name`,
+          );
+        }
+        // Nor what the policies require by name: a required stage, a flow the company offers.
+        const parts = [company, ...Object.values(company.groups)];
+        const policy = company.flowPolicy;
+        const named =
+          kind === "stages"
+            ? parts.flatMap((part) => part.minimum.library)
+            : [
+                ...(policy?.offer ?? []),
+                ...(policy?.flow === undefined ? [] : [policy.flow]),
+                ...(policy?.rules ?? []).map(({ flow }) => flow),
+              ]
+                .filter((ref) => ref.startsWith("org://"))
+                .map((ref) => ref.slice("org://".length).replace(/@\d+$/, ""));
+        if (named.includes(name)) {
+          throw new ApiError(
+            403,
+            `the policies require ${kind === "stages" ? "the stage" : "the flow"} org://${name}: only an administrator changes it`,
+          );
+        }
+      };
       app.put(`${prefix}/:kind/:name`, admin, async (request) => {
         const { kind, name } = parse(PoliciesEntry, request.params);
         const body = parse(kind === "skills" ? SkillInput : PrincipleInput, request.body);
@@ -2040,16 +2121,18 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
         });
       });
       // The library of stages: projects use them as `uses: org://<name>`.
-      app.put(`${prefix}/stages/:name`, admin, async (request) => {
+      app.put(`${prefix}/stages/:name`, maintained, async (request) => {
         const { name } = parse(LibraryStageName, request.params);
+        await notTheCompanys(request, "stages", name);
         const stage = parse(LibraryStageInput, request.body);
         return changePolicies(request, groupOf(request), "stages", objectOf, (entries) => [
           { ...entries, [name]: stage },
           `library stage ${name} ${Object.hasOwn(entries, name) ? "changed" : "added"}`,
         ]);
       });
-      app.delete(`${prefix}/stages/:name`, admin, async (request) => {
+      app.delete(`${prefix}/stages/:name`, maintained, async (request) => {
         const { name } = parse(LibraryStageName, request.params);
+        await notTheCompanys(request, "stages", name);
         return changePolicies(request, groupOf(request), "stages", objectOf, (entries) => {
           if (!Object.hasOwn(entries, name)) {
             throw new ApiError(404, `there is no library stage ${name} stored in nightmill`);
@@ -2060,8 +2143,9 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       });
       // The organization's flows. A change is a draft; publishing makes it the next version,
       // which projects that follow the flow take, and those that pin one do not.
-      app.put(`${prefix}/flows/:name`, admin, async (request) => {
+      app.put(`${prefix}/flows/:name`, maintained, async (request) => {
         const { name } = parse(LibraryStageName, request.params);
+        await notTheCompanys(request, "flows", name);
         const { title, description, stages, edges } = parse(LibraryFlowInput, request.body);
         const author = accountOf(request).email;
         return changePolicies(request, groupOf(request), "flows", objectOf, (entries) => {
@@ -2079,8 +2163,9 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
           ];
         });
       });
-      app.post(`${prefix}/flows/:name/publish`, admin, async (request) => {
+      app.post(`${prefix}/flows/:name/publish`, maintained, async (request) => {
         const { name } = parse(LibraryStageName, request.params);
+        await notTheCompanys(request, "flows", name);
         const author = accountOf(request).email;
         return changePolicies(request, groupOf(request), "flows", objectOf, (entries) => {
           const flow = objectOf(entries[name]);
@@ -2106,8 +2191,9 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
           ];
         });
       });
-      app.delete(`${prefix}/flows/:name/draft`, admin, async (request) => {
+      app.delete(`${prefix}/flows/:name/draft`, maintained, async (request) => {
         const { name } = parse(LibraryStageName, request.params);
+        await notTheCompanys(request, "flows", name);
         return changePolicies(request, groupOf(request), "flows", objectOf, (entries) => {
           const flow = objectOf(entries[name]);
           if (!Object.hasOwn(entries, name) || flow.draft === undefined) {
@@ -2117,8 +2203,17 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
           return [{ ...entries, [name]: rest }, `flow ${name}: draft dropped`];
         });
       });
-      app.put(`${prefix}/flow-policy`, admin, async (request) => {
+      app.put(`${prefix}/flow-policy`, maintained, async (request) => {
         const { mode, offer = [], flow, rules = [] } = parse(FlowPolicyInput, request.body);
+        if (asMaintainer(request)) {
+          const looser = looserFlowPolicy((await companyPolicies()).flowPolicy, {
+            mode,
+            offer,
+            flow: flow ?? undefined,
+            rules,
+          });
+          if (looser !== undefined) throw new ApiError(403, looser);
+        }
         const said =
           mode === "open"
             ? "projects choose any flow"
@@ -2134,14 +2229,15 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
           `flow policy: ${said}`,
         ]);
       });
-      app.delete(`${prefix}/flow-policy`, admin, async (request) =>
+      app.delete(`${prefix}/flow-policy`, maintained, async (request) =>
         changePolicies(request, groupOf(request), "flowPolicy", objectOf, () => [
           undefined,
           "flow policy removed",
         ]),
       );
-      app.delete(`${prefix}/flows/:name`, admin, async (request) => {
+      app.delete(`${prefix}/flows/:name`, maintained, async (request) => {
         const { name } = parse(LibraryStageName, request.params);
+        await notTheCompanys(request, "flows", name);
         return changePolicies(request, groupOf(request), "flows", objectOf, (entries) => {
           if (!Object.hasOwn(entries, name)) {
             throw new ApiError(404, `there is no flow ${name} stored in nightmill`);
@@ -2373,20 +2469,23 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
     // Project groups themselves: what they are for, and their projects.
     app.put("/api/v1/policies/groups/:group", { config: { role: "admin" } }, async (request) => {
       const { group } = parse(GroupParams, request.params);
-      const { description, projects } = parse(GroupInput, request.body);
+      const { description, projects, maintainers } = parse(GroupInput, request.body);
       return storePolicies(request, (stored) => {
         const groups = objectOf(stored.groups);
         const before = objectOf(groups[group]);
         const exists = Object.hasOwn(groups, group);
-        const { description: _, ...rest } = before;
+        const { description: _, maintainers: kept, ...rest } = before;
+        const who = maintainers === undefined ? kept : [...new Set(maintainers)].sort();
         const changed = {
           ...rest,
           ...(description ? { description } : {}),
           projects: [...new Set(projects)].sort(),
+          ...(Array.isArray(who) && who.length > 0 && { maintainers: who }),
         };
+        const said = Array.isArray(who) && who.length > 0 ? `; maintainers ${who.join(", ")}` : "";
         return [
           { ...stored, groups: { ...groups, [group]: changed } },
-          `project group ${group} ${exists ? "changed" : "added"}: projects ${changed.projects.join(", ") || "none"}`,
+          `project group ${group} ${exists ? "changed" : "added"}: projects ${changed.projects.join(", ") || "none"}${said}`,
         ];
       });
     });

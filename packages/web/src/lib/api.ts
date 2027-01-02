@@ -351,7 +351,7 @@ export const removePoliciesEntry = (kind: PoliciesKind, name: string, group?: st
   );
 export const setPoliciesGroup = (
   name: string,
-  input: { description?: string; projects: string[] },
+  input: { description?: string; projects: string[]; maintainers?: string[] },
 ) => request<{ version: number }>("PUT", policiesPath(name), { body: input });
 export const removePoliciesGroup = (name: string) =>
   request<{ version: number }>("DELETE", policiesPath(name));

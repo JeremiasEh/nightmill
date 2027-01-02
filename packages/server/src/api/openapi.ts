@@ -27,6 +27,8 @@ export interface RegisteredRoute {
   public: boolean;
   role: Role | undefined;
   inProject: boolean;
+  /** Administrators, or the project group's maintainers. */
+  groupMaintainers: boolean;
 }
 
 /**
@@ -41,6 +43,7 @@ export function collectRoutes(app: FastifyInstance): RegisteredRoute[] {
       public?: boolean;
       role?: Role;
       inProject?: boolean;
+      groupMaintainers?: boolean;
     };
     for (const method of methods) {
       if (method === "HEAD" || !isDocumented(route.url)) continue;
@@ -50,6 +53,7 @@ export function collectRoutes(app: FastifyInstance): RegisteredRoute[] {
         public: config.public === true,
         role: config.role,
         inProject: config.inProject === true,
+        groupMaintainers: config.groupMaintainers === true,
       });
     }
   });
@@ -150,7 +154,9 @@ export function openApiOf({
     }
     const who = route.public
       ? "Needs no login."
-      : `Needs the role ${route.role ?? "viewer"}${route.inProject ? " in the project" : ""}${byToken ? "; an API token reaches it too" : ""}.`;
+      : route.groupMaintainers
+        ? "Needs the role admin, or maintaining the project group."
+        : `Needs the role ${route.role ?? "viewer"}${route.inProject ? " in the project" : ""}${byToken ? "; an API token reaches it too" : ""}.`;
     const status = String(doc?.status ?? 200);
     const operation: JsonSchema = {
       operationId: operationIdOf(route),
@@ -159,7 +165,11 @@ export function openApiOf({
       description: [doc?.description, who, doc?.answer && `Answers ${doc.answer}.`]
         .filter(Boolean)
         .join("\n\n"),
-      "x-nightmill-role": route.public ? null : (route.role ?? "viewer"),
+      "x-nightmill-role": route.public
+        ? null
+        : route.groupMaintainers
+          ? "admin"
+          : (route.role ?? "viewer"),
       "x-nightmill-token": byToken,
       security: route.public ? [] : byToken ? [{ session: [] }, { token: [] }] : [{ session: [] }],
       ...(parameters.length > 0 ? { parameters } : {}),
