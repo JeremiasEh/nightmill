@@ -68,11 +68,14 @@ export function applyRequiredStages(
   required: readonly BuiltinStage[],
 ): FactoryConfig {
   const last = config.stages.findLastIndex(changesCode);
-  // Only where it sees all the code: one of the project's own before that checks less.
+  // Only where it sees all the code: one of the project's own before that checks less. And
+  // only one that always runs: a condition could leave it out.
   const used = new Set(
     config.stages
       .slice(last + 1)
-      .flatMap((stage) => (stage.kind === "agent" && stage.uses ? [stage.uses] : [])),
+      .flatMap((stage) =>
+        stage.kind === "agent" && stage.uses && stage.when === undefined ? [stage.uses] : [],
+      ),
   );
   const missing = required.filter((name) => !used.has(name));
   if (missing.length === 0) return config;

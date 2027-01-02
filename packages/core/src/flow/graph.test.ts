@@ -231,3 +231,23 @@ edges:
     expect(flowChecks(result.config)).toEqual([]);
   });
 });
+
+describe("edges around the organization's required stages", () => {
+  it("are refused: every way from code to the merge passes them", () => {
+    const result = parseFactoryYaml(
+      `version: 1
+models: { default: anthropic/claude-opus-5-5 }
+stages:
+  build: { agent: developer }
+  docs: { agent: writer }
+  merge: { kind: merge }
+edges:
+  - build -> merge
+`,
+      { minimum: { stages: ["security-review"] } },
+    );
+    expect(result.ok ? [] : result.errors.map(({ message }) => message)).toEqual([
+      "`build` leads on past the organization's required `security-review`: lead its ways through the stages that come after the last stage that changes code",
+    ]);
+  });
+});
