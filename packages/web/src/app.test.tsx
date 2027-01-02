@@ -4265,6 +4265,7 @@ describe("audit log", () => {
       autoMerge: false,
       fixedAgents: true,
       stages: ["security-review"],
+      library: [],
       suites: { secrets: { command: "gitleaks detect", network: [] } },
       networks: ["npm", "pypi"],
     });

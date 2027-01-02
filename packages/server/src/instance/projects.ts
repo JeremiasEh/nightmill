@@ -693,6 +693,7 @@ export function minimumOf(settings: PoliciesContent["minimum"]): Minimum {
     ...(settings.autoApprove !== "medium" && { autoApprove: settings.autoApprove }),
     ...(!settings.autoMerge && { autoMerge: false as const }),
     ...(settings.stages.length > 0 && { stages: settings.stages }),
+    ...(settings.library.length > 0 && { library: settings.library }),
     ...(Object.keys(settings.suites).length > 0 && { suites: settings.suites }),
     ...(settings.networks !== undefined && { networks: settings.networks }),
     ...(settings.fixedAgents && { fixedAgents: true as const }),

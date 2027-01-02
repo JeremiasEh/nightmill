@@ -581,6 +581,8 @@ export interface PoliciesContentView {
     autoMerge: boolean;
     /** nightmill's built-in stages every pipeline has, by name. */
     stages: string[];
+    /** Stages of the library every pipeline has, by name. */
+    library: string[];
     /** Checks every pipeline runs, by name. */
     suites: Record<
       string,

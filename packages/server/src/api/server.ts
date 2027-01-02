@@ -538,6 +538,8 @@ const PoliciesMinimum = z.strictObject({
   autoMerge: z.boolean(),
   /** Left out: as they are. */
   stages: BuiltinStages.optional(),
+  /** Stages of the library every pipeline has, by name; left out: as they are. */
+  library: z.array(z.string().max(63)).max(20).optional(),
   /** Checks every pipeline runs, by name; left out: as they are. */
   suites: z
     .record(
@@ -2164,6 +2166,13 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
                   ? "no built-in stages required"
                   : `required stages ${minimum.stages.join(", ")}`,
               ]),
+          ...(minimum.library === undefined
+            ? []
+            : [
+                minimum.library.length === 0
+                  ? "no library stages required"
+                  : `required library stages ${minimum.library.map((name) => `org://${name}`).join(", ")}`,
+              ]),
           ...(minimum.suites === undefined
             ? []
             : [
@@ -2192,6 +2201,9 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
               ...(minimum.stages === undefined
                 ? Array.isArray(stored.stages) && { stages: stored.stages }
                 : { stages: minimum.stages }),
+              ...(minimum.library === undefined
+                ? Array.isArray(stored.library) && { library: stored.library }
+                : minimum.library.length > 0 && { library: minimum.library }),
               ...(minimum.suites === undefined
                 ? stored.suites !== undefined && { suites: stored.suites }
                 : Object.keys(minimum.suites).length > 0 && { suites: minimum.suites }),

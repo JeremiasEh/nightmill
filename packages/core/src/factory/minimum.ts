@@ -23,6 +23,12 @@ export interface Minimum {
   /** Built-in stages every pipeline has: added after the last stage that changes code where missing. */
   stages?: readonly BuiltinStage[];
   /**
+   * Stages of the organization's library every pipeline has, by name: added
+   * after the last stage that changes code where missing, as the project
+   * would write `uses: org://<name>`.
+   */
+  library?: readonly string[];
+  /**
    * Checks every pipeline runs, such as secret scanning: a shell command each,
    * run in a stage of their own right after the last stage that changes code.
    */
@@ -125,6 +131,10 @@ export function bypassedMinimum(config: FactoryConfig, minimum: Minimum): string
         return stage?.kind === "agent" && stage.uses === uses && stage.when === undefined;
       },
     })),
+    ...(minimum.library ?? []).map((library) => ({
+      what: `\`org://${library}\``,
+      is: (name: string) => isLibraryStage(byName.get(name), library),
+    })),
     ...(Object.keys(minimum.suites ?? {}).length > 0
       ? [
           {
@@ -172,6 +182,52 @@ export function bypassedMinimum(config: FactoryConfig, minimum: Minimum): string
     }
   }
   return problems;
+}
+
+/** Whether a stage is the library's `name`, one that always runs. */
+function isLibraryStage(stage: Stage | undefined, name: string): boolean {
+  if (stage === undefined || !("from" in stage) || stage.from !== `org://${name}`) return false;
+  return !("when" in stage && stage.when !== undefined);
+}
+
+/**
+ * The stages of the library the organization requires that the pipeline
+ * lacks after its last stage that changes code, with the name each would
+ * get. Undefined if no stage changes code.
+ */
+export function missingLibraryStages(
+  config: FactoryConfig,
+  required: readonly string[],
+): { library: string; name: string }[] | undefined {
+  const last = config.stages.findLastIndex(changesCode);
+  if (last === -1) return required.length === 0 ? [] : undefined;
+  const after = config.stages.slice(last + 1);
+  const names = new Set(config.stages.map((stage) => stage.name));
+  return required
+    .filter((library) => !after.some((stage) => isLibraryStage(stage, library)))
+    .map((library) => {
+      let name = library;
+      for (let n = 2; names.has(name); n++) name = `${library}-${n}`;
+      names.add(name);
+      return { library, name };
+    });
+}
+
+/**
+ * The configuration with the required stages of the library `added`,
+ * after its last stage that changes code, each with a note.
+ */
+export function addLibraryStages(config: FactoryConfig, added: readonly Stage[]): FactoryConfig {
+  const code = config.stages.findLast(changesCode);
+  if (code === undefined || added.length === 0) return config;
+  const notes = [
+    ...(config.limited ?? []),
+    ...added.map(
+      (stage) =>
+        `stages: \`${stage.name}\` (${"from" in stage ? stage.from : "the library"}) added after \`${code.name}\`, because the organization requires it`,
+    ),
+  ];
+  return { ...config, ...insertAfter(config, code.name, [...added]), limited: notes };
 }
 
 /** The configuration within the minimum, with a note for each thing it changed. */

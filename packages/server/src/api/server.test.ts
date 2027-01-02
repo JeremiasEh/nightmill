@@ -3953,6 +3953,7 @@ describe.skipIf(!databaseUrl)("API", () => {
           autoApprove: "medium",
           autoMerge: true,
           stages: [],
+          library: [],
           suites: {},
           fixedAgents: false,
         },
@@ -4020,6 +4021,7 @@ describe.skipIf(!databaseUrl)("API", () => {
           autoApprove: "medium",
           autoMerge: true,
           stages: [],
+          library: [],
           suites: {},
           fixedAgents: false,
         },
@@ -4087,7 +4089,7 @@ describe.skipIf(!databaseUrl)("API", () => {
           stages: [],
           flows: [],
           flowPolicy: null,
-          minimum: { ...minimum, stages: [], suites: {}, fixedAgents: false },
+          minimum: { ...minimum, stages: [], library: [], suites: {}, fixedAgents: false },
           models: { aliases: {}, allowed: [], fallbacks: {} },
           runs: {},
           costs: {},
@@ -4115,6 +4117,7 @@ describe.skipIf(!databaseUrl)("API", () => {
       expect((await call("GET", "/policies", {}, api)).json().minimum).toEqual({
         ...minimum,
         stages,
+        library: [],
         suites: {},
         fixedAgents: false,
       });

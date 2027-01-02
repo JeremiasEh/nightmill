@@ -189,3 +189,55 @@ stages:
     ]);
   });
 });
+
+describe("the organization's required library stages", () => {
+  const HEAD = "version: 1\nmodels: { default: anthropic/claude-opus-5-5 }\n";
+  const stages = {
+    pci: { kind: "review", prompt: "repo://pci.md" },
+    scan: { agent: "scanner", verifies: true },
+  };
+  const defaults = { stages, minimum: { library: ["pci", "scan"] } };
+
+  it("are added after the last stage that changes code, read as the project would write them", () => {
+    const config = parse(
+      `${HEAD}stages:\n  build: { agent: developer }\n  docs: { kind: notify, to: [team] }\n`,
+      defaults,
+    );
+    expect(config.stages.map(({ name }) => name)).toEqual(["build", "pci", "scan", "docs"]);
+    expect(config.stages[1]).toMatchObject({ kind: "review", from: "org://pci" });
+    expect(config.limited).toContain(
+      "stages: `pci` (org://pci) added after `build`, because the organization requires it",
+    );
+  });
+
+  it("are not added again where the project has them, and only in a pipeline that changes code", () => {
+    const own = parse(
+      `${HEAD}stages:\n  build: { agent: developer }\n  check: { uses: org://pci }\n  scan: { agent: other, verifies: true }\n`,
+      defaults,
+    );
+    // Its own `scan` is not the library's: the library's comes as `scan-2`.
+    expect(own.stages.map(({ name }) => name)).toEqual(["build", "scan-2", "check", "scan"]);
+    const none = parse(`${HEAD}stages:\n  wait: { gate: manual }\n`, defaults);
+    expect(none.stages.map(({ name }) => name)).toEqual(["wait"]);
+    expect(none.limited?.at(-1)).toMatch(/^stages: no stage changes code, so `org:\/\/pci`/);
+  });
+
+  it("are led through by edges, which may not lead around them", () => {
+    const config = parse(
+      `${HEAD}stages:\n  build: { agent: developer }\n  merge: { kind: merge }\nedges: [build -> merge]\n`,
+      { stages, minimum: { library: ["pci"] } },
+    );
+    expect(config.edges).toContainEqual(expect.objectContaining({ from: "build", to: "pci" }));
+    expect(config.edges).toContainEqual(expect.objectContaining({ from: "pci", to: "merge" }));
+  });
+
+  it("name the requirement when it cannot be read", () => {
+    const result = parseFactoryYaml(`${HEAD}stages:\n  build: { agent: developer }\n`, {
+      stages: {},
+      minimum: { library: ["gone"] },
+    });
+    expect(result.ok ? [] : result.errors.map(({ message }) => message)).toEqual([
+      expect.stringMatching(/^the organization requires org:\/\/gone: /),
+    ]);
+  });
+});
