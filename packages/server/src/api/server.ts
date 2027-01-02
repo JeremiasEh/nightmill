@@ -49,7 +49,7 @@ import {
   readEvals,
   readQuality,
 } from "../factory/evals.js";
-import type { EvidenceSigner, SignedEvidence } from "../factory/evidence.js";
+import { canonicalJson, type EvidenceSigner, type SignedEvidence } from "../factory/evidence.js";
 import { SIGNATURE_HEADER, TIMESTAMP_HEADER } from "../factory/external.js";
 import { branchSegment } from "../factory/factory.js";
 import { dismissFailure, FailureRefused, readFailure, reportFailure } from "../factory/failures.js";
@@ -106,7 +106,7 @@ import {
   type ProjectSetup,
   ProjectSetupError,
 } from "../instance/project-setup.js";
-import { factoryOptions, scopeFactoryOptions } from "../instance/projects.js";
+import { currentVersion, factoryOptions, scopeFactoryOptions } from "../instance/projects.js";
 import { S3Error } from "../instance/s3.js";
 import { type SecretStore, SecretStoreError } from "../instance/secrets.js";
 import {
@@ -1831,7 +1831,22 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
       mcp: part.mcp,
       registries: part.registries,
       stages: Object.entries(part.stages)
-        .map(([name, stage]) => ({ name, stage }))
+        .map(([name, stage]) => {
+          const earlier = part.stageVersions[name] ?? [];
+          return {
+            name,
+            stage,
+            version: currentVersion(earlier),
+            earlier: earlier
+              .map(({ version, stage: before, replacedBy, replacedAt }) => ({
+                version,
+                stage: before,
+                replacedBy: replacedBy ?? null,
+                replacedAt: replacedAt ?? null,
+              }))
+              .reverse(),
+          };
+        })
         .sort(byName),
       flows: Object.entries(part.flows)
         .map(([name, flow]) => ({
@@ -1966,6 +1981,25 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
      * Stores the policies with one part changed, as the next version of the
      * settings: a part of what all projects get, or of a project group's.
      */
+    /** Changes a scope of the policies, all projects' or a group's, as a whole. */
+    const changeScope = (
+      request: FastifyRequest,
+      group: string | undefined,
+      change: (scope: Record<string, unknown>) => [Record<string, unknown>, string],
+    ) =>
+      storePolicies(request, (stored) => {
+        const groups = objectOf(stored.groups);
+        if (group !== undefined && !Object.hasOwn(groups, group)) {
+          throw new ApiError(404, `there is no project group ${group} stored in nightmill`);
+        }
+        const scope = group === undefined ? stored : objectOf(groups[group]);
+        const [changed, comment] = change(scope);
+        const where = group === undefined ? "" : `project group ${group}: `;
+        return [
+          group === undefined ? changed : { ...stored, groups: { ...groups, [group]: changed } },
+          where + comment,
+        ];
+      });
     const changePolicies = async <T>(
       request: FastifyRequest,
       group: string | undefined,
@@ -2254,20 +2288,62 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
         await notTheCompanys(request, "stages", name);
         const stage = parse(LibraryStageInput, request.body);
         checksByAdmins(request, [stage]);
-        return changePolicies(request, groupOf(request), "stages", objectOf, (entries) => [
-          { ...entries, [name]: stage },
-          `library stage ${name} ${Object.hasOwn(entries, name) ? "changed" : "added"}`,
-        ]);
+        // The stage it replaces stays as a version, for projects that pin it.
+        return changeScope(request, groupOf(request), (scope) => {
+          const entries = objectOf(scope.stages);
+          const versions = objectOf(scope.stageVersions);
+          const earlier = Array.isArray(versions[name])
+            ? (versions[name] as { version: number }[])
+            : [];
+          const before = entries[name];
+          const changed = before !== undefined && canonicalJson(before) !== canonicalJson(stage);
+          const version = currentVersion(earlier);
+          return [
+            {
+              ...scope,
+              stages: { ...entries, [name]: stage },
+              ...(changed && {
+                stageVersions: {
+                  ...versions,
+                  [name]: [
+                    ...earlier,
+                    {
+                      version,
+                      stage: before,
+                      replacedBy: accountOf(request).email,
+                      replacedAt: new Date().toISOString(),
+                    },
+                  ],
+                },
+              }),
+            },
+            before === undefined
+              ? `library stage ${name} added`
+              : changed
+                ? `library stage ${name} changed: version ${version + 1}`
+                : `library stage ${name} saved unchanged`,
+          ];
+        });
       });
       app.delete(`${prefix}/stages/:name`, maintained, async (request) => {
         const { name } = parse(LibraryStageName, request.params);
         await notTheCompanys(request, "stages", name);
-        return changePolicies(request, groupOf(request), "stages", objectOf, (entries) => {
+        return changeScope(request, groupOf(request), (scope) => {
+          const entries = objectOf(scope.stages);
           if (!Object.hasOwn(entries, name)) {
             throw new ApiError(404, `there is no library stage ${name} stored in nightmill`);
           }
           const { [name]: _, ...rest } = entries;
-          return [rest, `library stage ${name} removed`];
+          // Its versions go with it.
+          const { [name]: __, ...versions } = objectOf(scope.stageVersions);
+          return [
+            {
+              ...scope,
+              stages: rest,
+              ...(scope.stageVersions !== undefined && { stageVersions: versions }),
+            },
+            `library stage ${name} removed`,
+          ];
         });
       });
       // The organization's flows. A change is a draft; publishing makes it the next version,

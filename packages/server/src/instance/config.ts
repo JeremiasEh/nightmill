@@ -576,6 +576,36 @@ const POLICIES = {
    */
   stages: z.record(Name.max(63), LibraryStage).default({}),
   /**
+   * Earlier versions of the library's stages, by name: projects pin one with
+   * `uses: org://<name>@<version>`. The stage under `stages` is the next
+   * version after the last one here. The web interface keeps them by itself.
+   */
+  stageVersions: z
+    .record(
+      Name.max(63),
+      z
+        .array(
+          z.strictObject({
+            version: z.int().min(1),
+            stage: LibraryStage,
+            /** Who put the next version in its place, and when. */
+            replacedBy: z.string().max(200).optional(),
+            replacedAt: z.string().max(40).optional(),
+          }),
+        )
+        .max(500)
+        .superRefine((versions, ctx) => {
+          const numbers = versions.map(({ version }) => version);
+          if (numbers.some((number, index) => index > 0 && number <= (numbers[index - 1] ?? 0))) {
+            ctx.addIssue({
+              code: "custom",
+              message: "versions count up, each with its own number",
+            });
+          }
+        }),
+    )
+    .default({}),
+  /**
    * Flows projects take with `flows: { default: org://<name> }`: published
    * versions they follow or pin, and a draft that is not yet one.
    */
@@ -1310,6 +1340,15 @@ function mergedPolicies(
     registries: [...new Set(parts.flatMap((part) => part.registries))],
     // Of two groups with a stage of the same name, the one later by name.
     stages: Object.assign({}, ...parts.map((part) => part.stages)),
+    // Each stage's versions from the scope its stage comes from.
+    stageVersions: Object.assign(
+      {},
+      ...parts.map((part) =>
+        Object.fromEntries(
+          Object.keys(part.stages).map((name) => [name, part.stageVersions[name] ?? []]),
+        ),
+      ),
+    ),
     flows: Object.assign({}, ...parts.map((part) => part.flows)),
     ...flowPolicyOf(parts),
     minimum: {

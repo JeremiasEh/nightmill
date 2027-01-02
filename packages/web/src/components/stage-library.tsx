@@ -40,9 +40,11 @@ export function StageLibrarySection({
       <p className="mt-1 mb-3 max-w-2xl text-muted-foreground text-sm">
         Stages that projects{group ? ` in ${group}` : ""} take into their pipeline with{" "}
         <code>uses: org://&lt;name&gt;</code> in their <code>factory.yaml</code>, with all the
-        settings here; a project adds only a <code>description</code>. Write them as{" "}
-        <code>factory.yaml</code> writes a stage. What depends on a project's pipeline, such as its
-        suites, is checked where it is used.
+        settings here; a project adds only a <code>description</code>. Each change makes a new
+        version, which projects take at once; one that pins a version, as{" "}
+        <code>uses: org://&lt;name&gt;@2</code>, keeps it. Write them as <code>factory.yaml</code>{" "}
+        writes a stage. What depends on a project's pipeline, such as its suites, is checked where
+        it is used.
       </p>
       {editing !== undefined && (
         <StageForm
@@ -104,6 +106,7 @@ function StageCard({
           <code>uses: {reference}</code>
         </Badge>
         {kind && <Badge tone="info">{kind}</Badge>}
+        <Badge>version {stage.version}</Badge>
         {changeable && (
           <span className="ml-auto flex gap-2">
             <Button className="h-8" variant="outline" onClick={onEdit}>
@@ -131,6 +134,33 @@ function StageCard({
       <pre className="mt-2 max-h-60 overflow-auto whitespace-pre-wrap text-muted-foreground text-sm">
         {stringify(stage.stage)}
       </pre>
+      {stage.earlier.length > 0 && (
+        <details className="mt-2 text-sm">
+          <summary className="cursor-pointer">
+            Earlier versions ({stage.earlier.length}): a project pins one with{" "}
+            <code>uses: {reference}@&lt;version&gt;</code>
+          </summary>
+          <ul className="mt-2 space-y-2">
+            {stage.earlier.map((earlier) => (
+              <li key={earlier.version}>
+                <p className="font-medium">
+                  Version {earlier.version}
+                  {earlier.replacedAt && (
+                    <span className="font-normal text-muted-foreground">
+                      {" "}
+                      · replaced {new Date(earlier.replacedAt).toLocaleString()}
+                      {earlier.replacedBy ? ` by ${earlier.replacedBy}` : ""}
+                    </span>
+                  )}
+                </p>
+                <pre className="max-h-40 overflow-auto whitespace-pre-wrap text-muted-foreground">
+                  {stringify(earlier.stage)}
+                </pre>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
       {remove.isError && (
         <p role="alert" className="mt-2 text-destructive text-sm">
           {remove.error.message}

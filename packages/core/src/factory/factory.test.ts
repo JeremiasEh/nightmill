@@ -679,6 +679,29 @@ describe("stages of the organization's library", () => {
     });
   });
 
+  it("pin a version of the library's stage, which must exist", () => {
+    const versions = {
+      ...library,
+      "pci-review@1": { kind: "review", prompt: "repo://old.md" },
+    };
+    const pinned = parse(
+      "  build: { agent: developer }\n  pci: { uses: org://pci-review@1 }\n",
+      versions,
+    );
+    if (!pinned.ok) throw new Error(JSON.stringify(pinned.errors));
+    expect(pinned.config.stages[1]).toMatchObject({
+      prompt: "repo://old.md",
+      from: "org://pci-review@1",
+    });
+    const missing = parse(
+      "  build: { agent: developer }\n  pci: { uses: org://pci-review@7 }\n",
+      versions,
+    );
+    expect(missing.ok ? [] : missing.errors.map(({ message }) => message)).toEqual([
+      "your organization's library has no version 7 of `pci-review`",
+    ]);
+  });
+
   it("take only a description from the project, and must exist", () => {
     const changed = parse(
       "  build: { agent: developer }\n  pci: { uses: org://pci-review, description: Ours, rounds: 3 }\n",

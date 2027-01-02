@@ -467,7 +467,7 @@ const ConditionInput: z.ZodType<Condition> = z.lazy(() =>
 );
 
 /** What `uses` may say. */
-const USES_MESSAGE = `one of nightmill's built-in stages (${[...BUILTIN_STAGE_NAMES, ...BUILTIN_CHECK_NAMES].join(", ")}), or \`org://<name>\` for one of your organization's library`;
+const USES_MESSAGE = `one of nightmill's built-in stages (${[...BUILTIN_STAGE_NAMES, ...BUILTIN_CHECK_NAMES].join(", ")}), or \`org://<name>\` for one of your organization's library, \`org://<name>@<version>\` for one of its versions`;
 
 export const StageInput = z
   .object({
@@ -542,7 +542,9 @@ export const StageInput = z
             BuiltinStage | BuiltinCheck,
             ...(BuiltinStage | BuiltinCheck)[],
           ]),
-          z.string().regex(/^org:\/\/[a-z0-9][a-z0-9-]{0,62}$/, { error: USES_MESSAGE }),
+          z
+            .string()
+            .regex(/^org:\/\/[a-z0-9][a-z0-9-]{0,62}(@[1-9][0-9]{0,5})?$/, { error: USES_MESSAGE }),
         ],
         { error: USES_MESSAGE },
       )

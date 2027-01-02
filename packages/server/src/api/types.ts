@@ -588,7 +588,19 @@ export interface PoliciesContentView {
   /** Private package registries its projects' runs may read. */
   registries: string[];
   /** The library of stages, as `factory.yaml` writes them; projects use them as `uses: org://<name>`. */
-  stages: { name: string; stage: Record<string, unknown> }[];
+  stages: {
+    name: string;
+    stage: Record<string, unknown>;
+    /** The version it is now: projects pin one as `uses: org://<name>@<version>`. */
+    version: number;
+    /** The earlier versions, the last one first. */
+    earlier: {
+      version: number;
+      stage: Record<string, unknown>;
+      replacedBy: string | null;
+      replacedAt: string | null;
+    }[];
+  }[];
   /** The organization's flows: projects take them as `flows: { default: org://<name> }`. */
   flows: LibraryFlowView[];
   /** Which flows its projects may take; null: as the level above, or any. */

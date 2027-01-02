@@ -272,7 +272,9 @@ describe("InstanceConfig", () => {
     });
     expect(factoryOptions(config, "shop").stages).toEqual({
       "pci-review": { ...review, rounds: 2 },
+      "pci-review@1": { ...review, rounds: 2 },
       docs: { kind: "notify", to: ["team"] },
+      "docs@1": { kind: "notify", to: ["team"] },
     });
     expect(factoryOptions(config, "blog").stages?.["pci-review"]).toEqual(review);
     const parsed = parseFactoryYaml(
@@ -287,6 +289,41 @@ describe("InstanceConfig", () => {
     expect(() =>
       InstanceConfig.parse({ policies: { stages: { bad: { kind: "review", colour: "red" } } } }),
     ).toThrow(/colour/);
+  });
+
+  it("gives a project each version of a library stage, from the scope the stage is from", () => {
+    const review = { kind: "review", prompt: "repo://review.md" };
+    const config = InstanceConfig.parse({
+      scm: { github: {} },
+      projects: [project],
+      policies: {
+        stages: { pci: { ...review, rounds: 3 } },
+        stageVersions: {
+          pci: [
+            { version: 1, stage: review },
+            { version: 4, stage: { ...review, rounds: 2 } },
+          ],
+        },
+        groups: { web: { projects: ["shop"], stages: { docs: { kind: "notify", to: ["team"] } } } },
+      },
+    });
+    const { stages } = factoryOptions(config, "shop");
+    expect(stages?.["pci@1"]).toEqual(review);
+    expect(stages?.["pci@4"]).toEqual({ ...review, rounds: 2 });
+    expect(stages?.["pci@5"]).toEqual({ ...review, rounds: 3 });
+    expect(stages?.["pci@2"]).toBeUndefined();
+    expect(() =>
+      InstanceConfig.parse({
+        policies: {
+          stageVersions: {
+            pci: [
+              { version: 2, stage: review },
+              { version: 1, stage: review },
+            ],
+          },
+        },
+      }),
+    ).toThrow(/versions count up/);
   });
 
   it("requires the library's stages of the company and the project's groups, unless let off", () => {
