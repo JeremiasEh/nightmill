@@ -605,6 +605,10 @@
               "review"
             ]
           },
+          "when": {
+            "description": "Whether the stage runs: by the changed files (`paths`), the ticket's `labels` and the rated `risk`, combined with `any`, `all` and `not`. Otherwise it is skipped, with why. Where a fact is not known, the stage runs.",
+            "$ref": "#/$defs/__schema0"
+          },
           "rounds": {
             "description": "For `kind: review`: how often it may send the work back before a person looks at it. Default: 1.",
             "type": "integer",
@@ -1028,5 +1032,80 @@
     "stages"
   ],
   "additionalProperties": false,
-  "title": "nightmill factory.yaml"
+  "title": "nightmill factory.yaml",
+  "$defs": {
+    "__schema0": {
+      "type": "object",
+      "properties": {
+        "paths": {
+          "description": "Some changed file matches one of these paths or globs.",
+          "minItems": 1,
+          "maxItems": 50,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "labels": {
+          "description": "The ticket has one of these labels; case does not matter.",
+          "minItems": 1,
+          "maxItems": 50,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          }
+        },
+        "risk": {
+          "description": "The rated risk of the change is within these bounds.",
+          "type": "object",
+          "properties": {
+            "atLeast": {
+              "type": "string",
+              "enum": [
+                "low",
+                "medium",
+                "high"
+              ]
+            },
+            "atMost": {
+              "type": "string",
+              "enum": [
+                "low",
+                "medium",
+                "high"
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        "any": {
+          "description": "At least one of these holds.",
+          "minItems": 1,
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/__schema0"
+          }
+        },
+        "all": {
+          "description": "All of these hold.",
+          "minItems": 1,
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/__schema0"
+          }
+        },
+        "not": {
+          "description": "This does not hold.",
+          "$ref": "#/$defs/__schema0"
+        }
+      },
+      "additionalProperties": false
+    }
+  }
 }

@@ -42,6 +42,7 @@ import {
   type Stage,
 } from "../factory/config.js";
 import { atMost, type Risk } from "../factory/risk.js";
+import { holds, looksAtRisk } from "../flow/condition.js";
 import { END, earlier, first, flowOf, isLast, next } from "../flow/graph.js";
 
 /** A review comment to address, as the tracker or the SCM host reports it. */
@@ -125,7 +126,18 @@ export interface TicketState {
   mergeConflicts?: number;
   /** Times each `review` stage sent the work back, by its name. */
   sentBack?: Record<string, number>;
+  /** The ticket's labels, as the tracker had them when it last told nightmill. */
+  labels?: string[];
+  /** The files the ticket changed, for stages' conditions; left out when there are too many. */
+  paths?: string[];
+  /** It changed more files than nightmill keeps: conditions on them are not known. */
+  manyPaths?: true;
+  /** The stages its conditions left out, with why. */
+  skipped?: Record<string, string>;
 }
+
+/** The most changed files a ticket's state keeps for conditions. */
+export const MAX_PATHS = 100;
 
 export const INITIAL_STATE: TicketState = { status: "open", attempt: 0, tries: 0, rework: 0 };
 
@@ -209,7 +221,8 @@ export interface RunRef {
 }
 
 export type TicketEvent =
-  | { type: "ticket.imported" }
+  /** `labels`: the tracker's, for stages' conditions. */
+  | { type: "ticket.imported"; labels?: string[] }
   /** `unchanged`: there was nothing to do, so there is nothing to publish or decide either. */
   | ({
       type: "run.succeeded";
@@ -248,6 +261,11 @@ export type TicketEvent =
       theirs?: true;
       /** Relations the change brings into the architecture model that the project's rules forbid. */
       breaches?: RuleBreach[];
+      /** The files it changes, up to `MAX_PATHS`; `manyPaths` if there are more. */
+      paths?: string[];
+      manyPaths?: true;
+      /** The ticket's labels now. */
+      labels?: string[];
     } & RunRef)
   | ({ type: "change.publish_failed"; reason: string } & RunRef)
   | { type: "gate.decided"; stage: string; decision: "approved" | "rejected"; feedback: Feedback[] }
@@ -516,10 +534,27 @@ function enter(
   feedback: Feedback[],
 ): Transition {
   // What holds for the whole ticket goes on from stage to stage.
-  const { attempts, tested, approved, published, merged, mergeConflicts, risk, theirs, sentBack } =
-    before;
+  const {
+    attempts,
+    tested,
+    approved,
+    published,
+    merged,
+    mergeConflicts,
+    risk,
+    theirs,
+    sentBack,
+    labels,
+    paths,
+    manyPaths,
+    skipped,
+  } = before;
   const ticketWide = {
     ...(sentBack === undefined ? {} : { sentBack }),
+    ...(labels === undefined ? {} : { labels }),
+    ...(paths === undefined ? {} : { paths }),
+    ...(manyPaths && { manyPaths }),
+    ...(skipped === undefined ? {} : { skipped }),
     ...(attempts === undefined ? {} : { attempts }),
     // The rating of the change so far, where stages of the flow act on it.
     ...(risk === undefined || !actsOnRisk(config) ? {} : { risk }),
@@ -530,6 +565,18 @@ function enter(
     ...(merged && { merged }),
     ...(mergeConflicts === undefined ? {} : { mergeConflicts }),
   };
+  // A condition that does not hold leaves the stage out, with why; one not known does not.
+  if (stage.when !== undefined) {
+    const facts = { paths: manyPaths ? undefined : (paths ?? []), labels: labels ?? [], risk };
+    if (holds(stage.when, facts) === false) {
+      const why = "its `when` does not hold";
+      const here = inPhase(stage.name, "running", {
+        ...ticketWide,
+        skipped: { ...skipped, [stage.name]: why },
+      });
+      return chain(before, [], advance(config, here));
+    }
+  }
   switch (stage.kind) {
     case "command":
     case "agent": {
@@ -786,7 +833,9 @@ function comesAfter(config: FactoryConfig, stage: string, kinds: readonly Stage[
  * Whether stages of the flow act on the rating of earlier work, so that it
  * goes on with the ticket from stage to stage until the code changes again.
  */
-const actsOnRisk = (config: FactoryConfig) => flowHas(config, ["risk", "approval"]);
+const actsOnRisk = (config: FactoryConfig) =>
+  flowHas(config, ["risk", "approval"]) ||
+  config.stages.some((stage) => stage.when !== undefined && looksAtRisk(stage.when));
 
 /**
  * The `merge` stage that merges what the ticket works on at `from`: that
@@ -1164,7 +1213,8 @@ export function decide(
       const name = first(flowOf(config));
       const entered = config.stages.find((candidate) => candidate.name === name);
       if (entered === undefined) return ignore(state, "the pipeline has no stages");
-      return enter(config, state, entered, 0, []);
+      const labelled = event.labels === undefined ? state : { ...state, labels: event.labels };
+      return enter(config, labelled, entered, 0, []);
     }
 
     case "run.succeeded": {
@@ -1309,8 +1359,14 @@ export function decide(
       // A new publication is rated anew: an old rating does not hold for it. After a merge,
       // it is a follow-up pull request, merged at the next merge stage.
       const { approved: _, risk: __, merged: ___, ...unapproved } = state;
+      // What it changes counts with what the ticket changed before, such as before a merge.
+      const changed = [...new Set([...(state.paths ?? []), ...(event.paths ?? [])])];
+      const many = state.manyPaths || event.manyPaths || changed.length > MAX_PATHS;
+      const { paths: _p, manyPaths: _m, ...unlisted } = unapproved;
       const published: TicketState = {
-        ...unapproved,
+        ...unlisted,
+        ...(many ? { manyPaths: true } : { paths: changed }),
+        ...(event.labels && { labels: event.labels }),
         ...(event.risk && { risk: event.risk }),
         ...(event.theirs && { theirs: true }),
         ...(!event.theirs && { published: true }),

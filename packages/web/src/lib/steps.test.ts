@@ -201,3 +201,32 @@ describe("stepsOf with a merge stage", () => {
     ]);
   });
 });
+
+describe("stepsOf with a condition", () => {
+  it("says why a stage was left out", () => {
+    const pipeline: NonNullable<TicketDetailView["pipeline"]> = [
+      { name: "implement", kind: "agent", environments: [], gate: "code" },
+      {
+        name: "payments",
+        kind: "review",
+        environments: [],
+        gate: "code",
+        skipped: "its `when` does not hold",
+      },
+      { name: "sign-off", kind: "manual", environments: [], gate: "code" },
+    ];
+    const steps = brief({
+      pipeline,
+      status: "waiting",
+      stage: "sign-off",
+      phase: "manual",
+      runs: [run("implement")],
+      history: [event("implement", { type: "run.succeeded", stage: "implement", attempt: 1 })],
+    });
+    expect(steps[1]?.slice(0, 3)).toEqual([
+      "payments",
+      "skipped",
+      "Skipped: its when does not hold",
+    ]);
+  });
+});

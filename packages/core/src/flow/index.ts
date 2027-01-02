@@ -1,3 +1,4 @@
+export { type Condition, type Facts, holds, looksAtRisk, type Truth } from "./condition.js";
 export {
   compileStages,
   END,

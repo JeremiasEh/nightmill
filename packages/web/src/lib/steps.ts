@@ -98,7 +98,9 @@ export function stepsOf(ticket: TicketDetailView): Step[] {
         stage.kind === "merge" && merged
           ? "Merged"
           : !touched.has(stage.name)
-            ? "Skipped"
+            ? stage.skipped === undefined
+              ? "Skipped"
+              : `Skipped: ${stage.skipped.replaceAll("`", "")}`
             : unchanged
               ? "Nothing to change"
               : approval

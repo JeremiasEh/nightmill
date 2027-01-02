@@ -1563,6 +1563,35 @@ stages:
     expect(t.scm.bodies.get("2")).toContain("Closes FLW-1");
   });
 
+  it("skips a stage whose condition does not hold for the files the ticket changed", async () => {
+    const config = factoryConfig(`
+stages:
+  implement: { agent: developer, gate: auto }
+  payments: { kind: review, when: { paths: ["payments/**"] } }
+  sign-off: { gate: manual }
+`);
+    const t = await setUp(commitFile("notes.md", "Notes.\n"), config);
+    t.tracker.tickets.push({
+      externalId: "WH-1",
+      title: "Notes",
+      body: "Notes.",
+      labels: ["Docs"],
+    });
+    await t.poll();
+    const state = await until(
+      () => t.state("WH-1"),
+      (s) => s.phase === "manual",
+    );
+    expect(state).toMatchObject({
+      stage: "sign-off",
+      labels: ["Docs"],
+      paths: ["notes.md"],
+      skipped: { payments: "its `when` does not hold" },
+    });
+    // No review ran.
+    expect(t.agent.tasks.map(({ stage }) => stage)).toEqual(["implement"]);
+  });
+
   it("merges after a last stage that publishes nothing, such as tests", async () => {
     const config = factoryConfig(`
 suites: { unit: { command: "true" } }
