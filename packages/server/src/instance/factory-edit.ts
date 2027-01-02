@@ -57,7 +57,11 @@ export function editFactory(
     const node = doc.getIn(["stages", name], true);
     // Only what the file has: a stage of `extends` or of a task is changed where it is.
     if (!isMap(node)) {
-      throw new FactoryEditError(`factory.yaml has no stage ${name} of its own to change`);
+      throw new FactoryEditError(
+        doc.has("flows")
+          ? `${name} is a stage of the flow \`flows\` names: change that flow, or write stages of the project's own`
+          : `factory.yaml has no stage ${name} of its own to change`,
+      );
     }
     if (stage.gate !== undefined) {
       if (node.has("environments")) {

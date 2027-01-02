@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { BUILTIN_FLOWS } from "./builtin-flows.js";
 import { chooseFlow, pipelineFor } from "./config.js";
 import { parseFactoryYaml } from "./parse.js";
 
@@ -94,5 +95,47 @@ flows:
     expect(errors("flows: { default: org://bugfix }\n", broken)).toEqual([
       "flows: org://bugfix@1: stages.fix.colour: unknown field",
     ]);
+  });
+
+  describe("of nightmill's", () => {
+    for (const [name, flow] of Object.entries(BUILTIN_FLOWS)) {
+      for (const { version } of flow.versions) {
+        it(`${name}@${version} reads, done by the project's agent`, () => {
+          const result = parse(
+            `flows: { default: nightmill://${name}@${version}, agent: coder }\n`,
+          );
+          if (!result.ok) throw new Error(JSON.stringify(result.errors));
+          expect(result.config.flowRef).toBe(`nightmill://${name}@${version}`);
+          for (const stage of result.config.stages) {
+            if ("agent" in stage && stage.agent !== undefined) expect(stage.agent).toBe("coder");
+          }
+        });
+      }
+    }
+
+    it("take the instance's first agent where the project names none", () => {
+      const result = parseFactoryYaml(`${HEAD}flows: { default: nightmill://story }\n`, {
+        flowAgent: "developer",
+      });
+      if (!result.ok) throw new Error(JSON.stringify(result.errors));
+      expect(result.config.stages[0]).toMatchObject({
+        name: "story",
+        agent: "developer",
+        prompt: "nightmill://story",
+      });
+      expect(errors("flows: { default: nightmill://quick }\n")).toEqual([
+        "flows: name the agent that does the work of nightmill's flows: `flows.agent`",
+      ]);
+      expect(errors("flows: { default: nightmill://nope, agent: a }\n")[0]).toMatch(
+        /^flows.default: nightmill has no flow `nope`: it has quick, story/,
+      );
+    });
+
+    it("lend their prompts to a project's own stages", () => {
+      expect(parse("stages: { s: { agent: a, prompt: nightmill://story } }\n").ok).toBe(true);
+      expect(errors("stages: { s: { agent: a, prompt: nightmill://other } }\n")[0]).toMatch(
+        /^stages.s.prompt: must be `repo:\/\/<path>`, or one of nightmill's prompts/,
+      );
+    });
   });
 });

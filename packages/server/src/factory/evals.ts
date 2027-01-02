@@ -89,7 +89,7 @@ export async function startEval(
   const { promptRef } = input;
   let instructions: string | undefined;
   if (promptRef !== undefined) {
-    if (stage.prompt === undefined) {
+    if (stage.prompt === undefined || !stage.prompt.startsWith("repo://")) {
       throw new EvalRefusedError(
         `the stage \`${stage.name}\` has no \`prompt\` file to try another of`,
       );

@@ -1,7 +1,15 @@
 import { parseFactoryYaml } from "@nightmill/core";
 import { describe, expect, it } from "vitest";
 import { readModel } from "../architecture/read.js";
-import { AUTONOMY, type Autonomy, C4_SPEC, PRESETS, type Preset, projectFiles } from "./presets.js";
+import {
+  AUTONOMY,
+  type Autonomy,
+  C4_SPEC,
+  PRESET_FLOWS,
+  PRESETS,
+  type Preset,
+  projectFiles,
+} from "./presets.js";
 
 const STAGES: Record<Preset, string[]> = {
   direct: ["implementation"],
@@ -10,13 +18,8 @@ const STAGES: Record<Preset, string[]> = {
 };
 const FILES: Record<Preset, string[]> = {
   direct: ["factory.yaml"],
-  story: [".nightmill/story.md", "factory.yaml"],
-  architecture: [
-    ".nightmill/architecture.md",
-    ".nightmill/story.md",
-    "architecture/spec.c4",
-    "factory.yaml",
-  ],
+  story: ["factory.yaml"],
+  architecture: ["architecture/spec.c4", "factory.yaml"],
 };
 
 const models = {
@@ -40,6 +43,11 @@ describe("project presets", () => {
           expect(config.risk).toMatchObject({ autoApprove: autonomy, autoMerge: true });
         }
         expect(Object.keys(files).sort()).toEqual(FILES[preset]);
+        // nightmill's flow, linked, done by the agent chosen.
+        expect(config.flowRef).toBe(`nightmill://${PRESET_FLOWS[preset]}@1`);
+        expect(
+          config.stages.every((stage) => !("agent" in stage) || stage.agent === "developer"),
+        ).toBe(true);
       });
     }
   }

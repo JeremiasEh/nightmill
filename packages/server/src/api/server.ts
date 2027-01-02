@@ -2,7 +2,9 @@ import { randomBytes } from "node:crypto";
 import cookie from "@fastify/cookie";
 import {
   answersFeedback,
+  BUILTIN_FLOWS,
   BUILTIN_STAGES,
+  type BuiltinFlow,
   deployName,
   type FactoryConfig,
   GATE_KINDS,
@@ -1836,6 +1838,17 @@ export async function createApi(options: ApiOptions): Promise<FastifyInstance> {
           title,
           description,
         })),
+        builtinFlows: Object.entries(BUILTIN_FLOWS).map(([name, flow]) => {
+          const latest = (flow as BuiltinFlow).versions.at(-1);
+          return {
+            name,
+            title: flow.title,
+            description: flow.description,
+            version: latest?.version ?? 1,
+            stages: (latest?.stages ?? {}) as Record<string, unknown>,
+            edges: latest?.edges ? [...latest.edges] : null,
+          };
+        }),
         changeable: !current.locked && current.sources.policies !== "file",
       };
     });

@@ -70,6 +70,10 @@ describe("changing factory.yaml for a pull request", () => {
     expect(() => editFactory(FILE, { stages: { review: { gate: "auto" } } })).toThrow(
       "factory.yaml has no stage review of its own to change",
     );
+    const linked = "version: 1\nflows: { default: nightmill://quick, agent: developer }\n";
+    expect(() => editFactory(linked, { stages: { implementation: { gate: "auto" } } })).toThrow(
+      /^implementation is a stage of the flow `flows` names/,
+    );
     expect(() => editFactory(FILE, { stages: { deploy: { gate: "auto" } } })).toThrow(
       /environments have the gates/,
     );

@@ -747,6 +747,8 @@ export interface FactoryDefaults {
    * `stages` and `edges` as `factory.yaml` writes them.
    */
   flows?: Readonly<Record<string, LibraryFlow>>;
+  /** The agent that does the work of nightmill's flows where `flows.agent` names none. */
+  flowAgent?: string;
 }
 
 /** A flow of the organization's, as projects read it. */
