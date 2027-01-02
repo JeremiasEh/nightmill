@@ -3606,6 +3606,14 @@
                       ]
                     }
                   },
+                  "library": {
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 63
+                    }
+                  },
                   "suites": {
                     "type": "object",
                     "propertyNames": {
@@ -4147,6 +4155,14 @@
                         "accessibility-review",
                         "docs-review"
                       ]
+                    }
+                  },
+                  "library": {
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 63
                     }
                   },
                   "suites": {

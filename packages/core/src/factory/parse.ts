@@ -7,6 +7,7 @@ import {
   type BuiltinFlowName,
   withFlowAgent,
 } from "./builtin-flows.js";
+import { changesCode } from "./builtin-stages.js";
 import {
   type FactoryConfig,
   type FactoryDefaults,
@@ -15,7 +16,7 @@ import {
   type LibraryFlow,
   normalizeFactory,
 } from "./config.js";
-import { bypassedMinimum } from "./minimum.js";
+import { addLibraryStages, bypassedMinimum, missingLibraryStages } from "./minimum.js";
 import { applyModelLimits } from "./model-limits.js";
 import { FactoryInput, FLOW_REF, FlowDefinition, StageInput } from "./schema.js";
 
@@ -232,11 +233,62 @@ function parseInput(
   const result = FactoryInput.safeParse(input);
   if (result.success) {
     const normalized = normalizeFactory(result.data, defaults);
+    // Where each stage of the library came from, for those who read the pipeline.
+    const marked =
+      library.origins.size === 0
+        ? normalized
+        : {
+            ...normalized,
+            stages: normalized.stages.map((stage) => {
+              const from = library.origins.get(stage.name);
+              return from === undefined ? stage : { ...stage, from };
+            }),
+          };
+    // The stages of the library the organization requires, where the pipeline lacks them.
+    const required = defaults?.minimum?.library ?? [];
+    const missing = missingLibraryStages(marked, required);
+    let config = marked;
+    if (missing === undefined) {
+      config = {
+        ...marked,
+        limited: [
+          ...(marked.limited ?? []),
+          `stages: no stage changes code, so ${required.map((name) => `\`org://${name}\``).join(", ")} is left out`,
+        ],
+      };
+    } else if (missing.length > 0) {
+      // Each is read as if the project wrote it, at the end and without edges; then it moves
+      // to its place.
+      const { edges: _, ...rest } = isObject(raw) ? raw : {};
+      const code = marked.stages.findLast(changesCode)?.name;
+      const entries = missing.map(({ library, name }) => [name, { uses: `org://${library}` }]);
+      const stages = Object.fromEntries(
+        Object.entries(isObject(rest.stages) ? rest.stages : {}).flatMap((entry) =>
+          entry[0] === code ? [entry, ...entries] : [entry],
+        ),
+      );
+      const minimum = { ...defaults?.minimum, library: [] };
+      const alone = parseInput({ ...rest, stages }, { ...defaults, minimum }, null, () => ({}));
+      if (!alone.ok) {
+        return {
+          ok: false,
+          errors: alone.errors.map(({ path, message }) => ({
+            path: "stages",
+            message: `the organization requires ${missing.map(({ library }) => `org://${library}`).join(", ")}: ${path === "" ? "" : `${path}: `}${message}`,
+            ...at(locate(root, ["stages"], "key")),
+          })),
+        };
+      }
+      const added = missing.flatMap(({ name }) =>
+        alone.config.stages.filter((stage) => stage.name === name),
+      );
+      config = addLibraryStages(marked, added);
+    }
     // The graph `edges` make is checked whole, as the flow it will be.
-    if (normalized.edges !== undefined) {
+    if (config.edges !== undefined) {
       const problems = [
-        ...flowChecks(normalized),
-        ...(defaults?.minimum ? bypassedMinimum(normalized, defaults.minimum) : []),
+        ...flowChecks(config),
+        ...(defaults?.minimum ? bypassedMinimum(config, defaults.minimum) : []),
       ];
       if (problems.length > 0) {
         return {
@@ -249,17 +301,6 @@ function parseInput(
         };
       }
     }
-    // Where each stage of the library came from, for those who read the pipeline.
-    const config =
-      library.origins.size === 0
-        ? normalized
-        : {
-            ...normalized,
-            stages: normalized.stages.map((stage) => {
-              const from = library.origins.get(stage.name);
-              return from === undefined ? stage : { ...stage, from };
-            }),
-          };
     if (defaults?.modelLimits === undefined) return { ok: true, config };
     const limited = applyModelLimits(config, defaults.modelLimits);
     if (limited.ok) return limited;

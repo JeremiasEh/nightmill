@@ -546,6 +546,11 @@ const POLICIES = {
        */
       stages: BuiltinStages.default([]),
       /**
+       * Stages of the library each pipeline has, by name: added after the last
+       * stage that changes code, where the pipeline does not use them yet.
+       */
+      library: z.array(Name.max(63)).max(20).default([]),
+      /**
        * Checks every pipeline runs and no project can drop, such as secret
        * scanning or licence checks: a shell command each, run in the project's
        * sandbox right after the last stage that changes code.
@@ -1199,6 +1204,7 @@ function exempt<L extends PoliciesContent>(policies: L, exceptions: readonly Pol
       ...(off.has("autoApprove") && { autoApprove: "medium" as const }),
       ...(off.has("autoMerge") && { autoMerge: true }),
       stages: minimum.stages.filter((stage) => !stages.has(stage)),
+      library: minimum.library.filter((stage) => !stages.has(stage)),
       suites: Object.fromEntries(
         Object.entries(minimum.suites).filter(([name]) => !checks.has(name)),
       ),
@@ -1249,6 +1255,7 @@ function mergedPolicies(
         "none",
       autoMerge: parts.every((part) => part.minimum.autoMerge),
       stages: [...new Set(parts.flatMap((part) => part.minimum.stages))],
+      library: [...new Set(parts.flatMap((part) => part.minimum.library))],
       // Of two with the same name, the one of the group later by name.
       suites: Object.assign({}, ...parts.map((part) => part.minimum.suites)),
       ...strictestNetworks(parts.map((part) => part.minimum.networks)),

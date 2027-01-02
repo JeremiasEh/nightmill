@@ -350,6 +350,7 @@ stages:
 - A group's stage of a name comes before the one for all projects.
 - The library checks each stage on its own when it is saved. What depends on the pipeline, such as the suites a tests stage names or an agent stage before a review, is checked in each project that uses it, as its own stages are; **Compliance** shows the projects that no longer read.
 - A `prompt` is still a `repo://` path: each repository has the file.
+- The organization can require a stage of the library in every pipeline: see [Minimum gates](deployment.md#minimum-gates).
 - Projects read the library's stages as they are now, and pick up a change the next time nightmill reads their `factory.yaml`. The project's pipeline shows each stage from the library with its `org://` name.
 
 ## Documents

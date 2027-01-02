@@ -319,6 +319,12 @@ export function PoliciesPage() {
                 minimum={content.minimum}
                 limited={group ? [] : policies.data.limited}
                 builtinStages={policies.data.builtinStages}
+                libraryStages={[
+                  ...new Set([
+                    ...(policies.data.stages ?? []).map(({ name }) => name),
+                    ...(group ? (content.stages ?? []).map(({ name }) => name) : []),
+                  ]),
+                ].sort()}
                 changeable={changeable}
               />
               <StageLibrarySection
@@ -697,11 +703,14 @@ function MinimumSection({
   minimum,
   limited,
   builtinStages,
+  libraryStages,
   changeable,
 }: {
   minimum: PoliciesView["minimum"];
   limited: PoliciesView["limited"];
   builtinStages: PoliciesView["builtinStages"];
+  /** The names of the library's stages it can require. */
+  libraryStages: string[];
   changeable: boolean;
 }) {
   const group = useContext(Scope);
@@ -741,6 +750,7 @@ function MinimumSection({
       stages: builtinStages
         .map(({ name }) => name)
         .filter((name) => data.get(`stage-${name}`) === "on"),
+      library: libraryStages.filter((name) => data.get(`library-${name}`) === "on"),
       suites: Object.fromEntries(
         checks
           .filter(({ name, command }) => name.trim() !== "" || command.trim() !== "")
@@ -844,6 +854,25 @@ function MinimumSection({
                 </label>
               ))}
             </fieldset>
+            {libraryStages.length > 0 && (
+              <fieldset className="space-y-2">
+                <legend className="text-sm">Stages of the library every pipeline has</legend>
+                <p className="text-muted-foreground text-sm">
+                  Each goes after the last stage that changes code, with all the settings of the
+                  library, unless the pipeline has it there already; edges must lead through it.
+                </p>
+                {libraryStages.map((name) => (
+                  <label key={name} className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      name={`library-${name}`}
+                      defaultChecked={(minimum.library ?? []).includes(name)}
+                    />
+                    <code>org://{name}</code>
+                  </label>
+                ))}
+              </fieldset>
+            )}
             <fieldset className="space-y-2">
               <legend className="text-sm">Required checks</legend>
               <p className="text-muted-foreground text-sm">

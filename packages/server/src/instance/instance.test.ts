@@ -123,6 +123,7 @@ describe("InstanceConfig", () => {
       autoApprove: "none",
       autoMerge: false,
       stages: ["security-review"],
+      library: [],
       suites: {
         secrets: { command: "gitleaks detect", network: [] },
         licences: { command: "license-check", network: ["npm"] },
@@ -138,6 +139,7 @@ describe("InstanceConfig", () => {
       autoApprove: "low",
       autoMerge: true,
       stages: [],
+      library: [],
       suites: { secrets: { command: "gitleaks detect", network: [] } },
       networks: ["npm", "pypi"],
       fixedAgents: false,
@@ -285,6 +287,28 @@ describe("InstanceConfig", () => {
     expect(() =>
       InstanceConfig.parse({ policies: { stages: { bad: { kind: "review", colour: "red" } } } }),
     ).toThrow(/colour/);
+  });
+
+  it("requires the library's stages of the company and the project's groups, unless let off", () => {
+    const config = InstanceConfig.parse({
+      scm: { github: {} },
+      projects: [project],
+      policies: {
+        stages: { pci: { kind: "review", prompt: "repo://pci.md" } },
+        minimum: { library: ["pci"] },
+        groups: { web: { projects: ["shop"], minimum: { library: ["a11y"] } } },
+        exceptions: [
+          {
+            project: "shop",
+            rule: "stage:a11y",
+            reason: "no user interface",
+            owner: "ada",
+            expires: new Date(Date.now() + 86_400_000).toISOString().slice(0, 10),
+          },
+        ],
+      },
+    });
+    expect(factoryOptions(config, "shop").minimum.library).toEqual(["pci"]);
   });
 
   it("gives a project its flow policy: its groups' before the company's, the strictest of them", () => {
