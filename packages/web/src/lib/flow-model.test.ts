@@ -104,6 +104,7 @@ describe("the flow as written", () => {
     expect(freeName(addStage(list, "tests-2", {}), "tests")).toBe("tests-3");
     expect(freeName(list, "end")).toBe("end-2");
     expect(stageWords({ uses: "org://pci" })).toEqual({ kind: "library", detail: "org://pci" });
+    expect(stageWords({ uses: "secret-scan" })).toEqual({ kind: "check", detail: "secret-scan" });
     expect(stageWords({ agent: "reviewer", verifies: true })).toEqual({
       kind: "agent",
       detail: "reviewer, verifies",

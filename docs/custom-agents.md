@@ -259,14 +259,28 @@ Other lines, and standard error, are kept in the run's log as they are.
 bad as its `failOn`. Report everything you find; the organization sets the
 threshold. A check that exits with another code than 0, or without a `result`
 of `succeeded`, could not do its work: it is tried again, and then a person
-looks. A tool that writes SARIF needs a few lines that turn each result into a
-`finding`.
+looks.
+
+**The check base image**, `ghcr.io/jeremiaseh/nightmill-check-base` with each
+release (`images/check-base`), is what nightmill's own checks start from, and
+yours can: Debian with git and jq, the user `nightmill` (uid 1000), and
+`nightmill-sarif`, which turns a tool's SARIF report into findings:
+
+```sh
+scanner --format sarif --output /tmp/report.sarif .
+nightmill-sarif < /tmp/report.sarif          # severities by each result's level
+nightmill-sarif high "$workspace" < /tmp/report.sarif   # all high; paths relative to the workspace
+```
+
+A result's level gives its severity (`error` is high, `warning` medium, `note`
+low, `none` info) unless you name one.
 
 The sandbox is an agent's: uid 1000, a read-only root file system, the home
 directory and `/tmp` writable, no capabilities, gVisor where the runner has it,
 and no network but the stage's `network` profiles. What the check changes in
 the working copy is dropped. [`examples/checks/todo`](../examples/checks/todo)
-is a complete check in a few lines of shell.
+is a complete check in a few lines of shell, and `images/check-secrets` and
+`images/check-licences` are nightmill's [own](factory-yaml.md#nightmills-checks).
 
 ## nightmill's own agents
 

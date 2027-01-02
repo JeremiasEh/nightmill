@@ -57,6 +57,12 @@ if [ -e release.env ]; then
   builder=$(docker image inspect --format '{{.Id}}' "$NIGHTMILL_BUILDER_IMAGE")
   # What the agent images are built on, as the release published it.
   base=$NIGHTMILL_AGENT_BASE_IMAGE
+  # nightmill's checks: small, and any project may use them.
+  for pinned in "$NIGHTMILL_CHECK_SECRETS_IMAGE" "$NIGHTMILL_CHECK_LICENCES_IMAGE"; do
+    docker pull --quiet "$pinned" >/dev/null
+  done
+  check_secrets=$(docker image inspect --format '{{.Id}}' "$NIGHTMILL_CHECK_SECRETS_IMAGE")
+  check_licences=$(docker image inspect --format '{{.Id}}' "$NIGHTMILL_CHECK_LICENCES_IMAGE")
 else
   echo "building the images; the first time takes a few minutes"
   image=$(docker build --quiet --file ../images/nightmill/Dockerfile ..)
@@ -65,6 +71,10 @@ else
   # What every agent image is built on: the tools, and nightmill-harness.
   docker tag "$(docker build --quiet --file ../images/agent-base/Dockerfile ..)" nightmill/agent-base:local
   base=nightmill/agent-base:local
+  # nightmill's checks, on their base image.
+  docker tag "$(docker build --quiet ../images/check-base)" nightmill/check-base:local
+  check_secrets=$(docker build --quiet --build-arg BASE_IMAGE=nightmill/check-base:local ../images/check-secrets)
+  check_licences=$(docker build --quiet --build-arg BASE_IMAGE=nightmill/check-base:local ../images/check-licences)
 fi
 # Always built here: it contains Claude Code, which only Anthropic may distribute.
 echo "building the agent's image"
@@ -74,6 +84,8 @@ docker tag "$image" nightmill/nightmill:local
 docker tag "$helper" nightmill/git-helper:local
 docker tag "$builder" nightmill/image-builder:local
 docker tag "$agent" nightmill/agent-claude-code:local
+docker tag "$check_secrets" nightmill/check-secrets:local
+docker tag "$check_licences" nightmill/check-licences:local
 # OpenCode's only where an agent uses it: the image is large. The running
 # server shows the agents that count. Before it runs: those of nightmill.yaml,
 # or without any there, nightmill's first agent, which runs other models with
@@ -169,6 +181,8 @@ NIGHTMILL_CLAUDE_CODE_IMAGE=$agent
 NIGHTMILL_OPENCODE_IMAGE=$opencode
 NIGHTMILL_CODEX_IMAGE=$codex
 NIGHTMILL_GEMINI_CLI_IMAGE=$gemini_cli
+NIGHTMILL_CHECK_SECRETS_IMAGE=$check_secrets
+NIGHTMILL_CHECK_LICENCES_IMAGE=$check_licences
 NIGHTMILL_PORT=${port:-7080}
 NIGHTMILL_BACKUP_SCRIPT=$backup_script
 ENV

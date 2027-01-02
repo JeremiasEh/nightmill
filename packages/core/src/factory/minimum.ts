@@ -3,7 +3,7 @@
  * below. They only ever make a pipeline stricter.
  */
 import { END, flowOf, groupOf, insertAfter } from "../flow/graph.js";
-import { applyRequiredStages, type BuiltinStage, changesCode } from "./builtin-stages.js";
+import { applyRequiredStages, changesCode, type RequiredStage } from "./builtin-stages.js";
 import {
   type FactoryConfig,
   type Gate,
@@ -20,8 +20,11 @@ export interface Minimum {
   autoApprove?: AutoApprove;
   /** `false`: no project merges by itself. */
   autoMerge?: false;
-  /** Built-in stages every pipeline has: added after the last stage that changes code where missing. */
-  stages?: readonly BuiltinStage[];
+  /**
+   * nightmill's stages every pipeline has, reviews and checks: added after the
+   * last stage that changes code where missing.
+   */
+  stages?: readonly RequiredStage[];
   /**
    * Stages of the organization's library every pipeline has, by name: added
    * after the last stage that changes code where missing, as the project

@@ -37,7 +37,7 @@ export function FlowLibrarySection({
   /** The stages of the scope's library, by name, to add to a flow. */
   library?: string[];
   /** nightmill's stages an agent can take the instructions of. */
-  builtinStages?: { name: string; title: string }[];
+  builtinStages?: { name: string; title: string; kind?: "review" | "check" }[];
   /** nightmill's own flows, shown to choose from; none in a group's part. */
   builtin: BuiltinFlow[];
   /** The project group it belongs to; left out: all projects. */
@@ -257,7 +257,7 @@ function FlowForm({
   taken: string[];
   group: string | undefined;
   library: string[];
-  builtinStages: { name: string; title: string }[];
+  builtinStages: { name: string; title: string; kind?: "review" | "check" }[];
   onDone: () => void;
 }) {
   const client = useQueryClient();

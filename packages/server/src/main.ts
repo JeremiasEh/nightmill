@@ -23,6 +23,7 @@ import { Factory } from "./factory/factory.js";
 import { Notifier } from "./factory/notify.js";
 import { type RecordingStorage, Recordings } from "./factory/recordings.js";
 import { Stops } from "./factory/stops.js";
+import { checkImages } from "./instance/agent-settings.js";
 import { BackupCopies } from "./instance/backup-copies.js";
 import { listBackups } from "./instance/backups.js";
 import {
@@ -179,6 +180,7 @@ async function main(): Promise<void> {
     stops,
     notifier,
     push,
+    checkImages: checkImages(),
   });
   const engine: Engine = new Engine({
     pool,

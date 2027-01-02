@@ -800,6 +800,61 @@ describe("check stages", () => {
   });
 });
 
+describe("nightmill's checks", () => {
+  it("are check stages with nightmill's image, which a project may use", () => {
+    const config = valid(
+      withStages(
+        "  build: { agent: developer }\n" +
+          "  secrets: { uses: secret-scan, failOn: medium, with: { severity: medium } }\n" +
+          "  licences: { uses: licence-check, description: Licences }\n",
+      ),
+    );
+    expect(config.stages.slice(1)).toEqual([
+      {
+        kind: "check",
+        name: "secrets",
+        image: "nightmill://secret-scan",
+        command: ["nightmill-check"],
+        failOn: "medium",
+        network: [],
+        settings: { severity: "medium" },
+      },
+      {
+        kind: "check",
+        name: "licences",
+        description: "Licences",
+        image: "nightmill://licence-check",
+        command: ["nightmill-check"],
+        failOn: "high",
+        network: [],
+        settings: {},
+      },
+    ]);
+  });
+
+  it("run side by side, and bring no agent, image or command of their own", () => {
+    const sideBySide = valid(
+      `version: 1\nmodels: { default: a/b }\nstages:\n  build: { agent: developer }\n  secrets: { uses: secret-scan }\n  licences: { uses: licence-check }\nedges: ["start -> build", "build -> [secrets, licences]", "[secrets, licences] -> end"]\n`,
+    );
+    expect(sideBySide.stages.map(({ kind }) => kind)).toEqual(["agent", "check", "check"]);
+    const errors = invalid(
+      withStages(
+        `  build: { agent: developer }\n  secrets: { uses: secret-scan, agent: developer, image: "ghcr.io/a/b@sha256:${"a".repeat(64)}" }\n`,
+      ),
+    );
+    expect(errors.map(({ path, message }) => ({ path, message }))).toEqual([
+      {
+        path: "stages.secrets.agent",
+        message: "`secret-scan` is nightmill's check, with its image: it has no `agent`",
+      },
+      {
+        path: "stages.secrets.image",
+        message: "`secret-scan` is nightmill's check, with its image: it has no `image`",
+      },
+    ]);
+  });
+});
+
 describe("conditions on stages", () => {
   it("are kept as they are written", () => {
     const when = {

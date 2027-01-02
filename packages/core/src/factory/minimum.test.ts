@@ -190,6 +190,53 @@ stages:
   });
 });
 
+describe("the organization's required nightmill checks", () => {
+  const CODE = `
+version: 1
+models: { default: anthropic/claude-opus-5-5 }
+stages:
+  implementation: { agent: developer, gate: auto }
+  licences: { uses: licence-check, failOn: medium }
+`;
+
+  it("are added where the pipeline lacks them, and kept where it has them", () => {
+    const config = parse(CODE, { minimum: { stages: ["secret-scan", "licence-check"] } });
+    expect(config.stages.map(({ name }) => name)).toEqual([
+      "implementation",
+      "secret-scan",
+      "licences",
+    ]);
+    expect(config.stages[1]).toEqual({
+      name: "secret-scan",
+      kind: "check",
+      image: "nightmill://secret-scan",
+      command: ["nightmill-check"],
+      failOn: "high",
+      network: [],
+      settings: {},
+    });
+    expect(config.stages[2]).toMatchObject({ kind: "check", failOn: "medium" });
+    expect(config.limited).toEqual([
+      "stages: `secret-scan` added after `implementation`, because the organization requires it",
+    ]);
+  });
+
+  it("are added beside one of the project's that lets more through", () => {
+    const config = parse(
+      CODE.replace(
+        "{ uses: licence-check, failOn: medium }",
+        "{ uses: licence-check, with: { deny: [] } }",
+      ),
+      { minimum: { stages: ["licence-check"] } },
+    );
+    expect(config.stages.map(({ name }) => name)).toEqual([
+      "implementation",
+      "licence-check",
+      "licences",
+    ]);
+  });
+});
+
 describe("the organization's required library stages", () => {
   const HEAD = "version: 1\nmodels: { default: anthropic/claude-opus-5-5 }\n";
   const stages = {

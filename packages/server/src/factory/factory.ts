@@ -3,7 +3,10 @@ import {
   type AgentStage,
   assessName,
   assessRisk,
+  BUILTIN_CHECKS,
   BUILTIN_STAGES,
+  type BuiltinCheck,
+  builtinCheckOf,
   type Cause,
   type ChangedFile,
   type ChangeSize,
@@ -193,6 +196,8 @@ export interface FactoryOptions {
   tracer?: Tracer | undefined;
   /** What test suites recorded; by default in the git copies, for 7 days after the ticket. */
   recordings?: Recordings;
+  /** The images of nightmill's checks, as the deployment built or fetched them. */
+  checkImages?: Partial<Record<BuiltinCheck, string>>;
 }
 
 const WORKSPACE = "/workspace";
@@ -1336,9 +1341,17 @@ export class Factory {
         }),
       });
     } else if (stage.kind === "check") {
+      const builtin = builtinCheckOf(stage.image);
+      const image = builtin === undefined ? stage.image : this.#options.checkImages?.[builtin];
+      if (image === undefined) {
+        // Not worth trying again soon: the deployment lacks the image.
+        const reason = `this nightmill has no image for its ${BUILTIN_CHECKS[builtin as BuiltinCheck].title.toLowerCase()}: run ./setup.sh again, or in Kubernetes set it under \`images\` (docs/kubernetes.md)`;
+        await this.#finish(context, run.id, ref, { ok: false, reason });
+        return;
+      }
       const start = await mirror.mergeBase(project.repo, main, base);
       invocation = checkInvocation({
-        image: stage.image,
+        image,
         command: stage.command,
         home: CHECK_HOME,
         settings: stage.settings,

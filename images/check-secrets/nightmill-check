@@ -1,0 +1,47 @@
+#!/bin/sh
+# The secret scan, by nightmill's check contract. Settings (`with`):
+#   severity: each secret's, default `high`.
+# A project's `.gitleaks.toml` and `.gitleaksignore` count as they are before
+# the change, and `gitleaks:allow` comments not at all: a change cannot turn off
+# its own scan.
+set -eu
+task=$NIGHTMILL_TASK
+workspace=$(jq -r .task.workspace "$task")
+base=$(jq -r .task.base "$task")
+severity=$(jq -r '.settings.severity // "high"' "$task")
+cd "$workspace"
+tree=
+report=$(mktemp)
+result() { jq -cn --arg o "$1" --arg s "$2" '{type: "result", outcome: $o, summary: $s}'; }
+
+# The commits of the change: a secret committed and taken out again is still in
+# the history. Where the history does not reach back that far, the files.
+if git cat-file -e "$base^{commit}" 2>/dev/null; then
+  what="the commits of the change"
+  # The repository, not its files: gitleaks reads a .gitleaksignore there.
+  set -- git --log-opts="$base..HEAD" "$workspace/.git"
+else
+  what="the files (the history does not reach the change's start)"
+  tree=$(mktemp -d)
+  git archive HEAD -- . ':(exclude).gitleaksignore' | tar -x -C "$tree"
+  set -- dir "$tree"
+fi
+# The project's settings, as they were before the change; otherwise gitleaks's
+# own rules, not a .gitleaks.toml that the change brings.
+settings=$(mktemp -d)
+printf '[extend]\nuseDefault = true\n' > "$settings/config.toml"
+: > "$settings/ignore"
+if [ "$what" = "the commits of the change" ]; then
+  git show "$base:.gitleaks.toml" > "$settings/project.toml" 2>/dev/null && mv "$settings/project.toml" "$settings/config.toml"
+  git show "$base:.gitleaksignore" > "$settings/project.ignore" 2>/dev/null && mv "$settings/project.ignore" "$settings/ignore"
+fi
+set -- "$@" --config "$settings/config.toml"
+if ! gitleaks "$@" --no-banner --ignore-gitleaks-allow --gitleaks-ignore-path "$settings/ignore" --redact --exit-code 0 --report-format sarif --report-path "$report" >&2; then
+  result failed "gitleaks could not scan $what"
+  exit 0
+fi
+nightmill-sarif "$severity" "${tree:-$workspace}" < "$report" | jq -c '
+  .title = "A secret in the change: \(.rule // "a credential")"
+  | .detail = "Remove it from the commits, not only from the file, and revoke it: whoever can read the branch may have it. If it is not a secret, the project can allow it in its .gitleaksignore, in a change of its own."'
+found=$(jq '[.runs[]?.results[]?] | length' "$report")
+result succeeded "gitleaks looked at $what and found $found secrets."

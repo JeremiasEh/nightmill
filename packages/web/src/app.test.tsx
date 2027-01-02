@@ -4133,7 +4133,10 @@ describe("audit log", () => {
           check={async () => ({ problems: [], picture: null })}
           scope="test"
           library={[]}
-          builtin={[]}
+          builtin={[
+            { name: "security-review", title: "Security review", kind: "review" },
+            { name: "secret-scan", title: "Secret scan", kind: "check" },
+          ]}
           checks={checks}
           onYamlProblem={() => {}}
         />
@@ -4154,6 +4157,11 @@ describe("audit log", () => {
     await user.click(await screen.findByRole("button", { name: "Done" }));
     const options = within(await screen.findByLabelText("What it is")).getAllByRole("option");
     expect(options.map((option) => option.getAttribute("value"))).not.toContain("check");
+    // nightmill's own: its image, so no agent.
+    await user.selectOptions(screen.getByLabelText("What it is"), "nightmill-check:secret-scan");
+    expect(screen.queryByLabelText("Agent")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Add the stage" }));
+    expect(draft.stages["secret-scan"]).toEqual({ uses: "secret-scan" });
   });
 
   it("connects stages and sets conditions in the panel of a stage and of a way", async () => {

@@ -18,9 +18,16 @@ export {
 } from "./builtin-flows.js";
 export {
   applyRequiredStages,
+  BUILTIN_CHECK_NAMES,
+  BUILTIN_CHECKS,
   BUILTIN_STAGE_NAMES,
   BUILTIN_STAGES,
+  type BuiltinCheck,
   type BuiltinStage,
+  builtinCheckOf,
+  isBuiltinCheck,
+  REQUIRABLE_STAGE_NAMES,
+  type RequiredStage,
 } from "./builtin-stages.js";
 export {
   type AgentReview,

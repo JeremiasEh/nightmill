@@ -40,7 +40,7 @@ stages: # only needed for `own`
 - The project's page shows which flow its stages are, and the rules; **Show the flow as a picture** draws the flow its tickets take, and each rule's flow, as they run.
 - **As a picture.** Under **Flows**, each version and draft shows as a picture of how it runs for projects of its scope: the stages top to bottom, those side by side in one box, arrows where work goes once a stage passed (with the condition, where an edge has one), dashed where failed work goes back, and the stages the organization requires added where projects get them. Below it is what would stop projects from taking it, with the stages it is about marked; **YAML** shows it as written. nightmill's own flows are drawn the same way, with the agent that does the work.
 - **The editor.** **Add a flow** and **Change…** open a canvas, a panel beside it and the YAML view, which all show the same flow:
-  - **Add a stage** in the panel: an agent that does the work or verifies it, tests, an agent's review, a person's approval, the risk rating, an image that [checks](#checks) the change (by its digest), a merge, a message, a stage of the library, or one of nightmill's stages that check one concern. It comes last. A project's own flow takes checks from the library only.
+  - **Add a stage** in the panel: an agent that does the work or verifies it, tests, an agent's review, a person's approval, the risk rating, an image that [checks](#checks) the change (by its digest), a merge, a message, a stage of the library, one of nightmill's stages in which an agent checks one concern, or one of [nightmill's checks](#nightmills-checks). It comes last. A project's own flow takes checks from the library and nightmill's only.
   - **Connect stages** by dragging from a stage's amber dot to where its work goes once it passed, and from its red dot to where failed work goes back; the first way written out writes out the order the stages had.
   - **Click a stage** to rename it, change its settings as YAML, remove it, or lead ways from it without the canvas. **Click an arrow** to give it a condition on labels (or any condition, as YAML), to say whether stages side by side go on once all or one of them passed, or to remove it.
   - **Write in the YAML view**, and the canvas follows once it reads.
@@ -78,14 +78,15 @@ nightmill comes with flows a project takes as `nightmill://<name>`, in `default`
 flows: { default: nightmill://story, agent: developer }
 ```
 
-| Flow           | Stages                                                                                                                         |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `quick`        | `implementation`, whose gate decides by the project's risk rules                                                               |
-| `story`        | `story` (a user story, `nightmill://story`, a person approves it), then `implementation`                                       |
-| `architecture` | as `story`, and between them `architecture` (the change to the LikeC4 model, `nightmill://architecture`, a person approves it) |
-| `reviewed`     | `implementation`, a `review` stage, an `approval` stage                                                                        |
-| `secure`       | `implementation`, then `security-review`, `api-compatibility` and `migration-review` side by side, then an `approval` stage    |
-| `docs-only`    | `docs` (changes only `docs/` and `README.md`), `docs-review`, an `approval` stage                                              |
+| Flow           | Stages                                                                                                                                            |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `quick`        | `implementation`, whose gate decides by the project's risk rules                                                                                  |
+| `story`        | `story` (a user story, `nightmill://story`, a person approves it), then `implementation`                                                          |
+| `architecture` | as `story`, and between them `architecture` (the change to the LikeC4 model, `nightmill://architecture`, a person approves it)                    |
+| `reviewed`     | `implementation`, a `review` stage, an `approval` stage                                                                                           |
+| `secure`       | `implementation`, then `security-review`, `api-compatibility` and `migration-review` side by side, then an `approval` stage                       |
+| `docs-only`    | `docs` (changes only `docs/` and `README.md`), `docs-review`, an `approval` stage                                                                 |
+| `regulated`    | as `architecture`, then `security-review`, [`secret-scan` and `licence-check`](#nightmills-checks) side by side, a `risk` and an `approval` stage |
 
 A stage of the project's own can use their prompts too: `prompt: nightmill://story` or `nightmill://architecture`, in place of a `repo://` file.
 
@@ -348,20 +349,20 @@ They work as a stage that [verifies](#verification): the agent changes nothing, 
 
 ### Checks
 
-A `check` stage runs a container image that looks at the change and reports findings: a scanner or a compliance tool that is not an agent, such as a secret scanner or a licence check. An image runs code on the project's repository, so administrators define check stages, in the organization's [library](#a-library-of-stages) or its [flows](#flows), for all projects or a project group; a project's own file uses them and writes none itself, and [group maintainers](deployment.md#project-groups) add none either:
+A `check` stage runs a container image that looks at the change and reports findings: a scanner or a compliance tool that is not an agent, such as a secret scanner or a licence check. nightmill brings [two of its own](#nightmills-checks), which any project may use. Any other image runs code on the project's repository, so administrators define those check stages, in the organization's [library](#a-library-of-stages) or its [flows](#flows), for all projects or a project group; a project's own file uses them and writes none itself, and [group maintainers](deployment.md#project-groups) add none either:
 
 ```yaml
 # In the library (Policies → Guardrails → Library of stages, or policies.stages):
-secret-scan:
+sast:
   kind: check
-  image: ghcr.io/acme/secret-scan@sha256:…
+  image: ghcr.io/acme/sast@sha256:…
   failOn: high
   with: { paths: [src] }
 
 # In the project's factory.yaml:
 stages:
   implementation: { agent: developer }
-  secrets: { uses: org://secret-scan }
+  sast: { uses: org://sast }
 ```
 
 | Field     | Description                                                                                        |
@@ -377,6 +378,27 @@ stages:
 - **A check that could not do its work**, such as one whose image cannot be pulled, is tried again; then a person looks. That is not a finding.
 - Checks change nothing, so they can run [side by side](#stages-side-by-side) with tests and with each other. They have no gate, and `limits.timeout` holds for their runs.
 - Its image keeps to the [check contract](custom-agents.md#the-check-contract). A private registry needs a login under **Agents → Registries**.
+
+#### nightmill's checks
+
+Two checks come with nightmill, as images of its own that each installation builds or fetches with its release (`images/check-*`). A stage takes one with `uses`, and any project may, since the image is nightmill's. They run as the checks above do, and take `failOn`, `with`, `when`, `onFail` and `limits`; not `agent`, `image` or `command`:
+
+```yaml
+stages:
+  implementation: { agent: developer }
+  secrets: { uses: secret-scan }
+  licences:
+    { uses: licence-check, failOn: medium, with: { deny: [AGPL-*, GPL-*], unknown: ignore } }
+edges:
+  ["start -> implementation", "implementation -> [secrets, licences]", "[secrets, licences] -> end"]
+```
+
+| Check           | What it does                                                                                                                                                                                                                                                                                                                   | `with`                                                                                                                                                                                                                                                                     |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `secret-scan`   | [gitleaks](https://github.com/gitleaks/gitleaks) looks for passwords, keys and tokens in each commit of the change, so also in one taken out again. The project's `.gitleaks.toml` and `.gitleaksignore` count as they are before the change, and `gitleaks:allow` comments not at all: a change cannot turn off its own scan. | `severity`: each secret's, default `high`.                                                                                                                                                                                                                                 |
+| `licence-check` | [syft](https://github.com/anchore/syft) reads the packages of the repository's lockfiles and installed packages, before and after the change, and checks the licences of those the change adds. It asks no registry: a package whose licence the repository does not carry is "not known".                                     | `deny`: SPDX ids not allowed, `*` for anything; default `[AGPL-*, GPL-*, SSPL-*]`. `severity`: of a denied one, default `high`. `unknown`: of one whose licence is not known, default `low`, or `ignore`. `ignore`: package names to leave out, such as the project's own. |
+
+The organization can require them in every pipeline, as it requires the built-in reviews: see [Minimum gates](deployment.md#minimum-gates). Their images keep to the [check contract](custom-agents.md#the-check-contract), on nightmill's check base image, which a check of your own can start from as well.
 
 ### A library of stages
 

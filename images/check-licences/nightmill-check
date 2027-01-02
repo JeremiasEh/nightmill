@@ -1,0 +1,58 @@
+#!/bin/sh
+# The licence check, by nightmill's check contract. Settings (`with`):
+#   deny:     licences not allowed, SPDX ids where `*` stands for anything;
+#             default [AGPL-*, GPL-*, SSPL-*]
+#   severity: of a package with one of them, default `high`
+#   unknown:  of a package whose licence is not known, default `low`; `ignore`
+#             for none
+#   ignore:   packages to leave out, by name
+set -eu
+task=$NIGHTMILL_TASK
+workspace=$(jq -r .task.workspace "$task")
+base=$(jq -r .task.base "$task")
+settings=$(jq -c '.settings' "$task")
+cd "$workspace"
+work=$(mktemp -d)
+result() { jq -cn --arg o "$1" --arg s "$2" '{type: "result", outcome: $o, summary: $s}'; }
+packages() { # <dir> <out>: each package once, with its licences and where it is
+  syft scan "dir:$1" --quiet --output syft-json 2>&2 | jq -c '
+    [.artifacts[]? | {
+      key: "\(.type)/\(.name)@\(.version)", name, version, type,
+      licences: [.licenses[]? | (.spdxExpression // .value // empty) | select(. != "")] | unique,
+      path: ((.locations // [])[0].path // "" | ltrimstr("/"))
+    }] | unique_by(.key)' > "$2"
+}
+
+if ! packages . "$work/after.json"; then result failed "syft could not read the packages"; exit 0; fi
+if git cat-file -e "$base^{commit}" 2>/dev/null && git worktree add --quiet --detach "$work/before" "$base" 2>/dev/null; then
+  if ! packages "$work/before" "$work/before.json"; then result failed "syft could not read the packages before the change"; exit 0; fi
+  git worktree remove --force "$work/before"
+  what="the packages the change adds"
+else
+  echo '[]' > "$work/before.json"
+  what="all packages (the history does not reach the change's start)"
+fi
+
+jq -c --argjson settings "$settings" --slurpfile before "$work/before.json" '
+  ($settings.deny // ["AGPL-*", "GPL-*", "SSPL-*"]) as $deny |
+  ($settings.severity // "high") as $severity |
+  ($settings.unknown // "low") as $unknown |
+  ($settings.ignore // []) as $ignore |
+  ([$before[0][].key]) as $had |
+  def denied: . as $id | any($deny[]; . as $p | $id | test("^" + ($p | gsub("[.+?()\\[\\]{}^$|\\\\]"; "\\\\\(.)") | gsub("\\*"; ".*")) + "$"; "i"));
+  # An expression is not allowed if each of its choices (OR) holds a licence that is denied.
+  def not_allowed: [split(" OR ")[] | [gsub("[()]"; " ") | splits(" +(AND|WITH) +| +") | select(. != "") | denied] | any] | all;
+  .[] | select((.key | IN($had[])) | not) | select((.name | IN($ignore[])) | not) |
+  (if (.licences | length) == 0 then
+     if $unknown == "ignore" then empty
+     else { severity: $unknown, title: "\(.name) \(.version): its licence is not known", rule: "licence-unknown" } end
+   else
+     [.licences[] | select(not_allowed)] as $bad |
+     if ($bad | length) == 0 then empty
+     else { severity: $severity, title: "\(.name) \(.version) is under \($bad | join(", ")), which is not allowed", rule: "licence-denied" } end
+   end) as $found |
+  { type: "finding" } + $found + (if .path != "" then { path: .path } else {} end)
+    + { detail: "A \(.type) package the change adds. Replace it, or ask whoever sets the check to allow its licence." }
+' "$work/after.json"
+added=$(jq -n --slurpfile a "$work/after.json" --slurpfile b "$work/before.json" '[$a[0][].key] - [$b[0][].key] | length')
+result succeeded "syft read $what: $added packages."

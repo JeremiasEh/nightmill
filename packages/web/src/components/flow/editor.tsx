@@ -51,6 +51,8 @@ function stageFor(
       .map((each) => each.trim())
       .filter(Boolean);
   if (what.startsWith("org://")) return { uses: what };
+  // nightmill's checks bring their image; its reviews are done by an agent.
+  if (what.startsWith("nightmill-check:")) return { uses: what.slice(16) };
   if (what.startsWith("nightmill:")) return { agent: fields.agent, uses: what.slice(10) };
   switch (what as Kind) {
     case "agent":
@@ -96,7 +98,7 @@ export function FlowEditor({
   /** The stages of the scope's library, by name. */
   library: string[];
   /** nightmill's stages an agent can take the instructions of. */
-  builtin: { name: string; title: string }[];
+  builtin: { name: string; title: string; kind?: "review" | "check" }[];
   /** Whether it may have `check` stages of its own: a project's file only uses the library's. */
   checks?: boolean;
   /** Why the YAML view cannot be read, or undefined once it can. */
@@ -286,7 +288,7 @@ function AddPanel({
 }: {
   draft: FlowDraft;
   library: string[];
-  builtin: { name: string; title: string }[];
+  builtin: { name: string; title: string; kind?: "review" | "check" }[];
   checks: boolean;
   onAdd: (name: string, stage: Record<string, unknown>) => void;
 }) {
@@ -297,13 +299,17 @@ function AddPanel({
   const [suites, setSuites] = useState("");
   const [to, setTo] = useState("");
   const [image, setImage] = useState("");
+  const reviews = builtin.filter((stage) => stage.kind !== "check");
+  const nightmillChecks = builtin.filter((stage) => stage.kind === "check");
   const suggested = freeName(
     draft,
     what.startsWith("org://")
       ? what.slice(6)
-      : what.startsWith("nightmill:")
-        ? what.slice(10)
-        : (KINDS[what as Kind]?.name ?? "stage"),
+      : what.startsWith("nightmill-check:")
+        ? what.slice(16)
+        : what.startsWith("nightmill:")
+          ? what.slice(10)
+          : (KINDS[what as Kind]?.name ?? "stage"),
   );
   const needsAgent = what === "agent" || what === "verify" || what.startsWith("nightmill:");
   const missing =
@@ -353,10 +359,19 @@ function AddPanel({
               ))}
             </optgroup>
           )}
-          {builtin.length > 0 && (
+          {reviews.length > 0 && (
             <optgroup label="An agent checks one concern, with nightmill's instructions">
-              {builtin.map((stage) => (
+              {reviews.map((stage) => (
                 <option key={stage.name} value={`nightmill:${stage.name}`}>
+                  {stage.title}
+                </option>
+              ))}
+            </optgroup>
+          )}
+          {nightmillChecks.length > 0 && (
+            <optgroup label="nightmill's image checks the change">
+              {nightmillChecks.map((stage) => (
+                <option key={stage.name} value={`nightmill-check:${stage.name}`}>
                   {stage.title}
                 </option>
               ))}

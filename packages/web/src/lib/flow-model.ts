@@ -207,6 +207,14 @@ export function freeName(draft: FlowDraft, wanted: string): string {
 /** What a stage is, as written, in a few words: its kind and what it names. */
 export function stageWords(stage: Record<string, unknown>): { kind: string; detail: string } {
   const list = (value: unknown) => (Array.isArray(value) ? value.join(", ") : "");
+  // nightmill's checks: its reviews have an agent, the library's stages `org://`.
+  if (
+    typeof stage.uses === "string" &&
+    stage.agent === undefined &&
+    !stage.uses.startsWith("org://")
+  ) {
+    return { kind: "check", detail: stage.uses };
+  }
   if (typeof stage.uses === "string") return { kind: "library", detail: stage.uses };
   if (typeof stage.kind === "string") {
     if (stage.kind === "check" && typeof stage.image === "string") {

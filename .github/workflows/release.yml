@@ -127,6 +127,43 @@ jobs:
           provenance: mode=max
           tags: ${{ env.IMAGES }}/nightmill-agent-gemini-cli:${{ env.VERSION }}
           labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+      # What nightmill's checks are built on (and anyone's): git, jq and nightmill-sarif.
+      - id: check-base
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: images/check-base
+          platforms: linux/amd64,linux/arm64
+          push: true
+          sbom: true
+          provenance: mode=max
+          tags: ${{ env.IMAGES }}/nightmill-check-base:${{ env.VERSION }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.licenses=Apache-2.0
+      # gitleaks is MIT-licensed, so its image can be published; its licence is in it.
+      - id: check-secrets
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: images/check-secrets
+          build-args: BASE_IMAGE=${{ env.IMAGES }}/nightmill-check-base@${{ steps.check-base.outputs.digest }}
+          platforms: linux/amd64,linux/arm64
+          push: true
+          sbom: true
+          provenance: mode=max
+          tags: ${{ env.IMAGES }}/nightmill-check-secrets:${{ env.VERSION }}
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+      # syft is Apache-2.0-licensed; its licence is in it.
+      - id: check-licences
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: images/check-licences
+          build-args: BASE_IMAGE=${{ env.IMAGES }}/nightmill-check-base@${{ steps.check-base.outputs.digest }}
+          platforms: linux/amd64,linux/arm64
+          push: true
+          sbom: true
+          provenance: mode=max
+          tags: ${{ env.IMAGES }}/nightmill-check-licences:${{ env.VERSION }}
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
       - name: Pack the release
         run: |
           scripts/package-release.sh "$VERSION" nightmill.tar.gz \
@@ -136,7 +173,10 @@ jobs:
             "$IMAGES/nightmill-agent-opencode@${{ steps.opencode.outputs.digest }}" \
             "$IMAGES/nightmill-agent-codex@${{ steps.codex.outputs.digest }}" \
             "$IMAGES/nightmill-agent-gemini-cli@${{ steps.gemini-cli.outputs.digest }}" \
-            "$IMAGES/nightmill-agent-base@${{ steps.agent-base.outputs.digest }}"
+            "$IMAGES/nightmill-agent-base@${{ steps.agent-base.outputs.digest }}" \
+            "$IMAGES/nightmill-check-secrets@${{ steps.check-secrets.outputs.digest }}" \
+            "$IMAGES/nightmill-check-licences@${{ steps.check-licences.outputs.digest }}" \
+            "$IMAGES/nightmill-check-base@${{ steps.check-base.outputs.digest }}"
       - name: Write the installer
         run: scripts/package-installer.sh "$VERSION" nightmill.tar.gz install.sh
       - name: Install gVisor

@@ -380,7 +380,9 @@
                   "migration-review",
                   "api-compatibility",
                   "accessibility-review",
-                  "docs-review"
+                  "docs-review",
+                  "secret-scan",
+                  "licence-check"
                 ]
               },
               {

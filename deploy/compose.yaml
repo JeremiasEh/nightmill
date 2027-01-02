@@ -128,6 +128,8 @@ services:
       NIGHTMILL_OPENCODE_IMAGE: ${NIGHTMILL_OPENCODE_IMAGE:-}
       NIGHTMILL_CODEX_IMAGE: ${NIGHTMILL_CODEX_IMAGE:-}
       NIGHTMILL_GEMINI_CLI_IMAGE: ${NIGHTMILL_GEMINI_CLI_IMAGE:-}
+      NIGHTMILL_CHECK_SECRETS_IMAGE: ${NIGHTMILL_CHECK_SECRETS_IMAGE:-}
+      NIGHTMILL_CHECK_LICENCES_IMAGE: ${NIGHTMILL_CHECK_LICENCES_IMAGE:-}
     volumes:
       - ./config/nightmill.yaml:/etc/nightmill/nightmill.yaml:ro
       - ./secrets/server:/run/secrets:ro
