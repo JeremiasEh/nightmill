@@ -43,7 +43,16 @@ import {
 } from "../factory/config.js";
 import { atMost, type Risk } from "../factory/risk.js";
 import { type Facts, holds, looksAtRisk } from "../flow/condition.js";
-import { END, earlier, first, flowOf, isLast, next } from "../flow/graph.js";
+import {
+  END,
+  earlier,
+  type FlowGroup,
+  first,
+  flowOf,
+  groupOf,
+  isLast,
+  next,
+} from "../flow/graph.js";
 
 /** A review comment to address, as the tracker or the SCM host reports it. */
 export interface Feedback {
@@ -134,6 +143,10 @@ export interface TicketState {
   manyPaths?: true;
   /** The stages its conditions left out, with why. */
   skipped?: Record<string, string>;
+  /** In a group of stages side by side: the group's node in the flow. */
+  group?: string;
+  /** In such a group: the run of each of its stages, and whether it passed or failed. */
+  alongside?: Record<string, { attempt: number; passed?: true; failed?: true; held?: true }>;
 }
 
 /** The most changed files a ticket's state keeps for conditions. */
@@ -481,38 +494,71 @@ function inPhase(stage: string, phase: StagePhase, extra: Partial<TicketState>):
   return { attempt: 0, tries: 0, rework: 0, ...extra, stage, phase, status: PHASE_STATUS[phase] };
 }
 
-/** What stays the same within a round, however often a run or publication is tried. */
-function round({
-  attempt,
-  tries,
-  rework,
-  reviews,
-  conflicts,
-  target,
-  targetRepository,
-  asked,
-  feedback,
+/** What holds for the whole ticket, from stage to stage. */
+function ticketWideOf({
   attempts,
   tested,
-  environment,
   approved,
   published,
+  merged,
+  mergeConflicts,
+  risk,
+  theirs,
+  sentBack,
+  labels,
+  paths,
+  manyPaths,
+  skipped,
 }: TicketState): Partial<TicketState> {
   return {
+    ...(sentBack === undefined ? {} : { sentBack }),
+    ...(labels === undefined ? {} : { labels }),
+    ...(paths === undefined ? {} : { paths }),
+    ...(manyPaths && { manyPaths }),
+    ...(skipped === undefined ? {} : { skipped }),
+    ...(attempts === undefined ? {} : { attempts }),
+    ...(risk === undefined ? {} : { risk }),
+    ...(theirs && { theirs }),
+    ...(tested === undefined ? {} : { tested }),
+    ...(approved && { approved }),
+    ...(published && { published }),
+    ...(merged && { merged }),
+    ...(mergeConflicts === undefined ? {} : { mergeConflicts }),
+  };
+}
+
+/**
+ * What stays the same within a round, however often a run or publication is
+ * tried: with what holds for the whole ticket, and the group it runs in.
+ */
+function round(state: TicketState): Partial<TicketState> {
+  const {
     attempt,
     tries,
     rework,
-    ...(approved && { approved }),
-    ...(published && { published }),
+    reviews,
+    conflicts,
+    target,
+    targetRepository,
+    asked,
+    feedback,
+    environment,
+    group,
+  } = state;
+  return {
+    ...ticketWideOf(state),
+    attempt,
+    tries,
+    rework,
     ...(environment === undefined ? {} : { environment }),
-    ...(attempts === undefined ? {} : { attempts }),
-    ...(tested === undefined ? {} : { tested }),
     ...(asked === undefined ? {} : { asked }),
     ...(reviews === undefined ? {} : { reviews }),
     ...(conflicts === undefined ? {} : { conflicts }),
     ...(target === undefined ? {} : { target }),
     ...(targetRepository === undefined ? {} : { targetRepository }),
     ...(feedback === undefined ? {} : { feedback }),
+    ...(group === undefined ? {} : { group }),
+    ...(state.alongside === undefined ? {} : { alongside: state.alongside }),
   };
 }
 
@@ -534,36 +580,12 @@ function enter(
   feedback: Feedback[],
 ): Transition {
   // What holds for the whole ticket goes on from stage to stage.
-  const {
-    attempts,
-    tested,
-    approved,
-    published,
-    merged,
-    mergeConflicts,
-    risk,
-    theirs,
-    sentBack,
-    labels,
-    paths,
-    manyPaths,
-    skipped,
-  } = before;
+  const { attempts, published, theirs } = before;
+  const { risk, ...rest } = ticketWideOf(before);
   const ticketWide = {
-    ...(sentBack === undefined ? {} : { sentBack }),
-    ...(labels === undefined ? {} : { labels }),
-    ...(paths === undefined ? {} : { paths }),
-    ...(manyPaths && { manyPaths }),
-    ...(skipped === undefined ? {} : { skipped }),
-    ...(attempts === undefined ? {} : { attempts }),
+    ...rest,
     // The rating of the change so far, where stages of the flow act on it.
     ...(risk === undefined || !actsOnRisk(config) ? {} : { risk }),
-    ...(theirs && { theirs }),
-    ...(tested === undefined ? {} : { tested }),
-    ...(approved && { approved }),
-    ...(published && { published }),
-    ...(merged && { merged }),
-    ...(mergeConflicts === undefined ? {} : { mergeConflicts }),
   };
   // A condition that does not hold leaves the stage out, with why; one not known does not.
   if (stage.when !== undefined) {
@@ -571,7 +593,7 @@ function enter(
       const why = "its `when` does not hold";
       const here = inPhase(stage.name, "running", {
         ...ticketWide,
-        skipped: { ...skipped, [stage.name]: why },
+        skipped: { ...before.skipped, [stage.name]: why },
       });
       return chain(before, [], advance(config, here));
     }
@@ -949,8 +971,9 @@ function advance(config: FactoryConfig, before: TicketState): Transition {
     }
     return to(before, { ...INITIAL_STATE, status: "done" }, []);
   }
+  const group = groupOf(flowOf(config), then);
   const stage = config.stages.find(({ name }) => name === then);
-  if (stage === undefined) return missing(before, then);
+  if (stage === undefined && group?.node !== then) return missing(before, then);
   // Stages listed in between that its way leads past: the ticket does not pass them.
   const { stages } = flowOf(config);
   const from = stages.indexOf(before.stage ?? "");
@@ -965,7 +988,183 @@ function advance(config: FactoryConfig, before: TicketState): Transition {
             ...Object.fromEntries(past.map((name) => [name, "the ticket's way leads past it"])),
           },
         };
-  return enter(config, left(passedBy), stage, 0, []);
+  if (group !== undefined && group.node === then) return enterGroup(config, left(passedBy), group);
+  return enter(config, left(passedBy), stage as Stage, 0, []);
+}
+
+/**
+ * Starts the stages of a group side by side: each one's run at once. The
+ * ticket shows at the first of them; its state keeps each one's run.
+ */
+function enterGroup(
+  config: FactoryConfig,
+  before: TicketState,
+  group: FlowGroup,
+  /** On a retry: the stages that passed already, which do not run again. */
+  through: Readonly<Record<string, { attempt: number; passed?: true }>> = {},
+): Transition {
+  const members = group.stages.map((name) => config.stages.find((stage) => stage.name === name));
+  const gone = group.stages.find((_, index) => members[index] === undefined);
+  if (gone !== undefined) return missing(before, gone);
+  const { risk, ...kept } = ticketWideOf(before);
+  const wide = { ...kept, ...(risk === undefined || !actsOnRisk(config) ? {} : { risk }) };
+  type Run = NonNullable<TicketState["alongside"]>[string];
+  const alongside: Record<string, Run> = Object.fromEntries(
+    group.stages.map((name): [string, Run] => {
+      const passed = through[name];
+      if (passed?.passed) return [name, { attempt: passed.attempt, passed: true }];
+      return [name, { attempt: (before.attempts?.[name] ?? 0) + 1 }];
+    }),
+  );
+  const starting = group.stages.filter((name) => !alongside[name]?.passed);
+  const [lead = ""] = group.stages;
+  const after = inPhase(lead, "running", {
+    ...wide,
+    attempt: alongside[lead]?.attempt ?? 1,
+    tries: 1,
+    group: group.node,
+    alongside,
+  });
+  return to(
+    before,
+    after,
+    starting.map((name) => startRun(after, name, alongside[name]?.attempt ?? 1, [], false)),
+  );
+}
+
+/** The runs of a group's stages that have no result yet, to be stopped, but `except`. */
+function stopAlongside(state: TicketState, except?: string): Command[] {
+  return Object.entries(state.alongside ?? {}).flatMap(([name, run]) =>
+    name === except || run.passed || run.failed || run.held
+      ? []
+      : [{ type: "cancel-run" as const, stage: name, attempt: run.attempt }],
+  );
+}
+
+/**
+ * The state as if the ticket were only in `stage` of its group: so that what
+ * a stage's result does, such as sending work back, works as for one stage.
+ * The runs of all its stages count.
+ */
+function outOfGroup(state: TicketState, stage: string): TicketState {
+  const { group: _, alongside = {}, ...rest } = state;
+  const attempts = {
+    ...rest.attempts,
+    ...Object.fromEntries(Object.entries(alongside).map(([name, { attempt }]) => [name, attempt])),
+  };
+  return { ...rest, stage, attempt: alongside[stage]?.attempt ?? rest.attempt, attempts };
+}
+
+/**
+ * A run of a stage in a group has ended. The group goes on once all of its
+ * stages passed, or with `join: any` once one did. A stage that fails sends
+ * the work back as it would alone, and the others stop; with `join: any`,
+ * only once none can pass any more.
+ */
+function atMember(
+  config: FactoryConfig,
+  state: TicketState,
+  event: Extract<TicketEvent, { type: "run.succeeded" | "run.failed" | "run.held" }>,
+  options: OrchestratorOptions,
+): Transition {
+  const run = state.alongside?.[event.stage];
+  const flow = flowOf(config);
+  const group = state.group === undefined ? undefined : groupOf(flow, state.group);
+  const stage = config.stages.find(({ name }) => name === event.stage);
+  if (
+    run === undefined ||
+    run.attempt !== event.attempt ||
+    run.passed ||
+    run.failed ||
+    state.phase !== "running" ||
+    group === undefined ||
+    stage === undefined
+  ) {
+    return ignore(state, "not the current run");
+  }
+  const stopped = stopAlongside(state, event.stage);
+  const alone = outOfGroup(state, event.stage);
+  type Run = NonNullable<TicketState["alongside"]>[string];
+  // Those that passed keep their result; a retry runs only the others.
+  const passedOnly = (all: Record<string, Run>) =>
+    Object.fromEntries(Object.entries(all).filter(([, each]) => each.passed));
+  // It could not start, such as while the project runs as many as it may: it waits for
+  // the others, and starts again once one of them is through.
+  if (event.type === "run.held") {
+    const marked: Record<string, Run> = {
+      ...state.alongside,
+      [event.stage]: { attempt: run.attempt, held: true },
+    };
+    const busy = Object.values(marked).some((each) => !each.passed && !each.failed && !each.held);
+    if (busy && !event.person) return to(state, { ...state, alongside: marked }, []);
+    // Nothing runs any more: the ticket waits, and a retry starts what has not passed.
+    const after = {
+      ...blocked({ ...alone, group: group.node }, "running", event.reason),
+      alongside: passedOnly(marked),
+    };
+    return to(state, event.person ? after : { ...after, held: true }, stopped);
+  }
+  // An agent's run failed: a person looks, and a retry starts what has not passed.
+  if (event.type === "run.failed" && stage.kind !== "tests") {
+    const reason = `run ${run.attempt} of \`${stage.name}\` failed: ${event.reason}`;
+    const after = {
+      ...blocked({ ...alone, group: group.node }, "running", reason),
+      alongside: passedOnly(state.alongside ?? {}),
+    };
+    return to(state, after, stopped);
+  }
+  let failure: (() => Transition) | undefined;
+  if (event.type === "run.failed") {
+    const hidden = stage.kind === "tests" && stage.hidden === true;
+    failure = () => testsFailed(config, alone, event.reason, options, hidden);
+  } else if (stage.kind === "agent" && stage.verifies) {
+    const check = stage.uses && BUILTIN_STAGES[stage.uses].title;
+    const review = event.review;
+    if (review === undefined) {
+      failure = () => askHuman(config, alone, `the ${check ?? "verification"} gave no verdict`);
+    } else if (!review.approved) {
+      failure = () => notVerified(config, alone, review, options, check);
+    }
+  }
+  const result: Run = failure
+    ? { attempt: run.attempt, failed: true }
+    : { attempt: run.attempt, passed: true };
+  const marked: Record<string, Run> = { ...state.alongside, [event.stage]: result };
+  const results = Object.values(marked);
+  if (failure !== undefined) {
+    // With `join: any`, another stage may still pass.
+    if (group.join === "any" && results.some((each) => !each.passed && !each.failed)) {
+      return to(state, { ...state, alongside: marked }, []);
+    }
+    return chain(state, stopped, failure());
+  }
+  const done = group.join === "any" || results.every((each) => each.passed);
+  if (!done) {
+    // One is through: those that could not start try again.
+    const again = Object.entries(marked).filter(([, each]) => each.held);
+    const restarted: Record<string, Run> = {
+      ...marked,
+      ...Object.fromEntries(again.map(([name, each]) => [name, { attempt: each.attempt + 1 }])),
+    };
+    const next = { ...state, alongside: restarted };
+    return to(
+      state,
+      next,
+      again.map(([name, each]) => startRun(next, name, each.attempt + 1, [], false)),
+    );
+  }
+  // All through: the group's way goes on, as a stage's would once it passed.
+  const through = { ...outOfGroup({ ...state, alongside: marked }, event.stage) };
+  if (
+    isLast(flow, group.node, factsOf(through)) &&
+    config.risk?.autoMerge &&
+    !through.theirs &&
+    !through.approved &&
+    !through.merged
+  ) {
+    return to(state, { ...through, phase: "merging", status: "running" }, stopped);
+  }
+  return chain(state, stopped, advance(config, { ...through, stage: group.node, attempt: 0 }));
 }
 
 /**
@@ -1236,6 +1435,7 @@ export function decide(
   const running = (): Command[] => {
     const { stage: name, phase, attempt } = state;
     if (name === undefined) return [];
+    if (state.alongside !== undefined && phase === "running") return stopAlongside(state);
     const runs = {
       running: runName(state),
       reviewing: reviewName(name),
@@ -1250,12 +1450,17 @@ export function decide(
       if (state.stage !== undefined) return ignore(state, "the ticket has started already");
       const labelled = event.labels === undefined ? state : { ...state, labels: event.labels };
       const name = first(flowOf(config), factsOf(labelled));
+      const group = name === undefined ? undefined : groupOf(flowOf(config), name);
+      if (group !== undefined && group.node === name) return enterGroup(config, labelled, group);
       const entered = config.stages.find((candidate) => candidate.name === name);
       if (entered === undefined) return ignore(state, "the pipeline has no stages");
       return enter(config, labelled, entered, 0, []);
     }
 
     case "run.succeeded": {
+      if (state.alongside?.[event.stage] !== undefined) {
+        return atMember(config, state, event, options);
+      }
       if (isReview(state, event)) {
         if (stage?.kind === "review") return reviewedAtStage(config, state, stage, event.review);
         return reviewed(config, state, stage, event.review);
@@ -1292,6 +1497,9 @@ export function decide(
     }
 
     case "run.failed": {
+      if (state.alongside?.[event.stage] !== undefined) {
+        return atMember(config, state, event, options);
+      }
       // A review is a help, not a condition: without one, a human decides.
       if (isReview(state, event)) {
         return askHuman(config, state, `there is no agent review: ${event.reason}`);
@@ -1334,6 +1542,9 @@ export function decide(
     }
 
     case "run.held": {
+      if (state.alongside?.[event.stage] !== undefined) {
+        return atMember(config, state, event, options);
+      }
       if (isReview(state, event)) {
         return askHuman(config, state, `there is no agent review: ${event.reason}`);
       }
@@ -1529,6 +1740,12 @@ export function decide(
       if (state.failed === "publishing") {
         const after = inPhase(stage.name, "publishing", round(state));
         return to(state, after, [{ type: "publish", stage: stage.name, attempt: state.attempt }]);
+      }
+      // Stages side by side run again together.
+      const group = state.group === undefined ? undefined : groupOf(flowOf(config), state.group);
+      if (group !== undefined) {
+        const { group: _, alongside: through = {}, ...again } = round(state);
+        return enterGroup(config, { ...state, ...again, status: state.status }, group, through);
       }
       const attempt = state.attempt + 1;
       const again = { ...round(state), attempt, tries: state.tries + 1 };

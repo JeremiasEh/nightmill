@@ -8,14 +8,21 @@ import { matchesGlob } from "node:path/posix";
 import type { z } from "zod";
 import type { GateKind, GateMode } from "../domain.js";
 import type { Condition } from "../flow/condition.js";
-import { END, type FlowEdge, type FlowGraph, START } from "../flow/graph.js";
+import {
+  END,
+  type FlowEdge,
+  type FlowGraph,
+  type FlowGroup,
+  groupNode,
+  START,
+} from "../flow/graph.js";
 import { type ArchitectureRule, parseRule } from "./architecture-rules.js";
 import type { BuiltinStage } from "./builtin-stages.js";
 import { deliversDocuments } from "./documents.js";
 import { applyMinimum, type Minimum } from "./minimum.js";
 import type { ModelLimits } from "./model-limits.js";
 import { atMost, DEFAULT_RISK, type Risk, type RiskLevel, type RiskRules } from "./risk.js";
-import { EDGE_PATTERN, type FactoryInput, type RiskInput } from "./schema.js";
+import { edgeEnds, type FactoryInput, type RiskInput } from "./schema.js";
 import type { Trigger } from "./trigger.js";
 
 /** Applies when a stage or environment does not set `gate`: a human looks before anything continues. */
@@ -364,6 +371,8 @@ export interface FactoryConfig {
   flow?: FlowGraph;
   /** The ways between the stages that `factory.yaml` writes, where they are not in order. */
   edges?: FlowEdge[];
+  /** Stages that run side by side, as `edges` name them. */
+  groups?: FlowGroup[];
   tasks: Task[];
   principles: string[];
   /** Test suites by name, as `suites` in `factory.yaml` defines them. */
@@ -405,7 +414,7 @@ export function pipelineOf(config: FactoryConfig, task: string | null): FactoryC
   if (task === null) return config;
   const found = config.tasks.find(({ name }) => name === task);
   // Its one stage is its whole flow: the pipeline's ways do not count for it.
-  const { edges: _, ...rest } = config;
+  const { edges: _, groups: __, ...rest } = config;
   return { ...rest, stages: found === undefined ? [] : [found.stage] };
 }
 
@@ -732,7 +741,7 @@ function normalizeOwn(input: ValidInput, defaults: FactoryDefaults): FactoryConf
       },
     ),
     stages: Object.entries(input.stages).map(([name, stage]) => normalizeStage(input, name, stage)),
-    ...(input.edges && { edges: input.edges.map(edgeOf) }),
+    ...flowEdgesOf(input),
     tasks: Object.entries(input.tasks ?? {}).map(([name, task]) =>
       normalizeTask(input, name, task),
     ),
@@ -762,20 +771,32 @@ function normalizeOwn(input: ValidInput, defaults: FactoryDefaults): FactoryConf
   };
 }
 
-/** An edge as `factory.yaml` writes it, with `start` and `end` as the flow's own ends. */
-function edgeOf(edge: NonNullable<ValidInput["edges"]>[number]): FlowEdge {
-  const node = (name: string, end: "start" | "end") =>
-    name === end ? (end === "start" ? START : END) : name;
-  if (typeof edge === "string") {
-    const [, from = "", to = ""] = EDGE_PATTERN.exec(edge) ?? [];
-    return { from: node(from, "start"), to: node(to, "end"), on: "passed" };
-  }
-  return {
-    from: node(edge.from, "start"),
-    to: node(edge.to, "end"),
-    on: edge.on ?? "passed",
-    ...optional("when", edge.when),
+/**
+ * The edges `factory.yaml` writes, with `start` and `end` as the flow's own
+ * ends, and the groups of stages side by side they name, at their nodes.
+ */
+function flowEdgesOf(input: ValidInput): Pick<FactoryConfig, "edges" | "groups"> {
+  if (input.edges === undefined) return {};
+  const listed = Object.keys(input.stages);
+  const groups = new Map<string, FlowGroup>();
+  const node = (names: string[], end: "start" | "end") => {
+    const [one = ""] = names;
+    if (names.length === 1) return one === end ? (end === "start" ? START : END) : one;
+    const id = groupNode(names);
+    if (!groups.has(id)) {
+      const stages = listed.filter((name) => names.includes(name));
+      groups.set(id, { node: id, stages, join: "all" });
+    }
+    return id;
   };
+  const edges = input.edges.map((edge): FlowEdge => {
+    const { from, to, on, join, when } = edgeEnds(edge);
+    const start = node(from, "start");
+    const group = groups.get(start);
+    if (group !== undefined && join !== undefined) group.join = join;
+    return { from: start, to: node(to, "end"), on, ...optional("when", when) };
+  });
+  return { edges, ...(groups.size > 0 && { groups: [...groups.values()] }) };
 }
 
 /** What an environment's run does, as the schema takes it. */

@@ -39,6 +39,13 @@ const MERGE_TEXT: Record<string, [StepState, string]> = {
   merging: ["working", "nightmill merges it once the checks pass"],
 };
 
+/** A stage that runs side by side with others, by how far its run is. */
+const ALONGSIDE_TEXT: Record<"running" | "passed" | "failed", [StepState, string]> = {
+  running: ["working", "Running alongside"],
+  passed: ["done", "Passed, waits for the others"],
+  failed: ["failed", "Found problems"],
+};
+
 const times = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
 /**
@@ -120,6 +127,11 @@ export function stepsOf(ticket: TicketDetailView): Step[] {
     } else {
       state = "next";
       status = index === current + 1 ? "Next" : "Later";
+    }
+
+    // Stages side by side run at once, each with its own progress.
+    if (stage.alongside !== undefined && !ended) {
+      [state, status] = ALONGSIDE_TEXT[stage.alongside];
     }
 
     const at = stage.environments.indexOf(ticket.environment ?? "");

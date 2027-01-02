@@ -36,6 +36,47 @@ export interface FlowGraph {
   /** The stages, by name, in the order they are shown. */
   stages: string[];
   edges: FlowEdge[];
+  /** Stages that run side by side: edges lead to and from the group's node, not its stages. */
+  groups?: FlowGroup[];
+}
+
+/** Stages that run side by side, and whether the flow goes on once all or one of them passed. */
+export interface FlowGroup {
+  /** Its node in the flow's edges: see `groupNode`. */
+  node: string;
+  /** In the order they are listed. */
+  stages: string[];
+  join: "all" | "any";
+}
+
+/** The node of a group of stages: the same, whatever order they are named in. */
+export function groupNode(stages: readonly string[]): string {
+  return `@[${[...stages].sort().join(",")}]`;
+}
+
+/** The group `stage` runs in, if it runs side by side with others. */
+export function groupOf(flow: FlowGraph, stage: string): FlowGroup | undefined {
+  return flow.groups?.find((group) => group.node === stage || group.stages.includes(stage));
+}
+
+/** Where a ticket can go on from `node` once it passed: a group leads into its stages, too. */
+function forward(flow: FlowGraph, node: string): string[] {
+  const group = groupOf(flow, node);
+  const from = group?.node ?? node;
+  const out = flow.edges
+    .filter((edge) => edge.from === from && edge.on === "passed")
+    .map(({ to }) => to);
+  return group !== undefined && group.node === node ? [...group.stages, ...out] : out;
+}
+
+/** Where a ticket can come from to `node`: a stage of a group, from where its group is entered. */
+function backward(flow: FlowGraph, node: string): string[] {
+  const group = groupOf(flow, node);
+  const to = group?.node ?? node;
+  const into = flow.edges
+    .filter((edge) => edge.to === to && edge.on === "passed")
+    .map(({ from }) => from);
+  return group !== undefined && group.node === node ? [...into, ...group.stages] : into;
 }
 
 /**
@@ -72,10 +113,29 @@ export function compileStages(stages: readonly Stage[]): FlowGraph {
  * listed; where work goes back, as `compileStages` says, unless an edge says
  * otherwise.
  */
-export function compileFlow(stages: readonly Stage[], edges?: readonly FlowEdge[]): FlowGraph {
+export function compileFlow(
+  stages: readonly Stage[],
+  edges?: readonly FlowEdge[],
+  groups?: readonly FlowGroup[],
+): FlowGraph {
   const listed = compileStages(stages);
   if (edges === undefined) return listed;
   const names = stages.map(({ name }) => name);
+  const all = groups ?? [];
+  const nodeOf = (name: string) => all.find((group) => group.stages.includes(name))?.node ?? name;
+  // A stage of a group goes on with its group, which goes on after the last of its stages.
+  const after = (index: number) => nodeOf(names[index + 1] ?? END);
+  const passedDefaults: FlowEdge[] = [
+    { from: START, to: nodeOf(names[0] ?? END), on: "passed" },
+    ...names.flatMap((name, index) =>
+      nodeOf(name) === name ? [{ from: name, to: after(index), on: "passed" as const }] : [],
+    ),
+    ...all.map((group) => ({
+      from: group.node,
+      to: after(Math.max(...group.stages.map((name) => names.indexOf(name)))),
+      on: "passed" as const,
+    })),
+  ];
   const withDefaults = (on: Outcome, defaults: readonly FlowEdge[], from: readonly string[]) => {
     const own = edges.filter((edge) => edge.on === on);
     const starts = [...new Set([...from, ...own.map((edge) => edge.from)])];
@@ -85,13 +145,24 @@ export function compileFlow(stages: readonly Stage[], edges?: readonly FlowEdge[
       return [...ways, ...(open ? defaults.filter((edge) => edge.from === node) : [])];
     });
   };
-  const listedEdges = (on: Outcome) => listed.edges.filter((edge) => edge.on === on);
+  const grouped = new Set(all.flatMap((group) => group.stages));
   return {
     stages: names,
     edges: [
-      ...withDefaults("passed", listedEdges("passed"), [START, ...names]),
-      ...withDefaults("failed", listedEdges("failed"), names),
+      ...withDefaults("passed", passedDefaults, [
+        START,
+        ...names.filter((name) => !grouped.has(name)),
+        ...all.map((group) => group.node),
+      ]),
+      ...withDefaults(
+        "failed",
+        listed.edges.filter((edge) => edge.on === "failed"),
+        names,
+      ),
     ],
+    ...(all.length > 0 && {
+      groups: all.map((group) => ({ ...group, stages: [...group.stages] })),
+    }),
   };
 }
 
@@ -120,8 +191,10 @@ export function insertAfter(
 }
 
 /** The flow of a pipeline: the one it keeps, or its stages with their edges. */
-export function flowOf(config: Pick<FactoryConfig, "flow" | "stages" | "edges">): FlowGraph {
-  return config.flow ?? compileFlow(config.stages, config.edges);
+export function flowOf(
+  config: Pick<FactoryConfig, "flow" | "stages" | "edges" | "groups">,
+): FlowGraph {
+  return config.flow ?? compileFlow(config.stages, config.edges, config.groups);
 }
 
 /**
@@ -157,9 +230,7 @@ export function first(flow: FlowGraph, facts?: Facts): string | undefined {
  * those from which its `passed` edges lead there.
  */
 export function earlier(flow: FlowGraph, stage: string): string[] {
-  const into = (node: string) =>
-    flow.edges.filter((edge) => edge.to === node && edge.on === "passed").map(({ from }) => from);
-  const before = reach(stage, into);
+  const before = reach(stage, (node) => backward(flow, node));
   return flow.stages.filter((name) => name !== stage && before.has(name));
 }
 
@@ -170,7 +241,12 @@ export function earlier(flow: FlowGraph, stage: string): string[] {
  */
 export function flowProblems(flow: FlowGraph): string[] {
   const problems: string[] = [];
-  const known = new Set([START, END, ...flow.stages]);
+  const known = new Set([
+    START,
+    END,
+    ...flow.stages,
+    ...(flow.groups ?? []).map(({ node }) => node),
+  ]);
   if (new Set(flow.stages).size !== flow.stages.length) problems.push("a stage is listed twice");
   for (const { from, to, on } of flow.edges) {
     if (!known.has(from)) problems.push(`an edge starts at \`${from}\`, which is no stage`);
@@ -191,20 +267,24 @@ export function flowProblems(flow: FlowGraph): string[] {
     if (when === undefined) seen.add(key);
   }
   // A way round that no condition leaves would never end.
-  const always = (node: string) =>
-    flow.edges
-      .filter((edge) => edge.from === node && edge.on === "passed" && edge.when === undefined)
+  const always = (node: string) => {
+    const from = groupOf(flow, node)?.node ?? node;
+    return flow.edges
+      .filter((edge) => edge.from === from && edge.on === "passed" && edge.when === undefined)
       .map(({ to }) => to);
+  };
   for (const stage of flow.stages) {
     if (always(stage).some((to) => reach(to, always).has(stage))) {
       problems.push(`\`${stage}\` leads back to itself with no \`when\` on the way`);
     }
   }
   if (next(flow, START, "passed") === undefined) problems.push("the flow has no first stage");
-  const passing = (from: string) =>
-    flow.edges.filter((edge) => edge.from === from && edge.on === "passed").map(({ to }) => to);
+  const passing = (from: string) => forward(flow, from);
   // Work sent back reaches a stage as well, such as a specification only done again.
-  const any = (from: string) => flow.edges.filter((edge) => edge.from === from).map(({ to }) => to);
+  const any = (from: string) => [
+    ...forward(flow, from),
+    ...flow.edges.filter((edge) => edge.from === from && edge.on !== "passed").map(({ to }) => to),
+  ];
   const reached = reach(START, any);
   for (const stage of flow.stages) {
     if (!reached.has(stage)) problems.push(`\`${stage}\` can never be reached`);
@@ -218,11 +298,12 @@ export function flowProblems(flow: FlowGraph): string[] {
  * `flowProblems`, and stages that change the ticket's branch after its last
  * merge, where nothing would merge what they change.
  */
-export function flowChecks(config: Pick<FactoryConfig, "flow" | "stages" | "edges">): string[] {
+export function flowChecks(
+  config: Pick<FactoryConfig, "flow" | "stages" | "edges" | "groups">,
+): string[] {
   const flow = flowOf(config);
   const kindOf = (name: string) => config.stages.find((stage) => stage.name === name)?.kind;
-  const passing = (from: string) =>
-    flow.edges.filter((edge) => edge.from === from && edge.on === "passed").map(({ to }) => to);
+  const passing = (from: string) => forward(flow, from);
   const merges = flow.stages.filter((name) => kindOf(name) === "merge");
   const afterMerge = new Set(merges.flatMap((merge) => [...reach(merge, passing)]));
   const unmerged = flow.stages.filter(

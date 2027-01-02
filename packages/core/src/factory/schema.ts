@@ -273,18 +273,63 @@ const DeliveredPath = z
 
 /** Whether a stage runs: data, never code. Every field has to hold. */
 /** `<from> -> <to>`, with `start` and `end` for the ends of the flow. */
-export const EDGE_PATTERN =
-  /^\s*([a-z][a-z0-9]*(?:-[a-z0-9]+)*)\s*(?:->|→)\s*([a-z][a-z0-9]*(?:-[a-z0-9]+)*)\s*$/;
+const NODE = "[a-z][a-z0-9]*(?:-[a-z0-9]+)*";
+const END_OF_EDGE = String.raw`(${NODE}|\[\s*${NODE}(?:\s*,\s*${NODE})+\s*\])`;
+export const EDGE_PATTERN = new RegExp(
+  String.raw`^\s*${END_OF_EDGE}\s*(?:->|→)\s*${END_OF_EDGE}\s*$`,
+);
 
-const EDGE_MESSAGE = "write it as `<from> -> <to>`, or as `{ from, to, on, when }`";
+const EDGE_MESSAGE =
+  "write it as `<from> -> <to>`, with `[a, b]` for stages side by side, or as `{ from, to, on, when, join }`";
+
+/** An edge as `factory.yaml` writes it, with the stages at each end as lists. */
+export interface EdgeEnds {
+  from: string[];
+  to: string[];
+  on: "passed" | "failed";
+  join?: "all" | "any" | undefined;
+  when?: Condition | undefined;
+}
+
+/** The ends of an edge that passed validation. */
+export function edgeEnds(edge: z.output<typeof EdgeInput>): EdgeEnds {
+  const names = (end: string | readonly string[]) =>
+    typeof end === "string"
+      ? end
+          .replace(/^\[|\]$/g, "")
+          .split(",")
+          .map((name) => name.trim())
+      : [...end];
+  if (typeof edge === "string") {
+    const [, from = "", to = ""] = EDGE_PATTERN.exec(edge) ?? [];
+    return { from: names(from), to: names(to), on: "passed" };
+  }
+  return {
+    from: names(edge.from),
+    to: names(edge.to),
+    on: edge.on ?? "passed",
+    ...(edge.join !== undefined && { join: edge.join }),
+    ...(edge.when !== undefined && { when: edge.when }),
+  };
+}
+
+const Stages = z.array(Name).min(2).max(10);
 
 const EdgeInput = z.union(
   [
     z.string().regex(EDGE_PATTERN, { error: EDGE_MESSAGE }),
     z
       .object({
-        from: Name.meta({ description: "A stage, or `start`." }),
-        to: Name.meta({ description: "A stage, or `end`." }),
+        from: z.union([Name, Stages]).meta({
+          description: "A stage, `start`, or stages side by side, which it waits for.",
+        }),
+        to: z.union([Name, Stages]).meta({
+          description: "A stage, `end`, or stages that run side by side.",
+        }),
+        join: z.enum(["all", "any"]).optional().meta({
+          description:
+            "From stages side by side: go on once `all` of them passed (default), or `any` one.",
+        }),
         on: z.enum(["passed", "failed"]).optional().meta({
           description:
             "`passed` (default): where the ticket goes on; `failed`: where failed work goes back to.",
@@ -965,25 +1010,101 @@ export const FactoryInput = z
         ctx.addIssue({ code: "custom", path: ["stages", reserved], message });
       }
     }
+    const groups = new Map<string, { stages: string[]; join?: "all" | "any" }>();
+    const alone = new Set<string>();
     for (const [index, edge] of (config.edges ?? []).entries()) {
       if (typeof edge === "string" && !EDGE_PATTERN.test(edge)) continue; // said already
-      const [from, to, on] =
-        typeof edge === "string"
-          ? [EDGE_PATTERN.exec(edge)?.[1] ?? "", EDGE_PATTERN.exec(edge)?.[2] ?? "", "passed"]
-          : [edge.from, edge.to, edge.on ?? "passed"];
+      const { from, to, on, join } = edgeEnds(edge);
       const issue = (message: string) =>
         ctx.addIssue({ code: "custom", path: ["edges", index], message });
       const known = (name: string) => Object.hasOwn(config.stages, name);
-      if (from === "end") issue("nothing comes after `end`");
-      else if (from !== "start" && !known(from)) issue(`\`${from}\` is no stage`);
-      if (to === "start") issue("nothing leads back to `start`");
-      else if (to !== "end" && !known(to)) issue(`\`${to}\` is no stage`);
-      if (on === "failed" && known(from) && (to === "end" || (known(to) && !writes(to)))) {
-        issue(
-          `failed work goes back to a stage in which an agent does the work; \`${to}\` is none`,
-        );
+      const [one, other] = [from[0] ?? "", to[0] ?? ""];
+      if (from.length === 1) {
+        if (one === "end") issue("nothing comes after `end`");
+        else if (one !== "start" && !known(one)) issue(`\`${one}\` is no stage`);
+        if (on === "passed") alone.add(one);
       }
-      if (on === "failed" && from === "start") issue("nothing fails at `start`");
+      if (to.length === 1) {
+        if (other === "start") issue("nothing leads back to `start`");
+        else if (other !== "end" && !known(other)) issue(`\`${other}\` is no stage`);
+        if (on === "passed") alone.add(other);
+      }
+      if (on === "failed") {
+        if (from.length > 1 || to.length > 1) {
+          issue("failed work goes back from one stage to one stage");
+        } else if (one === "start") {
+          issue("nothing fails at `start`");
+        } else if (known(one) && (other === "end" || (known(other) && !writes(other)))) {
+          issue(
+            `failed work goes back to a stage in which an agent does the work; \`${other}\` is none`,
+          );
+        }
+      }
+      if (join !== undefined && from.length === 1) {
+        issue("`join` is for an edge from stages side by side");
+      }
+      // Stages side by side: the same ones make one group, wherever they are named.
+      for (const side of [from, to]) {
+        if (side.length < 2) continue;
+        const key = [...side].sort().join(",");
+        const group = groups.get(key) ?? { stages: side };
+        if (side === from && join !== undefined) {
+          if (group.join !== undefined && group.join !== join) {
+            issue(`\`[${side.join(", ")}]\` waits for all of them or for any one, not both`);
+          }
+          group.join = join;
+        }
+        groups.set(key, group);
+      }
+    }
+    // A stage runs in one group at most, and only one that changes nothing and lets its work
+    // pass by itself: two agents never push to the same branch at once.
+    const seenIn = new Map<string, string>();
+    for (const [key, { stages: members }] of groups) {
+      for (const name of members) {
+        const issue = (message: string) =>
+          ctx.addIssue({ code: "custom", path: ["stages", name], message });
+        const stage = config.stages[name];
+        if (stage === undefined) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["edges"],
+            message: `\`${name}\` is no stage`,
+          });
+          continue;
+        }
+        const other = seenIn.get(name);
+        if (other !== undefined && other !== key) {
+          issue("a stage runs side by side in one group of stages only");
+        }
+        seenIn.set(name, key);
+        const checks =
+          stage.suites !== undefined ||
+          (stage.agent !== undefined &&
+            stage.kind === undefined &&
+            (stage.verifies === true ||
+              (stage.uses !== undefined && !stage.uses.startsWith("org://"))));
+        if (!checks) {
+          issue(
+            "only tests and stages that verify run side by side: they change nothing, so no two agents push to the branch at once",
+          );
+        }
+        if (stage.gate !== undefined && stage.gate !== "auto") {
+          issue("a stage that runs side by side has an `auto` gate: its group decides as one");
+        }
+        if (stage.when !== undefined) {
+          issue(
+            "a stage that runs side by side has no `when`: put the condition on the edge to its group",
+          );
+        }
+        if (alone.has(name)) {
+          issue(
+            "it runs side by side with others: lead edges to and from the group of them, `[" +
+              members.join(", ") +
+              "]`",
+          );
+        }
+      }
     }
     // What the ticket changes after the last merge would never be merged: after it come only
     // stages that change nothing, such as deployments from the default branch. With `edges`,

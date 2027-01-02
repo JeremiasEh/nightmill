@@ -120,12 +120,17 @@ export class TicketStore {
   /**
    * A queue does one job at a time. Runs are spread over as many queues as may
    * run at once, so runs that have to wait hold up neither the runner nor the
-   * other commands. Reports are spread over a few so that those of one ticket
-   * never overtake each other.
+   * other commands. A ticket's runs of different stages, such as those side by
+   * side in a group, go to different queues, so that they run at once. Reports
+   * are spread over a few so that those of one ticket never overtake each other.
    */
-  #queue(ticketId: string, type: Command["type"]): string | null {
+  #queue(ticketId: string, command: Command): string | null {
+    const { type } = command;
     const slot = (slots: number) => Number.parseInt(ticketId.slice(-8), 16) % slots;
-    if (type === "start-run") return `nightmill_runs_${slot(this.#runSlots)}`;
+    if (type === "start-run") {
+      const spread = [...command.stage].reduce((sum, char) => sum + char.charCodeAt(0), 0);
+      return `nightmill_runs_${(slot(this.#runSlots) + spread) % this.#runSlots}`;
+    }
     if (type === "report") return `nightmill_reports_${slot(REPORT_QUEUES)}`;
     return null;
   }
@@ -375,7 +380,7 @@ export class TicketStore {
         JSON.stringify(job),
         jobKey(ticketId, command),
         this.#maxAttempts[command.type] ?? maxAttempts,
-        this.#queue(ticketId, command.type),
+        this.#queue(ticketId, command),
         priority,
       ]);
     }

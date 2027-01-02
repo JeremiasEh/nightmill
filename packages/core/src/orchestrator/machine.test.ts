@@ -2044,3 +2044,151 @@ edges:
     });
   });
 });
+
+describe("stages side by side", () => {
+  const pipeline = (join = "") =>
+    factory(`suites: { unit: { command: "true" } }
+stages:
+  build: { agent: developer, gate: auto }
+  tests: { suites: [unit] }
+  security: { agent: developer, uses: security-review }
+  sign-off: { gate: manual }
+edges:
+  - build -> [tests, security]
+  - ${join === "" ? `"[tests, security] -> sign-off"` : `{ from: [tests, security], to: sign-off, join: ${join} }`}
+`);
+  const entered = (config: FactoryConfig) =>
+    run(config, [
+      { type: "ticket.imported" },
+      { type: "run.succeeded", ...ref(1, "build") },
+      { type: "change.published", ...ref(1, "build") },
+    ]);
+  const approved = { approved: true, feedback: [] };
+
+  it("start together, and the flow goes on once all of them passed", () => {
+    const config = pipeline();
+    const { state, commands } = entered(config);
+    expect(state).toMatchObject({
+      stage: "tests",
+      phase: "running",
+      alongside: { tests: { attempt: 1 }, security: { attempt: 1 } },
+    });
+    expect(commands.filter(({ type }) => type === "start-run").slice(-2)).toMatchObject([
+      { stage: "tests", attempt: 1 },
+      { stage: "security", attempt: 1 },
+    ]);
+    const half = run(config, [{ type: "run.succeeded", ...ref(1, "tests") }], state).state;
+    expect(half).toMatchObject({ stage: "tests", alongside: { tests: { passed: true } } });
+    const through = run(
+      config,
+      [{ type: "run.succeeded", ...ref(1, "security"), review: approved }],
+      half,
+    ).state;
+    expect(through).toMatchObject({ stage: "sign-off", phase: "manual" });
+    expect(through.alongside).toBeUndefined();
+    expect(through.attempts).toMatchObject({ tests: 1, security: 1 });
+  });
+
+  it("send the work back when one fails, and stop the others", () => {
+    const config = pipeline();
+    const { state } = entered(config);
+    const back = run(
+      config,
+      [{ type: "run.failed", ...ref(1, "tests"), reason: "1 failed" }],
+      state,
+    );
+    expect(back.state).toMatchObject({ stage: "build", phase: "running", tested: 1 });
+    expect(back.commands).toContainEqual({ type: "cancel-run", stage: "security", attempt: 1 });
+    // Their runs keep counting when the group runs again.
+    const again = run(
+      config,
+      [
+        { type: "run.succeeded", ...ref(2, "build") },
+        { type: "change.published", ...ref(2, "build") },
+      ],
+      back.state,
+    ).state;
+    expect(again.alongside).toEqual({ tests: { attempt: 2 }, security: { attempt: 2 } });
+  });
+
+  it("with join: any, go on once one passed", () => {
+    const config = pipeline("any");
+    const { state } = entered(config);
+    const failed = run(
+      config,
+      [{ type: "run.succeeded", ...ref(1, "security"), review: { approved: false, feedback: [] } }],
+      state,
+    ).state;
+    expect(failed).toMatchObject({ stage: "tests", alongside: { security: { failed: true } } });
+    const through = run(config, [{ type: "run.succeeded", ...ref(1, "tests") }], failed);
+    expect(through.state).toMatchObject({ stage: "sign-off" });
+  });
+
+  it("start a run that could not start again once another is through", () => {
+    const config = pipeline();
+    const { state } = entered(config);
+    const held = run(
+      config,
+      [{ type: "run.held", ...ref(1, "security"), reason: "no slot" }],
+      state,
+    );
+    // The tests still run: it waits for them, and nothing stops.
+    expect(held.state).toMatchObject({ phase: "running", alongside: { security: { held: true } } });
+    expect(held.commands.filter(({ type }) => type === "cancel-run")).toEqual([]);
+    const next = run(config, [{ type: "run.succeeded", ...ref(1, "tests") }], held.state);
+    expect(next.state.alongside).toEqual({
+      tests: { attempt: 1, passed: true },
+      security: { attempt: 2 },
+    });
+    expect(next.commands.at(-1)).toMatchObject({
+      type: "start-run",
+      stage: "security",
+      attempt: 2,
+    });
+  });
+
+  it("wait once nothing runs, and a retry starts only what has not passed", () => {
+    const config = pipeline();
+    const { state } = entered(config);
+    const blockedState = run(
+      config,
+      [
+        { type: "run.succeeded", ...ref(1, "tests") },
+        { type: "run.held", ...ref(1, "security"), reason: "no slot" },
+      ],
+      state,
+    ).state;
+    expect(blockedState).toMatchObject({
+      phase: "blocked",
+      held: true,
+      group: "@[security,tests]",
+      alongside: { tests: { attempt: 1, passed: true } },
+    });
+    const retried = run(config, [{ type: "ticket.retried" }], blockedState);
+    expect(retried.state.alongside).toEqual({
+      tests: { attempt: 1, passed: true },
+      security: { attempt: 2 },
+    });
+    expect(retried.commands.filter(({ type }) => type === "start-run")).toMatchObject([
+      { stage: "security", attempt: 2 },
+    ]);
+    const through = run(
+      config,
+      [{ type: "run.succeeded", ...ref(2, "security"), review: approved }],
+      retried.state,
+    ).state;
+    expect(through).toMatchObject({ stage: "sign-off" });
+  });
+
+  it("stop together when the ticket is cancelled", () => {
+    const config = pipeline();
+    const { state } = entered(config);
+    const cancelled = run(config, [{ type: "ticket.cancelled" }], state);
+    expect(cancelled.commands).toEqual(
+      expect.arrayContaining([
+        { type: "cancel-run", stage: "tests", attempt: 1 },
+        { type: "cancel-run", stage: "security", attempt: 1 },
+      ]),
+    );
+  });
+});

@@ -41,6 +41,31 @@ const brief = (fields: Partial<TicketDetailView>) =>
   ]);
 
 describe("stepsOf", () => {
+  it("shows stages side by side each with its own progress", () => {
+    const pipeline: NonNullable<TicketDetailView["pipeline"]> = [
+      { name: "implement", kind: "agent", environments: [], gate: "code" },
+      { name: "tests", kind: "tests", environments: [], gate: "verification", alongside: "passed" },
+      {
+        name: "security",
+        kind: "agent",
+        environments: [],
+        gate: "verification",
+        alongside: "running",
+      },
+    ];
+    expect(
+      brief({
+        stage: "tests",
+        pipeline,
+        runs: [run("implement"), run("tests", "succeeded", 0)],
+      }).map(([name, state, status]) => [name, state, status]),
+    ).toEqual([
+      ["implement", "done", "Passed"],
+      ["tests", "done", "Passed, waits for the others"],
+      ["security", "working", "Running alongside"],
+    ]);
+  });
+
   it("shows what is done with its figures, what waits now, and what comes", () => {
     const jo = { type: "user", name: "Jo" };
     expect(
